@@ -111,6 +111,7 @@ vi.mock("@/components/monaco/core", () => ({
   setMonacoModelLanguage: vi.fn(),
 }));
 
+vi.mock("@/hooks/useSessionPageSize",()=>({useSessionPageSize:()=>[50,vi.fn()],getPageSizeOptions:()=>[50]}));
 vi.mock("@/stores/app", () => {
   const state = {
     environmentList: [],
@@ -209,6 +210,26 @@ describe("ProjectSyncSchemaPage target database search", () => {
     vi.useRealTimers();
   });
 
+  test("retries a failed target read and names the mixed selection",async()=>{
+    const first = {...mocks.sourceDatabase,name:"instances/one/databases/orders"};
+    const second = {...mocks.sourceDatabase,name:"instances/two/databases/orders"};
+    mocks.fetchDatabases.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({databases:[first,second],nextPageToken:""});
+    act(()=>root.render(<ProjectSyncSchemaPage projectId="project"/>));
+    await flush();
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="database.sync-schema.select-target-databases"]')!);
+    expect(container.querySelector('[role=alert]')?.textContent).toContain("list.load-failed");
+    expect(container.querySelector("table")).toBeNull();
+    await click(container.querySelector<HTMLButtonElement>('[role=alert] button')!);
+    const header=container.querySelector<HTMLElement>('[aria-label="list.select-loaded"]')!;
+    const row=(name:string)=>container.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
+    await click(row(first.name));
+    expect(header.getAttribute("aria-checked")).toBe("mixed");
+    expect(row(second.name).getAttribute("aria-checked")).toBe("false");
+    await click(header);
+    expect(row(second.name).getAttribute("aria-checked")).toBe("true");
+    expect(header.getAttribute("aria-checked")).toBe("true");
+  });
+
   test("debounces the database name query and reuses it for load more", async () => {
     act(() => {
       root.render(<ProjectSyncSchemaPage projectId="project" />);
@@ -243,8 +264,10 @@ describe("ProjectSyncSchemaPage target database search", () => {
     });
 
     expect(mocks.fetchDatabases).toHaveBeenCalledWith({
+      report:{byCaller:true},
       parent: "projects/project",
       pageSize: 50,
+      pageToken:"",
       filter: { engines: [1], query: "Payroll" },
     });
     vi.useRealTimers();
@@ -256,6 +279,7 @@ describe("ProjectSyncSchemaPage target database search", () => {
     await click(loadMoreButton!);
 
     expect(mocks.fetchDatabases).toHaveBeenCalledWith({
+      report:{byCaller:true},
       parent: "projects/project",
       pageSize: 50,
       pageToken: "filtered-page-2",

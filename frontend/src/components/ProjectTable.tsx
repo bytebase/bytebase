@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { ProjectLabel } from "@/components/ProjectLabel";
 import { projectSelection } from "@/components/projectSelection";
+import { ResourceTableName } from "@/components/ResourceTableName";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
 import {
@@ -298,9 +298,12 @@ const ProjectRowView = memo(function ProjectRowView({
   const isDefault = resourceId === "default";
   const titleText = project.title || resourceId;
   const titleContent = (
-    <EllipsisText text={titleText} className="min-w-0">
+    <ResourceTableName
+      text={titleText}
+      onOpen={onRowClick ? (event) => onRowClick(project, event) : undefined}
+    >
       <HighlightLabelText text={titleText} keyword={keyword} />
-    </EllipsisText>
+    </ResourceTableName>
   );
   const resourceIdContent = (
     <EllipsisText text={resourceId}>
@@ -342,17 +345,7 @@ const ProjectRowView = memo(function ProjectRowView({
       <TableCell className={cn(pickerLayout && "min-w-0")}>
         <div className="flex items-center gap-x-2 min-w-0">
           {onRowClick ? (
-            <Button
-              type="button"
-              appearance="secondary"
-              className="h-auto min-w-0 max-w-full justify-start p-0 text-left font-normal hover:underline"
-              onClick={(event) => {
-                event.stopPropagation();
-                onRowClick(project, event);
-              }}
-            >
-              {titleContent}
-            </Button>
+            titleContent
           ) : (
             <ProjectLabel
               projectName={project.name}

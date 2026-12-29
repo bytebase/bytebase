@@ -13,7 +13,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
+import { IconButton } from "@/components/ui/icon-button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -181,6 +182,9 @@ export function InstanceActionDropdown({
   const showArchive = instance.state === State.ACTIVE && canArchive;
   const showRestore = instance.state === State.DELETED && canRestore;
   const showDelete = canArchive;
+  const actionLabel = t("common.more-actions-for", {
+    name: `${instance.title} (${instance.name})`,
+  });
 
   if (!showArchive && !showRestore && !showDelete) return null;
 
@@ -194,17 +198,19 @@ export function InstanceActionDropdown({
           setMenuOpen(open);
         }}
       >
-        <DropdownMenuTrigger
-          ref={triggerRef}
-          className={cn(
-            "inline-flex items-center justify-center rounded-xs text-control hover:bg-control-bg cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50",
-            compact ? "size-6" : "size-8"
-          )}
-          aria-label={t("common.more")}
-          disabled={archiving || restoring}
-        >
-          <EllipsisVertical className="size-4" />
-        </DropdownMenuTrigger>
+        <Tooltip content={actionLabel}>
+          <DropdownMenuTrigger
+            ref={triggerRef}
+            render={
+              <IconButton
+                icon={EllipsisVertical}
+                size={compact ? "sm" : "md"}
+                aria-label={actionLabel}
+              />
+            }
+            disabled={archiving || restoring}
+          />
+        </Tooltip>
         <DropdownMenuContent
           finalFocus={() =>
             skipMenuFinalFocusRef.current ? false : triggerRef.current

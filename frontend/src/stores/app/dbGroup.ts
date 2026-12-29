@@ -21,7 +21,7 @@ import {
 } from "@/types/proto-es/v1/database_group_service_pb";
 import { batchConvertParsedExprToCELString } from "@/utils";
 import type { AppSliceCreator, DBGroupSlice } from "./types";
-import { toError } from "./utils";
+import { listCallOptions, toError } from "./utils";
 
 export const createDBGroupSlice: AppSliceCreator<DBGroupSlice> = (set, get) => {
   const unknownDatabaseGroup = createUnknownDatabaseGroup();
@@ -162,13 +162,14 @@ export const createDBGroupSlice: AppSliceCreator<DBGroupSlice> = (set, get) => {
       return group;
     },
 
-    fetchDBGroupListByProjectName: async (projectName, view) => {
+    fetchDBGroupListByProjectName: async (projectName, view, report) => {
       const response =
         await databaseGroupServiceClientConnect.listDatabaseGroups(
           createProto(ListDatabaseGroupsRequestSchema, {
             parent: projectName,
             view,
-          })
+          }),
+          listCallOptions(report)
         );
       cacheGroups(response.databaseGroups, view);
       return response.databaseGroups;

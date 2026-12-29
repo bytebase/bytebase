@@ -533,6 +533,7 @@ export type InstanceSlice = {
 };
 
 export type DatabaseListParams = {
+  report?: ErrorReport;
   parent: string;
   pageSize: number;
   pageToken?: string;
@@ -613,7 +614,8 @@ export type DBGroupSlice = {
   ) => Promise<DatabaseGroup>;
   fetchDBGroupListByProjectName: (
     projectName: string,
-    view: DatabaseGroupView
+    view: DatabaseGroupView,
+    report?: ErrorReport
   ) => Promise<DatabaseGroup[]>;
   createDatabaseGroup: (params: {
     projectName: string;
