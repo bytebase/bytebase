@@ -4586,8 +4586,8 @@
             "title": "Solo lectura"
           },
           "read-write": {
-            "best-for": "Ideal para: hacer cambios en la base de datos a través de un agente de IA, siempre limitado por los permisos de cada usuario.",
-            "caption": "Cambiar datos y esquemas",
+            "best-for": "Ideal para: hacer cambios y administrar este espacio de trabajo a través de una herramienta de IA, siempre limitado por los permisos de cada usuario.",
+            "caption": "Consultar, cambiar y administrar",
             "title": "Lectura y escritura"
           }
         },
@@ -4622,9 +4622,9 @@
           "title": "No se pudo leer la política de acceso"
         },
         "save": "Guardar política",
-        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
-        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
-        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
+        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión. Una conexión aprobada como Solo lectura nunca obtiene capacidades de escritura.",
+        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso. Una conexión aprobada como Solo lectura nunca obtiene capacidades de escritura.",
+        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso. Una conexión aprobada como Solo lectura nunca obtiene capacidades de escritura.",
         "title": "Política de acceso",
         "unreadable": {
           "description": "Este espacio de trabajo almacena un valor de capacidad que esta versión no entiende. Se rechaza toda conexión MCP. Elija un modo y guarde para corregirlo.",

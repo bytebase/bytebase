@@ -429,8 +429,9 @@ the rendered name rather than the attribute, which satisfies a DOM query while n
 **D4 — The two notes under the card move and shrink.** "A ceiling change applies to the next
 request…" shows only while editing, as "Applies to every running session's next request.", and
 names the change when the form is dirty: "Read-only → Read-write applies to every running
-session's next request." Since 2026-12-20 a connection approved as Read only does not follow a
-raise, and both lines say so ([mcp-consent-layout.md](mcp-consent-layout.md) D15). The note on what the audit log records is a fact about the
+session's next request." A connection approved as Read only never gets write capabilities, and
+both lines say so ([mcp-consent-layout.md](mcp-consent-layout.md) D15). It does get a read capability
+that a Customized policy turns on, so they do not say that it stays as approved. The note on what the audit log records is a fact about the
 feature, not about the current state, so it joins the section description: "All operations
 executed via MCP will be recorded in the audit log." The section description is the bound line
 followed by this line; the consent page folds them into one caption (D10).
@@ -452,7 +453,8 @@ precise statement is one link away on the settings page.
 three mode cards lose their descriptions; they duplicated the ladder. What remains is the shape of
 the instance engine selector: three bordered cards in a row, each with a Lucide icon, the mode name,
 and a three-word caption — Disabled "No sessions connect", Read-only "Explore and query",
-Read-write "Change data and schemas". The icons are `Unplug`, `Eye` and `PencilLine` from
+Read-write "Query, change and manage" (Peter Zhu, 2026-12-28: it names the kinds of work, since "every
+capability" would read as any permission). The icons are `Unplug`, `Eye` and `PencilLine` from
 `lucide-react`, which the frontend already ships: unplug says nothing connects, in the same
 vocabulary as the Connect a client section below; eye is view only; pencil-line is write. Icons
 are grey and turn accent on the selected card, which also carries the accent border, ring and
@@ -699,11 +701,12 @@ under
   by "{n} of {total}", then "Never allowed over MCP". Docs link: "What each capability covers".
 - Disabled — view sentence: "No MCP session can connect to this workspace." Edit static line:
   "Nothing is allowed; no MCP session can connect."
-- Card captions: Disabled "No sessions connect"; Read-only "Explore and query"; Read-write "Change
-  data and schemas".
-- "Best for" lines, unchanged: Disabled "keeping MCP off until you are ready to turn it on";
+- Card captions: Disabled "No sessions connect"; Read-only "Explore and query"; Read-write "Query,
+  change and manage".
+- "Best for" lines: Disabled "keeping MCP off until you are ready to turn it on";
   Read-only "querying and exploring data, including by people who do not write SQL"; Read-write
-  "making database changes through an AI agent, still capped by each user's own permissions".
+  "making changes and managing this workspace through an AI tool, still capped by each user's own
+  permissions".
 - The Read-only description sentence ("Sessions can explore schemas and run read-only queries…")
   is retired everywhere; its content lives in the data read row's
   sub-item.
@@ -726,8 +729,8 @@ under
   than the feature, and MCP does reach the admin data source. It names Admin mode now.
 - Tier badges: "read", "write".
 - Footer, clean: "Applies to every running session's next request." Dirty: "{from} → {to} applies
-  to every running session's next request." Both, and the saved notification, also say a connection
-  approved as Read only stays Read only after a raise (D4).
+  to every running session's next request." Both, and the saved notification, also say "A connection
+  approved as Read only never gets write capabilities." (D4).
 - Connect a client: the sentence in D9.
 - Consent: the settings page's group headings and row titles; the caption
   "Limited by your own Bytebase permissions. Recorded in the audit log."; the Read-write caution with

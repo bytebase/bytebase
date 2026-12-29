@@ -4586,8 +4586,8 @@
             "title": "Chỉ đọc"
           },
           "read-write": {
-            "best-for": "Phù hợp khi: thực hiện thay đổi cơ sở dữ liệu qua tác nhân AI, vẫn bị giới hạn bởi quyền của từng người dùng.",
-            "caption": "Thay đổi dữ liệu và lược đồ",
+            "best-for": "Phù hợp khi: thực hiện thay đổi và quản lý không gian làm việc này qua công cụ AI, vẫn bị giới hạn bởi quyền của từng người dùng.",
+            "caption": "Truy vấn, thay đổi và quản lý",
             "title": "Đọc và ghi"
           }
         },
@@ -4622,9 +4622,9 @@
           "title": "Không đọc được chính sách truy cập"
         },
         "save": "Lưu chính sách",
-        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
-        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
-        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
+        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên. Một kết nối được chấp thuận ở chế độ Chỉ đọc không bao giờ có khả năng ghi.",
+        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Một kết nối được chấp thuận ở chế độ Chỉ đọc không bao giờ có khả năng ghi.",
+        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Một kết nối được chấp thuận ở chế độ Chỉ đọc không bao giờ có khả năng ghi.",
         "title": "Chính sách truy cập",
         "unreadable": {
           "description": "Không gian làm việc này lưu một giá trị năng lực mà bản dựng hiện tại không hiểu. Mọi kết nối MCP đều bị từ chối. Hãy chọn một chế độ và lưu để sửa lại.",

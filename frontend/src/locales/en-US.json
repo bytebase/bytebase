@@ -4586,8 +4586,8 @@
             "title": "Read-only"
           },
           "read-write": {
-            "best-for": "Best for: making database changes through an AI agent, still capped by each user's own permissions.",
-            "caption": "Change data and schemas",
+            "best-for": "Best for: making changes and managing this workspace through an AI tool, still capped by each user's own permissions.",
+            "caption": "Query, change and manage",
             "title": "Read-write"
           }
         },
@@ -4622,9 +4622,9 @@
           "title": "The access policy could not be read"
         },
         "save": "Save policy",
-        "saved": "Policy saved. {{mode}} applies to every session's next request. Raising the policy never widens a connection approved as Read only.",
-        "tightening": "Applies to every running session's next request. Raising the policy never widens a connection approved as Read only.",
-        "tightening-change": "{{from}} → {{to}} applies to every running session's next request. Raising the policy never widens a connection approved as Read only.",
+        "saved": "Policy saved. {{mode}} applies to every session's next request. A connection approved as Read only never gets write capabilities.",
+        "tightening": "Applies to every running session's next request. A connection approved as Read only never gets write capabilities.",
+        "tightening-change": "{{from}} → {{to}} applies to every running session's next request. A connection approved as Read only never gets write capabilities.",
         "title": "Access policy",
         "unreadable": {
           "description": "This workspace stores a capability value this build does not understand. Every MCP connection is being refused. Pick a mode and save to set it right.",
