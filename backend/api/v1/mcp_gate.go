@@ -281,10 +281,7 @@ func refuseByRequestShape(ctx context.Context, procedure string, msg any) error 
 	if err := refuseByRequestRow(ctx, procedure, msg); err != nil {
 		return err
 	}
-	if reason, wayOut := refuseByRequestKind(ctx, procedure, msg); reason != "" {
-		return requestRefused(procedure, reason, wayOut)
-	}
-	return nil
+	return refuseByRequestKind(ctx, procedure, msg)
 }
 
 func requestRefused(procedure, reason, wayOut string) error {

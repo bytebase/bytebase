@@ -567,6 +567,10 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 	const policies = storepb.MCPSetting_Customized_READ_POLICIES
 	w := newAdministration(t)
+	w.exec(t, `
+		INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES"}');
+		INSERT INTO db (instance, name, project) VALUES ('pg', 'a', 'hr');
+		INSERT INTO db_schema (instance, db_name, metadata) VALUES ('pg', 'a', '{"name": "a", "schemas": [{"name": "public", "tables": [{"name": "t", "columns": [{"name": "c"}]}]}]}');`)
 	setting := func(name, mask string, value map[string]any) map[string]any {
 		return map[string]any{"setting": map[string]any{"name": "settings/" + name, "value": value}, "updateMask": mask, "allowMissing": true}
 	}
@@ -594,8 +598,31 @@ func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CONNECTED_SERVICES, policies}, "SettingService/UpdateSetting", setting("AI", "value.ai.enabled,value.ai.provider,value.ai.endpoint,value.ai.api_key,value.ai.model", map[string]any{"ai": map[string]any{
 			"enabled": true, "provider": "OPEN_AI", "endpoint": "https://ai.example.com", "apiKey": "k", "model": "m1",
 		}})},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, policies}, "SettingService/UpdateSetting", approvalBody(t, changeRule("A", "resource.environment_id == 'prod'", "roles/projectOwner"))},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, policies}, "DatabaseCatalogService/UpdateDatabaseCatalog", map[string]any{"catalog": map[string]any{
+			"name": "instances/pg/databases/a/catalog", "schemas": []any{map[string]any{"name": "public", "tables": []any{map[string]any{
+				"name": "t", "columns": map[string]any{"columns": []any{map[string]any{"name": "c", "semanticType": "bb.email"}}},
+			}}}},
+		}}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS, policies}, administerCreateIdentity, identityBody(t, nil)},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS}, administerCreateIdentity, identityBody(t, func(request, config map[string]any) {
+			request["workloadIdentityId"], config["subjectPattern"] = "one-branch", "repo:example-org/hr-migrations:ref:refs/heads/main"
+			config["issuerUrl"] = "https://token.actions.githubusercontent.com"
+		})},
 	} {
-		t.Run(auth.MCPRowLabel(tc.rows[0]), func(t *testing.T) {
+		t.Run(tc.operation+"/"+auth.MCPRowLabel(tc.rows[0]), func(t *testing.T) {
+			// Creating a project asks nothing. Any other request sent without the
+			// form is sent to the tool only where the tool gets to ask.
+			if tc.operation != "ProjectService/CreateProject" {
+				w.allow(t, storepb.MCPSetting_Customized_READ_WORKSPACE, tc.rows[0])
+				user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
+				tool := resultText(t, w.administer(t, user, tc.operation, tc.body))
+				refused := resultText(t, w.call(t, nil, "call_api", tc.operation, tc.body))
+				asked := user.asked.Load() > 0
+				require.Equal(t, asked, strings.Contains(refused, "administer_workspace"), "%s\n%s", tool, refused)
+				require.Equal(t, !asked, strings.Contains(refused, auth.MCPRowLabel(policies)), "%s\n%s", tool, refused)
+			}
+
 			w.allow(t, append(tc.rows, storepb.MCPSetting_Customized_READ_WORKSPACE)...)
 			res := w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, tc.operation, tc.body)
 			require.False(t, res.IsError, resultText(t, res))

@@ -2130,9 +2130,11 @@ func TestMCPGateNamesAConfirmingToolOnlyWhereItCanFinish(t *testing.T) {
 			write := classContext(v1pb.MCPMethodClass_WRITE)
 			require.ErrorContains(t, invokeMCPGate(t, customizedCeiling(everyMCPRow()...), write, tc.procedure, tc.request).err, tc.tool)
 			got := invokeMCPGate(t, customizedCeiling(mcpRowsWithout(tc.reads)...), write, tc.procedure, tc.request)
-			require.ErrorContains(t, got.err, "the user confirms it first")
-			require.ErrorContains(t, got.err, mcpConsoleWayOut)
+			require.ErrorContains(t, got.err, auth.MCPRowLabel(tc.reads))
+			require.ErrorContains(t, got.err, auth.MCPCeilingLocation)
+			require.ErrorContains(t, got.err, "signed in to the Bytebase console")
 			require.NotContains(t, got.err.Error(), tc.tool)
+			require.True(t, got.auditMarked)
 		})
 	}
 }

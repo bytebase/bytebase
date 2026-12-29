@@ -373,6 +373,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 		} {
 			text := searchText(t, s, input)
 			require.Contains(t, text, "The console has no such list either")
+			require.Contains(t, text, "where the MCP access policy allows them")
 			require.Contains(t, text, "SearchSavedQueries")
 			require.NotContains(t, text, mcpUnavailableWayOut)
 		}
@@ -399,7 +400,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 			"ProjectService/SetIamPolicy":                  {"administer_workspace", "replaces the whole policy"},
 			"WorkspaceService/SetIamPolicy":                {"administer_workspace", "replaces the whole policy"},
 			"DatabaseCatalogService/UpdateDatabaseCatalog": {"administer_workspace", "keeps everything the request leaves out", `"bb.email" (Email)`, `"bb.default" (Default)`, "settings/SEMANTIC_TYPES"},
-			"IssueService/ApproveIssue":                    {"decide_issue", "also allows reading issues"},
+			"IssueService/ApproveIssue":                    {"decide_issue", "where the MCP access policy allows it"},
 		} {
 			detail := searchText(t, s, SearchInput{OperationID: operation})
 			for _, want := range append(wants, "Request Body") {

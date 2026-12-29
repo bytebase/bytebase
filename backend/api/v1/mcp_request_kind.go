@@ -17,6 +17,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/idp/wif"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -713,26 +714,26 @@ func rowsOf(kinds []mcpRequestKind) []mcpRow {
 
 // refuseByRequestKind applies the table: it refuses what no confirmation serves,
 // and what asks without a confirmation for this request and its actions.
-func refuseByRequestKind(ctx context.Context, procedure string, msg any) (reason, wayOut string) {
+func refuseByRequestKind(ctx context.Context, procedure string, msg any) error {
 	kindsOf, ok := mcpRequestKindTable[procedure]
 	if !ok {
-		return "MCP does not know what it changes", mcpConsoleWayOut
+		return requestRefused(procedure, "MCP does not know what it changes", mcpConsoleWayOut)
 	}
 	kinds := kindsOf(msg).under(ctx)
 	if kinds.refused != "" {
-		return kinds.refused, kinds.wayOut
+		return requestRefused(procedure, kinds.refused, kinds.wayOut)
 	}
 	required, choices := kinds.actions(), actionsOf(kinds.oneOf)
 	if len(required) == 0 && len(choices) == 0 {
-		return "", ""
+		return nil
 	}
 	if auth.IsMCPFormPreview(ctx) && mcpAsksWithGeneralForm(procedure) {
-		return "", ""
+		return nil
 	}
 	if confirmedOverMCP(ctx, procedure, msg, required, choices) {
-		return "", ""
+		return nil
 	}
-	return unconfirmedReason(ctx, msg, append(required, choices...))
+	return refuseUnconfirmed(ctx, procedure, msg, append(required, choices...))
 }
 
 // confirmedOverMCP reports whether the context carries the user's confirmation
@@ -759,17 +760,18 @@ func confirmedOverMCP(ctx context.Context, procedure string, msg any, required, 
 	return ok && confirmed.Resource != "" && confirmed.Resource == resourceOf(msg)
 }
 
-func unconfirmedReason(ctx context.Context, msg any, actions []auth.MCPAction) (reason, wayOut string) {
+// refuseUnconfirmed names the tool that asks the user, or the row that keeps
+// that tool from asking.
+func refuseUnconfirmed(ctx context.Context, procedure string, msg any, actions []auth.MCPAction) error {
+	tool, reads := confirmingTool(msg)
+	if err := refuseMCPRows(ctx, procedure, reads); err != nil {
+		return err
+	}
 	labels := make([]string, 0, len(actions))
 	for _, action := range actions {
 		labels = append(labels, fmt.Sprintf("%q", action.Label()))
 	}
-	reason = "the user confirms it first in the MCP client, under " + strings.Join(labels, " or ") + ", and this request carries no such confirmation"
-	tool, reads := confirmingTool(msg)
-	if !mcpRowAllowed(ctx, reads) {
-		return reason, mcpConsoleWayOut
-	}
-	return reason, tool
+	return requestRefused(procedure, "the user confirms it first in the MCP client, under "+strings.Join(labels, " or ")+", and this request carries no such confirmation", tool)
 }
 
 // confirmingTool names the tool that asks about a request: its own where it has
@@ -796,9 +798,28 @@ func confirmingTool(msg any) (tool string, reads mcpRow) {
 		if request.GetSetting().GetName() == common.SettingNamePrefix+v1pb.Setting_WORKSPACE_APPROVAL.String() {
 			return general, mcpRowReadPolicies
 		}
+	case *v1pb.UpdateDatabaseCatalogRequest:
+		return general, mcpRowReadPolicies
+	case *v1pb.CreateWorkloadIdentityRequest:
+		// The tool also grants the identity of one repository its role.
+		if ofOneRepository(request.GetWorkloadIdentity().GetWorkloadIdentityConfig()) {
+			return general, mcpRowReadPolicies
+		}
 	default:
 	}
 	return general, mcpRowReadWorkspace
+}
+
+func ofOneRepository(config *v1pb.WorkloadIdentityConfig) bool {
+	var ok bool
+	switch config.GetProviderType() {
+	case v1pb.WorkloadIdentityConfig_GITHUB:
+		_, ok = wif.ParseGitHubRepositoryPattern(config.GetSubjectPattern())
+	case v1pb.WorkloadIdentityConfig_GITLAB:
+		_, ok = wif.ParseGitLabProjectPattern(config.GetSubjectPattern())
+	default:
+	}
+	return ok
 }
 
 // mcpConfirmedResources name the resource a request changes, for the tools that

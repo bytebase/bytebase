@@ -238,7 +238,7 @@ func endpointNote(ep *EndpointInfo) string {
 			"expiration in seconds, such as \"604800s\". Do not add roles to a project's IAM policy to answer a request for access. Send a role request " +
 			"through the administer_workspace tool, not call_api: when no one has to approve it, the role is given at once, and the tool asks the user to confirm first."
 	case v1connect.IssueServiceApproveIssueProcedure, v1connect.IssueServiceRejectIssueProcedure:
-		return "Use the decide_issue tool, which asks the user to confirm first; call_api is refused. It works where the MCP access policy also allows reading issues."
+		return "Use the decide_issue tool where the MCP access policy allows it; it asks the user to confirm first. call_api is refused."
 	case v1connect.SettingServiceGetSettingProcedure:
 	default:
 		return ""
