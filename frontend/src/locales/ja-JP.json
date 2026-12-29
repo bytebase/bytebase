@@ -1004,7 +1004,6 @@
     "next": "次のステップ",
     "no": "いいえ",
     "no-data": "データなし",
-    "no-license": "ライセンスがありません",
     "not-started": "未開始",
     "ok": "わかりました",
     "open": "開く",
@@ -5390,7 +5389,6 @@
     }
   },
   "subscription": {
-    "activated-instances": "有効なインスタンス",
     "contact-sales": "営業に問い合わせる",
     "contact-to-upgrade": "プランのアップグレードについては、ワークスペース管理者にお問い合わせください。",
     "contact-us": "お問い合わせ",
@@ -5399,20 +5397,10 @@
     "disabled-feature": "無効な機能",
     "expired": "期限切れ",
     "expires-at": "有効期限",
-    "instance-assignment": {
-      "assign-license": "ライセンスの割り当て",
-      "license": "ライセンス",
-      "manage-license": "ライセンスの管理",
-      "missing-license-attention": "この機能のロックを解除するには、インスタンスにライセンスを割り当ててください。",
-      "n-license-remain": "残り {{n}}",
-      "project-instance-hint": "この一覧にはワークスペースのインスタンスのみが表示されます。プロジェクトのインスタンスのライセンスを管理するには、そのインスタンスの詳細ページを開いてください。",
-      "require-license": "インスタンスライセンスが必要です",
-      "success-notification": "ライセンスの割り当てが正常に更新されました",
-      "used-and-total-license": "割り当てられた/合計インスタンスライセンス"
-    },
     "license-key": "ライセンスキー",
+    "licensed-instances_one": "ライセンス済みインスタンス: {{count}}",
+    "licensed-instances_other": "ライセンス済みインスタンス: {{count}}",
     "load-failed": "サブスクリプション情報を読み込めませんでした。",
-    "manage-assignments": "割り当てを管理",
     "overuse-modal": {
       "description": "{{plan}} では使用できない機能を使用しています。通常どおり使用できるように、できるだけ早くアップグレードしてください："
     },
@@ -5520,9 +5508,7 @@
     "upgrade-now": "今すぐアップグレード",
     "upload-license": "ライセンスのアップロード",
     "usage": {
-      "activation-limit": "有効化されたインスタンス数の上限",
       "exceeded": "使用数: {{count}}、上限: {{limit}}、追加要求数: {{increase}}。",
-      "free-activations": "追加で有効化する前に、未使用のライセンスの割り当てを解除してください。",
       "free-seats": "シートを空けるか、請求管理者に連絡してから再試行してください。",
       "instance-count": {
         "runoutof": "インスタンス利用数: {{count}}、上限: {{total}}。 不要なインスタンスを削除してから再試行してください。",

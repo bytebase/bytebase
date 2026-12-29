@@ -37,7 +37,7 @@ export function CustomApprovalPage() {
   const agentAvailable = useAgentDiagnosticHelpAvailable();
 
   const hasFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+    s.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
   );
   const allowAdmin = hasWorkspacePermissionV2("bb.settings.set");
 

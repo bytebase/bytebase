@@ -83,9 +83,6 @@ func (x *ActuatorInfo) Equal(y *ActuatorInfo) bool {
 			return false
 		}
 	}
-	if x.ActivatedInstanceCount != y.ActivatedInstanceCount {
-		return false
-	}
 	if x.TotalInstanceCount != y.TotalInstanceCount {
 		return false
 	}

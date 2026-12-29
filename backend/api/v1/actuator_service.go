@@ -197,16 +197,6 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 			return nil, connect.Errorf(connect.CodeInternal, "failed to count total instance: %v", err).WithCause(err)
 		}
 		serverInfo.TotalInstanceCount = int32(activeInstanceCount)
-
-		if s.licenseService.IsUnifiedInstanceLicense(ctx, workspaceID) {
-			serverInfo.ActivatedInstanceCount = int32(activeInstanceCount)
-		} else {
-			activatedInstanceCount, err := s.store.GetActivatedInstanceCount(ctx, workspaceID)
-			if err != nil {
-				return nil, connect.Errorf(connect.CodeInternal, "failed to count activated instance: %v", err).WithCause(err)
-			}
-			serverInfo.ActivatedInstanceCount = int32(activatedInstanceCount)
-		}
 	}
 
 	return &serverInfo, nil

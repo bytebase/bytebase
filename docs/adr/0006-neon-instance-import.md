@@ -50,7 +50,7 @@ Discovery is a live view rather than a snapshot. The frontend deduplicates candi
 | Instance settings rejected, including an environment that does not exist | `INVALID_ARGUMENT` | `INSTANCE_SETTINGS_INVALID` |
 | Instance settings could not be checked because of an unexpected error | The underlying code | `INSTANCE_VALIDATION_FAILED` |
 | Instance ID already exists | `ALREADY_EXISTS` | `INSTANCE_ID_EXISTS` |
-| Instance or activated-instance limit reached | `RESOURCE_EXHAUSTED` | `INSTANCE_LIMIT_EXCEEDED` |
+| Instance limit reached | `RESOURCE_EXHAUSTED` | `INSTANCE_LIMIT_EXCEEDED` |
 | Registration failed in a way that leaves the outcome unknown, including a request canceled or out of time during the write | The underlying code | `INSTANCE_CREATION_FAILED` |
 | The request was canceled or ran out of time before an entry was processed | `CANCELED` or `DEADLINE_EXCEEDED` | `REQUEST_CANCELED`, `REQUEST_DEADLINE_EXCEEDED` |
 
@@ -68,13 +68,13 @@ A successfully inspected scope with no branches is a successful empty result. An
 
 `ImportInstances` registers instances resolved from a vendor's control plane. `ImportInstancesRequest` carries one destination, one control-plane credential in a `credential` oneof, and between 1 and 20 `InstanceImport` entries. Each entry holds an instance ID, the `Instance` to register, the `username`, connection database, and optional password of its ADMIN data source, and the vendor resource it connects to in a `source` oneof. For Neon the credential is a `NeonCredential` with the API key and the source is a `NeonBranchSource` with the Neon project and branch IDs. One request is one batch.
 
-The entry's `Instance` means what it means in `CreateInstance`, so a setting added to `Instance` is available to import without a change to the entry. The server derives the engine, vendor type, and data source from the source. An entry that sets `engine`, `vendor`, or `data_sources` is rejected, because it could contradict its source. `activation` follows the license and a supplied value is ignored.
+The entry's `Instance` means what it means in `CreateInstance`, so a setting added to `Instance` is available to import without a change to the entry. The server derives the engine, vendor type, and data source from the source. An entry that sets `engine`, `vendor`, or `data_sources` is rejected, because it could contradict its source.
 
 The backend initially uses four concurrent workers per batch. These are initial operating limits, not measured capacity claims: the public batch-size limit bounds work per request, while the internal worker count bounds simultaneous work and can be tuned separately.
 
 Before any creation, reject a request with no credential, an entry whose source does not belong to the credential, invalid batch structure, unauthorized or invalid destinations, oversized batches, duplicate target instance IDs, and duplicate sources within the batch. Connection and credential failures are reported per entry after processing begins. Every complete response contains exactly one `InstanceImportResult` per entry in request order, including when all entries fail.
 
-A result either confirms creation with the instance or carries an `InstanceImportFailure`: a structured status and whether creation is confirmed not to have occurred or remains unknown. A caller decides whether an entry may be retried from `creation_outcome` alone, and uses the reason to explain the failure. The server keeps the two consistent: `INSTANCE_CREATION_FAILED` accompanies every `UNKNOWN` outcome and no other. There is no `sync_error` in the import result because synchronization is outside the request. Parallel creation must preserve workspace instance and activation limits, including across concurrent requests; a worker limit alone does not enforce quotas.
+A result either confirms creation with the instance or carries an `InstanceImportFailure`: a structured status and whether creation is confirmed not to have occurred or remains unknown. A caller decides whether an entry may be retried from `creation_outcome` alone, and uses the reason to explain the failure. The server keeps the two consistent: `INSTANCE_CREATION_FAILED` accompanies every `UNKNOWN` outcome and no other. There is no `sync_error` in the import result because synchronization is outside the request. Parallel creation must preserve the workspace instance limit, including across concurrent requests; a worker limit alone does not enforce quotas.
 
 ## Automatic batching in the frontend
 
@@ -123,7 +123,7 @@ Prefill a role only when the databases chosen for sync share one owner role. Oth
 
 Rows missing a required role or a typed password are listed in a panel above the table and can be completed there. **Import N instances** is disabled while any row needs input or the selection exceeds the instance limit, with the reason beside the button. Confirmation is one dialog that states the instance count, the sync expectation, and that instances already created remain if a later one fails.
 
-Sync wording follows the workspace license. Where imported instances are activated, a row with a nonzero interval is described as scheduled and a row with the interval off as manual sync only. Where the license provides no activation, setup says once that imported instances are not synced on a schedule and omits the interval control. Where instances are activated and the plan cannot change the sync interval, setup says once that imported instances sync every hour and omits the control.
+Sync wording follows the workspace license. Where the plan has scheduled sync, a row with a nonzero interval is described as scheduled and a row with the interval off as manual sync only. Where the plan has none, setup says once that imported instances are not synced on a schedule and omits the interval control. Where the plan has scheduled sync but cannot change the sync interval, setup says once that imported instances sync every hour and omits the control.
 
 ### Import and recovery
 
@@ -150,9 +150,9 @@ Editing an existing Neon instance opens its connection settings directly. It doe
 
 Import resolves credentials, validates connections, and persists instances. Registration completes the import; it does not wait for initial instance synchronization or database schema loading. The import path must bypass the current synchronous initial sync during instance creation.
 
-The existing schema sync runner discovers registered instances without a new queue, pending-sync marker, or instance sync lifecycle. Its current eligibility rules remain: effective activation and a valid nonzero sync interval are required. It scans every 15 minutes and treats a missing last-sync timestamp as overdue. Workload and eligibility can delay discovery further; registration does not promise a synchronization completion time. PostgreSQL instance synchronization skips Neon's reserved `postgres` system database when `vendor = NEON`.
+The existing schema sync runner discovers registered instances without a new queue, pending-sync marker, or instance sync lifecycle. Its current eligibility rules remain: a plan with scheduled sync and a valid nonzero sync interval are required. It scans every 15 minutes and treats a missing last-sync timestamp as overdue. Workload and eligibility can delay discovery further; registration does not promise a synchronization completion time. PostgreSQL instance synchronization skips Neon's reserved `postgres` system database when `vendor = NEON`.
 
-An import entry does not choose activation. The server requests activation for every imported instance whenever the workspace license provides activation, and the existing instance and activated-instance limits apply to each creation; a reached limit is a confirmed pre-creation failure. A workspace whose license provides no activation, such as the Free plan, imports instances without it. For those the setup UI sends a zero sync interval, so the instance does not show a schedule that never runs. As in `CreateInstance`, an entry that omits the interval gets no scheduled synchronization; the setup UI always sends one, and sends one hour where the plan cannot change it.
+The existing instance limit applies to each creation, and a reached limit is a confirmed pre-creation failure. On a plan without scheduled sync, such as Free, the setup UI sends a zero sync interval, so the instance does not show a schedule that never runs. As in `CreateInstance`, an entry that omits the interval gets no scheduled synchronization; the setup UI always sends one, and sends one hour where the plan cannot change it.
 
 Instances ineligible for scheduled synchronization require explicit manual sync. The UI states before import whether imported instances sync on a schedule, explains that databases appear after synchronization, and retains the manual action.
 

@@ -1875,7 +1875,7 @@ func checkAndGetDataSourceQueriable(
 	}
 
 	if dataSource.GetType() != storepb.DataSourceType_ADMIN {
-		if err := licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
+		if err := licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION); err != nil {
 			return nil, featureAccessError(err)
 		}
 		return dataSource, nil

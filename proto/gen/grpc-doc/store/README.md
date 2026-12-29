@@ -1715,7 +1715,6 @@ Instance is the proto for instances.
 | ----- | ---- | ----- | ----------- |
 | title | [string](#string) |  |  |
 | engine | [Engine](#bytebase-store-Engine) |  |  |
-| activation | [bool](#bool) |  |  |
 | version | [string](#string) |  |  |
 | external_link | [string](#string) |  |  |
 | data_sources | [DataSource](#bytebase-store-DataSource) | repeated |  |

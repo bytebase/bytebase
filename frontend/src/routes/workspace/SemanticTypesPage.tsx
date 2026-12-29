@@ -96,7 +96,7 @@ export function SemanticTypesPage() {
 
   const hasPermission = hasWorkspacePermissionV2("bb.policies.update");
   const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
   const isReadonly = !hasPermission || !hasSensitiveDataFeature;
   const { semanticTypes } = useSemanticTypes();
@@ -143,7 +143,7 @@ export function SemanticTypesPage() {
       app.workspaceResourceName() === workspaceName &&
       app.currentUser?.name === userName &&
       hasWorkspacePermissionV2("bb.policies.update") &&
-      app.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+      app.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
     );
   }, [workspaceName, userName]);
 

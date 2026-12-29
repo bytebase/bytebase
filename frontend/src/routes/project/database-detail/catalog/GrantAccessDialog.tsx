@@ -79,7 +79,7 @@ export function GrantAccessDialog({
   );
 
   const hasRequiredFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING, instance)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
 
   const initialDatabaseResources = useMemo<DatabaseResource[]>(
@@ -414,10 +414,7 @@ export function GrantAccessDialog({
         <DialogContent className="p-6">
           <DialogTitle>{t("settings.sensitive-data.grant-access")}</DialogTitle>
           <div className="mt-4 empty:hidden">
-            <FeatureAttention
-              feature={PlanFeature.FEATURE_DATA_MASKING}
-              instance={instance}
-            />
+            <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
           </div>
           <div className="mt-4 flex flex-col gap-y-8">
             <div className="w-full">
@@ -445,7 +442,6 @@ export function GrantAccessDialog({
                     <div className="flex items-center gap-x-1">
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_DATA_MASKING}
-                        instance={instance}
                         clickable={false}
                       />
                       <span>{t("issue.role-grant.use-cel")}</span>
@@ -459,7 +455,6 @@ export function GrantAccessDialog({
                     <div className="flex items-center gap-x-1">
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_DATA_MASKING}
-                        instance={instance}
                         clickable={false}
                       />
                       <span>{t("issue.role-grant.manually-select")}</span>
@@ -550,7 +545,6 @@ export function GrantAccessDialog({
       <FeatureModal
         open={showFeatureModal}
         feature={PlanFeature.FEATURE_DATA_MASKING}
-        instance={instance}
         onOpenChange={setShowFeatureModal}
       />
     </>

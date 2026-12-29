@@ -670,7 +670,7 @@ func TestHostFilesStayOffSaaS(t *testing.T) {
 		for _, saas := range []bool{true, false} {
 			s := newService(saas)
 			mysql := &store.InstanceMessage{Workspace: "default", ResourceID: "new", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}
-			require.Error(t, s.licenseService.IsFeatureEnabledForInstance(ctx, "default", v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, mysql))
+			require.Error(t, s.licenseService.IsFeatureEnabled(ctx, "default", v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER))
 			err := s.checkDataSource(ctx, mysql, &storepb.DataSource{Id: "admin", ExtraConnectionParameters: map[string]string{"allowAllFiles": "true"}})
 			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 			require.ErrorContains(t, err, "allowAllFiles")
@@ -775,7 +775,6 @@ func setupProjectInstanceLifecycleAPITest(t *testing.T) (context.Context, *store
 		Workspace:  "default",
 		ProjectID:  &projectID,
 		Metadata: &storepb.Instance{
-			Activation: true,
 			DataSources: []*storepb.DataSource{{
 				Id:   "admin",
 				Type: storepb.DataSourceType_ADMIN,

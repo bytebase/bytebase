@@ -49,7 +49,7 @@ export async function saveApprovalRuleDraft(
     if (
       !state.hasWorkspacePermission("bb.settings.get") ||
       !state.hasWorkspacePermission("bb.settings.set") ||
-      !state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+      !state.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
     )
       throw new ApprovalDraftSaveError("stale");
     if (!isCurrent()) throw new ApprovalDraftSaveError("stale");

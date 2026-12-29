@@ -300,7 +300,7 @@ export function ProjectSettingsPage() {
   );
 
   const hasQueryPolicyFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_QUERY_POLICY)
+    s.hasFeature(PlanFeature.FEATURE_QUERY_POLICY)
   );
   const hasSharePointExportFeature = useAppStore((s) =>
     s.hasFeature(PlanFeature.FEATURE_SHAREPOINT_EXPORT)

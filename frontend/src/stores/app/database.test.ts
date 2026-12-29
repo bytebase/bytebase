@@ -31,7 +31,6 @@ vi.mock("@/api", () => ({
 
 const createStore = () => {
   const state: Record<string, unknown> = {
-    activationRevision: 0,
     workspaceRevision: 0,
     instancesByName: {},
     projectsByName: {},
@@ -51,7 +50,6 @@ const createStore = () => {
     createDatabaseSlice(set as never, get as never, {} as never)
   );
   return state as ReturnType<typeof createDatabaseSlice> & {
-    activationRevision: number;
     workspaceRevision: number;
   };
 };
@@ -62,30 +60,26 @@ describe("database store project instance scope", () => {
     mocks.batchSyncDatabases.mockResolvedValue({});
   });
 
-  test("rejects stale database activation even when projects resolve after invalidation", async () => {
+  test("rejects a database whose projects resolve after a workspace switch", async () => {
     const store = createStore();
     const name = "instances/prod/databases/main";
     const stale = create(DatabaseSchema$, {
       name,
       project: "projects/app",
-      instanceResource: { activation: true },
     });
-    const current = create(DatabaseSchema$, {
-      name,
-      instanceResource: { activation: false },
-    });
+    const current = create(DatabaseSchema$, { name });
     const projects = Promise.withResolvers<void>();
     mocks.getDatabase.mockResolvedValueOnce(stale);
     mocks.batchFetchProjects.mockReturnValueOnce(projects.promise);
     const previous = store.getOrFetchDatabaseByName(name);
     await Promise.resolve();
     expect(mocks.batchFetchProjects).toHaveBeenCalledOnce();
-    store.activationRevision++;
+    store.workspaceRevision++;
     store.resetDatabases();
     mocks.getDatabase.mockResolvedValueOnce(current);
     expect(await store.getOrFetchDatabaseByName(name)).toBe(current);
     projects.resolve();
-    expect(await previous).toBe(current);
+    expect((await previous).name).not.toBe(name);
     expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
     expect(store.getDatabaseByName(name)).toBe(current);
   });
@@ -100,8 +94,7 @@ describe("database store project instance scope", () => {
       );
       const read = store.getOrFetchDatabaseByName(name);
       if (reason === "workspace switch") {
-        store.activationRevision++;
-        store.workspaceRevision = store.activationRevision;
+        store.workspaceRevision++;
       }
       store.resetDatabases();
       expect((await read).name).not.toBe(name);
@@ -110,51 +103,20 @@ describe("database store project instance scope", () => {
     }
   );
 
-  test("keeps cached rows while retrying a page invalidated during project lookup", async () => {
-    const store = createStore();
-    const name = "instances/prod/databases/main";
-    const stale = create(DatabaseSchema$, { name, project: "projects/app" });
-    const fresh = create(DatabaseSchema$, {
-      name,
-      instanceResource: { activation: true },
-    });
-    const projects = Promise.withResolvers<void>();
-    mocks.batchFetchProjects.mockReturnValueOnce(projects.promise);
-    mocks.listDatabases
-      .mockResolvedValueOnce({ databases: [stale], nextPageToken: "old" })
-      .mockResolvedValue({ databases: [fresh], nextPageToken: "next" });
-    store.databasesByName = { [name]: stale };
-    const list = store.fetchDatabases({
-      parent: "instances/prod",
-      pageSize: 10,
-    });
-    await Promise.resolve();
-    expect(mocks.batchFetchProjects).toHaveBeenCalledOnce();
-    store.activationRevision++;
-    expect(store.getDatabaseByName(name)).toBe(stale);
-    projects.resolve();
-    expect(await list).toEqual({ databases: [fresh], nextPageToken: "next" });
-    expect(store.getDatabaseByName(name)).toBe(fresh);
-    expect(mocks.removeDatabaseMetadataCache).toHaveBeenCalledOnce();
-  });
-
   test.each([
     ["an empty answer", () => Promise.resolve({ databases: [] })],
     ["a failure", () => Promise.reject(new Error("unavailable"))],
   ])(
-    "retries a batch superseded before %s without recording errors",
+    "drops a batch superseded by a workspace switch before %s",
     async (_, answer) => {
       const store = createStore();
       const name = "instances/prod/databases/main";
-      const db = create(DatabaseSchema$, { name });
-      mocks.searchDatabases
-        .mockImplementationOnce(answer)
-        .mockResolvedValue({ databases: [db] });
+      mocks.searchDatabases.mockImplementationOnce(answer);
       const batch = store.batchFetchDatabases([name]);
-      store.activationRevision++;
-      expect(await batch).toEqual([db]);
+      store.workspaceRevision++;
+      expect(await batch).toEqual([]);
       expect(store.databaseErrorsByName[name]).toBeUndefined();
-      expect(mocks.searchDatabases).toHaveBeenCalledTimes(2);
+      expect(mocks.searchDatabases).toHaveBeenCalledOnce();
     }
   );
 
@@ -241,10 +203,7 @@ describe("database store project instance scope", () => {
     const store = createStore();
     const name = "instances/prod/databases/main";
     const current = create(DatabaseSchema$, { name });
-    const stale = create(DatabaseSchema$, {
-      name,
-      instanceResource: { activation: true },
-    });
+    const stale = create(DatabaseSchema$, { name });
     mocks.listDatabases.mockResolvedValueOnce({
       databases: [stale],
       nextPageToken: "stale",
@@ -255,8 +214,7 @@ describe("database store project instance scope", () => {
       parent: "instances/prod",
       pageSize: 10,
     });
-    store.activationRevision++;
-    store.workspaceRevision = store.activationRevision;
+    store.workspaceRevision++;
     store.resetDatabases();
     store.databasesByName = { [name]: current };
     expect(await batch).toEqual([]);
@@ -312,7 +270,6 @@ describe("database store project instance scope", () => {
     store.updateDatabaseInstance({
       ...instance,
       title: "Stale",
-      activation: true,
     });
 
     expect(

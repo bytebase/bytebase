@@ -92,7 +92,7 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
   const project = useProjectByName(projectName);
 
   const hasJITFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_JIT)
+    s.hasFeature(PlanFeature.FEATURE_JIT)
   );
   const canList = useMemo(
     () =>

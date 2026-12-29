@@ -48,16 +48,11 @@ export type AgentApiRecovery = (
       feature: string;
       requiredPlan?: "TEAM" | "ENTERPRISE";
     }
-  | { kind: "instance-activation-required"; feature: string; instance: string }
 ) & { source?: "api-client" | "preflight" };
 
 export const MAX_STATEMENT_LENGTH = 100_000;
 const DATABASE_NAME =
   /^(?:projects\/[^/]+\/)?instances\/[^/]+\/databases\/[^/]+$/;
-const RESOURCE_ID = "[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?";
-const INSTANCE_NAME = new RegExp(
-  `^(?:(?:projects/${RESOURCE_ID}/)?instances/)?${RESOURCE_ID}$`
-);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -201,21 +196,6 @@ function licenseRecovery(message: string): AgentApiRecovery | undefined {
       kind: "feature-required",
       feature: paid[1],
       requiredPlan: paid[2] === "TEAM" ? "TEAM" : "ENTERPRISE",
-    };
-  }
-  const activation =
-    /^feature "(FEATURE_[A-Z0-9_]+)" requires an activated instance under the current license: (\S+)$/.exec(
-      message
-    );
-  if (
-    activation?.[0] === message &&
-    knownFeatures.has(activation[1]) &&
-    INSTANCE_NAME.test(activation[2])
-  ) {
-    return {
-      kind: "instance-activation-required",
-      feature: activation[1],
-      instance: activation[2],
     };
   }
   if (

@@ -22,41 +22,24 @@ import (
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
-// InstanceLimits bounds non-deleted instances in a workspace. Nil limits are unlimited.
-type InstanceLimits struct {
-	Count     *int
-	Activated *int
-}
-
-type instanceQuotaUsage struct{ count, activated int }
-
-func instanceQuotaCount(ctx context.Context, tx *sql.Tx, workspace string) (instanceQuotaUsage, error) {
-	var usage instanceQuotaUsage
-	err := tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE COALESCE((metadata->>'activation')::boolean, FALSE)) FROM instance WHERE workspace = $1 AND deleted = FALSE`, workspace).Scan(&usage.count, &usage.activated)
-	return usage, err
+func instanceQuotaCount(ctx context.Context, tx *sql.Tx, workspace string) (int, error) {
+	var count int
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM instance WHERE workspace = $1 AND deleted = FALSE`, workspace).Scan(&count)
+	return count, err
 }
 
 // Every writer participates even without limits, so licensed and unlimited paths
 // cannot race a quota check in another request. Locks precede all row locks.
-func lockInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string) (instanceQuotaUsage, error) {
+func lockInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string) (int, error) {
 	if err := AcquireAdvisoryXactLockWithStringKey(ctx, tx, AdvisoryLockKeyInstanceQuota, workspace); err != nil {
-		return instanceQuotaUsage{}, err
+		return 0, err
 	}
 	return instanceQuotaCount(ctx, tx, workspace)
 }
 
-// CheckInstanceCapacity preflights one new inactive instance before provisioning.
-// It reserves nothing; CreateInstance checks again when registering the instance.
-func (s *Store) CheckInstanceCapacity(ctx context.Context, workspace string) error {
-	return s.CheckInstanceGrowth(ctx, workspace, InstanceGrowth{Count: 1})
-}
-
-// InstanceGrowth is what one write adds to the instances of a workspace.
-type InstanceGrowth struct{ Count, Activated int }
-
-// CheckInstanceGrowth checks the limits as these writes would, one after the
-// other. It reserves nothing.
-func (s *Store) CheckInstanceGrowth(ctx context.Context, workspace string, writes ...InstanceGrowth) error {
+// CheckInstanceCapacity preflights adding this many instances to a workspace.
+// It reserves nothing; CreateInstance checks again when registering each one.
+func (s *Store) CheckInstanceCapacity(ctx context.Context, workspace string, adding int) error {
 	if s.capacityResolver == nil {
 		return errors.New("instance capacity resolver is not configured")
 	}
@@ -69,46 +52,18 @@ func (s *Store) CheckInstanceGrowth(ctx context.Context, workspace string, write
 	if err != nil {
 		return err
 	}
-	after := make([]instanceQuotaUsage, 0, len(writes))
-	next := before
-	for _, write := range writes {
-		next.count += write.Count
-		next.activated += write.Activated
-		after = append(after, next)
-	}
-	return s.checkInstanceQuota(ctx, tx, workspace, before, after...)
+	return s.checkInstanceQuota(ctx, tx, workspace, before, before+adding)
 }
 
-// checkInstanceQuota checks each step of a workspace's usage against the one
-// before it, and resolves the limits once.
-func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before instanceQuotaUsage, after ...instanceQuotaUsage) error {
-	if s.capacityResolver == nil {
+func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before, after int) error {
+	if s.capacityResolver == nil || after <= before {
 		return nil
 	}
-	var limits *InstanceLimits
-	for _, next := range after {
-		if next.count > before.count || next.activated > before.activated {
-			if limits == nil {
-				resolved, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
-				if err != nil {
-					return err
-				}
-				limits = &resolved.Instances
-			}
-			if limits.Count != nil {
-				if err := checkCapacity(CapacityInstances, before.count, next.count, *limits.Count); err != nil {
-					return err
-				}
-			}
-			if limits.Activated != nil {
-				if err := checkCapacity(CapacityActivatedInstances, before.activated, next.activated, *limits.Activated); err != nil {
-					return err
-				}
-			}
-		}
-		before = next
+	limits, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
+	if err != nil {
+		return err
 	}
-	return nil
+	return checkCapacity(CapacityInstances, before, after, limits.Instances)
 }
 
 // InstanceMessage is the message for instance.
@@ -358,12 +313,7 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 		return nil, err
 	}
-	after := before
-	after.count++
-	if instanceCreate.Metadata.GetActivation() {
-		after.activated++
-	}
-	if err := s.checkInstanceQuota(ctx, tx, instanceCreate.Workspace, before, after); err != nil {
+	if err := s.checkInstanceQuota(ctx, tx, instanceCreate.Workspace, before, before+1); err != nil {
 		return nil, err
 	}
 	if err := commitUnlessChecking(ctx, tx); err != nil {
@@ -489,13 +439,13 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	// A new matching instance in another workspace must not enter the update
 	// while we wait for the locks of the discovered workspaces.
 	where.And("workspace = ANY(?)", workspaces)
-	before := make(map[string]instanceQuotaUsage)
+	before := make(map[string]int)
 	for _, workspace := range workspaces {
-		usage, err := lockInstanceQuota(ctx, tx, workspace)
+		count, err := lockInstanceQuota(ctx, tx, workspace)
 		if err != nil {
 			return nil, err
 		}
-		before[workspace] = usage
+		before[workspace] = count
 	}
 	if patch.ValidateReplaced != nil {
 		previous, err := lockInstance(ctx, tx, *patch.ResourceID, secret)
@@ -507,7 +457,7 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		}
 	}
 	commit := func() error {
-		if s.capacityResolver != nil && ((patch.Deleted != nil && !*patch.Deleted) || patch.Metadata.GetActivation()) {
+		if s.capacityResolver != nil && patch.Deleted != nil && !*patch.Deleted {
 			for _, workspace := range workspaces {
 				after, err := instanceQuotaCount(ctx, tx, workspace)
 				if err != nil {
@@ -729,20 +679,6 @@ func lockActiveTaskRunsForInstance(ctx context.Context, tx *sql.Tx, resourceID s
 		return 0, errors.Wrap(err, "failed to read active task runs")
 	}
 	return activeTaskRunCount, nil
-}
-
-// GetActivatedInstanceCount gets the number of activated instances.
-func (s *Store) GetActivatedInstanceCount(ctx context.Context, workspaceID string) (int, error) {
-	q := qb.Q().Space("SELECT COUNT(1) FROM instance WHERE workspace = ?", workspaceID).And("(metadata ?? 'activation') AND (metadata->>'activation')::boolean = TRUE AND deleted = FALSE")
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return 0, errors.Wrapf(err, "failed to build sql")
-	}
-	var count int
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
-		return 0, err
-	}
-	return count, nil
 }
 
 func ValidateDataSources(dataSources []*storepb.DataSource) error {

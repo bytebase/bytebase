@@ -431,7 +431,7 @@ test("states what happened after a stop", () => {
   expect(screen.getByText("instance.neon.import.unknown.stopped")).toBeVisible();
 });
 
-test("says once that created instances are not synced on a schedule without activation", () => {
+test("says once that created instances are not synced on a schedule where the plan has no scheduled sync", () => {
   render(<Harness initial={fixture({})} schedule="off" />);
   expect(
     screen.getAllByText("instance.neon.sync.unscheduled-help")

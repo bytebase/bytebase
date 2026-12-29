@@ -12,8 +12,7 @@ const mocks = vi.hoisted(() => ({
   useAppStore: vi.fn(),
   subscriptionUnavailable: false,
   loadSubscription: vi.fn(),
-  hasInstanceFeature: vi.fn(),
-  instanceMissingLicense: false,
+  hasFeature: vi.fn(),
   requiredPlan: 2, // TEAM
   hasWorkspacePermissionV2: vi.fn().mockReturnValue(true),
 }));
@@ -157,8 +156,7 @@ const renderIntoContainer = (element: ReactElement) => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.subscriptionUnavailable = false;
-  mocks.hasInstanceFeature.mockReturnValue(false);
-  mocks.instanceMissingLicense = false;
+  mocks.hasFeature.mockReturnValue(false);
   mocks.requiredPlan = 2;
   mocks.useIsSaaSMode.mockReturnValue(true);
   mocks.useAppStore.mockImplementation(
@@ -166,8 +164,7 @@ beforeEach(async () => {
       selector({
         subscriptionUnavailable: () => mocks.subscriptionUnavailable,
         loadSubscription: mocks.loadSubscription,
-        hasInstanceFeature: mocks.hasInstanceFeature,
-        instanceMissingLicense: () => mocks.instanceMissingLicense,
+        hasFeature: mocks.hasFeature,
         getMinimumRequiredPlan: () => mocks.requiredPlan,
       })
   );
@@ -182,7 +179,6 @@ describe("FeatureModal", () => {
     const props = {
       open: true,
       feature: 1,
-      instance: { name: "instances/test" } as never,
       onOpenChange: vi.fn(),
     };
     const { container, render, unmount } = renderIntoContainer(
@@ -200,47 +196,34 @@ describe("FeatureModal", () => {
 
     mocks.subscriptionUnavailable = false;
     mocks.requiredPlan = 2;
-    mocks.hasInstanceFeature.mockReturnValue(true);
+    mocks.hasFeature.mockReturnValue(true);
     render(<FeatureModal {...props} />);
-    expect(mocks.hasInstanceFeature).toHaveBeenCalledWith(1, props.instance);
+    expect(mocks.hasFeature).toHaveBeenCalledWith(1);
     expect(container.querySelector("[data-testid='dialog']")).toBeNull();
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
     expect(mocks.captureFeatureGateMetric).not.toHaveBeenCalled();
     unmount();
   });
 
-  test.each([false, true])(
-    "shows the actual gate after recovery (missing license: %s)",
-    (missingLicense) => {
-      mocks.subscriptionUnavailable = true;
-      mocks.requiredPlan = 0;
-      const props = {
-        open: true,
-        feature: 1,
-        instance: { name: "instances/test" } as never,
-        onOpenChange: vi.fn(),
-      };
-      const { container, render, unmount } = renderIntoContainer(
-        <FeatureModal {...props} />
-      );
-      render();
-      expect(mocks.captureFeatureGateMetric).not.toHaveBeenCalled();
+  test("shows the actual gate after recovery", () => {
+    mocks.subscriptionUnavailable = true;
+    mocks.requiredPlan = 0;
+    const props = { open: true, feature: 1, onOpenChange: vi.fn() };
+    const { container, render, unmount } = renderIntoContainer(
+      <FeatureModal {...props} />
+    );
+    render();
+    expect(mocks.captureFeatureGateMetric).not.toHaveBeenCalled();
 
-      mocks.subscriptionUnavailable = false;
-      mocks.instanceMissingLicense = missingLicense;
-      mocks.requiredPlan = missingLicense ? 0 : 2;
-      render(<FeatureModal {...props} />);
-      expect(container.textContent).not.toContain("subscription.load-failed");
-      expect(container.textContent).toContain(
-        missingLicense
-          ? "subscription.instance-assignment.assign-license"
-          : "common.learn-more"
-      );
-      expect(mocks.captureFeatureGateMetric).toHaveBeenCalledOnce();
-      expect(props.onOpenChange).not.toHaveBeenCalled();
-      unmount();
-    }
-  );
+    mocks.subscriptionUnavailable = false;
+    mocks.requiredPlan = 2;
+    render(<FeatureModal {...props} />);
+    expect(container.textContent).not.toContain("subscription.load-failed");
+    expect(container.textContent).toContain("common.learn-more");
+    expect(mocks.captureFeatureGateMetric).toHaveBeenCalledOnce();
+    expect(props.onOpenChange).not.toHaveBeenCalled();
+    unmount();
+  });
 
   test.each([0, 99])("does not offer retry or upgrade for an unknown target %s", (plan) => {
     mocks.requiredPlan = plan;
@@ -291,36 +274,13 @@ describe("FeatureModal", () => {
     expect(mocks.captureFeatureGateMetric).toHaveBeenCalledOnce();
     expect(mocks.captureFeatureGateMetric).toHaveBeenLastCalledWith(
       "locked feature clicked",
-      1,
-      undefined
+      1
     );
 
     render(<FeatureModal open={false} feature={1} onOpenChange={onOpenChange} />);
     render(<FeatureModal open feature={1} onOpenChange={onOpenChange} />);
 
     expect(mocks.captureFeatureGateMetric).toHaveBeenCalledTimes(2);
-    unmount();
-  });
-
-  test("includes instance context in the modal opening metric", () => {
-    mocks.instanceMissingLicense = true;
-    const instance = { name: "instances/test" } as never;
-    const { render, unmount } = renderIntoContainer(
-      <FeatureModal
-        open
-        feature={1}
-        instance={instance}
-        onOpenChange={() => {}}
-      />
-    );
-
-    render();
-
-    expect(mocks.captureFeatureGateMetric).toHaveBeenLastCalledWith(
-      "locked feature clicked",
-      1,
-      instance
-    );
     unmount();
   });
 
@@ -340,19 +300,6 @@ describe("FeatureModal", () => {
       );
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    unmount();
-  });
-
-  test("renders 'assign license' CTA when the instance is missing a license", () => {
-    mocks.instanceMissingLicense = true;
-    const { container, render, unmount } = renderIntoContainer(
-      <FeatureModal open feature={1} onOpenChange={() => {}} />
-    );
-    render();
-    const buttons = container.querySelectorAll("[data-testid='button']");
-    expect(buttons[0].textContent).toBe(
-      "subscription.instance-assignment.assign-license"
-    );
     unmount();
   });
 

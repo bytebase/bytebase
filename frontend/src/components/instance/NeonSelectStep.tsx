@@ -74,7 +74,6 @@ export function NeonSelectStep({
   status,
   failures,
   capacity,
-  activationLimited = false,
   onSelect,
   onLoadMore,
   onLoadAll,
@@ -86,7 +85,6 @@ export function NeonSelectStep({
   failures: readonly NeonProjectFailure[];
   // The number of instances the workspace can still add; undefined is no limit.
   capacity?: number;
-  activationLimited?: boolean;
   onSelect: (keys: readonly string[], selected: boolean) => void;
   onLoadMore: () => void;
   onLoadAll: () => void;
@@ -287,7 +285,7 @@ export function NeonSelectStep({
       </div>
 
       {capacity === 0 ? (
-        <Alert variant="error" {...neonLimitWarning(t, activationLimited)} />
+        <Alert variant="error" {...neonLimitWarning(t)} />
       ) : (
         overLimit > 0 &&
         capacity !== undefined && (
@@ -299,14 +297,9 @@ export function NeonSelectStep({
                 count: capacity,
               }),
             })}
-            description={[
-              t("instance.neon.select.over-limit-body", {
-                projects: neonProjects(overLimit),
-              }),
-              activationLimited && t("subscription.usage.free-activations"),
-            ]
-              .filter(Boolean)
-              .join(" ")}
+            description={t("instance.neon.select.over-limit-body", {
+              projects: neonProjects(overLimit),
+            })}
           />
         )
       )}

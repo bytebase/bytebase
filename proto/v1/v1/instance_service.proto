@@ -641,8 +641,7 @@ message InstanceImport {
   string instance_id = 1 [(google.api.field_behavior) = REQUIRED];
   // The instance to register, with the same meaning as in CreateInstance.
   // The source determines engine, vendor, and data_sources, which must be
-  // unset. The workspace license determines activation, so a supplied value
-  // is ignored.
+  // unset.
   Instance instance = 2 [(google.api.field_behavior) = REQUIRED];
   // Existing database user for the instance's ADMIN data source. The server
   // derives the host and port from the source.
@@ -700,7 +699,7 @@ message SyncDatabases {
 }
 
 message Instance {
-  reserved 2, 13;
+  reserved 2, 10, 13;
   option (google.api.resource) = {
     type: "bytebase.com/Instance"
     pattern: "instances/{instance}"
@@ -732,9 +731,6 @@ message Instance {
   // The environment resource.
   // Format: environments/prod where prod is the environment resource ID.
   optional string environment = 9 [(google.api.field_behavior) = OPTIONAL];
-
-  // Whether the instance is activated for use.
-  bool activation = 10;
 
   // Database roles available in this instance.
   repeated InstanceRole roles = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -1111,6 +1107,9 @@ enum DataSourceType {
 }
 
 message InstanceResource {
+  reserved 5;
+  reserved "activation";
+
   // The display title of the instance.
   string title = 1;
 
@@ -1122,9 +1121,6 @@ message InstanceResource {
 
   // Data source configurations for the instance.
   repeated DataSource data_sources = 4;
-
-  // Whether the instance is activated.
-  bool activation = 5;
 
   // The name of the instance.
   // Format: instances/{instance} or projects/{project}/instances/{instance}

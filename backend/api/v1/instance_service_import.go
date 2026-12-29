@@ -15,7 +15,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/neon"
 	"github.com/bytebase/bytebase/backend/store"
@@ -87,21 +86,15 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportI
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
-	}
-	activation := importActivation(policy.Unified(), policy.ActivatedInstanceLimit)
 	if checkingOnly(ctx) {
-		if err := s.checkImport(ctx, req, activation); err != nil {
+		if err := s.checkImport(ctx, req); err != nil {
 			return nil, err
 		}
 	}
 	if err := endOfChecks(ctx); err != nil {
 		return nil, err
 	}
-	results := runImport(ctx, req, activation, importOperations{
+	results := runImport(ctx, req, importOperations{
 		resolve: resolve,
 		create: func(ctx context.Context, request *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
 			return s.createInstanceWithSync(ctx, request, false)
@@ -112,29 +105,18 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportI
 
 // checkImport runs each entry's own save under a context that commits nothing,
 // with a source that stands in for the one only the vendor can give.
-func (s *InstanceService) checkImport(ctx context.Context, req *v1pb.ImportInstancesRequest, activation bool) error {
-	growth := store.InstanceGrowth{Count: len(req.Imports)}
-	if activation {
-		growth.Activated = len(req.Imports)
-	}
-	if err := s.store.CheckInstanceGrowth(ctx, common.GetWorkspaceIDFromContext(ctx), growth); err != nil {
+func (s *InstanceService) checkImport(ctx context.Context, req *v1pb.ImportInstancesRequest) error {
+	if err := s.store.CheckInstanceCapacity(ctx, common.GetWorkspaceIDFromContext(ctx), len(req.Imports)); err != nil {
 		return instanceWriteError(err)
 	}
 	for i, entry := range req.Imports {
 		target := neonTarget(&neon.Connection{Username: entry.Username, Database: entry.ConnectionDatabase})
-		if _, err := s.createInstanceWithSync(ctx, importedInstance(req.Parent, entry, target, activation), false); err != nil && !errors.Is(err, errChecksPassed) {
+		if _, err := s.createInstanceWithSync(ctx, importedInstance(req.Parent, entry, target), false); err != nil && !errors.Is(err, errChecksPassed) {
 			refused := instanceCreateError(err)
 			return connect.Errorf(refused.Code(), "imports[%d]: %s", i, refused.Message()).WithCause(err)
 		}
 	}
 	return nil
-}
-
-// importActivation reports whether imported instances request activation.
-// A license with no activated-instance allowance rejects every creation that
-// requests it, so those workspaces import without activation.
-func importActivation(unifiedLicense bool, activatedInstanceLimit int) bool {
-	return unifiedLicense || activatedInstanceLimit > 0
 }
 
 func validateImportRequest(request *v1pb.ImportInstancesRequest) error {
@@ -232,14 +214,14 @@ func validateImportRequest(request *v1pb.ImportInstancesRequest) error {
 	return nil
 }
 
-func runImport(ctx context.Context, request *v1pb.ImportInstancesRequest, activation bool, operations importOperations) []*v1pb.InstanceImportResult {
+func runImport(ctx context.Context, request *v1pb.ImportInstancesRequest, operations importOperations) []*v1pb.InstanceImportResult {
 	results := make([]*v1pb.InstanceImportResult, len(request.Imports))
 	jobs := make(chan int)
 	var workers sync.WaitGroup
 	for range importWorkerCount {
 		workers.Go(func() {
 			for i := range jobs {
-				results[i] = importInstance(ctx, request.Parent, request.Imports[i], activation, operations)
+				results[i] = importInstance(ctx, request.Parent, request.Imports[i], operations)
 			}
 		})
 	}
@@ -251,7 +233,7 @@ func runImport(ctx context.Context, request *v1pb.ImportInstancesRequest, activa
 	return results
 }
 
-func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImport, activation bool, operations importOperations) *v1pb.InstanceImportResult {
+func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImport, operations importOperations) *v1pb.InstanceImportResult {
 	if err := ctx.Err(); err != nil {
 		return notCreated(requestInterruptedError(err))
 	}
@@ -259,7 +241,7 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	if err != nil {
 		return notCreated(err)
 	}
-	create := importedInstance(parent, entry, target, activation)
+	create := importedInstance(parent, entry, target)
 	create.ValidateOnly = true
 	if _, err := operations.create(ctx, create); err != nil {
 		return notCreated(instanceCreateError(err))
@@ -281,12 +263,11 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Imported{Imported: instance}}
 }
 
-func importedInstance(parent *string, entry *v1pb.InstanceImport, target *importTarget, activation bool) *v1pb.CreateInstanceRequest {
+func importedInstance(parent *string, entry *v1pb.InstanceImport, target *importTarget) *v1pb.CreateInstanceRequest {
 	instance := proto.CloneOf(entry.Instance)
 	instance.Engine = target.engine
 	instance.Vendor = target.vendor
 	instance.DataSources = []*v1pb.DataSource{target.dataSource}
-	instance.Activation = activation
 	return &v1pb.CreateInstanceRequest{Parent: parent, InstanceId: entry.InstanceId, Instance: instance}
 }
 
@@ -321,7 +302,7 @@ func instanceCreateError(err error) *connect.Error {
 		if errors.As(err, &limit) {
 			metadata = capacityMetadata(limit)
 		}
-		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance or activated-instance limit has been reached. Free up capacity, then retry.", metadata)
+		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance limit has been reached. Free up capacity, then retry.", metadata)
 	case connect.CodeAlreadyExists:
 		return newReasonError(code, reasonInstanceIDExists, "This instance ID already exists. Check the existing instance or choose a different ID.", nil)
 	case connect.CodeNotFound:

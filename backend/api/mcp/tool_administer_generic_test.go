@@ -121,7 +121,7 @@ func newAdministration(t *testing.T) *administration {
 	v1connect.RegisterWorkloadIdentityServiceHandler(server, apiv1.NewWorkloadIdentityService(stores, profile))
 	v1connect.RegisterIdentityProviderServiceHandler(server, apiv1.NewIdentityProviderService(stores, licenses, profile))
 	v1connect.RegisterReviewConfigServiceHandler(server, apiv1.NewReviewConfigService(stores))
-	v1connect.RegisterDatabaseServiceHandler(server, apiv1.NewDatabaseService(stores, nil, profile, iamManager, licenses))
+	v1connect.RegisterDatabaseServiceHandler(server, apiv1.NewDatabaseService(stores, nil, profile, iamManager))
 	v1connect.RegisterRevisionServiceHandler(server, apiv1.NewRevisionService(stores))
 	v1connect.RegisterDatabaseGroupServiceHandler(server, apiv1.NewDatabaseGroupService(stores, licenses))
 	v1connect.RegisterWorkspaceServiceHandler(server, apiv1.NewWorkspaceService(stores, iamManager, profile, licenses, nil))
@@ -398,7 +398,7 @@ func TestAdministerWorkspaceShowsEveryChangeOfABatchThatAsks(t *testing.T) {
 		return map[string]any{"instance": map[string]any{"name": "instances/" + id, field: value}, "updateMask": path}
 	}
 	message, rows, _ := w.form(t, "InstanceService/BatchUpdateInstances", map[string]any{"requests": []any{
-		update("pg", "activation", "activation", true), update("pg2", "title", "title", "Renamed"),
+		update("pg", "environment", "environment", "environments/test"), update("pg2", "title", "title", "Renamed"),
 	}})
 	require.Contains(t, message+rows, "Renamed", "a change that alone would not ask is saved with the one that does")
 	require.Contains(t, message+rows, `"pg2"`)
@@ -886,8 +886,7 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 	})
 }
 
-// devEnterpriseLicense is the pre-signed dev-mode Enterprise license, under
-// which each instance is activated on its own.
+// devEnterpriseLicense is the pre-signed dev-mode Enterprise license.
 const devEnterpriseLicense = "eyJhbGciOiJSUzI1NiIsImtpZCI6InYxIiwidHlwIjoiSldUIn0.eyJpbnN0YW5jZUNvdW50Ijo5OTksInRyaWFsaW5nIjpmYWxzZSwicGxhbiI6IkVOVEVSUFJJU0UiLCJvcmdOYW1lIjoiYmIiLCJhdWQiOiJiYi5saWNlbnNlIiwiZXhwIjo3OTc0OTc5MjAwLCJpYXQiOjE2NjM2Njc1NjEsImlzcyI6ImJ5dGViYXNlIiwic3ViIjoiMDAwMDEwMDAuIn0.JjYCMeAAMB9FlVeDFLdN3jvFcqtPsbEzaIm1YEDhUrfekthCbIOeX_DB2Bg2OUji3HSX5uDvG9AkK4Gtrc4gLMPI3D5mk3L-6wUKZ0L4REztS47LT4oxVhpqPQayYa9lKJB1YoHaqeMV4Z5FXeOXwuACoELznlwpT6pXo9xXm_I6QwQiO7-zD83XOTO4PRjByc-q3GKQu_64zJMIKiCW0I8a3GvrdSnO7jUuYU1KPmCuk0ZRq3I91m29LTo478BMST59HqCLj1GGuCKtR3SL_376XsZfUUM0iSAur5scg99zNGWRj-sUo05wbAadYx6V6TKaWrBUi_8_0RnJyP5gbA"
 
 func TestAdministerWorkspaceWarnsAboutDatabases(t *testing.T) {
@@ -899,14 +898,12 @@ func TestAdministerWorkspaceWarnsAboutDatabases(t *testing.T) {
 		INSERT INTO service_account (email, name, workspace, project, service_key_hash) VALUES ('bot@old.service.bytebase.com', 'Bot', 'ws-test', 'old', 'x');
 		INSERT INTO saved_query (resource_id, creator, project, name, statement) VALUES ('q1', 'bot@old.service.bytebase.com', 'web', 'q', 'SELECT 1'), ('q2', 'bob@example.com', 'web', 'q', 'SELECT 1');
 		INSERT INTO instance (resource_id, workspace, project, environment, deleted, metadata) VALUES
-			('pg', 'ws-test', NULL, 'test', false, '{"engine": "POSTGRES", "activation": true, "dataSources": [
+			('pg', 'ws-test', NULL, 'test', false, '{"engine": "POSTGRES", "dataSources": [
 				{"id": "admin", "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "u", "obfuscatedPassword": "cA==", "externalSecret": {"secretType": "VAULT_KV_V2", "url": "https://vault.example.com"}},
 				{"id": "ro", "type": "READ_ONLY", "host": "db.example.com", "port": "5432", "username": "r", "obfuscatedPassword": "cA=="}]}'),
-			('plain', 'ws-test', NULL, 'test', false, '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "u", "obfuscatedPassword": "cA=="}]}'),
+			('plain', 'ws-test', NULL, 'test', false, '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "u", "obfuscatedPassword": "cA=="}]}'),
 			('archived', 'ws-test', NULL, NULL, true, '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}'),
-			('replica', 'ws-test', NULL, 'test', false, '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}, {"id": "ro", "type": "READ_ONLY"}]}'),
-			('vault', 'ws-test', NULL, 'test', false, '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN", "externalSecret": {"secretType": "VAULT_KV_V2", "url": "https://vault.example.com"}}]}'),
-			('hr-pg', 'ws-test', 'hr', NULL, true, '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}');
+			('hr-pg', 'ws-test', 'hr', NULL, true, '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}');
 		INSERT INTO db (instance, name, project, environment, metadata) VALUES
 			('pg', 'inherits', 'hr', NULL, '{}'), ('pg', 'own', 'hr', 'prod', '{"labels": {"tier": "gold"}}'), ('pg', 'spare', 'default-ws-test', 'prod', '{}'),
 			('plain', 'moved', 'old', NULL, '{}'), ('archived', 'past', 'gone', NULL, '{}'), ('hr-pg', 'past', 'hr', NULL, '{}');
@@ -928,11 +925,8 @@ func TestAdministerWorkspaceWarnsAboutDatabases(t *testing.T) {
 			('ws-test', 'PROJECT', 'projects/hr', 'TAG', '{"tags": {"bb.tag.review_config": "reviewConfigs/used"}}');`)
 
 	const (
-		notMasked = "Data on an instance that is not activated is not masked."
-		admin     = "Queries then connect with the admin data source."
-		readOnly  = "Queries through a read-only data source fail without activation."
-		secrets   = "Connections stop using the secret manager without activation."
-		secretTo  = "The stored secret goes to"
+		admin    = "Queries then connect with the admin data source."
+		secretTo = "The stored secret goes to"
 	)
 	instance := func(name, path string, value any) map[string]any {
 		return map[string]any{"instance": map[string]any{"name": "instances/" + name, path: value}, "updateMask": path}
@@ -956,13 +950,7 @@ func TestAdministerWorkspaceWarnsAboutDatabases(t *testing.T) {
 	}
 
 	w.requireWarnings(t, []warned{
-		{"activation off", "InstanceService/UpdateInstance", instance("pg", "activation", false), []string{notMasked, "Read-only data sources and the secret manager stop working."}, nil},
-		{"activation off, with one plain data source", "InstanceService/UpdateInstance", instance("plain", "activation", false), []string{notMasked}, []string{readOnly, secrets}},
-		{"activation off, with a read-only data source", "InstanceService/UpdateInstance", instance("replica", "activation", false), []string{notMasked, readOnly}, []string{secrets}},
-		{"activation off, with an external secret", "InstanceService/UpdateInstance", instance("vault", "activation", false), []string{notMasked, secrets}, []string{readOnly}},
-		{"restoring an instance", "InstanceService/UndeleteInstance", named("instances/archived"), []string{notMasked}, nil},
-		{"restoring an activated instance", "InstanceService/UndeleteInstance", named("projects/hr/instances/hr-pg"), nil, []string{notMasked}},
-		{"an instance's environment", "InstanceService/UpdateInstance", instance("pg", "environment", "environments/prod"), []string{"Also changes the environment of 1 database.", `Joins database group "in-prod".`}, []string{notMasked}},
+		{"an instance's environment", "InstanceService/UpdateInstance", instance("pg", "environment", "environments/prod"), []string{"Also changes the environment of 1 database.", `Joins database group "in-prod".`}, nil},
 		{"an instance's environment as it is", "InstanceService/UpdateInstance", instance("pg", "environment", "environments/test"), nil, []string{"Also changes", "Joins"}},
 		{"fewer databases to sync", "InstanceService/UpdateInstance", map[string]any{"instance": map[string]any{"name": "instances/pg", "syncDatabases": map[string]any{"databases": []any{"own"}}}, "updateMask": "sync_databases"}, []string{"Removes 2 databases from Bytebase at the next sync."}, nil},
 		{"removing the read-only data source", "InstanceService/RemoveDataSource", map[string]any{"name": "instances/pg", "dataSource": map[string]any{"id": "ro"}}, []string{admin}, nil},
@@ -972,7 +960,7 @@ func TestAdministerWorkspaceWarnsAboutDatabases(t *testing.T) {
 		{"a data source's user", "InstanceService/UpdateDataSource", dataSource("ro", "username", map[string]any{"username": "x"}), nil, []string{secretTo}},
 		{"archiving an instance with its databases", "InstanceService/DeleteInstance", named("instances/pg", "force"), []string{"Moves 2 databases to the default project. Restoring won't undo that."}, nil},
 		{"deleting an instance for good", "InstanceService/DeleteInstance", named("instances/archived", "purge"), []string{"Deletes its tasks and query history in 1 project."}, nil},
-		{"importing instances into a project", "InstanceService/ImportInstances", map[string]any{"parent": "projects/hr", "neonCredential": map[string]any{"apiKey": "k"}, "imports": []any{map[string]any{"instanceId": "new", "instance": map[string]any{"title": "New"}, "username": "bb", "connectionDatabase": "app", "neonBranch": map[string]any{"projectId": "quiet-sun-1", "branchId": "br-quiet-sun-1"}}}}, []string{"Their databases can never move to another project."}, []string{notMasked}},
+		{"importing instances into a project", "InstanceService/ImportInstances", map[string]any{"parent": "projects/hr", "neonCredential": map[string]any{"apiKey": "k"}, "imports": []any{map[string]any{"instanceId": "new", "instance": map[string]any{"title": "New"}, "username": "bb", "connectionDatabase": "app", "neonBranch": map[string]any{"projectId": "quiet-sun-1", "branchId": "br-quiet-sun-1"}}}}, []string{"Their databases can never move to another project."}, nil},
 		{"the sample instance", "InstanceService/PrepareSampleProjectInstance", map[string]any{"parent": "projects/hr"}, []string{"A workspace gets one sample instance."}, []string{"seven days"}},
 
 		{"deleting a project for good", "ProjectService/DeleteProject", named("projects/old", "purge"), []string{"Moves 1 database to the default project.", "Deletes saved queries in 1 other project."}, nil},
@@ -1001,10 +989,10 @@ func TestAdministerWorkspaceWarnsAboutMasking(t *testing.T) {
 		INSERT INTO project (resource_id, workspace, name, setting) VALUES ('web', 'ws-test', 'Web', '{"dataClassificationConfigId": "c"}');
 		UPDATE project SET setting = setting || '{"dataClassificationConfigId": "c"}' WHERE resource_id = 'hr';
 		INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES
-			('pg', 'ws-test', 'prod', '{"engine": "POSTGRES", "activation": true}'), ('off', 'ws-test', 'prod', '{"engine": "POSTGRES"}');
+			('pg', 'ws-test', 'prod', '{"engine": "POSTGRES"}'), ('pg2', 'ws-test', 'prod', '{"engine": "POSTGRES"}');
 		INSERT INTO project (resource_id, workspace, name, setting, deleted) VALUES ('old', 'ws-test', 'Old', '{"dataClassificationConfigId": "c"}', true);
-		INSERT INTO instance (resource_id, workspace, project, environment, metadata) VALUES ('old-pg', 'ws-test', 'old', 'prod', '{"engine": "POSTGRES", "activation": true}');
-		INSERT INTO db (instance, name, project) VALUES ('pg', 'staff', 'hr'), ('off', 'staff', 'hr'), ('pg', 'past', 'old'), ('old-pg', 'past', 'old');
+		INSERT INTO instance (resource_id, workspace, project, environment, metadata) VALUES ('old-pg', 'ws-test', 'old', 'prod', '{"engine": "POSTGRES"}');
+		INSERT INTO db (instance, name, project) VALUES ('pg', 'staff', 'hr'), ('pg2', 'staff', 'hr'), ('pg', 'past', 'old'), ('old-pg', 'past', 'old');
 		INSERT INTO db_schema (instance, db_name, metadata, config) SELECT instance, name,
 			'{"name": "staff", "schemas": [{"name": "public", "tables": [{"name": "people", "columns": [{"name": "id"}, {"name": "email"}, {"name": "phone"}, {"name": "salary"}]}]}]}',
 			'{"schemas": [{"name": "public", "tables": [{"name": "people", "columns": [{"name": "email", "semanticType": "contact"}, {"name": "phone", "semanticType": "contact"}, {"name": "salary", "classification": "1"}]}]}]}' FROM db;
@@ -1039,13 +1027,12 @@ func TestAdministerWorkspaceWarnsAboutMasking(t *testing.T) {
 	w.requireWarnings(t, []warned{
 		{"a column without its semantic type", "DatabaseCatalogService/UpdateDatabaseCatalog", catalog("pg", map[string]any{"name": "email", "semanticType": ""}), []string{"Stops masking 1 column."}, nil},
 		{"a column with another semantic type", "DatabaseCatalogService/UpdateDatabaseCatalog", catalog("pg", map[string]any{"name": "email", "semanticType": "bb.default"}), nil, []string{stops}},
-		{"a column on an instance that is not masked", "DatabaseCatalogService/UpdateDatabaseCatalog", catalog("off", map[string]any{"name": "email", "semanticType": ""}), nil, []string{stops}},
-		{"a removed semantic type", "SettingService/UpdateSetting", semanticTypes(), []string{"Stops masking 6 columns."}, nil},
+		{"a removed semantic type", "SettingService/UpdateSetting", semanticTypes(), []string{"Stops masking 8 columns."}, nil},
 		{"another semantic type", "SettingService/UpdateSetting", semanticTypes(map[string]any{"id": "contact", "title": "Contact", "algorithm": map[string]any{"fullMask": map[string]any{"substitution": "*"}}}, map[string]any{"id": "more", "title": "More"}), nil, []string{stops}},
-		{"a lower classification level", "SettingService/UpdateSetting", classification(1), []string{"Stops masking 3 columns."}, nil},
+		{"a lower classification level", "SettingService/UpdateSetting", classification(1), []string{"Stops masking 4 columns."}, nil},
 		{"a database in another environment", "DatabaseService/UpdateDatabase", database("environment", "environments/test"), []string{"Stops masking 1 column."}, nil},
 		{"a database in another project", "DatabaseService/UpdateDatabase", database("project", "projects/web"), nil, []string{stops}},
-		{"removing the environment a masking rule reads", "SettingService/UpdateSetting", setting("ENVIRONMENT", "environment", map[string]any{"environments": []any{map[string]any{"id": "test", "title": "Test"}}}), []string{"4 databases and 3 instances lose their environment.", "Stops masking 3 columns."}, nil},
+		{"removing the environment a masking rule reads", "SettingService/UpdateSetting", setting("ENVIRONMENT", "environment", map[string]any{"environments": []any{map[string]any{"id": "test", "title": "Test"}}}), []string{"4 databases and 3 instances lose their environment.", "Stops masking 4 columns."}, nil},
 		{"deleting a project for good", "ProjectService/DeleteProject", map[string]any{"name": "projects/old", "purge": true}, []string{"Moves 1 database to the default project, unmasking 1 column."}, nil},
 	})
 
@@ -1063,7 +1050,7 @@ func TestAdministerWorkspaceWarnsAboutMasking(t *testing.T) {
 		INSERT INTO db (instance, name, project) SELECT 'pg', 'more' || n, 'hr' FROM generate_series(1, 100) n;
 		INSERT INTO db_schema (instance, db_name, metadata, config) SELECT 'pg', 'more' || n, '{}', '{"schemas": [{"tables": [{"columns": [{"name": "email", "semanticType": "contact"}]}]}]}' FROM generate_series(1, 100) n`)
 	w.requireWarnings(t, []warned{
-		{"a removed semantic type in many databases", "SettingService/UpdateSetting", semanticTypes(), []string{"May stop masking columns in 103 databases."}, nil},
+		{"a removed semantic type in many databases", "SettingService/UpdateSetting", semanticTypes(), []string{"May stop masking columns in 104 databases."}, nil},
 	})
 }
 
@@ -1195,27 +1182,6 @@ func TestAdministerWorkspaceTestsAConnectionBeforeSavingIt(t *testing.T) {
 		require.False(t, res.IsError, "%s: %s", tc.name, resultText(t, res))
 		require.Equal(t, target.GetPort(), port(), tc.name)
 	}
-}
-
-// The connection test comes before the save, so an instance the batch adds may
-// still wait for the license an earlier update frees.
-func TestAdministerWorkspaceTestsAnInstanceThatTakesALicenseTheBatchFrees(t *testing.T) {
-	w := newAdministration(t)
-	target := testcontainer.SharedTargetPgContainer(t)
-	one := 1
-	w.stores.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
-		return store.CapacityLimits{Instances: store.InstanceLimits{Activated: &one}}, nil
-	})
-	w.exec(t, `UPDATE setting SET value = '{}' WHERE name = 'SYSTEM'`) // A plan without masking leaves out its warning, so the form fits.
-	w.exec(t, `INSERT INTO instance (resource_id, workspace, metadata) VALUES ('old', 'ws-test', '{"title": "Old", "engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}')`)
-	res := w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, "InstanceService/BatchUpdateInstances", map[string]any{"requests": []any{
-		map[string]any{"instance": map[string]any{"name": "instances/old", "activation": false}, "updateMask": "activation"},
-		map[string]any{"instance": map[string]any{"name": "instances/new", "title": "New", "engine": "POSTGRES", "activation": true, "dataSources": []any{
-			map[string]any{"id": "admin", "type": "ADMIN", "host": target.GetHost(), "port": target.GetPort(), "username": "postgres", "password": "root-password"},
-		}}, "updateMask": "activation", "allowMissing": true},
-	}})
-	require.False(t, res.IsError, resultText(t, res))
-	require.Equal(t, "new", w.one(t, `SELECT string_agg(resource_id, ',') FROM instance WHERE (metadata->>'activation')::boolean`))
 }
 
 func TestAdministerWorkspaceTellsApartColumnsWithDotsInTheirNames(t *testing.T) {
@@ -1521,12 +1487,12 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		"a data source to change not there":   {"InstanceService/UpdateDataSource", map[string]any{"name": "instances/pg", "dataSource": map[string]any{"id": "none", "host": "db.example.com"}, "updateMask": "host"}, "none"},
 		"a data source with no ID":            {"InstanceService/AddDataSource", map[string]any{"name": "instances/pg", "dataSource": map[string]any{"type": "READ_ONLY", "host": "db.example.com"}}, "id is required"},
 		"a data source ID that is taken":      {"InstanceService/AddDataSource", map[string]any{"name": "instances/pg", "dataSource": map[string]any{"id": "admin", "type": "READ_ONLY", "host": "db.example.com"}}, "already exists"},
-		"an instance to change, archived":     {"InstanceService/UpdateInstance", map[string]any{"instance": map[string]any{"name": "instances/gone", "activation": true}, "updateMask": "activation"}, "has been deleted"},
+		"an instance to change, archived":     {"InstanceService/UpdateInstance", map[string]any{"instance": map[string]any{"name": "instances/gone", "title": "X"}, "updateMask": "title"}, "has been deleted"},
 		"a batch whose second change is wrong": {"InstanceService/BatchUpdateInstances", map[string]any{"requests": []any{
-			map[string]any{"instance": map[string]any{"name": "instances/pg", "activation": true}, "updateMask": "activation"},
+			map[string]any{"instance": map[string]any{"name": "instances/pg", "title": "X"}, "updateMask": "title"},
 			map[string]any{"instance": map[string]any{"name": "instances/pg2", "environment": "environments/none"}, "updateMask": "environment"},
 		}}, "none"},
-		"a batch with an archived instance":    {"InstanceService/BatchUpdateInstances", map[string]any{"requests": []any{map[string]any{"instance": map[string]any{"name": "instances/pg", "activation": true}, "updateMask": "activation"}, map[string]any{"instance": map[string]any{"name": "instances/gone", "activation": true}, "updateMask": "activation"}}}, "has been deleted"},
+		"a batch with an archived instance":    {"InstanceService/BatchUpdateInstances", map[string]any{"requests": []any{map[string]any{"instance": map[string]any{"name": "instances/pg", "title": "X"}, "updateMask": "title"}, map[string]any{"instance": map[string]any{"name": "instances/gone", "title": "X"}, "updateMask": "title"}}}, "has been deleted"},
 		"an instance deleted unarchived":       {"InstanceService/DeleteInstance", map[string]any{"name": "instances/pg", "purge": true}, "must be archived"},
 		"an instance archived twice":           {"InstanceService/DeleteInstance", map[string]any{"name": "instances/gone"}, "already archived"},
 		"an instance whose databases are used": {"InstanceService/DeleteInstance", map[string]any{"name": "instances/pg"}, "should be transferred"},
@@ -1545,7 +1511,7 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		"a password limit that is too short":   {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/WORKSPACE_PROFILE", "value": map[string]any{"workspaceProfile": map[string]any{"passwordRestriction": map[string]any{"minLength": 4}}}}, "updateMask": "value.workspace_profile.password_restriction"}, "at least 8"},
 		"an instance that is running a change": {"InstanceService/DeleteInstance", map[string]any{"name": "instances/busy"}, "active task run"},
 		"a project's instance ID that is taken": {"InstanceService/CreateInstance", map[string]any{"parent": "projects/hr", "instanceId": "hr-taken", "instance": map[string]any{
-			"title": "X", "engine": "POSTGRES", "environment": "environments/prod", "activation": true,
+			"title": "X", "engine": "POSTGRES", "environment": "environments/prod",
 			"dataSources": []any{map[string]any{"type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb", "password": "p"}},
 		}}, "exists already"},
 		"a repository's identity ID with a slash": {"WorkloadIdentityService/CreateWorkloadIdentity", map[string]any{"parent": "projects/hr", "workloadIdentityId": "ci/bot", "workloadIdentity": map[string]any{
@@ -1690,7 +1656,7 @@ func TestToolsWithTheirOwnFormsAskAboutWhatTheServerAccepts(t *testing.T) {
 	w := newAdministration(t)
 	w.exec(t, `
 		INSERT INTO setting (workspace, name, value) VALUES ('ws-test', 'SYSTEM', jsonb_build_object('license', '`+devEnterpriseLicense+`')) ON CONFLICT (workspace, name) DO UPDATE SET value = setting.value || EXCLUDED.value;
-		INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}');
+		INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}');
 		INSERT INTO db (instance, name, project) VALUES ('pg', 'a', 'hr');
 		UPDATE setting SET value = '{"rules": [{"condition": {"expression": "true"}, "template": {"title": "Fallback Rule", "flow": {"roles": ["roles/projectOwner"]}}}]}' WHERE name = 'WORKSPACE_APPROVAL';`)
 	administer := func(operation string, body map[string]any) *mcp.CallToolParams {
@@ -1701,7 +1667,7 @@ func TestToolsWithTheirOwnFormsAskAboutWhatTheServerAccepts(t *testing.T) {
 		says string
 	}{
 		"an instance": {administer("InstanceService/CreateInstance", map[string]any{"parent": "projects/hr", "instanceId": "new", "instance": map[string]any{
-			"title": "New", "engine": "POSTGRES", "environment": "environments/prod", "activation": true,
+			"title": "New", "engine": "POSTGRES", "environment": "environments/prod",
 			"dataSources": []any{map[string]any{"type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb", "password": "p"}},
 		}}), "Add instance"},
 		"a workload identity": {administer("WorkloadIdentityService/CreateWorkloadIdentity", map[string]any{"parent": "projects/hr", "workloadIdentityId": "ci", "workloadIdentity": map[string]any{
@@ -1734,7 +1700,7 @@ func TestAdministerWorkspaceRefusesWhatIsOverTheLimitBeforeItAsks(t *testing.T) 
 		INSERT INTO principal (name, email, password_hash, deleted) VALUES ('Gone', 'gone@example.com', '', true);
 		UPDATE policy SET payload = jsonb_set(payload, '{bindings}', payload->'bindings' || '[{"role": "roles/workspaceMember", "members": ["allUsers"]}]') WHERE resource_type = 'WORKSPACE' AND type = 'IAM';`)
 	instance := func(id string) map[string]any {
-		return map[string]any{"title": "X", "engine": "POSTGRES", "environment": "environments/prod", "activation": false, "dataSources": []any{map[string]any{"id": id, "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb", "password": "p"}}}
+		return map[string]any{"title": "X", "engine": "POSTGRES", "environment": "environments/prod", "dataSources": []any{map[string]any{"id": id, "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb", "password": "p"}}}
 	}
 	counts := `SELECT (SELECT count(*) FROM instance WHERE NOT deleted) || '/' || (SELECT count(*) FROM principal WHERE NOT deleted)`
 	before := w.one(t, counts)
@@ -1786,55 +1752,16 @@ func TestAdministerWorkspaceCountsABatchTogetherBeforeItAsks(t *testing.T) {
 	require.Contains(t, message, "Import instances", "one more fits")
 }
 
-// One more instance may be activated, and the limit holds after each update of a
-// batch, in order.
-func TestAdministerWorkspaceCountsActivationsTogetherBeforeItAsks(t *testing.T) {
+// An agent that still sends the removed activation is told so, not asked to
+// confirm a change that does nothing.
+func TestAdministerWorkspaceRefusesTheRemovedActivation(t *testing.T) {
 	w := newAdministration(t)
-	two := 2
-	w.stores.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
-		return store.CapacityLimits{Instances: store.InstanceLimits{Activated: &two}}, nil
-	})
-	w.exec(t, `
-		INSERT INTO instance (resource_id, workspace, environment, metadata) SELECT 'pg' || n, 'ws-test', 'prod', jsonb_build_object('title', 'PG ' || n, 'engine', 'POSTGRES', 'activation', n = 1, 'dataSources', '[{"id": "admin", "type": "ADMIN"}]'::jsonb) FROM generate_series(1, 3) n;`)
-	batch := func(updates ...any) map[string]any { return map[string]any{"requests": updates} }
-	set := func(id string, activation bool) map[string]any {
-		return map[string]any{"instance": map[string]any{"name": "instances/" + id, "activation": activation}, "updateMask": "activation"}
-	}
-	const update = "InstanceService/BatchUpdateInstances"
-	for name, tc := range map[string]struct {
-		operation string
-		body      map[string]any
-	}{
-		"two activated":                     {update, batch(set("pg2", true), set("pg3", true))},
-		"two activated before one is freed": {update, batch(set("pg2", true), set("pg3", true), set("pg1", false))},
-		"two imported":                      {"InstanceService/ImportInstances", neonImport("environments/prod", "new1", "new2")},
-	} {
-		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-		res := w.administer(t, user, tc.operation, tc.body)
-		require.Zero(t, user.asked.Load(), "%s: %s", name, resultText(t, res))
-		require.True(t, res.IsError, name)
-		require.Contains(t, resultText(t, res), "maximum activated instance count", name)
-		require.Equal(t, "pg1", w.one(t, `SELECT string_agg(resource_id, ',') FROM instance WHERE (metadata->>'activation')::boolean`), name)
-	}
-
+	w.exec(t, `INSERT INTO instance (resource_id, workspace, metadata) VALUES ('pg', 'ws-test', '{"title": "PG", "engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}')`)
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-	res := w.administer(t, user, update, batch(set("pg1", false), set("pg2", true), set("pg3", true)))
-	require.False(t, res.IsError, resultText(t, res))
-	res = w.administer(t, user, update, batch(set("pg2", false), set("pg1", true)))
-	require.False(t, res.IsError, "an update may use what an earlier one frees: %s", resultText(t, res))
-	require.Equal(t, "pg1,pg3", w.one(t, `SELECT string_agg(resource_id, ',' ORDER BY resource_id) FROM instance WHERE (metadata->>'activation')::boolean`))
-
-	one := 1
-	w.stores.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
-		return store.CapacityLimits{Instances: store.InstanceLimits{Activated: &one}}, nil
-	})
-	user = &asker{answer: confirmAnswer(confirmChoiceApply)}
-	res = w.administer(t, user, update, batch(set("pg1", false), set("pg2", true)))
-	require.Zero(t, user.asked.Load(), "a workspace over its limit frees one and has none to use: %s", resultText(t, res))
-	require.Contains(t, resultText(t, res), "maximum activated instance count")
-	res = w.administer(t, user, update, batch(set("pg1", false), set("pg3", false), set("pg2", true)))
-	require.False(t, res.IsError, resultText(t, res))
-	require.Equal(t, "pg2", w.one(t, `SELECT string_agg(resource_id, ',') FROM instance WHERE (metadata->>'activation')::boolean`))
+	res := w.administer(t, user, "InstanceService/UpdateInstance", map[string]any{"instance": map[string]any{"name": "instances/pg", "activation": true}, "updateMask": "activation"})
+	require.Zero(t, user.asked.Load(), resultText(t, res))
+	require.True(t, res.IsError)
+	require.Contains(t, resultText(t, res), "activation")
 }
 
 func neonImport(environment string, ids ...string) map[string]any {

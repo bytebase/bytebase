@@ -1004,7 +1004,6 @@
     "next": "Siguiente",
     "no": "No",
     "no-data": "Sin datos",
-    "no-license": "Sin licencia",
     "not-started": "No iniciado",
     "ok": "OK",
     "open": "Abrir",
@@ -5390,7 +5389,6 @@
     }
   },
   "subscription": {
-    "activated-instances": "Instancias activadas",
     "contact-sales": "Contactar con ventas",
     "contact-to-upgrade": "Contacta al administrador de tu espacio de trabajo para actualizar el plan.",
     "contact-us": "Contáctenos",
@@ -5399,20 +5397,10 @@
     "disabled-feature": "Función deshabilitada",
     "expired": "expirado",
     "expires-at": "Expira el",
-    "instance-assignment": {
-      "assign-license": "Asignar licencia",
-      "license": "Licencia",
-      "manage-license": "Administrar licencia",
-      "missing-license-attention": "Debe asignar una licencia a la instancia para habilitar esta función.",
-      "n-license-remain": "permanecer {{n}}",
-      "project-instance-hint": "Esta lista solo incluye instancias del espacio de trabajo. Para administrar la licencia de una instancia de proyecto, abra su página de detalles.",
-      "require-license": "Requerir licencia de instancia",
-      "success-notification": "Actualizar correctamente la asignación de licencia",
-      "used-and-total-license": "Licencia asignada / total"
-    },
     "license-key": "Clave de licencia",
+    "licensed-instances_one": "{{count}} instancia con licencia",
+    "licensed-instances_other": "{{count}} instancias con licencia",
     "load-failed": "No se pudieron cargar los detalles de la suscripción.",
-    "manage-assignments": "Gestionar asignaciones",
     "overuse-modal": {
       "description": "Está utilizando funciones no disponibles en {{plan}}. Actualice ahora para garantizar el acceso continuo:"
     },
@@ -5520,9 +5508,7 @@
     "upgrade-now": "Actualizar ahora",
     "upload-license": "Subir licencia",
     "usage": {
-      "activation-limit": "Límite de instancias activadas",
       "exceeded": "En uso: {{count}} de {{limit}}. Aumento solicitado: {{increase}}.",
-      "free-activations": "Desasigna las licencias no utilizadas antes de activar más instancias.",
       "free-seats": "Libera plazas o contacta con el administrador de facturación y vuelve a intentarlo.",
       "instance-count": {
         "runoutof": "En uso: {{count}} de {{total}} instancias. Elimina las instancias que no uses y vuelve a intentarlo.",

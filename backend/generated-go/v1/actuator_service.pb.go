@@ -134,8 +134,6 @@ type ActuatorInfo struct {
 	Workspace string `protobuf:"bytes,13,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// List of features that are not licensed.
 	UnlicensedFeatures []string `protobuf:"bytes,15,rep,name=unlicensed_features,json=unlicensedFeatures,proto3" json:"unlicensed_features,omitempty"`
-	// The number of activated database instances.
-	ActivatedInstanceCount int32 `protobuf:"varint,20,opt,name=activated_instance_count,json=activatedInstanceCount,proto3" json:"activated_instance_count,omitempty"`
 	// The total number of database instances.
 	TotalInstanceCount int32 `protobuf:"varint,21,opt,name=total_instance_count,json=totalInstanceCount,proto3" json:"total_instance_count,omitempty"`
 	// Whether the external URL is set via command-line flag (and thus cannot be changed via UI).
@@ -239,13 +237,6 @@ func (x *ActuatorInfo) GetUnlicensedFeatures() []string {
 		return x.UnlicensedFeatures
 	}
 	return nil
-}
-
-func (x *ActuatorInfo) GetActivatedInstanceCount() int32 {
-	if x != nil {
-		return x.ActivatedInstanceCount
-	}
-	return 0
 }
 
 func (x *ActuatorInfo) GetTotalInstanceCount() int32 {
@@ -388,7 +379,7 @@ const file_v1_actuator_service_proto_rawDesc = "" +
 	"\binstance\x18\x01 \x01(\tB\x1e\xe2A\x01\x03\xfaA\x17\n" +
 	"\x15bytebase.com/InstanceR\binstance\x12A\n" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
-	"expireTime\"\xbf\a\n" +
+	"expireTime\"\xff\x06\n" +
 	"\fActuatorInfo\x12\x1e\n" +
 	"\aversion\x18\x01 \x01(\tB\x04\xe2A\x01\x03R\aversion\x12#\n" +
 	"\n" +
@@ -397,8 +388,7 @@ const file_v1_actuator_service_proto_rawDesc = "" +
 	"\fexternal_url\x18\b \x01(\tB\x04\xe2A\x01\x03R\vexternalUrl\x12J\n" +
 	"\x10last_active_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\x0elastActiveTime\x12\"\n" +
 	"\tworkspace\x18\r \x01(\tB\x04\xe2A\x01\x03R\tworkspace\x125\n" +
-	"\x13unlicensed_features\x18\x0f \x03(\tB\x04\xe2A\x01\x03R\x12unlicensedFeatures\x12>\n" +
-	"\x18activated_instance_count\x18\x14 \x01(\x05B\x04\xe2A\x01\x03R\x16activatedInstanceCount\x126\n" +
+	"\x13unlicensed_features\x18\x0f \x03(\tB\x04\xe2A\x01\x03R\x12unlicensedFeatures\x126\n" +
 	"\x14total_instance_count\x18\x15 \x01(\x05B\x04\xe2A\x01\x03R\x12totalInstanceCount\x129\n" +
 	"\x16external_url_from_flag\x18\x17 \x01(\bB\x04\xe2A\x01\x03R\x13externalUrlFromFlag\x12)\n" +
 	"\rreplica_count\x18\x18 \x01(\x05B\x04\xe2A\x01\x03R\freplicaCount\x12-\n" +
@@ -412,7 +402,7 @@ const file_v1_actuator_service_proto_rawDesc = "" +
 	"ai_enabled\x18\x1f \x01(\bB\x04\xe2A\x01\x03R\taiEnabled\x127\n" +
 	"\x15ai_sql_review_enabled\x18  \x01(\bB\x04\xe2A\x01\x03R\x12aiSqlReviewEnabledJ\x04\b\x03\x10\x04J\x04\b\x05\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\f\x10\rJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x14J\x04\b\x16\x10\x17J\x04\b\x19\x10\x1a2\x86\x01\n" +
+	"\x10\vJ\x04\b\f\x10\rJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x15J\x04\b\x16\x10\x17J\x04\b\x19\x10\x1a2\x86\x01\n" +
 	"\x0fActuatorService\x12s\n" +
 	"\x0fGetActuatorInfo\x12#.bytebase.v1.GetActuatorInfoRequest\x1a\x19.bytebase.v1.ActuatorInfo\" \xdaA\x00\xa0\xea0\x01\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/actuator/infoB\xaa\x01\n" +
 	"\x0fcom.bytebase.v1B\x14ActuatorServiceProtoP\x01Z4github.com/bytebase/bytebase/backend/generated-go/v1\xa2\x02\x03BXX\xaa\x02\vBytebase.V1\xca\x02\vBytebase\\V1\xe2\x02\x17Bytebase\\V1\\GPBMetadata\xea\x02\fBytebase::V1b\x06proto3"

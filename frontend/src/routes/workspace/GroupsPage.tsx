@@ -1169,11 +1169,11 @@ export function GroupsPage() {
   const fetchGroup = useAppStore((state) => state.fetchGroup);
 
   const hasUserGroupFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_USER_GROUPS)
+    s.hasFeature(PlanFeature.FEATURE_USER_GROUPS)
   );
   const workspaceDomains = useAppStore((s) => s.getWorkspaceProfile().domains);
   const hasDirectorySyncFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
+    s.hasFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
   );
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const canAccessSettings = hasWorkspacePermissionV2("bb.settings.get");

@@ -50,8 +50,7 @@ beforeEach(async () => {
   mocks.useAppStore.mockImplementation(
     (selector: (state: Record<string, unknown>) => unknown) =>
       selector({
-        hasInstanceFeature: () => false,
-        instanceMissingLicense: () => false,
+        hasFeature: () => false,
         getMinimumRequiredPlan: () => 2,
       })
   );
@@ -72,8 +71,7 @@ describe("FeatureBadge", () => {
 
     expect(mocks.captureFeatureGateMetric).toHaveBeenCalledWith(
       "locked feature clicked",
-      1,
-      undefined
+      1
     );
     unmount();
   });

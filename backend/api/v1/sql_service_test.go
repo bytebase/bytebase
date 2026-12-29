@@ -757,7 +757,7 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "test", Workspace: "default",
 		// lower_case_table_names=1 makes the instance fold case, so DB_B names db_b.
-		Metadata: &storepb.Instance{Engine: engine, Activation: true, MysqlLowerCaseTableNames: 1, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: engine, MysqlLowerCaseTableNames: 1, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	var connected *store.DatabaseMessage

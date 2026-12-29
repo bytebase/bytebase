@@ -73,7 +73,7 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 	require.NoError(t, err)
 	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "test", Workspace: "default",
-		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	database, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
@@ -246,7 +246,7 @@ func TestExplainOfWriteOnLegacyACLEngine(t *testing.T) {
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	f := newExportAccessFixture(ctx, t)
 	instance := *f.instance
-	instance.Metadata = &storepb.Instance{Engine: storepb.Engine_MARIADB, Activation: true}
+	instance.Metadata = &storepb.Instance{Engine: storepb.Engine_MARIADB}
 	const statement = "DELETE FROM t1"
 	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
 	check := func(email string, isExplain bool) error {
@@ -283,7 +283,7 @@ func TestExportRefusesNonReadOnlyStatementWithInvalidArgument(t *testing.T) {
 	f := newExportAccessFixture(ctx, t)
 	_, err := f.service.store.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "mssql", Workspace: "default",
-		Metadata: &storepb.Instance{Engine: storepb.Engine_MSSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: storepb.Engine_MSSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	_, err = f.service.store.UpsertDatabase(ctx, &store.DatabaseMessage{

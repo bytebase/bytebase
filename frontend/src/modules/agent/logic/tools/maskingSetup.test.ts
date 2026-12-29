@@ -7,7 +7,7 @@ import i18n from "@/lib/i18n";
 import type { AppStoreState } from "@/stores/app/types";
 import { bindingMatchesUser } from "@/stores/app/utils";
 import type { Permission } from "@/types/iam/permission";
-import { featureDecision } from "@/types/plan";
+import { planHasFeature } from "@/types/plan";
 import { ExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -138,11 +138,7 @@ beforeEach(() => {
     isExpired: () => false,
     hasFeature: (feature) =>
       !mocks.state.isExpired() &&
-      featureDecision(mocks.state.subscription?.entitlements, feature) ===
-        "AVAILABLE",
-    hasInstanceFeature: (_feature, instance) => Boolean(instance?.activation),
-    instanceMissingLicense: (_feature, instance) =>
-      Boolean(instance && !instance.activation),
+      planHasFeature(mocks.state.subscription?.entitlements, feature),
     isSaaSMode: () => false,
   } as Partial<AppStoreState> as AppStoreState;
   mocks.loadWorkspacePermissionState.mockImplementation(async () => {
@@ -478,7 +474,6 @@ describe("getMaskingSetup", () => {
     });
     mocks.database.instanceResource = create(InstanceResourceSchema, {
       name: "instances/primary",
-      activation: true,
     });
 
     const result = await getMaskingSetup({
@@ -603,27 +598,6 @@ describe("getMaskingSetup", () => {
       );
     }
   );
-
-  test("distinguishes an unlicensed instance from an unavailable workspace plan", async () => {
-    mocks.database.instanceResource = create(InstanceResourceSchema, {
-      name: "instances/primary",
-      activation: false,
-    });
-
-    const result = await getMaskingSetup({
-      workspaceName,
-      projectName,
-      databaseName,
-      database: mocks.database,
-    });
-
-    expect(result.features.masking).toBe("available");
-    expect(result.features.catalogMasking).toBe("unavailable");
-    expect(result.featureRequirements.masking.reason).toBeUndefined();
-    expect(result.featureRequirements.catalogMasking.reason).toBe(
-      "instance-license-required"
-    );
-  });
 
   test("distinguishes workspace read and configuration permissions and unselected scopes", async () => {
     const result = await getMaskingSetup({ workspaceName });
@@ -1004,7 +978,7 @@ describe("getMaskingSetup", () => {
     expect(step(result, "global-masking").configure.status).toBe("allowed");
   });
 
-  test("requires known database-instance entitlement rather than assuming the workspace feature applies", async () => {
+  test("leaves catalog masking unknown until the database instance is known", async () => {
     const withoutInstance = await getMaskingSetup({
       workspaceName,
       projectName,
@@ -1017,7 +991,6 @@ describe("getMaskingSetup", () => {
       project: projectName,
       instanceResource: create(InstanceResourceSchema, {
         name: "instances/primary",
-        activation: false,
       }),
     });
 
@@ -1029,7 +1002,7 @@ describe("getMaskingSetup", () => {
     });
 
     expect(withInstance.features.masking).toBe("available");
-    expect(withInstance.features.catalogMasking).toBe("unavailable");
+    expect(withInstance.features.catalogMasking).toBe("available");
   });
 
   test("does not claim catalog permissions when the database belongs to another project", async () => {
@@ -1054,7 +1027,6 @@ describe("getMaskingSetup", () => {
     mocks.state.databasesByName = {};
     mocks.database.instanceResource = create(InstanceResourceSchema, {
       name: "instances/primary",
-      activation: true,
     });
 
     const result = await getMaskingSetup({
@@ -1069,35 +1041,6 @@ describe("getMaskingSetup", () => {
     expect(step(result, "database-catalog").configure.status).toBe("allowed");
     expect(mocks.state.databasesByName).toEqual({});
   });
-
-  test.each([
-    { cached: true, fresh: false, want: "unavailable" },
-    { cached: false, fresh: true, want: "available" },
-  ])(
-    "uses fresh activation $fresh instead of cached activation $cached",
-    async ({ cached, fresh, want }) => {
-      mocks.state.databasesByName[databaseName].instanceResource = create(
-        InstanceResourceSchema,
-        { name: "instances/primary", activation: cached }
-      );
-      mocks.database.instanceResource = create(InstanceResourceSchema, {
-        name: "instances/primary",
-        activation: fresh,
-      });
-
-      const result = await getMaskingSetup({
-        workspaceName,
-        projectName,
-        databaseName,
-        database: mocks.database,
-      });
-
-      expect(result.features.catalogMasking).toBe(want);
-      expect(step(result, "database-catalog").readAccess.status).toBe(
-        "allowed"
-      );
-    }
-  );
 
   test.each([
     {
@@ -1118,12 +1061,11 @@ describe("getMaskingSetup", () => {
       mocks.state.databasesByName[databaseName].project = cached;
       mocks.state.databasesByName[databaseName].instanceResource = create(
         InstanceResourceSchema,
-        { name: "instances/primary", activation: true }
+        { name: "instances/primary" }
       );
       mocks.database.project = fresh;
       mocks.database.instanceResource = create(InstanceResourceSchema, {
         name: "instances/primary",
-        activation: true,
       });
 
       const result = await getMaskingSetup({
@@ -1142,7 +1084,7 @@ describe("getMaskingSetup", () => {
   test("keeps catalog eligibility unknown when fresh database evidence is unavailable", async () => {
     mocks.state.databasesByName[databaseName].instanceResource = create(
       InstanceResourceSchema,
-      { name: "instances/primary", activation: true }
+      { name: "instances/primary" }
     );
 
     const result = await getMaskingSetup({

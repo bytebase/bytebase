@@ -278,7 +278,6 @@ test("publishes connected native proof only when the Project and connection are 
   const instance = create(InstanceResourceSchema, {
     name: "instances/i",
     engine: Engine.POSTGRES,
-    activation: true,
     dataSources: [{ id: "replica" }],
   });
   const database = create(DatabaseSchema$, {

@@ -22,8 +22,7 @@ func TestGetTaskCreatesFromCreateDatabaseConfigRefusesUnsupportedEngine(t *testi
 		ResourceID: "spanner",
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
-			Engine:     storepb.Engine_SPANNER,
-			Activation: true,
+			Engine: storepb.Engine_SPANNER,
 			DataSources: []*storepb.DataSource{{
 				Id:   "admin",
 				Type: storepb.DataSourceType_ADMIN,

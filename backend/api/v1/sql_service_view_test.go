@@ -64,7 +64,7 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 			t.Parallel()
 			instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 				ResourceID: instanceIDOf(engine), Workspace: "default",
-				Metadata: &storepb.Instance{Engine: engine, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+				Metadata: &storepb.Instance{Engine: engine, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 			})
 			require.NoError(t, err)
 			databases := map[string]*metadatapb.DatabaseSchemaMetadata{
@@ -143,7 +143,7 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	require.NoError(t, err)
 	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "oracle-dblink", Workspace: "default",
-		Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	app, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: "APP", ProjectID: "project-a", Metadata: &storepb.DatabaseMetadata{}})

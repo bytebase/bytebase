@@ -2178,7 +2178,6 @@ func TestMCPGateAsksByRequestKind(t *testing.T) {
 	}{
 		{"an instance's title, link, sync interval and labels", v1connect.InstanceServiceUpdateInstanceProcedure, instance("title", "external_link", "sync_interval", "labels"), nil},
 		{"an instance's environment", v1connect.InstanceServiceUpdateInstanceProcedure, instance("title", "environment"), []auth.MCPAction{instances}},
-		{"an instance's activation", v1connect.InstanceServiceUpdateInstanceProcedure, instance("activation"), []auth.MCPAction{instances}},
 		{"an instance's synced databases", v1connect.InstanceServiceUpdateInstanceProcedure, instance("sync_databases"), []auth.MCPAction{instances}},
 		{"an instance field nobody classified", v1connect.InstanceServiceUpdateInstanceProcedure, instance("added_later"), []auth.MCPAction{instances}},
 		{"an instance update with no mask", v1connect.InstanceServiceUpdateInstanceProcedure, instance(), []auth.MCPAction{instances}},

@@ -1440,7 +1440,7 @@ describe("captured-flow reviewer lookups", () => {
         workspace: context.workspaceName,
       }),
       hasWorkspacePermission: (permission) => permission !== "bb.settings.set",
-      hasInstanceFeature: () => true,
+      hasFeature: () => true,
     });
     approvalDraftApi.snapshot.mockReset().mockResolvedValue(undefined);
     approvalDraftApi.prepare.mockReset();
@@ -1554,7 +1554,7 @@ describe("captured-flow reviewer lookups", () => {
       );
       if (change === "permission")
         useAppStore.setState({ hasWorkspacePermission: () => false });
-      else useAppStore.setState({ hasInstanceFeature: () => false });
+      else useAppStore.setState({ hasFeature: () => false });
       resolvePolicy(
         create(IamPolicySchema, {
           bindings: [

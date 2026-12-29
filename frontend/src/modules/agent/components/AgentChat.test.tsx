@@ -198,7 +198,7 @@ vi.mock("@/lib/clipboard", () => ({
 vi.mock("@/stores/app", () => {
   const state = {
     hasWorkspacePermission: mocks.hasWorkspacePermissionV2,
-    hasInstanceFeature: () => true,
+    hasFeature: () => true,
     getSettingByName: mocks.getSettingByName,
     getWorkspaceProfile: () => ({}),
     currentUser: {

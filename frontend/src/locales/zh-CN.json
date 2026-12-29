@@ -1004,7 +1004,6 @@
     "next": "下一步",
     "no": "否",
     "no-data": "无数据",
-    "no-license": "无证书",
     "not-started": "未开始",
     "ok": "确定",
     "open": "打开",
@@ -5390,7 +5389,6 @@
     }
   },
   "subscription": {
-    "activated-instances": "已激活实例",
     "contact-sales": "联系销售",
     "contact-to-upgrade": "请联系工作空间管理员升级套餐。",
     "contact-us": "联系我们",
@@ -5399,20 +5397,10 @@
     "disabled-feature": "禁用功能",
     "expired": "已过期",
     "expires-at": "过期时间",
-    "instance-assignment": {
-      "assign-license": "分配证书",
-      "license": "证书",
-      "manage-license": "管理证书",
-      "missing-license-attention": "请给实例分配证书以解锁该功能。",
-      "n-license-remain": "剩余 {{n}} 个",
-      "project-instance-hint": "此列表仅包含工作空间实例。要管理项目实例的证书，请前往该实例的详情页。",
-      "require-license": "需要实例证书",
-      "success-notification": "证书分配更新成功",
-      "used-and-total-license": "已分配 / 总实例证书"
-    },
     "license-key": "许可证密钥",
+    "licensed-instances_one": "{{count}} 个许可实例",
+    "licensed-instances_other": "{{count}} 个许可实例",
     "load-failed": "无法加载订阅信息。",
-    "manage-assignments": "管理分配",
     "overuse-modal": {
       "description": "您正在使用{{plan}}不可用的功能。请尽快升级以确保正常使用："
     },
@@ -5520,9 +5508,7 @@
     "upgrade-now": "现在升级",
     "upload-license": "上传证书",
     "usage": {
-      "activation-limit": "已激活实例数上限",
       "exceeded": "已用 {{count}}，上限 {{limit}}，本次申请增加 {{increase}}。",
-      "free-activations": "请先取消未使用实例的授权，再激活更多实例。",
       "free-seats": "请释放席位或联系账单管理员，然后重试。",
       "instance-count": {
         "runoutof": "已用 {{count}} 个实例，上限 {{total}} 个。 请先移除不再使用的实例，然后重试。",

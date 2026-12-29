@@ -89,7 +89,7 @@ beforeEach(() => {
         aiEnabled: true,
       }),
       hasWorkspacePermission: () => true,
-      hasInstanceFeature: () => true,
+      hasFeature: () => true,
     },
     true
   );
@@ -323,8 +323,7 @@ describe("approvalRuleHelp", () => {
           permission !==
           (reason === "get-permission" ? "bb.settings.get" : "bb.settings.set"),
       });
-    if (reason === "feature")
-      useAppStore.setState({ hasInstanceFeature: () => false });
+    if (reason === "feature") useAppStore.setState({ hasFeature: () => false });
     expect(canStartApprovalRuleHelp(context)).toBe(false);
     expect(startApprovalRuleHelp(input())).toBe(false);
     expect(useAgentStore.getState().chats).toHaveLength(0);

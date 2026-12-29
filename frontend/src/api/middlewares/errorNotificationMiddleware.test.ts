@@ -92,7 +92,6 @@ describe("errorNotificationInterceptor", () => {
     ["seats", true, "subscription.usage.manage-seats"],
     ["seats", false, "subscription.usage.free-seats"],
     ["instances", true, "instance.neon.import.failed.limit-help"],
-    ["activatedInstances", true, "subscription.usage.free-activations"],
   ] as const)(
     "reports committed %s usage and scoped recovery for manager=%s",
     async (resource, manager, help) => {

@@ -59,7 +59,6 @@ func TestMCPQueryDatabaseRoutesWritesAsWrites(t *testing.T) {
 			Title:       "MCP write",
 			Engine:      v1pb.Engine_POSTGRES,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{pg.adminDataSource()},
 		},
 	})

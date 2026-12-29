@@ -12,7 +12,6 @@ import {
   Layers,
   type LucideIcon,
   Server,
-  SlidersHorizontal,
   Upload,
   Users,
 } from "lucide-react";
@@ -21,7 +20,6 @@ import { useTranslation } from "react-i18next";
 import { subscriptionServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { HumanizeTs } from "@/components/HumanizeTs";
-import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -66,19 +64,17 @@ const freePlan = fromJson(PlanConfigSchema, planData as JsonValue).plans.find(
 
 interface SubscriptionPageProps {
   onRequireEnterprise?: () => void;
-  onManageInstanceLicenses?: () => void;
 }
 
 export function SubscriptionPage({
   onRequireEnterprise: onRequireEnterpriseProp,
-  onManageInstanceLicenses: onManageInstanceLicensesProp,
 }: SubscriptionPageProps) {
   const { t } = useTranslation();
   const notify = useNotify();
 
   const allowManage = useWorkspacePermission("bb.subscription.manage");
   const allowListInstances = useWorkspacePermission("bb.instances.list");
-  const allowManageInstanceLicenses = allowManage && allowListInstances;
+  const showInstances = allowManage && allowListInstances;
 
   const {
     subscription,
@@ -87,21 +83,26 @@ export function SubscriptionPage({
     isFreePlan,
     isExpired,
     instanceCountLimit,
-    instanceLicenseCount,
-    hasSplitInstanceLicense: showAssignments,
     userCountLimit,
   } = useSubscriptionState();
   const {
     isSaaSMode,
     userCountInIam,
     totalInstanceCount,
-    activatedInstanceCount,
     activeVcsUserCount,
     workspaceResourceName,
   } = useServerState();
   const isSelfHostLicense =
     import.meta.env.MODE.toLowerCase() !== "release-aws";
   const workspaceId = getResourceId(workspaceResourceName, workspaceNamePrefix);
+
+  // Older licenses sold licensed instances apart from the total. Customers who
+  // paid for that number see it until they renew, though it limits nothing.
+  const licensedInstances = subscription?.activeInstances ?? 0;
+  const showLicensedInstances =
+    !isFreePlan &&
+    licensedInstances > 0 &&
+    licensedInstances < instanceCountLimit;
 
   const [editingLicense, setEditingLicense] = useState(false);
   const [copiedWorkspaceId, setCopiedWorkspaceId] = useState<string>();
@@ -111,8 +112,6 @@ export function SubscriptionPage({
     const timer = setTimeout(() => setCopiedWorkspaceId(undefined), 2000);
     return () => clearTimeout(timer);
   }, [copiedWorkspaceId]);
-  const [showInstanceAssignmentSheet, setShowInstanceAssignmentSheet] =
-    useState(false);
   const subscriptionUnavailable = useAppStore((state) =>
     state.subscriptionUnavailable()
   );
@@ -128,9 +127,6 @@ export function SubscriptionPage({
   const onRequireEnterprise =
     onRequireEnterpriseProp ??
     (() => window.open(ENTERPRISE_INQUIRE_LINK, "_blank"));
-  const onManageInstanceLicenses =
-    onManageInstanceLicensesProp ??
-    (() => setShowInstanceAssignmentSheet(true));
 
   const planLabel = t(
     planTitleKey(currentPlan, isSaaSMode) ?? "common.unknown"
@@ -147,7 +143,6 @@ export function SubscriptionPage({
     ? t("subscription.upload-license")
     : t("subscription.replace-license");
 
-  const canManageAssignments = allowManageInstanceLicenses && showAssignments;
   const canUploadLicense =
     showSelfHostedPlans && allowManage && !editingLicense;
   const formatLimit = (limit: number) =>
@@ -200,7 +195,7 @@ export function SubscriptionPage({
 
   return (
     <WorkspacePageLayout className="@container">
-      {(workspaceId || canManageAssignments || canUploadLicense) && (
+      {(workspaceId || canUploadLicense) && (
         <header className="flex flex-wrap items-center gap-3">
           {workspaceId && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -235,21 +230,11 @@ export function SubscriptionPage({
               </span>
             </div>
           )}
-          {(canManageAssignments || canUploadLicense) && (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {canManageAssignments && (
-                <Button appearance="outline" onClick={onManageInstanceLicenses}>
-                  <SlidersHorizontal className="size-4" aria-hidden="true" />
-                  {t("subscription.manage-assignments")}
-                </Button>
-              )}
-              {canUploadLicense && (
-                <Button onClick={() => setEditingLicense(true)}>
-                  <Upload className="size-4" aria-hidden="true" />
-                  {licenseAction}
-                </Button>
-              )}
-            </div>
+          {canUploadLicense && (
+            <Button className="ml-auto" onClick={() => setEditingLicense(true)}>
+              <Upload className="size-4" aria-hidden="true" />
+              {licenseAction}
+            </Button>
           )}
         </header>
       )}
@@ -265,7 +250,7 @@ export function SubscriptionPage({
       <dl
         className={cn(
           "grid gap-x-6 gap-y-2 py-2",
-          allowManageInstanceLicenses ? "@2xl:grid-cols-4" : "@2xl:grid-cols-3"
+          showInstances ? "@2xl:grid-cols-4" : "@2xl:grid-cols-3"
         )}
       >
         <SummaryItem
@@ -296,18 +281,16 @@ export function SubscriptionPage({
           value={userCountInIam}
           limit={userCountLimit}
         />
-        {allowManageInstanceLicenses && (
+        {showInstances && (
           <SummaryItem
             icon={Server}
-            label={
-              showAssignments
-                ? t("subscription.activated-instances")
-                : t("common.instances")
+            label={t("common.instances")}
+            value={totalInstanceCount}
+            limit={instanceCountLimit}
+            detail={
+              showLicensedInstances &&
+              t("subscription.licensed-instances", { count: licensedInstances })
             }
-            value={
-              showAssignments ? activatedInstanceCount : totalInstanceCount
-            }
-            limit={showAssignments ? instanceLicenseCount : instanceCountLimit}
           />
         )}
         <SummaryItem
@@ -365,12 +348,6 @@ export function SubscriptionPage({
           }
         />
       )}
-      {showAssignments && (
-        <InstanceAssignmentSheet
-          open={showInstanceAssignmentSheet}
-          onOpenChange={setShowInstanceAssignmentSheet}
-        />
-      )}
     </WorkspacePageLayout>
   );
 }
@@ -388,12 +365,20 @@ function SummaryItem({
   children?: ReactNode;
 } & (
   | { value: string; limit?: never; detail?: ReactNode }
-  | { value: number; limit: number; detail?: never }
+  | { value: number; limit: number; detail?: ReactNode }
 )) {
   const { t } = useTranslation();
   const unlimited = limit === Number.MAX_VALUE;
   return (
-    <div className="grid grid-cols-[1fr_auto] items-center gap-2 @2xl:row-span-3 @2xl:grid-cols-1 @2xl:grid-rows-subgrid">
+    <div
+      className={cn(
+        "grid grid-cols-[1fr_auto] items-center gap-2 @2xl:grid-cols-1 @2xl:grid-rows-subgrid",
+        // A detail goes in the row of the usage bars, or below its own bar.
+        detail && limit !== undefined && !unlimited
+          ? "@2xl:row-span-4"
+          : "@2xl:row-span-3"
+      )}
+    >
       <dt className="flex min-h-6 items-center gap-1.5 text-sm font-medium text-control-light">
         <Icon className="size-4 shrink-0" aria-hidden="true" />
         {label}
@@ -413,11 +398,6 @@ function SummaryItem({
           </span>
         )}
       </dd>
-      {detail && (
-        <dd className="col-span-full text-pretty text-right text-xs text-control-light @2xl:text-left">
-          {detail}
-        </dd>
-      )}
       {typeof value === "number" &&
         limit !== undefined &&
         !unlimited &&
@@ -432,6 +412,11 @@ function SummaryItem({
             />
           </dd>
         )}
+      {detail && (
+        <dd className="col-span-full text-pretty text-right text-xs text-control-light @2xl:text-left">
+          {detail}
+        </dd>
+      )}
     </div>
   );
 }

@@ -1004,7 +1004,6 @@
     "next": "Tiếp theo",
     "no": "Không",
     "no-data": "Không có dữ liệu",
-    "no-license": "Không có giấy phép",
     "not-started": "Chưa bắt đầu",
     "ok": "OK",
     "open": "Mở",
@@ -5390,7 +5389,6 @@
     }
   },
   "subscription": {
-    "activated-instances": "Phiên bản đã kích hoạt",
     "contact-sales": "Liên hệ bán hàng",
     "contact-to-upgrade": "Liên hệ với quản trị viên Không gian làm việc của bạn để nâng cấp gói.",
     "contact-us": "Liên hệ chúng tôi",
@@ -5399,20 +5397,10 @@
     "disabled-feature": "Tính năng bị vô hiệu hóa",
     "expired": "đã hết hạn",
     "expires-at": "Hết hạn vào",
-    "instance-assignment": {
-      "assign-license": "Gán giấy phép",
-      "license": "Giấy phép",
-      "manage-license": "Quản lý giấy phép phiên bản",
-      "missing-license-attention": "Bạn cần gán giấy phép cho phiên bản để bật tính năng này.",
-      "n-license-remain": "còn lại {{n}}",
-      "project-instance-hint": "Danh sách này chỉ bao gồm các phiên bản trong không gian làm việc. Để quản lý giấy phép của một phiên bản dự án, hãy mở trang chi tiết của phiên bản đó.",
-      "require-license": "Yêu cầu giấy phép phiên bản",
-      "success-notification": "Đã cập nhật thành công gán giấy phép",
-      "used-and-total-license": "Giấy phép phiên bản đã gán / Tổng số"
-    },
     "license-key": "Khóa giấy phép",
+    "licensed-instances_one": "{{count}} phiên bản được cấp phép",
+    "licensed-instances_other": "{{count}} phiên bản được cấp phép",
     "load-failed": "Không thể tải thông tin gói đăng ký.",
-    "manage-assignments": "Quản lý phân bổ",
     "overuse-modal": {
       "description": "Bạn đang sử dụng các tính năng không có trong {{plan}}. Nâng cấp ngay để đảm bảo quyền truy cập liên tục:"
     },
@@ -5520,9 +5508,7 @@
     "upgrade-now": "Nâng cấp ngay",
     "upload-license": "Tải lên giấy phép",
     "usage": {
-      "activation-limit": "Giới hạn phiên bản đã kích hoạt",
       "exceeded": "Đang dùng: {{count}} trên {{limit}}. Yêu cầu thêm: {{increase}}.",
-      "free-activations": "Hãy bỏ gán giấy phép không dùng trước khi kích hoạt thêm phiên bản.",
       "free-seats": "Hãy giải phóng chỗ hoặc liên hệ quản trị viên thanh toán rồi thử lại.",
       "instance-count": {
         "runoutof": "Đã dùng {{count}} trên {{total}} phiên bản. Hãy xóa các phiên bản không dùng rồi thử lại.",

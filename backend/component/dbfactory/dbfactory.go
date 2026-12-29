@@ -103,7 +103,7 @@ func (d *DBFactory) resolvePassword(ctx context.Context, instance *store.Instanc
 	// On legacy plans gh-ost resolves configured secrets directly, while ordinary
 	// drivers fall back to the stored password when the instance lacks access.
 	if !forGhost {
-		if err := d.licenseService.IsFeatureEnabledForInstance(ctx, instance.Workspace, v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
+		if err := d.licenseService.IsFeatureEnabled(ctx, instance.Workspace, v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER); err != nil {
 			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
 				return "", err
 			}

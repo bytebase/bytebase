@@ -58,7 +58,7 @@ beforeEach(() => {
     loadSubscription: async () => undefined,
     workspaceResourceName: () => "workspaces/example",
     hasWorkspacePermission: () => true,
-    hasInstanceFeature: () => true,
+    hasFeature: () => true,
     fetchInstanceList: fetchInstances,
     fetchDatabases,
     deleteEnvironment,

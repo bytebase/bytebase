@@ -8,7 +8,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { TFunction } from "i18next";
 
 export type CapacityInfo = {
-  resource: "seats" | "instances" | "activatedInstances";
+  resource: "seats" | "instances";
   count: number;
   limit: number;
   increase: number;
@@ -18,9 +18,7 @@ function parseCapacityInfo(info: ErrorInfo): CapacityInfo | undefined {
   if (info.domain !== "bytebase.com") return;
   const { resource, count, limit, increase } = info.metadata;
   if (
-    (resource !== "seats" &&
-      resource !== "instances" &&
-      resource !== "activatedInstances") ||
+    (resource !== "seats" && resource !== "instances") ||
     ![count, limit, increase].every(
       (value) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
     ) ||
@@ -74,11 +72,6 @@ export function capacityMessage(
         help: manageSeats
           ? t("subscription.usage.manage-seats")
           : t("subscription.usage.free-seats"),
-      };
-    case "activatedInstances":
-      return {
-        title: t("subscription.usage.activation-limit"),
-        help: t("subscription.usage.free-activations"),
       };
     case "instances":
       return {

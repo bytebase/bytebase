@@ -163,7 +163,7 @@ func (e Env) maskingModes(ctx context.Context, instance *store.InstanceMessage, 
 	}
 	licensed, ok := e.maskingLicensed[instance.ResourceID]
 	if !ok {
-		err := e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance)
+		err := e.License.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING)
 		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
 			return false, false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 		}

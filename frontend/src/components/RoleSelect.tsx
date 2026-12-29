@@ -42,7 +42,7 @@ export function RoleSelect({
   const { t } = useTranslation();
   const roleList = useAppStore((state) => state.roleList);
   const hasCustomRoleFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
+    s.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
   );
 
   const groups: ComboboxGroup[] = useMemo(() => {
