@@ -2989,6 +2989,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.tables.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.tables.engine
           in: query
           description: The engine is the engine of a table.
@@ -3671,6 +3680,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.tables.partitions.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.tables.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -3842,6 +3860,16 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.tables.partitions.definition
+          in: query
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
+          schema:
+            type: string
+            title: definition
         - name: metadata.schemas.tables.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -4163,13 +4191,17 @@ paths:
             title: unlogged
         - name: metadata.schemas.tables.rowLevelSecurity
           in: query
-          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
           schema:
             type: boolean
             title: row_level_security
         - name: metadata.schemas.tables.forceRowLevelSecurity
           in: query
-          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
           schema:
             type: boolean
             title: force_row_level_security
@@ -4321,6 +4353,59 @@ paths:
           schema:
             type: string
             title: table
+        - name: metadata.schemas.tables.locality
+          in: query
+          description: |-
+            The locality is the LOCALITY of a table of a multi-region database,
+             without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
+             REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+             CockroachDB specific field.
+          schema:
+            type: string
+            title: locality
+        - name: metadata.schemas.tables.uniqueConstraints.name
+          in: query
+          description: The name is the name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.uniqueConstraints.columns
+          in: query
+          description: The columns are the columns of the constraint.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.tables.uniqueConstraints.predicate
+          in: query
+          description: The condition of the rows the constraint covers, or empty for all.
+          schema:
+            type: string
+            title: predicate
+        - name: metadata.schemas.tables.uniqueConstraints.notValidated
+          in: query
+          description: |-
+            Whether the rows that existed when the constraint was added were not
+             validated (NOT VALID).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.uniqueConstraints.comment
+          in: query
+          description: The comment is the comment of the constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.tables.partitionAllBy
+          in: query
+          description: |-
+            The partition_all_by is the PARTITION ALL BY clause, which partitions the
+             table and every index of it. Empty for a table whose PARTITION BY
+             partitions its primary key alone. CockroachDB specific field.
+          schema:
+            type: string
+            title: partition_all_by
         - name: metadata.schemas.externalTables.name
           in: query
           description: The name is the name of a external table.
@@ -4785,6 +4870,726 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.externalTables.createOptions
+          in: query
+          description: |-
+            The create_options is the statement that creates the external table, for
+             an engine whose other fields do not state the table. Hive and Databricks
+             specific field.
+          schema:
+            type: string
+            title: create_options
+        - name: metadata.schemas.externalTables.partitions.name
+          in: query
+          description: The name is the name of a table partition.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.type
+          in: query
+          description: The type of a table partition.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata.Type'
+            title: type
+        - name: metadata.schemas.externalTables.partitions.expression
+          in: query
+          description: |-
+            The expression is the expression of a table partition.
+             For PostgreSQL, the expression is the text of {FOR VALUES
+             partition_bound_spec}, see
+             https://www.postgresql.org/docs/current/sql-createtable.html. For MySQL,
+             the expression is the `expr` or `column_list` of the following syntax.
+             PARTITION BY
+                { [LINEAR] HASH(expr)
+                | [LINEAR] KEY [ALGORITHM={1 | 2}] (column_list)
+                | RANGE{(expr) | COLUMNS(column_list)}
+                | LIST{(expr) | COLUMNS(column_list)} }.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.externalTables.partitions.value
+          in: query
+          description: |-
+            The value is the value of a table partition.
+             For MySQL, the value is for RANGE and LIST partition types,
+             - For a RANGE partition, it contains the value set in the partition's
+             VALUES LESS THAN clause, which can be either an integer or MAXVALUE.
+             - For a LIST partition, this column contains the values defined in the
+             partition's VALUES IN clause, which is a list of comma-separated integer
+             values.
+             - For others, it's an empty string.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.externalTables.partitions.useDefault
+          in: query
+          description: |-
+            The use_default is whether the users use the default partition, it stores
+             the different value for different database engines. For MySQL, it's [INT]
+             type, 0 means not use default partition, otherwise, it's equals to number
+             in syntax [SUB]PARTITION {number}.
+          schema:
+            type: string
+            title: use_default
+        - name: metadata.schemas.externalTables.partitions.indexes.name
+          in: query
+          description: The name is the name of an index.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.indexes.expressions
+          in: query
+          description: |-
+            The expressions are the ordered columns or expressions of an index.
+             This could refer to a column or an expression.
+          schema:
+            type: array
+            items:
+              type: string
+            title: expressions
+        - name: metadata.schemas.externalTables.partitions.indexes.keyLength
+          in: query
+          description: |-
+            The key_lengths are the ordered key lengths of an index.
+             If the key length is not specified, it's -1.
+          schema:
+            type: array
+            items:
+              type: string
+              format: int64
+            title: key_length
+        - name: metadata.schemas.externalTables.partitions.indexes.descending
+          in: query
+          description: The descending is the ordered descending of an index.
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: descending
+        - name: metadata.schemas.externalTables.partitions.indexes.type
+          in: query
+          description: The type is the type of an index.
+          schema:
+            type: string
+            title: type
+        - name: metadata.schemas.externalTables.partitions.indexes.unique
+          in: query
+          description: The unique is whether the index is unique.
+          schema:
+            type: boolean
+            title: unique
+        - name: metadata.schemas.externalTables.partitions.indexes.primary
+          in: query
+          description: The primary is whether the index is a primary key index.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.externalTables.partitions.indexes.visible
+          in: query
+          description: The visible is whether the index is visible.
+          schema:
+            type: boolean
+            title: visible
+        - name: metadata.schemas.externalTables.partitions.indexes.comment
+          in: query
+          description: The comment is the comment of an index.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.indexes.definition
+          in: query
+          description: The definition of an index.
+          schema:
+            type: string
+            title: definition
+        - name: metadata.schemas.externalTables.partitions.indexes.parentIndexSchema
+          in: query
+          description: The schema name of the parent index.
+          schema:
+            type: string
+            title: parent_index_schema
+        - name: metadata.schemas.externalTables.partitions.indexes.parentIndexName
+          in: query
+          description: The index name of the parent index.
+          schema:
+            type: string
+            title: parent_index_name
+        - name: metadata.schemas.externalTables.partitions.indexes.granularity
+          in: query
+          description: The number of granules in the block. It's a ClickHouse specific field.
+          schema:
+            type: string
+            title: granularity
+            format: int64
+        - name: metadata.schemas.externalTables.partitions.indexes.isConstraint
+          in: query
+          description: |-
+            It's a PostgreSQL specific field.
+             The unique constraint and unique index are not the same thing in PostgreSQL.
+          schema:
+            type: boolean
+            title: is_constraint
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.method
+          in: query
+          description: Spatial indexing method (e.g., "SPATIAL", "R-TREE", "GIST")
+          schema:
+            type: string
+            title: method
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.scheme
+          in: query
+          description: Tessellation scheme (e.g., "GEOMETRY_GRID", "GEOGRAPHY_GRID", "GEOMETRY_AUTO_GRID")
+          schema:
+            type: string
+            title: scheme
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.gridLevels.level
+          in: query
+          description: Grid level number (1-4 for SQL Server)
+          schema:
+            type: integer
+            title: level
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.gridLevels.density
+          in: query
+          description: Grid density (LOW, MEDIUM, HIGH)
+          schema:
+            type: string
+            title: density
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.cellsPerObject
+          in: query
+          description: Number of cells per object (1-8192 for SQL Server)
+          schema:
+            type: integer
+            title: cells_per_object
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.xmin
+          in: query
+          description: Minimum X coordinate
+          schema:
+            type: number
+            title: xmin
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.ymin
+          in: query
+          description: Minimum Y coordinate
+          schema:
+            type: number
+            title: ymin
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.xmax
+          in: query
+          description: Maximum X coordinate
+          schema:
+            type: number
+            title: xmax
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.ymax
+          in: query
+          description: Maximum Y coordinate
+          schema:
+            type: number
+            title: ymax
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.fillfactor
+          in: query
+          description: Fill factor percentage (1-100)
+          schema:
+            type: integer
+            title: fillfactor
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.buffering
+          in: query
+          description: Buffering mode for PostgreSQL (auto, on, off)
+          schema:
+            type: string
+            title: buffering
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.tablespace
+          in: query
+          description: Tablespace configuration for Oracle
+          schema:
+            type: string
+            title: tablespace
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.workTablespace
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.workTablespace query parameter.
+          schema:
+            type: string
+            title: work_tablespace
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.sdoLevel
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.sdoLevel query parameter.
+          schema:
+            type: integer
+            title: sdo_level
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.commitInterval
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.commitInterval query parameter.
+          schema:
+            type: integer
+            title: commit_interval
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.padIndex
+          in: query
+          description: SQL Server specific parameters
+          schema:
+            type: boolean
+            title: pad_index
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.sortInTempdb
+          in: query
+          description: ON, OFF
+          schema:
+            type: string
+            title: sort_in_tempdb
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.dropExisting
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.dropExisting query parameter.
+          schema:
+            type: boolean
+            title: drop_existing
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.online
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.online query parameter.
+          schema:
+            type: boolean
+            title: online
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowRowLocks
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowRowLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_row_locks
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowPageLocks
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowPageLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_page_locks
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.maxdop
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.maxdop query parameter.
+          schema:
+            type: integer
+            title: maxdop
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.dataCompression
+          in: query
+          description: NONE, ROW, PAGE
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.dimensions
+          in: query
+          description: Number of dimensions (2-4, default 2)
+          schema:
+            type: integer
+            title: dimensions
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.dataType
+          in: query
+          description: Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
+          schema:
+            type: string
+            title: data_type
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.srid
+          in: query
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
+          schema:
+            type: integer
+            title: srid
+            format: int32
+            deprecated: true
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.dimension
+          in: query
+          description: Dimension name/type (X, Y, Z, M, etc.)
+          schema:
+            type: string
+            title: dimension
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.minValue
+          in: query
+          description: Minimum value for this dimension
+          schema:
+            type: number
+            title: min_value
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.maxValue
+          in: query
+          description: Maximum value for this dimension
+          schema:
+            type: number
+            title: max_value
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.tolerance
+          in: query
+          description: Tolerance for this dimension
+          schema:
+            type: number
+            title: tolerance
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.operatorClass
+          in: query
+          description: PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+          schema:
+            type: string
+            title: operator_class
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.layerGtype
+          in: query
+          description: Oracle geometry type constraint, e.g. POINT or POLYGON.
+          schema:
+            type: string
+            title: layer_gtype
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.parallelBuild
+          in: query
+          description: Whether the index is built in parallel.
+          schema:
+            type: boolean
+            title: parallel_build
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.key
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.value
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.externalTables.partitions.indexes.opclassNames
+          in: query
+          description: |-
+            https://www.postgresql.org/docs/current/catalog-pg-opclass.html
+             Name of the operator class for each column. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: string
+            title: opclass_names
+        - name: metadata.schemas.externalTables.partitions.indexes.opclassDefaults
+          in: query
+          description: True if the operator class is the default. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: opclass_defaults
+        - name: metadata.schemas.externalTables.partitions.indexes.constraints.name
+          in: query
+          description: The name is the name of a constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.indexes.constraints.columns
+          in: query
+          description: The columns is the ordered key columns or expressions of a constraint.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.externalTables.partitions.indexes.constraints.primary
+          in: query
+          description: Whether the constraint is the primary key.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.externalTables.partitions.indexes.vector
+          in: query
+          description: Whether the index is a VECTOR INDEX. TiDB specific field.
+          schema:
+            type: boolean
+            title: vector
+        - name: metadata.schemas.externalTables.partitions.indexes.global
+          in: query
+          description: |-
+            Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+             field.
+          schema:
+            type: boolean
+            title: global
+        - name: metadata.schemas.externalTables.partitions.indexes.scope
+          in: query
+          description: |-
+            The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+             field.
+          schema:
+            type: string
+            title: scope
+        - name: metadata.schemas.externalTables.partitions.indexes.storingColumns
+          in: query
+          description: |-
+            The storing_columns is the list of STORING columns an index carries.
+             OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storing_columns
+        - name: metadata.schemas.externalTables.partitions.indexes.vectorParams
+          in: query
+          description: |-
+            The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+             "KEY=VALUE". OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: vector_params
+        - name: metadata.schemas.externalTables.partitions.indexes.parser
+          in: query
+          description: |-
+            The parser is the WITH PARSER name of a full-text index. OceanBase
+             specific field.
+          schema:
+            type: string
+            title: parser
+        - name: metadata.schemas.externalTables.partitions.indexes.parserProperties.key
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.parserProperties.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.externalTables.partitions.indexes.parserProperties.value
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.parserProperties.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.externalTables.partitions.indexes.keyBlockSize
+          in: query
+          description: The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+          schema:
+            type: string
+            title: key_block_size
+            format: int64
+        - name: metadata.schemas.externalTables.partitions.indexes.withoutOverlaps
+          in: query
+          description: |-
+            Whether the key ends in the table's application-time period, declared
+             WITHOUT OVERLAPS; the last two expressions are then the period's end and
+             start columns. MariaDB specific field.
+          schema:
+            type: boolean
+            title: without_overlaps
+        - name: metadata.schemas.externalTables.partitions.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.externalTables.partitions.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.externalTables.partitions.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
+        - name: metadata.schemas.externalTables.partitions.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.name
+          in: query
+          description: The name is the name of a check constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.expression
+          in: query
+          description: The expression is the expression of a check constraint.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.comment
+          in: query
+          description: The comment is the comment of a check constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.notEnforced
+          in: query
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
+        - name: metadata.schemas.externalTables.partitions.excludeConstraints.name
+          in: query
+          description: The name is the name of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.excludeConstraints.expression
+          in: query
+          description: |-
+            The expression is the full constraint definition including the EXCLUDE
+             keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.externalTables.partitions.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.schema
+          in: query
+          description: |-
+            The schema is the schema a partition lives in, empty when the engine keeps
+             every partition in its table's schema.
+          schema:
+            type: string
+            title: schema
+        - name: metadata.schemas.externalTables.partitions.comment
+          in: query
+          description: The comment is the comment of a partition.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.splitSize
+          in: query
+          description: |-
+            The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+             "2048MB".
+          schema:
+            type: string
+            title: split_size
+        - name: metadata.schemas.externalTables.partitions.autoSize
+          in: query
+          description: |-
+            The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+             AUTO.
+          schema:
+            type: string
+            title: auto_size
+        - name: metadata.schemas.externalTables.partitions.algorithm
+          in: query
+          description: |-
+            The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+             when unspecified.
+          schema:
+            type: integer
+            title: algorithm
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.intervalClause
+          in: query
+          description: |-
+            The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+             LAST ... clause.
+          schema:
+            type: string
+            title: interval_clause
+        - name: metadata.schemas.externalTables.partitions.tablespace
+          in: query
+          description: The tablespace is the tablespace a partition is explicitly assigned to.
+          schema:
+            type: string
+            title: tablespace
+        - name: metadata.schemas.externalTables.partitions.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.externalTables.partitions.placementPolicy
+          in: query
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
+          schema:
+            type: string
+            title: placement_policy
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.column
+          in: query
+          description: The column the constraint holds.
+          schema:
+            type: string
+            title: column
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.name
+          in: query
+          description: The name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.noInherit
+          in: query
+          description: Whether the constraint is NO INHERIT.
+          schema:
+            type: boolean
+            title: no_inherit
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.notValidated
+          in: query
+          description: Whether the constraint is NOT VALID.
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.comment
+          in: query
+          description: The comment on the constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.definition
+          in: query
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
+          schema:
+            type: string
+            title: definition
         - name: metadata.schemas.views.name
           in: query
           description: The name is the name of a view.
@@ -5698,6 +6503,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.views.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.functions.name
           in: query
           description: The name is the name of a function.
@@ -6503,6 +7317,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.materializedViews.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.materializedViews.skipDump
           in: query
           description: The metadata.schemas.materializedViews.skipDump query parameter.
@@ -7317,6 +8140,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.materializedViews.partitions.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -7488,6 +8320,16 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.materializedViews.partitions.definition
+          in: query
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
+          schema:
+            type: string
+            title: definition
         - name: metadata.schemas.materializedViews.storageParameters
           in: query
           description: |-
@@ -7692,6 +8534,23 @@ paths:
           schema:
             type: boolean
             title: unlogged
+        - name: metadata.schemas.sequences.nodeCacheSize
+          in: query
+          description: |-
+            The node_cache_size is how many values each node, rather than each
+             session, caches (PER NODE CACHE). Empty when the sequence states none.
+             CockroachDB specific field.
+          schema:
+            type: string
+            title: node_cache_size
+        - name: metadata.schemas.sequences.virtual
+          in: query
+          description: |-
+            Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+             rather than counting. CockroachDB specific field.
+          schema:
+            type: boolean
+            title: virtual
         - name: metadata.schemas.events.name
           in: query
           description: The name of the event.
@@ -8460,6 +9319,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.otherIndexes.index.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.domains.name
           in: query
           description: The name is the name of a domain.
@@ -9325,6 +10193,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.userDefinedTypes.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.userDefinedTypes.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -9375,6 +10252,62 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.rowPolicies.name
+          in: query
+          description: The name is the name of the policy.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.rowPolicies.table
+          in: query
+          description: |-
+            The table is the table the policy is on, or empty for every table of the
+             database (ON db.*).
+          schema:
+            type: string
+            title: table
+        - name: metadata.schemas.rowPolicies.restrictive
+          in: query
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+          schema:
+            type: boolean
+            title: restrictive
+        - name: metadata.schemas.rowPolicies.usingExpression
+          in: query
+          description: |-
+            The condition a row meets to be read, or empty for a policy that states
+             none.
+          schema:
+            type: string
+            title: using_expression
+        - name: metadata.schemas.rowPolicies.applyToAll
+          in: query
+          description: |-
+            Whether the policy applies to every user and role but except_roles (TO
+             ALL). False for a policy that applies to roles alone.
+          schema:
+            type: boolean
+            title: apply_to_all
+        - name: metadata.schemas.rowPolicies.roles
+          in: query
+          description: |-
+            The users and roles the policy applies to. Empty when apply_to_all is set,
+             and for a policy that applies to nobody.
+          schema:
+            type: array
+            items:
+              type: string
+            title: roles
+        - name: metadata.schemas.rowPolicies.exceptRoles
+          in: query
+          description: |-
+            The users and roles a policy that applies to all leaves out (TO ALL
+             EXCEPT).
+          schema:
+            type: array
+            items:
+              type: string
+            title: except_roles
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -13327,6 +14260,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.tables.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.tables.engine
           in: query
           description: The engine is the engine of a table.
@@ -14009,6 +14951,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.tables.partitions.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.tables.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -14180,6 +15131,16 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.tables.partitions.definition
+          in: query
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
+          schema:
+            type: string
+            title: definition
         - name: metadata.schemas.tables.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -14501,13 +15462,17 @@ paths:
             title: unlogged
         - name: metadata.schemas.tables.rowLevelSecurity
           in: query
-          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
           schema:
             type: boolean
             title: row_level_security
         - name: metadata.schemas.tables.forceRowLevelSecurity
           in: query
-          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
           schema:
             type: boolean
             title: force_row_level_security
@@ -14659,6 +15624,59 @@ paths:
           schema:
             type: string
             title: table
+        - name: metadata.schemas.tables.locality
+          in: query
+          description: |-
+            The locality is the LOCALITY of a table of a multi-region database,
+             without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
+             REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+             CockroachDB specific field.
+          schema:
+            type: string
+            title: locality
+        - name: metadata.schemas.tables.uniqueConstraints.name
+          in: query
+          description: The name is the name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.uniqueConstraints.columns
+          in: query
+          description: The columns are the columns of the constraint.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.tables.uniqueConstraints.predicate
+          in: query
+          description: The condition of the rows the constraint covers, or empty for all.
+          schema:
+            type: string
+            title: predicate
+        - name: metadata.schemas.tables.uniqueConstraints.notValidated
+          in: query
+          description: |-
+            Whether the rows that existed when the constraint was added were not
+             validated (NOT VALID).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.uniqueConstraints.comment
+          in: query
+          description: The comment is the comment of the constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.tables.partitionAllBy
+          in: query
+          description: |-
+            The partition_all_by is the PARTITION ALL BY clause, which partitions the
+             table and every index of it. Empty for a table whose PARTITION BY
+             partitions its primary key alone. CockroachDB specific field.
+          schema:
+            type: string
+            title: partition_all_by
         - name: metadata.schemas.externalTables.name
           in: query
           description: The name is the name of a external table.
@@ -15123,6 +16141,726 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.externalTables.createOptions
+          in: query
+          description: |-
+            The create_options is the statement that creates the external table, for
+             an engine whose other fields do not state the table. Hive and Databricks
+             specific field.
+          schema:
+            type: string
+            title: create_options
+        - name: metadata.schemas.externalTables.partitions.name
+          in: query
+          description: The name is the name of a table partition.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.type
+          in: query
+          description: The type of a table partition.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata.Type'
+            title: type
+        - name: metadata.schemas.externalTables.partitions.expression
+          in: query
+          description: |-
+            The expression is the expression of a table partition.
+             For PostgreSQL, the expression is the text of {FOR VALUES
+             partition_bound_spec}, see
+             https://www.postgresql.org/docs/current/sql-createtable.html. For MySQL,
+             the expression is the `expr` or `column_list` of the following syntax.
+             PARTITION BY
+                { [LINEAR] HASH(expr)
+                | [LINEAR] KEY [ALGORITHM={1 | 2}] (column_list)
+                | RANGE{(expr) | COLUMNS(column_list)}
+                | LIST{(expr) | COLUMNS(column_list)} }.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.externalTables.partitions.value
+          in: query
+          description: |-
+            The value is the value of a table partition.
+             For MySQL, the value is for RANGE and LIST partition types,
+             - For a RANGE partition, it contains the value set in the partition's
+             VALUES LESS THAN clause, which can be either an integer or MAXVALUE.
+             - For a LIST partition, this column contains the values defined in the
+             partition's VALUES IN clause, which is a list of comma-separated integer
+             values.
+             - For others, it's an empty string.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.externalTables.partitions.useDefault
+          in: query
+          description: |-
+            The use_default is whether the users use the default partition, it stores
+             the different value for different database engines. For MySQL, it's [INT]
+             type, 0 means not use default partition, otherwise, it's equals to number
+             in syntax [SUB]PARTITION {number}.
+          schema:
+            type: string
+            title: use_default
+        - name: metadata.schemas.externalTables.partitions.indexes.name
+          in: query
+          description: The name is the name of an index.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.indexes.expressions
+          in: query
+          description: |-
+            The expressions are the ordered columns or expressions of an index.
+             This could refer to a column or an expression.
+          schema:
+            type: array
+            items:
+              type: string
+            title: expressions
+        - name: metadata.schemas.externalTables.partitions.indexes.keyLength
+          in: query
+          description: |-
+            The key_lengths are the ordered key lengths of an index.
+             If the key length is not specified, it's -1.
+          schema:
+            type: array
+            items:
+              type: string
+              format: int64
+            title: key_length
+        - name: metadata.schemas.externalTables.partitions.indexes.descending
+          in: query
+          description: The descending is the ordered descending of an index.
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: descending
+        - name: metadata.schemas.externalTables.partitions.indexes.type
+          in: query
+          description: The type is the type of an index.
+          schema:
+            type: string
+            title: type
+        - name: metadata.schemas.externalTables.partitions.indexes.unique
+          in: query
+          description: The unique is whether the index is unique.
+          schema:
+            type: boolean
+            title: unique
+        - name: metadata.schemas.externalTables.partitions.indexes.primary
+          in: query
+          description: The primary is whether the index is a primary key index.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.externalTables.partitions.indexes.visible
+          in: query
+          description: The visible is whether the index is visible.
+          schema:
+            type: boolean
+            title: visible
+        - name: metadata.schemas.externalTables.partitions.indexes.comment
+          in: query
+          description: The comment is the comment of an index.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.indexes.definition
+          in: query
+          description: The definition of an index.
+          schema:
+            type: string
+            title: definition
+        - name: metadata.schemas.externalTables.partitions.indexes.parentIndexSchema
+          in: query
+          description: The schema name of the parent index.
+          schema:
+            type: string
+            title: parent_index_schema
+        - name: metadata.schemas.externalTables.partitions.indexes.parentIndexName
+          in: query
+          description: The index name of the parent index.
+          schema:
+            type: string
+            title: parent_index_name
+        - name: metadata.schemas.externalTables.partitions.indexes.granularity
+          in: query
+          description: The number of granules in the block. It's a ClickHouse specific field.
+          schema:
+            type: string
+            title: granularity
+            format: int64
+        - name: metadata.schemas.externalTables.partitions.indexes.isConstraint
+          in: query
+          description: |-
+            It's a PostgreSQL specific field.
+             The unique constraint and unique index are not the same thing in PostgreSQL.
+          schema:
+            type: boolean
+            title: is_constraint
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.method
+          in: query
+          description: Spatial indexing method (e.g., "SPATIAL", "R-TREE", "GIST")
+          schema:
+            type: string
+            title: method
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.scheme
+          in: query
+          description: Tessellation scheme (e.g., "GEOMETRY_GRID", "GEOGRAPHY_GRID", "GEOMETRY_AUTO_GRID")
+          schema:
+            type: string
+            title: scheme
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.gridLevels.level
+          in: query
+          description: Grid level number (1-4 for SQL Server)
+          schema:
+            type: integer
+            title: level
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.gridLevels.density
+          in: query
+          description: Grid density (LOW, MEDIUM, HIGH)
+          schema:
+            type: string
+            title: density
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.cellsPerObject
+          in: query
+          description: Number of cells per object (1-8192 for SQL Server)
+          schema:
+            type: integer
+            title: cells_per_object
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.xmin
+          in: query
+          description: Minimum X coordinate
+          schema:
+            type: number
+            title: xmin
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.ymin
+          in: query
+          description: Minimum Y coordinate
+          schema:
+            type: number
+            title: ymin
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.xmax
+          in: query
+          description: Maximum X coordinate
+          schema:
+            type: number
+            title: xmax
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.tessellation.boundingBox.ymax
+          in: query
+          description: Maximum Y coordinate
+          schema:
+            type: number
+            title: ymax
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.fillfactor
+          in: query
+          description: Fill factor percentage (1-100)
+          schema:
+            type: integer
+            title: fillfactor
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.buffering
+          in: query
+          description: Buffering mode for PostgreSQL (auto, on, off)
+          schema:
+            type: string
+            title: buffering
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.tablespace
+          in: query
+          description: Tablespace configuration for Oracle
+          schema:
+            type: string
+            title: tablespace
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.workTablespace
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.workTablespace query parameter.
+          schema:
+            type: string
+            title: work_tablespace
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.sdoLevel
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.sdoLevel query parameter.
+          schema:
+            type: integer
+            title: sdo_level
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.commitInterval
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.commitInterval query parameter.
+          schema:
+            type: integer
+            title: commit_interval
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.padIndex
+          in: query
+          description: SQL Server specific parameters
+          schema:
+            type: boolean
+            title: pad_index
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.sortInTempdb
+          in: query
+          description: ON, OFF
+          schema:
+            type: string
+            title: sort_in_tempdb
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.dropExisting
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.dropExisting query parameter.
+          schema:
+            type: boolean
+            title: drop_existing
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.online
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.online query parameter.
+          schema:
+            type: boolean
+            title: online
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowRowLocks
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowRowLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_row_locks
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowPageLocks
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.allowPageLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_page_locks
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.maxdop
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.maxdop query parameter.
+          schema:
+            type: integer
+            title: maxdop
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.storage.dataCompression
+          in: query
+          description: NONE, ROW, PAGE
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.dimensions
+          in: query
+          description: Number of dimensions (2-4, default 2)
+          schema:
+            type: integer
+            title: dimensions
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.dataType
+          in: query
+          description: Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
+          schema:
+            type: string
+            title: data_type
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.srid
+          in: query
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
+          schema:
+            type: integer
+            title: srid
+            format: int32
+            deprecated: true
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.dimension
+          in: query
+          description: Dimension name/type (X, Y, Z, M, etc.)
+          schema:
+            type: string
+            title: dimension
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.minValue
+          in: query
+          description: Minimum value for this dimension
+          schema:
+            type: number
+            title: min_value
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.maxValue
+          in: query
+          description: Maximum value for this dimension
+          schema:
+            type: number
+            title: max_value
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.constraints.tolerance
+          in: query
+          description: Tolerance for this dimension
+          schema:
+            type: number
+            title: tolerance
+            format: double
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.operatorClass
+          in: query
+          description: PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+          schema:
+            type: string
+            title: operator_class
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.layerGtype
+          in: query
+          description: Oracle geometry type constraint, e.g. POINT or POLYGON.
+          schema:
+            type: string
+            title: layer_gtype
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.dimensional.parallelBuild
+          in: query
+          description: Whether the index is built in parallel.
+          schema:
+            type: boolean
+            title: parallel_build
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.key
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.value
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.spatialConfig.engineSpecific.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.externalTables.partitions.indexes.opclassNames
+          in: query
+          description: |-
+            https://www.postgresql.org/docs/current/catalog-pg-opclass.html
+             Name of the operator class for each column. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: string
+            title: opclass_names
+        - name: metadata.schemas.externalTables.partitions.indexes.opclassDefaults
+          in: query
+          description: True if the operator class is the default. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: opclass_defaults
+        - name: metadata.schemas.externalTables.partitions.indexes.constraints.name
+          in: query
+          description: The name is the name of a constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.indexes.constraints.columns
+          in: query
+          description: The columns is the ordered key columns or expressions of a constraint.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.externalTables.partitions.indexes.constraints.primary
+          in: query
+          description: Whether the constraint is the primary key.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.externalTables.partitions.indexes.vector
+          in: query
+          description: Whether the index is a VECTOR INDEX. TiDB specific field.
+          schema:
+            type: boolean
+            title: vector
+        - name: metadata.schemas.externalTables.partitions.indexes.global
+          in: query
+          description: |-
+            Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+             field.
+          schema:
+            type: boolean
+            title: global
+        - name: metadata.schemas.externalTables.partitions.indexes.scope
+          in: query
+          description: |-
+            The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+             field.
+          schema:
+            type: string
+            title: scope
+        - name: metadata.schemas.externalTables.partitions.indexes.storingColumns
+          in: query
+          description: |-
+            The storing_columns is the list of STORING columns an index carries.
+             OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storing_columns
+        - name: metadata.schemas.externalTables.partitions.indexes.vectorParams
+          in: query
+          description: |-
+            The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+             "KEY=VALUE". OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: vector_params
+        - name: metadata.schemas.externalTables.partitions.indexes.parser
+          in: query
+          description: |-
+            The parser is the WITH PARSER name of a full-text index. OceanBase
+             specific field.
+          schema:
+            type: string
+            title: parser
+        - name: metadata.schemas.externalTables.partitions.indexes.parserProperties.key
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.parserProperties.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.externalTables.partitions.indexes.parserProperties.value
+          in: query
+          description: The metadata.schemas.externalTables.partitions.indexes.parserProperties.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.externalTables.partitions.indexes.keyBlockSize
+          in: query
+          description: The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+          schema:
+            type: string
+            title: key_block_size
+            format: int64
+        - name: metadata.schemas.externalTables.partitions.indexes.withoutOverlaps
+          in: query
+          description: |-
+            Whether the key ends in the table's application-time period, declared
+             WITHOUT OVERLAPS; the last two expressions are then the period's end and
+             start columns. MariaDB specific field.
+          schema:
+            type: boolean
+            title: without_overlaps
+        - name: metadata.schemas.externalTables.partitions.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.externalTables.partitions.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.externalTables.partitions.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
+        - name: metadata.schemas.externalTables.partitions.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.name
+          in: query
+          description: The name is the name of a check constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.expression
+          in: query
+          description: The expression is the expression of a check constraint.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.comment
+          in: query
+          description: The comment is the comment of a check constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.notEnforced
+          in: query
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
+        - name: metadata.schemas.externalTables.partitions.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
+        - name: metadata.schemas.externalTables.partitions.excludeConstraints.name
+          in: query
+          description: The name is the name of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.excludeConstraints.expression
+          in: query
+          description: |-
+            The expression is the full constraint definition including the EXCLUDE
+             keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.externalTables.partitions.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.schema
+          in: query
+          description: |-
+            The schema is the schema a partition lives in, empty when the engine keeps
+             every partition in its table's schema.
+          schema:
+            type: string
+            title: schema
+        - name: metadata.schemas.externalTables.partitions.comment
+          in: query
+          description: The comment is the comment of a partition.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.splitSize
+          in: query
+          description: |-
+            The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+             "2048MB".
+          schema:
+            type: string
+            title: split_size
+        - name: metadata.schemas.externalTables.partitions.autoSize
+          in: query
+          description: |-
+            The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+             AUTO.
+          schema:
+            type: string
+            title: auto_size
+        - name: metadata.schemas.externalTables.partitions.algorithm
+          in: query
+          description: |-
+            The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+             when unspecified.
+          schema:
+            type: integer
+            title: algorithm
+            format: int32
+        - name: metadata.schemas.externalTables.partitions.intervalClause
+          in: query
+          description: |-
+            The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+             LAST ... clause.
+          schema:
+            type: string
+            title: interval_clause
+        - name: metadata.schemas.externalTables.partitions.tablespace
+          in: query
+          description: The tablespace is the tablespace a partition is explicitly assigned to.
+          schema:
+            type: string
+            title: tablespace
+        - name: metadata.schemas.externalTables.partitions.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.externalTables.partitions.placementPolicy
+          in: query
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
+          schema:
+            type: string
+            title: placement_policy
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.column
+          in: query
+          description: The column the constraint holds.
+          schema:
+            type: string
+            title: column
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.name
+          in: query
+          description: The name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.noInherit
+          in: query
+          description: Whether the constraint is NO INHERIT.
+          schema:
+            type: boolean
+            title: no_inherit
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.notValidated
+          in: query
+          description: Whether the constraint is NOT VALID.
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.externalTables.partitions.notNullConstraints.comment
+          in: query
+          description: The comment on the constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.externalTables.partitions.definition
+          in: query
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
+          schema:
+            type: string
+            title: definition
         - name: metadata.schemas.views.name
           in: query
           description: The name is the name of a view.
@@ -16036,6 +17774,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.views.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.functions.name
           in: query
           description: The name is the name of a function.
@@ -16841,6 +18588,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.materializedViews.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.materializedViews.skipDump
           in: query
           description: The metadata.schemas.materializedViews.skipDump query parameter.
@@ -17655,6 +19411,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.materializedViews.partitions.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -17826,6 +19591,16 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.materializedViews.partitions.definition
+          in: query
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
+          schema:
+            type: string
+            title: definition
         - name: metadata.schemas.materializedViews.storageParameters
           in: query
           description: |-
@@ -18030,6 +19805,23 @@ paths:
           schema:
             type: boolean
             title: unlogged
+        - name: metadata.schemas.sequences.nodeCacheSize
+          in: query
+          description: |-
+            The node_cache_size is how many values each node, rather than each
+             session, caches (PER NODE CACHE). Empty when the sequence states none.
+             CockroachDB specific field.
+          schema:
+            type: string
+            title: node_cache_size
+        - name: metadata.schemas.sequences.virtual
+          in: query
+          description: |-
+            Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+             rather than counting. CockroachDB specific field.
+          schema:
+            type: boolean
+            title: virtual
         - name: metadata.schemas.events.name
           in: query
           description: The name of the event.
@@ -18798,6 +20590,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.otherIndexes.index.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.domains.name
           in: query
           description: The name is the name of a domain.
@@ -19663,6 +21464,15 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.userDefinedTypes.indexes.constraintComment
+          in: query
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
+          schema:
+            type: string
+            title: constraint_comment
         - name: metadata.schemas.userDefinedTypes.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -19713,6 +21523,62 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.rowPolicies.name
+          in: query
+          description: The name is the name of the policy.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.rowPolicies.table
+          in: query
+          description: |-
+            The table is the table the policy is on, or empty for every table of the
+             database (ON db.*).
+          schema:
+            type: string
+            title: table
+        - name: metadata.schemas.rowPolicies.restrictive
+          in: query
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+          schema:
+            type: boolean
+            title: restrictive
+        - name: metadata.schemas.rowPolicies.usingExpression
+          in: query
+          description: |-
+            The condition a row meets to be read, or empty for a policy that states
+             none.
+          schema:
+            type: string
+            title: using_expression
+        - name: metadata.schemas.rowPolicies.applyToAll
+          in: query
+          description: |-
+            Whether the policy applies to every user and role but except_roles (TO
+             ALL). False for a policy that applies to roles alone.
+          schema:
+            type: boolean
+            title: apply_to_all
+        - name: metadata.schemas.rowPolicies.roles
+          in: query
+          description: |-
+            The users and roles the policy applies to. Empty when apply_to_all is set,
+             and for a policy that applies to nobody.
+          schema:
+            type: array
+            items:
+              type: string
+            title: roles
+        - name: metadata.schemas.rowPolicies.exceptRoles
+          in: query
+          description: |-
+            The users and roles a policy that applies to all leaves out (TO ALL
+             EXCEPT).
+          schema:
+            type: array
+            items:
+              type: string
+            title: except_roles
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -31876,6 +33742,21 @@ components:
           type: string
           title: comment
           description: The comment is the comment of a foreign table.
+        createOptions:
+          type: string
+          title: create_options
+          description: |-
+            The create_options is the statement that creates the external table, for
+             an engine whose other fields do not state the table. Hive and Databricks
+             specific field.
+        partitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: partitions
+          description: |-
+            The partitions is the list of partitions of an external table. Hive
+             specific field.
       title: ExternalTableMetadata
       additionalProperties: false
     bytebase.v1.FeatureGroup:
@@ -33226,6 +35107,13 @@ components:
           description: |-
             Whether the primary key or unique constraint the index backs is INITIALLY
              DEFERRED. PostgreSQL specific field.
+        constraintComment:
+          type: string
+          title: constraint_comment
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -39132,6 +41020,56 @@ components:
           readOnly: true
       title: RotateDirectorySyncTokenResponse
       additionalProperties: false
+    bytebase.v1.RowPolicyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the policy.
+        table:
+          type: string
+          title: table
+          description: |-
+            The table is the table the policy is on, or empty for every table of the
+             database (ON db.*).
+        restrictive:
+          type: boolean
+          title: restrictive
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+        usingExpression:
+          type: string
+          title: using_expression
+          description: |-
+            The condition a row meets to be read, or empty for a policy that states
+             none.
+        applyToAll:
+          type: boolean
+          title: apply_to_all
+          description: |-
+            Whether the policy applies to every user and role but except_roles (TO
+             ALL). False for a policy that applies to roles alone.
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+          description: |-
+            The users and roles the policy applies to. Empty when apply_to_all is set,
+             and for a policy that applies to nobody.
+        exceptRoles:
+          type: array
+          items:
+            type: string
+          title: except_roles
+          description: |-
+            The users and roles a policy that applies to all leaves out (TO ALL
+             EXCEPT).
+      title: RowPolicyMetadata
+      additionalProperties: false
+      description: |-
+        RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
+         table its users and roles read.
     bytebase.v1.RowValue:
       type: object
       anyOf:
@@ -40072,6 +42010,15 @@ components:
             The user_defined_types is the list of user-defined types in a schema:
              alias types and table types. A column or parameter of one names the type.
              SQL Server specific field.
+        rowPolicies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RowPolicyMetadata'
+          title: row_policies
+          description: |-
+            The row_policies is the list of row policies on the tables of a schema. A
+             policy can name a table the database does not have, or every table, so it
+             belongs to the schema and not to a table. ClickHouse specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -40803,6 +42750,19 @@ components:
           type: boolean
           title: unlogged
           description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
+        nodeCacheSize:
+          type: string
+          title: node_cache_size
+          description: |-
+            The node_cache_size is how many values each node, rather than each
+             session, caches (PER NODE CACHE). Empty when the sequence states none.
+             CockroachDB specific field.
+        virtual:
+          type: boolean
+          title: virtual
+          description: |-
+            Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+             rather than counting. CockroachDB specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -41983,17 +43943,23 @@ components:
         rowLevelSecurity:
           type: boolean
           title: row_level_security
-          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
         forceRowLevelSecurity:
           type: boolean
           title: force_row_level_security
-          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
         policies:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
           title: policies
-          description: The row-level security policies on the table. PostgreSQL specific field.
+          description: |-
+            The row-level security policies on the table. PostgreSQL and CockroachDB
+             specific field.
         applicationPeriod:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PeriodMetadata'
@@ -42041,6 +44007,29 @@ components:
           description: |-
             The inherits is the list of tables a table inherits from with INHERITS,
              in the order the table names them. PostgreSQL specific field.
+        locality:
+          type: string
+          title: locality
+          description: |-
+            The locality is the LOCALITY of a table of a multi-region database,
+             without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
+             REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+             CockroachDB specific field.
+        uniqueConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.UniqueConstraintMetadata'
+          title: unique_constraints
+          description: |-
+            The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
+             which no index of the table backs. CockroachDB specific field.
+        partitionAllBy:
+          type: string
+          title: partition_all_by
+          description: |-
+            The partition_all_by is the PARTITION ALL BY clause, which partitions the
+             table and every index of it. Empty for a table whose PARTITION BY
+             partitions its primary key alone. CockroachDB specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -42183,6 +44172,14 @@ components:
             The NOT NULL constraints of a partition. On a column the list leaves out,
              the partition holds its parent's NOT NULL constraint, if any, under the
              parent's name. PostgreSQL 18 and later.
+        definition:
+          type: string
+          title: definition
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -43414,6 +45411,38 @@ components:
         - name
       additionalProperties: false
       description: Request message for restoring a deleted workload identity.
+    bytebase.v1.UniqueConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the constraint.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns are the columns of the constraint.
+        predicate:
+          type: string
+          title: predicate
+          description: The condition of the rows the constraint covers, or empty for all.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the rows that existed when the constraint was added were not
+             validated (NOT VALID).
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of the constraint.
+      title: UniqueConstraintMetadata
+      additionalProperties: false
+      description: |-
+        UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
+         UNIQUE WITHOUT INDEX.
     bytebase.v1.UpdateDataSourceRequest:
       type: object
       properties:

@@ -586,6 +586,7 @@
     - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
     - [ProcedureMetadata](#bytebase-v1-ProcedureMetadata)
     - [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata)
+    - [RowPolicyMetadata](#bytebase-v1-RowPolicyMetadata)
     - [RuleMetadata](#bytebase-v1-RuleMetadata)
     - [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata)
     - [SchemaMetadata](#bytebase-v1-SchemaMetadata)
@@ -605,6 +606,7 @@
     - [TaskMetadata](#bytebase-v1-TaskMetadata)
     - [TessellationConfig](#bytebase-v1-TessellationConfig)
     - [TriggerMetadata](#bytebase-v1-TriggerMetadata)
+    - [UniqueConstraintMetadata](#bytebase-v1-UniqueConstraintMetadata)
     - [UpdateDatabaseRequest](#bytebase-v1-UpdateDatabaseRequest)
     - [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata)
     - [ViewMetadata](#bytebase-v1-ViewMetadata)
@@ -9421,6 +9423,8 @@ ExtensionMetadata is the metadata for extensions.
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The triggers is the list of triggers on a foreign table. |
 | auto_refresh | [string](#string) |  | The auto_refresh is the AUTO_REFRESH policy of an external table, e.g. &#34;IMMEDIATE&#34;. OceanBase specific field. |
 | comment | [string](#string) |  | The comment is the comment of a foreign table. |
+| create_options | [string](#string) |  | The create_options is the statement that creates the external table, for an engine whose other fields do not state the table. Hive and Databricks specific field. |
+| partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions of an external table. Hive specific field. |
 
 
 
@@ -9706,6 +9710,7 @@ IndexMetadata is the metadata for indexes.
 | data_compression | [string](#string) |  | The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index, COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL Server specific field. |
 | deferrable | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is DEFERRABLE. PostgreSQL specific field. |
 | initially_deferred | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is INITIALLY DEFERRED. PostgreSQL specific field. |
+| constraint_comment | [string](#string) |  | The comment on the primary key or unique constraint the index backs, where the engine keeps it apart from the comment on the index. CockroachDB specific field. |
 
 
 
@@ -9958,6 +9963,28 @@ RangeTypeMetadata is the metadata for a PostgreSQL range type.
 
 
 
+<a name="bytebase-v1-RowPolicyMetadata"></a>
+
+### RowPolicyMetadata
+RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
+table its users and roles read.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of the policy. |
+| table | [string](#string) |  | The table is the table the policy is on, or empty for every table of the database (ON db.*). |
+| restrictive | [bool](#bool) |  | Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. |
+| using_expression | [string](#string) |  | The condition a row meets to be read, or empty for a policy that states none. |
+| apply_to_all | [bool](#bool) |  | Whether the policy applies to every user and role but except_roles (TO ALL). False for a policy that applies to roles alone. |
+| roles | [string](#string) | repeated | The users and roles the policy applies to. Empty when apply_to_all is set, and for a policy that applies to nobody. |
+| except_roles | [string](#string) | repeated | The users and roles a policy that applies to all leaves out (TO ALL EXCEPT). |
+
+
+
+
+
+
 <a name="bytebase-v1-RuleMetadata"></a>
 
 ### RuleMetadata
@@ -10029,6 +10056,7 @@ This is the concept of schema in Postgres, but it&#39;s a no-op for MySQL.
 | other_indexes | [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata) | repeated | The other_indexes is the list of indexes the schema owns that are on none of its tables or materialized views, such as an index on another schema&#39;s table or a cluster index. Oracle specific field. |
 | domains | [DomainMetadata](#bytebase-v1-DomainMetadata) | repeated | The domains is the list of domains in a schema. A column typed by a domain names the domain. PostgreSQL specific field. |
 | user_defined_types | [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata) | repeated | The user_defined_types is the list of user-defined types in a schema: alias types and table types. A column or parameter of one names the type. SQL Server specific field. |
+| row_policies | [RowPolicyMetadata](#bytebase-v1-RowPolicyMetadata) | repeated | The row_policies is the list of row policies on the tables of a schema. A policy can name a table the database does not have, or every table, so it belongs to the schema and not to a table. ClickHouse specific field. |
 
 
 
@@ -10100,6 +10128,8 @@ For example: project == &#34;projects/{project resource id}&#34; name.contains(&
 | session | [bool](#bool) |  | Whether the sequence belongs to a session rather than to the schema (SESSION). Oracle specific field. |
 | sharded | [bool](#bool) |  | Whether the sequence is sharded (SHARD). Oracle specific field. |
 | unlogged | [bool](#bool) |  | Whether the sequence is UNLOGGED. PostgreSQL specific field. |
+| node_cache_size | [string](#string) |  | The node_cache_size is how many values each node, rather than each session, caches (PER NODE CACHE). Empty when the sequence states none. CockroachDB specific field. |
+| virtual | [bool](#bool) |  | Whether the sequence is VIRTUAL: it draws its values from unique_rowid() rather than counting. CockroachDB specific field. |
 
 
 
@@ -10303,15 +10333,18 @@ TableMetadata is the metadata for tables.
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a table. |
 | has_materialized_view_log | [bool](#bool) | optional | Whether the table has a materialized view log. Unset when the engine does not report it. OceanBase specific field. |
 | unlogged | [bool](#bool) |  | Whether the table is UNLOGGED. PostgreSQL specific field. |
-| row_level_security | [bool](#bool) |  | Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field. |
-| force_row_level_security | [bool](#bool) |  | Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field. |
-| policies | [PolicyMetadata](#bytebase-v1-PolicyMetadata) | repeated | The row-level security policies on the table. PostgreSQL specific field. |
+| row_level_security | [bool](#bool) |  | Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB specific field. |
+| force_row_level_security | [bool](#bool) |  | Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB specific field. |
+| policies | [PolicyMetadata](#bytebase-v1-PolicyMetadata) | repeated | The row-level security policies on the table. PostgreSQL and CockroachDB specific field. |
 | application_period | [PeriodMetadata](#bytebase-v1-PeriodMetadata) |  | The application-time period of the table, PERIOD FOR name (start, end). MariaDB specific field. |
 | system_time | [SystemTimeMetadata](#bytebase-v1-SystemTimeMetadata) |  | The table&#39;s PERIOD FOR SYSTEM_TIME and system versioning. Unset for a table without the period. SQL Server specific field. |
 | data_compression | [string](#string) |  | The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a table with a clustered index, which states its own. SQL Server specific field. |
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the table&#39;s storage parameters, each &#34;name=value&#34;, followed by its TOAST table&#39;s named &#34;toast.name&#34;. PostgreSQL specific field. |
 | column_families | [ColumnFamilyMetadata](#bytebase-v1-ColumnFamilyMetadata) | repeated | The column_families are the table&#39;s column families, in the order the table states them. Empty for a table with one family named primary. CockroachDB specific field. |
 | inherits | [DependencyTable](#bytebase-v1-DependencyTable) | repeated | The inherits is the list of tables a table inherits from with INHERITS, in the order the table names them. PostgreSQL specific field. |
+| locality | [string](#string) |  | The locality is the LOCALITY of a table of a multi-region database, without the keyword, e.g. &#34;REGIONAL BY ROW&#34;. Empty for the default, REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions. CockroachDB specific field. |
+| unique_constraints | [UniqueConstraintMetadata](#bytebase-v1-UniqueConstraintMetadata) | repeated | The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints, which no index of the table backs. CockroachDB specific field. |
+| partition_all_by | [string](#string) |  | The partition_all_by is the PARTITION ALL BY clause, which partitions the table and every index of it. Empty for a table whose PARTITION BY partitions its primary key alone. CockroachDB specific field. |
 
 
 
@@ -10346,6 +10379,7 @@ TablePartitionMetadata is the metadata for table partitions.
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the partition&#39;s storage parameters, as a table&#39;s. PostgreSQL specific field. |
 | placement_policy | [string](#string) |  | The placement_policy is the name of the partition&#39;s PLACEMENT POLICY, empty when the partition follows its table&#39;s. TiDB specific field. |
 | not_null_constraints | [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata) | repeated | The NOT NULL constraints of a partition. On a column the list leaves out, the partition holds its parent&#39;s NOT NULL constraint, if any, under the parent&#39;s name. PostgreSQL 18 and later. |
+| definition | [string](#string) |  | The definition is the statements that give the table this partition, for an engine whose table statement does not state its partitions, separated by a semicolon and a blank line. Empty for a partition without a statement, the one a null value lives in. Hive specific field. |
 
 
 
@@ -10412,6 +10446,26 @@ TessellationConfig defines tessellation parameters for spatial indexes.
 | comment | [string](#string) |  | The comment describing the trigger. |
 | skip_dump | [bool](#bool) |  | Whether to skip this trigger during schema dump operations. |
 | disabled | [bool](#bool) |  | Whether the trigger is disabled and does not fire. |
+
+
+
+
+
+
+<a name="bytebase-v1-UniqueConstraintMetadata"></a>
+
+### UniqueConstraintMetadata
+UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB&#39;s
+UNIQUE WITHOUT INDEX.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of the constraint. |
+| columns | [string](#string) | repeated | The columns are the columns of the constraint. |
+| predicate | [string](#string) |  | The condition of the rows the constraint covers, or empty for all. |
+| not_validated | [bool](#bool) |  | Whether the rows that existed when the constraint was added were not validated (NOT VALID). |
+| comment | [string](#string) |  | The comment is the comment of the constraint. |
 
 
 

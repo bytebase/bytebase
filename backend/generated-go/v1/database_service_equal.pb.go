@@ -812,6 +812,55 @@ func (x *SchemaMetadata) Equal(y *SchemaMetadata) bool {
 			return false
 		}
 	}
+	if len(x.RowPolicies) != len(y.RowPolicies) {
+		return false
+	}
+	for i := 0; i < len(x.RowPolicies); i++ {
+		if !x.RowPolicies[i].Equal(y.RowPolicies[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *RowPolicyMetadata) Equal(y *RowPolicyMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if x.Table != y.Table {
+		return false
+	}
+	if x.Restrictive != y.Restrictive {
+		return false
+	}
+	if x.UsingExpression != y.UsingExpression {
+		return false
+	}
+	if x.ApplyToAll != y.ApplyToAll {
+		return false
+	}
+	if len(x.Roles) != len(y.Roles) {
+		return false
+	}
+	for i := 0; i < len(x.Roles); i++ {
+		if x.Roles[i] != y.Roles[i] {
+			return false
+		}
+	}
+	if len(x.ExceptRoles) != len(y.ExceptRoles) {
+		return false
+	}
+	for i := 0; i < len(x.ExceptRoles); i++ {
+		if x.ExceptRoles[i] != y.ExceptRoles[i] {
+			return false
+		}
+	}
 	return true
 }
 
@@ -1192,6 +1241,12 @@ func (x *SequenceMetadata) Equal(y *SequenceMetadata) bool {
 	if x.Unlogged != y.Unlogged {
 		return false
 	}
+	if x.NodeCacheSize != y.NodeCacheSize {
+		return false
+	}
+	if x.Virtual != y.Virtual {
+		return false
+	}
 	return true
 }
 
@@ -1300,6 +1355,17 @@ func (x *ExternalTableMetadata) Equal(y *ExternalTableMetadata) bool {
 	}
 	if x.Comment != y.Comment {
 		return false
+	}
+	if x.CreateOptions != y.CreateOptions {
+		return false
+	}
+	if len(x.Partitions) != len(y.Partitions) {
+		return false
+	}
+	for i := 0; i < len(x.Partitions); i++ {
+		if !x.Partitions[i].Equal(y.Partitions[i]) {
+			return false
+		}
 	}
 	return true
 }
@@ -1521,6 +1587,50 @@ func (x *TableMetadata) Equal(y *TableMetadata) bool {
 		if !x.Inherits[i].Equal(y.Inherits[i]) {
 			return false
 		}
+	}
+	if x.Locality != y.Locality {
+		return false
+	}
+	if len(x.UniqueConstraints) != len(y.UniqueConstraints) {
+		return false
+	}
+	for i := 0; i < len(x.UniqueConstraints); i++ {
+		if !x.UniqueConstraints[i].Equal(y.UniqueConstraints[i]) {
+			return false
+		}
+	}
+	if x.PartitionAllBy != y.PartitionAllBy {
+		return false
+	}
+	return true
+}
+
+func (x *UniqueConstraintMetadata) Equal(y *UniqueConstraintMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if len(x.Columns) != len(y.Columns) {
+		return false
+	}
+	for i := 0; i < len(x.Columns); i++ {
+		if x.Columns[i] != y.Columns[i] {
+			return false
+		}
+	}
+	if x.Predicate != y.Predicate {
+		return false
+	}
+	if x.NotValidated != y.NotValidated {
+		return false
+	}
+	if x.Comment != y.Comment {
+		return false
 	}
 	return true
 }
@@ -1836,6 +1946,9 @@ func (x *TablePartitionMetadata) Equal(y *TablePartitionMetadata) bool {
 		if !x.NotNullConstraints[i].Equal(y.NotNullConstraints[i]) {
 			return false
 		}
+	}
+	if x.Definition != y.Definition {
+		return false
 	}
 	return true
 }
@@ -2722,6 +2835,9 @@ func (x *IndexMetadata) Equal(y *IndexMetadata) bool {
 		return false
 	}
 	if x.InitiallyDeferred != y.InitiallyDeferred {
+		return false
+	}
+	if x.ConstraintComment != y.ConstraintComment {
 		return false
 	}
 	return true

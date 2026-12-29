@@ -849,6 +849,41 @@ message SchemaMetadata {
   // alias types and table types. A column or parameter of one names the type.
   // SQL Server specific field.
   repeated UserDefinedTypeMetadata user_defined_types = 23;
+
+  // The row_policies is the list of row policies on the tables of a schema. A
+  // policy can name a table the database does not have, or every table, so it
+  // belongs to the schema and not to a table. ClickHouse specific field.
+  repeated RowPolicyMetadata row_policies = 24;
+}
+
+// RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
+// table its users and roles read.
+message RowPolicyMetadata {
+  // The name is the name of the policy.
+  string name = 1;
+
+  // The table is the table the policy is on, or empty for every table of the
+  // database (ON db.*).
+  string table = 2;
+
+  // Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+  bool restrictive = 3;
+
+  // The condition a row meets to be read, or empty for a policy that states
+  // none.
+  string using_expression = 4;
+
+  // Whether the policy applies to every user and role but except_roles (TO
+  // ALL). False for a policy that applies to roles alone.
+  bool apply_to_all = 5;
+
+  // The users and roles the policy applies to. Empty when apply_to_all is set,
+  // and for a policy that applies to nobody.
+  repeated string roles = 6;
+
+  // The users and roles a policy that applies to all leaves out (TO ALL
+  // EXCEPT).
+  repeated string except_roles = 7;
 }
 
 // UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
@@ -1144,6 +1179,15 @@ message SequenceMetadata {
 
   // Whether the sequence is UNLOGGED. PostgreSQL specific field.
   bool unlogged = 20;
+
+  // The node_cache_size is how many values each node, rather than each
+  // session, caches (PER NODE CACHE). Empty when the sequence states none.
+  // CockroachDB specific field.
+  string node_cache_size = 21;
+
+  // Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+  // rather than counting. CockroachDB specific field.
+  bool virtual = 22;
 }
 
 message TriggerMetadata {
@@ -1225,6 +1269,15 @@ message ExternalTableMetadata {
 
   // The comment is the comment of a foreign table.
   string comment = 13;
+
+  // The create_options is the statement that creates the external table, for
+  // an engine whose other fields do not state the table. Hive and Databricks
+  // specific field.
+  string create_options = 14;
+
+  // The partitions is the list of partitions of an external table. Hive
+  // specific field.
+  repeated TablePartitionMetadata partitions = 15;
 }
 
 // TableMetadata is the metadata for tables.
@@ -1353,13 +1406,16 @@ message TableMetadata {
   // Whether the table is UNLOGGED. PostgreSQL specific field.
   bool unlogged = 38;
 
-  // Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+  // Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+  // specific field.
   bool row_level_security = 39;
 
-  // Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+  // Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+  // specific field.
   bool force_row_level_security = 40;
 
-  // The row-level security policies on the table. PostgreSQL specific field.
+  // The row-level security policies on the table. PostgreSQL and CockroachDB
+  // specific field.
   repeated PolicyMetadata policies = 41;
 
   // The application-time period of the table, PERIOD FOR name (start, end).
@@ -1388,6 +1444,41 @@ message TableMetadata {
   // The inherits is the list of tables a table inherits from with INHERITS,
   // in the order the table names them. PostgreSQL specific field.
   repeated DependencyTable inherits = 47;
+
+  // The locality is the LOCALITY of a table of a multi-region database,
+  // without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
+  // REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+  // CockroachDB specific field.
+  string locality = 48;
+
+  // The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
+  // which no index of the table backs. CockroachDB specific field.
+  repeated UniqueConstraintMetadata unique_constraints = 49;
+
+  // The partition_all_by is the PARTITION ALL BY clause, which partitions the
+  // table and every index of it. Empty for a table whose PARTITION BY
+  // partitions its primary key alone. CockroachDB specific field.
+  string partition_all_by = 50;
+}
+
+// UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
+// UNIQUE WITHOUT INDEX.
+message UniqueConstraintMetadata {
+  // The name is the name of the constraint.
+  string name = 1;
+
+  // The columns are the columns of the constraint.
+  repeated string columns = 2;
+
+  // The condition of the rows the constraint covers, or empty for all.
+  string predicate = 3;
+
+  // Whether the rows that existed when the constraint was added were not
+  // validated (NOT VALID).
+  bool not_validated = 4;
+
+  // The comment is the comment of the constraint.
+  string comment = 5;
 }
 
 // ColumnFamilyMetadata is a CockroachDB column family: the columns stored
@@ -1653,6 +1744,12 @@ message TablePartitionMetadata {
   // the partition holds its parent's NOT NULL constraint, if any, under the
   // parent's name. PostgreSQL 18 and later.
   repeated NotNullConstraintMetadata not_null_constraints = 20;
+
+  // The definition is the statements that give the table this partition, for
+  // an engine whose table statement does not state its partitions, separated by
+  // a semicolon and a blank line. Empty for a partition without a statement,
+  // the one a null value lives in. Hive specific field.
+  string definition = 21;
 }
 
 // ColumnMetadata is the metadata for columns.
@@ -2315,6 +2412,11 @@ message IndexMetadata {
   // Whether the primary key or unique constraint the index backs is INITIALLY
   // DEFERRED. PostgreSQL specific field.
   bool initially_deferred = 30;
+
+  // The comment on the primary key or unique constraint the index backs, where
+  // the engine keeps it apart from the comment on the index. CockroachDB
+  // specific field.
+  string constraint_comment = 31;
 }
 
 // IndexConstraintMetadata is the metadata for a constraint an index enforces.
