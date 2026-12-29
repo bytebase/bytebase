@@ -955,10 +955,9 @@ func TestConfirmedToolsAskNothingWhenTheCeilingIsLoweredWhilePreparingTheForm(t 
 // ceilingIndependentCall is a call that ends before its form whatever the
 // ceiling serves.
 type ceilingIndependentCall struct {
-	api    http.Handler
-	call   *mcp.CallToolParams
-	want   string
-	isDone bool
+	api  http.Handler
+	call *mcp.CallToolParams
+	want string
 	// noFormToo is whether a client without the form gets the same answer.
 	noFormToo bool
 	stored    int
@@ -975,20 +974,12 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 	}
 	unknownType := changeIssueMock()
 	unknownType.issue["type"] = "SOMETHING_NEW"
-	approvals := &approvalMock{}
-	approvals.setStored(fallbackRule())
 	rule := algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))
-	maskings, twice := &maskingMock{}, &maskingMock{}
-	maskings.setStored(rule)
+	twice := &maskingMock{}
 	otherProject := salaryGrant()
 	return map[string]ceilingIndependentCall{
 		"decide_issue, an unknown decision": {api: changeIssueMock(), call: decide("maybe"), want: "INVALID_ARGUMENT", noFormToo: true},
 		"decide_issue, an unknown type":     {api: unknownType, call: decide("approve"), want: "ISSUE_TYPE_NOT_SUPPORTED", stored: 1},
-		"set_just_in_time_access, already on": {
-			api:  &projectMock{enabled: true},
-			call: &mcp.CallToolParams{Name: "set_just_in_time_access", Arguments: map[string]any{"project": "projects/hr", "enabled": true}},
-			want: "already on", isDone: true, noFormToo: true,
-		},
 		"grant_masking_exemption, another project's database": {
 			api:  &policyMock{databaseProject: "projects/finance"},
 			call: &mcp.CallToolParams{Name: "grant_masking_exemption", Arguments: otherProject}, want: "INVALID_ARGUMENT", noFormToo: true,
@@ -997,12 +988,6 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 			api: &policyMock{}, call: &mcp.CallToolParams{Name: "revoke_masking_exemption", Arguments: map[string]any{
 				"project": "projects/hr", "member": "user:bob@example.com", "condition": "",
 			}}, want: "NOT_FOUND", noFormToo: true,
-		},
-		"approval rules, unchanged": {
-			api: approvals, call: administer(administerParams(approvalBody(t, fallbackRule()))), want: "Nothing to change", isDone: true,
-		},
-		"masking rules, unchanged": {
-			api: maskings, call: administer(maskingParams(maskingBody(t, maskingRequest(false, rule)))), want: "Nothing to change", isDone: true,
 		},
 		"masking rules, the same condition twice": {
 			api: twice, call: administer(maskingParams(maskingBody(t, maskingRequest(true, rule,
@@ -1050,7 +1035,7 @@ func TestConfirmedToolsKeepTheirOwnAnswersWhenTheWriteIsRefused(t *testing.T) {
 					s.profile.RuntimeEnableAuditLogStdout.Store(true)
 
 					res := callConfirmedTool(t, session, tc.call)
-					require.Equal(t, !tc.isDone, res.IsError)
+					require.True(t, res.IsError)
 					require.Contains(t, resultText(t, res), tc.want)
 					require.NotContains(t, resultText(t, res), "READ_ONLY")
 					require.NotContains(t, resultText(t, res), "not licensed")
@@ -1059,6 +1044,66 @@ func TestConfirmedToolsKeepTheirOwnAnswersWhenTheWriteIsRefused(t *testing.T) {
 					require.Len(t, lines(), tc.stored, "neither check adds a line of its own")
 				})
 			}
+		}
+	}
+}
+
+func TestAChangeAlreadyInPlaceIsRefusedWhereThePolicyRefusesIt(t *testing.T) {
+	rule := algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))
+	approvals, maskings := &approvalMock{}, &maskingMock{}
+	approvals.setStored(fallbackRule())
+	maskings.setStored(rule)
+	administer := func(params *mcp.CallToolParams) *mcp.CallToolParams {
+		params.Name = "administer_workspace"
+		return params
+	}
+	for name, tc := range map[string]struct {
+		api  http.Handler
+		call *mcp.CallToolParams
+		want string
+	}{
+		"set_just_in_time_access": {
+			api:  &projectMock{enabled: true},
+			call: &mcp.CallToolParams{Name: "set_just_in_time_access", Arguments: map[string]any{"project": "projects/hr", "enabled": true}},
+			want: "already on",
+		},
+		"approval rules": {api: approvals, call: administer(administerParams(approvalBody(t, fallbackRule()))), want: "Nothing to change"},
+		"masking rules":  {api: maskings, call: administer(maskingParams(maskingBody(t, maskingRequest(false, rule)))), want: "Nothing to change"},
+	} {
+		for policy, tp := range map[string]struct {
+			stores *ceilingStore
+			// reason is in the refusal, or "" where the policy allows the change.
+			reason string
+		}{
+			"Read-write": {stores: newCeilingStore(storepb.MCPSetting_READ_WRITE)},
+			"Read-only":  {stores: newCeilingStore(storepb.MCPSetting_READ_ONLY), reason: "READ_ONLY"},
+			"Customized, both rows off": {
+				stores: newCustomizedStore(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES),
+				reason: auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES),
+			},
+		} {
+			t.Run(name+"/"+policy, func(t *testing.T) {
+				lines := auditLines(t)
+				user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+				s, gated, session := connectToGatedServer(t, tc.api, tp.stores, user)
+				s.profile.RuntimeEnableAuditLogStdout.Store(true)
+
+				res := callConfirmedTool(t, session, tc.call)
+				require.Zero(t, user.asked.Load())
+				require.Zero(t, gated.attempted.Load())
+				if tp.reason == "" {
+					require.False(t, res.IsError, resultText(t, res))
+					require.Contains(t, resultText(t, res), tc.want)
+					require.Empty(t, lines())
+					return
+				}
+				require.True(t, res.IsError, resultText(t, res))
+				refused := resultToolError(t, res)
+				require.Equal(t, "PERMISSION_DENIED", refused.Code)
+				require.Contains(t, refused.Message, tp.reason)
+				require.NotContains(t, refused.Message, "not turned on", "it is on")
+				require.Len(t, lines(), 1, "the refusal is streamed as the gate's is")
+			})
 		}
 	}
 }

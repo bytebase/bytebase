@@ -270,9 +270,11 @@ and the gate would, in their words: `LicenseService.IsFeatureEnabled` and
 - The handler and the gate still decide every write. The early checks only improve the answer, and
   the license can lapse or the ceiling be lowered while the form is open.
 - For a client that can show the form, the checks are the last step before the form. A request the
-  tool refuses and a change already in place keep their own answers. The ceiling is
-  read live, so it cannot change unseen while the tool prepares the form. The license comes through
-  the cache the handler uses, so a change made through another replica can reach both late.
+  tool refuses keeps its own answer. A change already in place is held to the ceiling first, as the
+  gate holds the same request, so a session that may not make a change is refused even when nothing
+  would change. The license is not checked then, since nothing is written. The ceiling is read live,
+  so it cannot change unseen while the tool prepares the form. The license comes through the cache
+  the handler uses, so a change made through another replica can reach both late.
 - For a client that cannot, the checks stand where the form check does. What a tool checks before
   that keeps its own answer.
 - A call that carries an answer to a form this server signed shows no form, so nothing is checked

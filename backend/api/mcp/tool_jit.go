@@ -114,15 +114,19 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 	if err := s.readResource(ctx, "/bytebase.v1.ProjectService/GetProject", change.project, "get projects", "bb.projects.get", &project); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if project.AllowJustInTimeAccess == change.enabled {
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
-				"Just-in-time access is already %s in %s, so nothing changed.\nProject settings: %s", change.state(), change.project, link)}}},
-			&SetJustInTimeAccessOutput{Project: change.project, Enabled: change.enabled, Link: link}, nil
-	}
 	unasked := unaskedWrite{
 		tool:      "set_just_in_time_access",
 		notDone:   fmt.Sprintf("just-in-time access in %s was not turned %s and nothing changed", change.project, change.state()),
 		inConsole: "change it signed in to the Bytebase console: " + link,
+	}
+	if project.AllowJustInTimeAccess == change.enabled {
+		unasked.notDone = "nothing changed"
+		if err := s.checkWriteCeiling(ctx, change, getWorkspaceID(ctx), unasked); err != nil {
+			return formatToolError(err), nil, nil
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
+				"Just-in-time access is already %s in %s, so nothing changed.\nProject settings: %s", change.state(), change.project, link)}}},
+			&SetJustInTimeAccessOutput{Project: change.project, Enabled: change.enabled, Link: link}, nil
 	}
 	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
 		return refused, nil, nil
