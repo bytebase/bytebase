@@ -268,6 +268,25 @@
         
           
           <li>
+            <a href="#store%2fai_usage.proto">store/ai_usage.proto</a>
+            <ul>
+              
+                <li>
+                  <a href="#bytebase.store.AIUsage"><span class="badge">M</span>AIUsage</a>
+                </li>
+              
+              
+                <li>
+                  <a href="#bytebase.store.AIUsage.Feature"><span class="badge">E</span>AIUsage.Feature</a>
+                </li>
+              
+              
+              
+            </ul>
+          </li>
+        
+          
+          <li>
             <a href="#store%2fapproval.proto">store/approval.proto</a>
             <ul>
               
@@ -2631,6 +2650,74 @@ TODO: use range instead. </p></td>
                 <td>ERROR</td>
                 <td>3</td>
                 <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+
+      
+
+      
+    
+      
+      <div class="file-heading">
+        <h2 id="store/ai_usage.proto">store/ai_usage.proto</h2><a href="#title">Top</a>
+      </div>
+      <p></p>
+
+      
+        <h3 id="bytebase.store.AIUsage">AIUsage</h3>
+        <p>AIUsage is one record of the ai_usage table: the AI requests of one session</p><p>in one hour, added up.</p>
+
+        
+
+        
+      
+
+      
+        <h3 id="bytebase.store.AIUsage.Feature">AIUsage.Feature</h3>
+        <p>Feature is what the AI was used for. Stored as the enum name string in the</p><p>ai_usage.feature column.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>FEATURE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>AGENT</td>
+                <td>1</td>
+                <td><p>The Agent, which also runs SQL Editor chat.</p></td>
+              </tr>
+            
+              <tr>
+                <td>SQL_EDITOR_SUGGESTION</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>AI_SQL_REVIEW</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>RELEASE_CHECK</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>OTHER</td>
+                <td>5</td>
+                <td><p>A Chat API call that named no feature.</p></td>
               </tr>
             
           </tbody>

@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package bytebase.store;
+
+option go_package = "generated-go/store";
+
+// AIUsage is one record of the ai_usage table: the AI requests of one session
+// in one hour, added up.
+message AIUsage {
+  // Feature is what the AI was used for. Stored as the enum name string in the
+  // ai_usage.feature column.
+  enum Feature {
+    FEATURE_UNSPECIFIED = 0;
+    // The Agent, which also runs SQL Editor chat.
+    AGENT = 1;
+    SQL_EDITOR_SUGGESTION = 2;
+    AI_SQL_REVIEW = 3;
+    RELEASE_CHECK = 4;
+    // A Chat API call that named no feature.
+    OTHER = 5;
+  }
+}

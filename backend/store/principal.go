@@ -1078,6 +1078,28 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 		return nil, errors.Wrapf(err, "failed to update audit_log user references")
 	}
 
+	// 6. Update AI usage
+	// A record stays under the old email when the new email already has one with the
+	// same key. Moving it would violate the primary key and fail the whole change.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE ai_usage
+		SET actor = $1
+		WHERE actor = $2
+			AND NOT EXISTS (
+				SELECT 1
+				FROM ai_usage AS existing
+				WHERE existing.workspace = ai_usage.workspace
+					AND existing.hour = ai_usage.hour
+					AND existing.actor = $1
+					AND existing.project = ai_usage.project
+					AND existing.feature = ai_usage.feature
+					AND existing.session = ai_usage.session
+					AND existing.provider = ai_usage.provider
+					AND existing.model = ai_usage.model
+			)`, newUserRef, oldUserRef); err != nil {
+		return nil, errors.Wrapf(err, "failed to update ai_usage actors")
+	}
+
 	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
 		return nil, err
 	}

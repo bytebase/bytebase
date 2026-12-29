@@ -80,6 +80,11 @@ scope. Their store methods must still predicate on the full PK; collision
 coverage is table-specific (`TestCollision_LoginAttempt` in `backend/tests/`)
 rather than via the shared project fixture.
 
+`ai_usage (workspace, hour, actor, project, feature, session, provider, model)`
+is workspace-scoped: every predicate must include `workspace`, except the email
+change, which rewrites the actor in every workspace. Collision coverage is
+table-specific (`backend/store/ai_usage_test.go`).
+
 Always verify against LATEST.sql — tables may have been added since this list was
 last updated. Cross-reference with the tables your diff touches.
 

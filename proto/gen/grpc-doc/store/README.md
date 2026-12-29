@@ -27,6 +27,11 @@
   
     - [Advice.Status](#bytebase-store-Advice-Status)
   
+- [store/ai_usage.proto](#store_ai_usage-proto)
+    - [AIUsage](#bytebase-store-AIUsage)
+  
+    - [AIUsage.Feature](#bytebase-store-AIUsage-Feature)
+  
 - [store/approval.proto](#store_approval-proto)
     - [ApprovalFlow](#bytebase-store-ApprovalFlow)
     - [ApprovalTemplate](#bytebase-store-ApprovalTemplate)
@@ -712,6 +717,50 @@ Status represents the result status of the advice.
 | SUCCESS | 1 |  |
 | WARNING | 2 |  |
 | ERROR | 3 |  |
+
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_ai_usage-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/ai_usage.proto
+
+
+
+<a name="bytebase-store-AIUsage"></a>
+
+### AIUsage
+AIUsage is one record of the ai_usage table: the AI requests of one session
+in one hour, added up.
+
+
+
+
+
+ 
+
+
+<a name="bytebase-store-AIUsage-Feature"></a>
+
+### AIUsage.Feature
+Feature is what the AI was used for. Stored as the enum name string in the
+ai_usage.feature column.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| FEATURE_UNSPECIFIED | 0 |  |
+| AGENT | 1 | The Agent, which also runs SQL Editor chat. |
+| SQL_EDITOR_SUGGESTION | 2 |  |
+| AI_SQL_REVIEW | 3 |  |
+| RELEASE_CHECK | 4 |  |
+| OTHER | 5 | A Chat API call that named no feature. |
 
 
  

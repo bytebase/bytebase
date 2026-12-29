@@ -18,6 +18,7 @@ const (
 	planCheckRunTimeout         = 10 * time.Minute
 	heartbeatRetentionPeriod    = 1 * time.Hour
 	oauth2ClientRetentionPeriod = 30 * 24 * time.Hour // 30 days of inactivity
+	aiUsageRetentionPeriod      = 90 * 24 * time.Hour
 	// LoginAttemptRetentionPeriod must exceed every lockout window, or the
 	// purge would delete still-running locks. Exported so the auth service's
 	// TestLoginAttemptRetentionOutlivesLockouts can assert the coupling; the
@@ -112,6 +113,7 @@ func (c *DataCleaner) cleanup(ctx context.Context) {
 	c.cleanupLoginAttempts(ctx)
 	c.cleanupStaleHeartbeats(ctx)
 	c.cleanupExpiredVCSProviderUsers(ctx)
+	c.cleanupAIUsage(ctx)
 	c.cleanupTaskRunLogs(ctx)
 }
 
@@ -215,6 +217,14 @@ func (c *DataCleaner) cleanupEmailVerificationCodes(ctx context.Context) {
 		slog.Error("Failed to clean up expired email verification codes", log.BBError(err))
 	} else if rowsAffected > 0 {
 		slog.Info("Cleaned up expired email verification codes", slog.Int64("count", rowsAffected))
+	}
+}
+
+func (c *DataCleaner) cleanupAIUsage(ctx context.Context) {
+	if rowsAffected, err := c.store.DeleteExpiredAIUsage(ctx, aiUsageRetentionPeriod); err != nil {
+		slog.Error("Failed to clean up expired AI usage", log.BBError(err))
+	} else if rowsAffected > 0 {
+		slog.Info("Cleaned up expired AI usage", slog.Int64("count", rowsAffected))
 	}
 }
 
