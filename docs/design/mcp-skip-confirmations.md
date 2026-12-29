@@ -118,8 +118,8 @@ question when all of these hold:**
   rollout on its own idea still stops for the person.
 - **It bypasses no required approval.** In a project that requires approval, the server refuses a
   rollout whose issue waits for it, as today, and a rollout of a plan with no issue always asks, or is
-  refused in a client without forms: the server takes no skipped decision for it. In a project that does not require approval, a rollout runs even
-  while its issue waits for one, as in the console.
+  refused in a client without forms: the server takes no skipped decision for it. In a project that
+  does not require approval, a rollout runs even while its issue waits for one, as in the console.
 
 Only the server knows what a rollout's question would say. So when the connection skips it and the
 user asked, the tool first sends the request with no decision, in a client without forms too, where it
@@ -249,7 +249,8 @@ One fold, **"Skip confirmations",** joins "Projects" and "Capabilities", between
   Nothing in the request can tick one, so an agent that opens the page cannot prepare it.
 - **It starts folded,** since most people skip nothing. The right side says "None", or how many are
   ticked: "2 of 5".
-- **Open, it starts with one sentence:** "This AI tool won't ask you before the actions you tick."
+- **Open, it starts with one sentence:** "This AI tool can do the actions you tick without
+  asking you."
 - **It is absent** when the admin allows none, and under Read only. A choice made before switching to
   Read only is kept on the page and comes back with Read and write, but is not posted.
 - **The caution above the buttons does not change.** It is about AI tools that can't ask.
@@ -264,8 +265,8 @@ and write, skip confirmations", which skips all the admin allows or none.
 
 1. **The page posts the ticked names,** one `skip_confirmation` field each, as it posts the projects.
 2. **`/authorize` stores those that the admin's list and the rows under the chosen permission allow,**
-   read at that moment. It refuses a name it does not know, and a failed read of the policy refuses
-   the consent.
+   read at that moment. It takes the names from the form's body only, never from the address. It
+   refuses a name it does not know, and a failed read of the policy refuses the consent.
 3. **The names move from the code to the refresh token,** and every refresh re-issues them unchanged.
    The access token carries them as a claim, as it does the grant's projects.
 4. **They join `sessionFingerprint`,** so a session never runs on two approvals.
@@ -292,7 +293,8 @@ repeated MCPSetting.Customized.Row skip_confirmations;
     badge, beside the client and the scope. There is no new column. In the audit API, as `confirmation`
     in the entry's `mcpDelegation` JSON (`MCPDelegation`, field 5). In the stdout stream, as
     `mcp_confirmation`, beside `mcp_scope`.
-  - **Finding them.** The filter `mcp_confirmation` lists, for example, every skipped call.
+  - **Finding them.** The audit log page's search gains "Confirmation", so an admin can list every
+    skipped call. The API's filter is `mcp_confirmation`.
   - **How it is set.** The entry records the decision that the write's own check used, not one that the
     request only carried. So it is unset on a read, and on a rollout that turned out to need no
     confirmation.
@@ -459,9 +461,9 @@ Not in this pull request:
 | Rule, `backend/api/auth` | The skipped names over the three sets. The one that always asks never. A question under two names, with one or both skipped |
 | Setting, `backend/api/v1` and `backend/store` | Round trip, refusals, and that saving another field, changing the mode or purging a project keeps the list. Actuator info returns the ones in force. MCP can neither read nor write it through settings |
 | Sign-in, `backend/api/oauth2` | The grant stores the posted names that the list and the permission's rows allow, and nothing else: none under Read only, none the admin removed, and an unknown name is refused. The names reach the refresh token, every refresh and the access token |
-| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with any one set lacking it, it asks, and in a client without forms does what it does today. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A skipped rollout runs with `userAskedToRollOut` and is recorded as skipped, with and without forms. Without the flag it asks, or in a client without forms runs as not asked. When it would bypass a required approval, it asks or is refused either way. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
+| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with only the admin's list or the approval lacking it, it asks, and in a client without forms does what it does today; with its row off, it is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A skipped rollout runs with `userAskedToRollOut` and is recorded as skipped, with and without forms. Without the flag it asks, or in a client without forms runs as not asked. When it would bypass a required approval, it asks or is refused either way. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
 | Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip is removed. The tools without Claude Code's mark only where their action is skipped |
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value on the write's row only, in the API, the stdout stream and the filter |
-| End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out on the user's instruction. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
-| Components, `frontend` | The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view, and that a failed read of the list shows no tags and saves nothing over it. The consent fold: absent when none is allowed, none ticked at the start, and what it posts as the permission changes |
+| End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out on the user's instruction in an environment that does not roll out automatically, so that task runs start and their entry is `SKIPPED`. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
+| Components, `frontend` | The audit log's search by confirmation. The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view, and that a failed read of the list shows no tags and saves nothing over it. The consent fold: absent when none is allowed, none ticked at the start, and what it posts as the permission changes |
 | AI tools, by hand | A connection signs in with two skips ticked. Then the changed forms, results and refusals are read on screen in a real AI tool ([mcp-testing.md](../agents/mcp-testing.md)) |
