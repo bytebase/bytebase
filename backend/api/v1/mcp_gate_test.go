@@ -2106,6 +2106,37 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 	})
 }
 
+// TestMCPGateNamesAConfirmingToolOnlyWhereItCanFinish turns off a row the tool
+// reads with, which the refused request does not use itself.
+func TestMCPGateNamesAConfirmingToolOnlyWhereItCanFinish(t *testing.T) {
+	t.Parallel()
+	setting := func(name string) proto.Message {
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: name}}
+	}
+	for name, tc := range map[string]struct {
+		procedure string
+		request   proto.Message
+		reads     auth.MCPRow
+		tool      string
+	}{
+		"approve an issue":   {v1connect.IssueServiceApproveIssueProcedure, &v1pb.ApproveIssueRequest{Name: "projects/p/issues/1"}, mcpRowReadChanges, "decide_issue"},
+		"reject an issue":    {v1connect.IssueServiceRejectIssueProcedure, &v1pb.RejectIssueRequest{Name: "projects/p/issues/1"}, mcpRowReadChanges, "decide_issue"},
+		"masking exemptions": {v1connect.OrgPolicyServiceUpdatePolicyProcedure, &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: "projects/p/policies/masking_exemption"}}, mcpRowReadPolicies, "grant_masking_exemption"},
+		"masking rules":      {v1connect.OrgPolicyServiceUpdatePolicyProcedure, &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: "workspaces/w/policies/masking_rule"}}, mcpRowReadPolicies, "administer_workspace"},
+		"approval rules":     {v1connect.SettingServiceUpdateSettingProcedure, setting("settings/WORKSPACE_APPROVAL"), mcpRowReadPolicies, "administer_workspace"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			write := classContext(v1pb.MCPMethodClass_WRITE)
+			require.ErrorContains(t, invokeMCPGate(t, customizedCeiling(everyMCPRow()...), write, tc.procedure, tc.request).err, tc.tool)
+			got := invokeMCPGate(t, customizedCeiling(mcpRowsWithout(tc.reads)...), write, tc.procedure, tc.request)
+			require.ErrorContains(t, got.err, "the user confirms it first")
+			require.ErrorContains(t, got.err, mcpConsoleWayOut)
+			require.NotContains(t, got.err.Error(), tc.tool)
+		})
+	}
+}
+
 func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
 	const issue = "projects/p/issues/1"
 	write := classContext(v1pb.MCPMethodClass_WRITE)

@@ -732,7 +732,7 @@ func refuseByRequestKind(ctx context.Context, procedure string, msg any) (reason
 	if confirmedOverMCP(ctx, procedure, msg, required, choices) {
 		return "", ""
 	}
-	return unconfirmedReason(msg, append(required, choices...))
+	return unconfirmedReason(ctx, msg, append(required, choices...))
 }
 
 // confirmedOverMCP reports whether the context carries the user's confirmation
@@ -759,32 +759,46 @@ func confirmedOverMCP(ctx context.Context, procedure string, msg any, required, 
 	return ok && confirmed.Resource != "" && confirmed.Resource == resourceOf(msg)
 }
 
-func unconfirmedReason(msg any, actions []auth.MCPAction) (reason, wayOut string) {
+func unconfirmedReason(ctx context.Context, msg any, actions []auth.MCPAction) (reason, wayOut string) {
 	labels := make([]string, 0, len(actions))
 	for _, action := range actions {
 		labels = append(labels, fmt.Sprintf("%q", action.Label()))
 	}
 	reason = "the user confirms it first in the MCP client, under " + strings.Join(labels, " or ") + ", and this request carries no such confirmation"
-	return reason, confirmingTool(msg)
+	tool, reads := confirmingTool(msg)
+	if !mcpRowAllowed(ctx, reads) {
+		return reason, mcpConsoleWayOut
+	}
+	return reason, tool
 }
 
 // confirmingTool names the tool that asks about a request: its own where it has
-// one, since that one also checks and explains what it changes.
-func confirmingTool(msg any) string {
+// one, since that one also checks and explains what it changes. reads is the row
+// of what that tool reads before it asks, or the one every session has.
+func confirmingTool(msg any) (tool string, reads mcpRow) {
+	const general = "Send the same operation and body with the administer_workspace tool, which asks the user to confirm"
 	switch request := msg.(type) {
 	case *v1pb.ApproveIssueRequest, *v1pb.RejectIssueRequest:
-		return "Use the decide_issue tool, which asks the user to confirm"
+		return "Use the decide_issue tool, which asks the user to confirm", mcpRowReadChanges
 	case *v1pb.UpdateProjectRequest:
 		if slices.Equal(request.GetUpdateMask().GetPaths(), []string{"allow_just_in_time_access"}) {
-			return "Use the set_just_in_time_access tool, which asks the user to confirm"
+			return "Use the set_just_in_time_access tool, which asks the user to confirm", mcpRowReadWorkspace
 		}
 	case *v1pb.UpdatePolicyRequest:
-		if policyTypeInName(request.GetPolicy().GetName()) == v1pb.PolicyType_MASKING_EXEMPTION {
-			return "Use the grant_masking_exemption or revoke_masking_exemption tool, which asks the user to confirm"
+		switch policyTypeInName(request.GetPolicy().GetName()) {
+		case v1pb.PolicyType_MASKING_EXEMPTION:
+			return "Use the grant_masking_exemption or revoke_masking_exemption tool, which asks the user to confirm", mcpRowReadPolicies
+		case v1pb.PolicyType_MASKING_RULE:
+			return general, mcpRowReadPolicies
+		default:
+		}
+	case *v1pb.UpdateSettingRequest:
+		if request.GetSetting().GetName() == common.SettingNamePrefix+v1pb.Setting_WORKSPACE_APPROVAL.String() {
+			return general, mcpRowReadPolicies
 		}
 	default:
 	}
-	return "Send the same operation and body with the administer_workspace tool, which asks the user to confirm"
+	return general, mcpRowReadWorkspace
 }
 
 // mcpConfirmedResources name the resource a request changes, for the tools that

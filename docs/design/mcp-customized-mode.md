@@ -103,7 +103,7 @@ workspace basics.
   where one is off. A tool's description is the same for every session, so each line that names another
   tool says that the policy has to allow it. The structured result carries the reason too, since some
   clients show the model nothing else. The server's own refusals and the notes of
-  search_api follow the rule as well. A project's
+  search_api follow the rule as well, also where they name the tool that asks the user to confirm. A project's
   members change under "Manage service accounts and workload identities" only as part of creating a
   workload identity, so any other such request needs "Manage users, groups and role assignments".
 - **R8. A refusal to propose a change does not turn into a direct write.** With "Propose database

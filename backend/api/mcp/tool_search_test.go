@@ -399,7 +399,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 			"ProjectService/SetIamPolicy":                  {"administer_workspace", "replaces the whole policy"},
 			"WorkspaceService/SetIamPolicy":                {"administer_workspace", "replaces the whole policy"},
 			"DatabaseCatalogService/UpdateDatabaseCatalog": {"administer_workspace", "keeps everything the request leaves out", `"bb.email" (Email)`, `"bb.default" (Default)`, "settings/SEMANTIC_TYPES"},
-			"IssueService/ApproveIssue":                    {"decide_issue"},
+			"IssueService/ApproveIssue":                    {"decide_issue", "also allows reading issues"},
 		} {
 			detail := searchText(t, s, SearchInput{OperationID: operation})
 			for _, want := range append(wants, "Request Body") {

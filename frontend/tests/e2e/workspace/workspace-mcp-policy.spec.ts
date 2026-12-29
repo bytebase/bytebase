@@ -465,15 +465,13 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     await save.click();
     await expect(save).toBeDisabled();
 
-    // The label and the spinner still wait, and then swap at once.
-    expect(
-      await save.locator('[class*="delay-200"]').evaluateAll((parts) =>
-        parts.map((part) => {
-          const { transitionDelay, transitionDuration } = getComputedStyle(part);
-          return [transitionDelay, transitionDuration];
-        })
-      )
-    ).toEqual([["0.2s", "0s"], ["0.2s", "0s"]]);
+    // The label and the spinner still wait, then swap at once, and the spinner stays still.
+    const spinner = save.getByTestId("mcp-progress");
+    for (const part of [save.getByText(COPY.policy.save, { exact: true }), spinner]) {
+      await expect(part).toHaveCSS("transition-delay", "0.2s");
+      await expect(part).toHaveCSS("transition-duration", "0s");
+    }
+    await expect(spinner.locator("svg")).toHaveCSS("animation-name", "none");
 
     const remove = page.getByRole("list", { name: enUS.common.projects }).getByRole("button");
     const colors = () =>

@@ -646,8 +646,14 @@ function Progress({
         {children}
       </span>
       {shown && (
-        <span className="absolute inset-0 flex items-center justify-center transition-opacity delay-200 starting:opacity-0 motion-reduce:duration-0">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        <span
+          data-testid="mcp-progress"
+          className="absolute inset-0 flex items-center justify-center transition-opacity delay-200 starting:opacity-0 motion-reduce:duration-0"
+        >
+          <Loader2
+            className="size-4 motion-safe:animate-spin"
+            aria-hidden="true"
+          />
         </span>
       )}
     </span>

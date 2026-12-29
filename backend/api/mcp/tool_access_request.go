@@ -130,7 +130,8 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 	}
 	approval, next := "A person approves it in Bytebase before it takes effect.", "Once it is approved, "+use
 	if step := s.unapprovableStep(ctx, grant.Issue); step != nil {
-		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask, s.mayAdvise(ctx, storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS))
+		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask,
+			s.mayAdvise(ctx, storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS) && s.mayAdvise(ctx, storepb.MCPSetting_Customized_READ_POLICIES))
 	}
 	output.Message = fmt.Sprintf(
 		"Requested %s: %s for %s from approval. %s\nIssue: %s\n%s",

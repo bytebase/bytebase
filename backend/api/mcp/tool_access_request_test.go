@@ -186,6 +186,10 @@ func TestRequestAccessGrantNamesOnlyWhatThePolicyAllows(t *testing.T) {
 			off: storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS, names: "grant_masking_exemption", instead: "a project owner can grant a masking exemption in the Bytebase console",
 			unapprovable: &review.UnapprovableStep{Position: 1, Role: "roles/projectOwner"},
 		},
+		"reading masking exemptions": {
+			off: storepb.MCPSetting_Customized_READ_POLICIES, names: "grant_masking_exemption", instead: "a project owner can grant a masking exemption in the Bytebase console",
+			unapprovable: &review.UnapprovableStep{Position: 1, Role: "roles/projectOwner"},
+		},
 	} {
 		for _, off := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/off %t", name, off), func(t *testing.T) {
