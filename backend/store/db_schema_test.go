@@ -307,6 +307,7 @@ func TestListCatalogTags(t *testing.T) {
 	t.Parallel()
 	fixture := newStorePostgresFixture(t, `
 		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default'), ('instance-b', 'default');
+		INSERT INTO instance (resource_id, workspace, project) VALUES ('project-instance', 'default', 'default');
 	`)
 	ctx, s := fixture.ctx, fixture.store
 
@@ -329,6 +330,7 @@ func TestListCatalogTags(t *testing.T) {
 		{"instance-a", "untagged", tagged(&storepb.ColumnCatalog{Name: "a"})},
 		{"instance-a", "shared", nil},
 		{"instance-b", "shared", tagged(&storepb.ColumnCatalog{Name: "a", SemanticType: "email"})},
+		{"project-instance", "shared", tagged(&storepb.ColumnCatalog{Name: "a", Classification: "1-1"})},
 	} {
 		_, err := s.UpsertDatabase(ctx, &store.DatabaseMessage{
 			ProjectID:    "default",
@@ -356,6 +358,7 @@ func TestListCatalogTags(t *testing.T) {
 			"document":   {SemanticType: true},
 		}},
 		{"default", "instance-b", map[string]store.CatalogTags{"shared": {SemanticType: true}}},
+		{"default", "project-instance", map[string]store.CatalogTags{"shared": {Classification: true}}},
 		{"another", "instance-a", map[string]store.CatalogTags{}},
 	} {
 		tags, err := s.ListCatalogTags(ctx, tc.workspace, tc.instanceID)

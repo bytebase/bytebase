@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -14,6 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/masker"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -49,7 +51,7 @@ func (m *queryMasker) resolveLineage(ctx context.Context, run execution, fresh b
 		}
 		known.accesses = accesses
 	}
-	if m.untraced {
+	if m != nil && m.untraced {
 		known.spans, known.untraced = nil, true
 		return nil
 	}
@@ -68,8 +70,8 @@ func (m *queryMasker) resolveLineage(ctx context.Context, run execution, fresh b
 
 // cutUntraced marks the lineage untraced from the first span that did not
 // resolve, and reports whether any of it is untraced.
-func (l *lineage) cutUntraced() bool {
-	if i := slices.IndexFunc(l.spans, unresolved); i >= 0 {
+func (l *lineage) cutUntraced(engine storepb.Engine) bool {
+	if i := slices.IndexFunc(l.spans, func(span *omnianalysis.ResolvedSpan) bool { return unresolved(engine, span) }); i >= 0 {
 		l.spans, l.untraced = l.spans[:i], true
 	}
 	return l.untraced
@@ -77,8 +79,8 @@ func (l *lineage) cutUntraced() bool {
 
 // unresolved reports a span that does not tell where the columns of its
 // statement's result come from.
-func unresolved(span *omnianalysis.ResolvedSpan) bool {
-	return span != nil && !returnsPlan(span) &&
+func unresolved(engine storepb.Engine, span *omnianalysis.ResolvedSpan) bool {
+	return span != nil && !returnsPlan(engine, span.Type, span.ExplainAnalyze) &&
 		(span.LookupFailure() != nil || span.UnresolvedColumnsError != nil || span.FunctionNotSupportedError != nil)
 }
 
@@ -148,9 +150,9 @@ func untracedSource(accesses []StatementAccess) string {
 
 // maskUntraced masks in full the results of the untraced statements, among the
 // execution's results, and any result set beyond its statements.
-func (l *lineage) maskUntraced(results []*v1pb.QueryResult) {
+func (l *lineage) maskUntraced(engine storepb.Engine, results []*v1pb.QueryResult) {
 	for i := len(l.spans); i < len(results); i++ {
-		if i < len(l.accesses) && accessReturnsPlan(l.accesses[i]) {
+		if i < len(l.accesses) && returnsPlan(engine, l.accesses[i].Type, l.accesses[i].ExplainAnalyze) {
 			continue
 		}
 		result := results[i]
@@ -178,9 +180,38 @@ func untracedErrorMessage(accesses []StatementAccess) string {
 	return fmt.Sprintf("Query execution failed. Error details are hidden because Bytebase cannot trace the columns %s, which may be masked.", untracedSource(accesses))
 }
 
-// accessReturnsPlan is returnsPlan for a statement without a span.
-func accessReturnsPlan(access StatementAccess) bool {
-	return access.Type == omnianalysis.Explain || access.ExplainAnalyze
+// maskExecutionError returns err, the failure of a whole execution, or one that
+// hides it when it may quote a masked value. A statement that runs alone
+// reports its failure in its result, but SQL Server fails a batch of several as
+// a whole and does not say which failed, so any of them may be quoted.
+func (m *queryMasker) maskExecutionError(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, run execution, known *lineage, err error) error {
+	var timedOut *queryTimeoutError
+	if len(known.accesses) < 2 || errors.As(err, &timedOut) || connect.CodeOf(err) == connect.CodeCanceled {
+		return err
+	}
+	engine := instance.Metadata.GetEngine()
+	if run.accesses != nil && known.cutUntraced(engine) {
+		masks, _, checkErr := m.withholdUntraced(ctx, instance, known)
+		if checkErr != nil {
+			return connect.NewError(connect.CodeInternal, checkErr.Error())
+		}
+		if masks {
+			return errors.New(untracedErrorMessage(known.untracedAccesses()))
+		}
+	}
+	for _, span := range known.spans {
+		if span == nil {
+			continue
+		}
+		touches, checkErr := m.spanTouchesMaskedColumns(ctx, instance, user, span)
+		if checkErr != nil {
+			return connect.NewError(connect.CodeInternal, checkErr.Error())
+		}
+		if touches || unresolved(engine, span) {
+			return errors.New(maskedQueryErrorMessage)
+		}
+	}
+	return err
 }
 
 // masksOnInstance reports whether a column of any database on the instance can
@@ -194,13 +225,19 @@ func (m *queryMasker) masksOnInstance(ctx context.Context, instance *store.Insta
 	if err != nil {
 		return false, errors.Wrap(err, "failed to list databases")
 	}
-	tags, err := m.store.ListCatalogTags(ctx, workspace, instance.ResourceID)
-	if err != nil {
-		return false, errors.Wrap(err, "failed to list the databases with tagged columns")
-	}
+	// Most rules reach a database whatever its tags.
 	masks := slices.ContainsFunc(databases, func(database *store.DatabaseMessage) bool {
-		return m.eval.canMask(database, tags[database.DatabaseName])
+		return m.eval.canMask(database, store.CatalogTags{})
 	})
+	if !masks {
+		tags, err := m.store.ListCatalogTags(ctx, workspace, instance.ResourceID)
+		if err != nil {
+			return false, errors.Wrap(err, "failed to list the databases with tagged columns")
+		}
+		masks = slices.ContainsFunc(databases, func(database *store.DatabaseMessage) bool {
+			return m.eval.canMask(database, tags[database.DatabaseName])
+		})
+	}
 	m.maskedInstances[instance.ResourceID] = masks
 	return masks, nil
 }

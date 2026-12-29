@@ -376,6 +376,22 @@ func TestScriptSpansResolveTheScriptTogether(t *testing.T) {
 	require.Greater(t, len(calls), resolved, "a fresh span resolves the script again")
 }
 
+func TestSingleStatementThatFailsIsResolvedOnce(t *testing.T) {
+	failing := errors.New("cannot resolve BAD")
+	calls := 0
+	script := &scriptResolver[*omnianalysis.ResolvedSpan]{
+		resolve: func(context.Context, []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
+			calls++
+			return nil, failing
+		},
+		statements: []omnianalysis.QuerySpanStatement{{Text: "BAD"}},
+	}
+	spans, err := script.between(0, 1)(context.Background(), false)
+	require.ErrorIs(t, err, failing)
+	require.Empty(t, spans)
+	require.Equal(t, 1, calls)
+}
+
 func TestScriptSpansWithoutAResolver(t *testing.T) {
 	script := &scriptResolver[*omnianalysis.ResolvedSpan]{
 		resolve: func(context.Context, []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {

@@ -1193,32 +1193,32 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			}
 		}
 		var deniedResources []string
-		for column := range access.Tables {
-			columnDatabaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
+		for table := range access.Tables {
+			databaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
 				InstanceID:   instance.ResourceID,
-				DatabaseName: column.Database,
+				DatabaseName: table.Database,
 			})
 			grantTargetName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
 				ProjectID:    database.ProjectID,
 				InstanceID:   instance.ResourceID,
-				DatabaseName: column.Database,
+				DatabaseName: table.Database,
 			})
 			if grantSatisfies(grantTargetName, perm) {
 				continue
 			}
 			attributes := map[string]any{
 				common.CELAttributeRequestTime:        time.Now(),
-				common.CELAttributeResourceDatabase:   columnDatabaseFullName,
-				common.CELAttributeResourceSchemaName: column.Schema,
-				common.CELAttributeResourceTableName:  column.Table,
+				common.CELAttributeResourceDatabase:   databaseFullName,
+				common.CELAttributeResourceSchemaName: table.Schema,
+				common.CELAttributeResourceTableName:  table.Table,
 			}
 			if !hasDatabaseAccessRights(bindings, perm, attributes) {
-				resource := columnDatabaseFullName
-				if column.Schema != "" {
-					resource = fmt.Sprintf("%s/schemas/%s", resource, column.Schema)
+				resource := databaseFullName
+				if table.Schema != "" {
+					resource = fmt.Sprintf("%s/schemas/%s", resource, table.Schema)
 				}
-				if column.Table != "" {
-					resource = fmt.Sprintf("%s/tables/%s", resource, column.Table)
+				if table.Table != "" {
+					resource = fmt.Sprintf("%s/tables/%s", resource, table.Table)
 				}
 				deniedResources = append(deniedResources, resource)
 			}
@@ -1275,9 +1275,9 @@ func (s *SQLService) checkExplainAccess(
 ) error {
 	targets := []writeTargetResource{{database: database.DatabaseName}}
 	var referenced []string
-	for column := range tables {
-		if column.Database != "" && column.Database != database.DatabaseName {
-			referenced = append(referenced, column.Database)
+	for table := range tables {
+		if table.Database != "" && table.Database != database.DatabaseName {
+			referenced = append(referenced, table.Database)
 		}
 	}
 	slices.Sort(referenced)

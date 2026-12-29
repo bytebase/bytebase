@@ -11,6 +11,7 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
 
+	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -61,13 +62,14 @@ func TestCanMask(t *testing.T) {
 type fakeRunDriver struct {
 	db.Driver
 	results    []*v1pb.QueryResult
+	err        error
 	called     bool
 	gotContext db.QueryContext
 }
 
 func (d *fakeRunDriver) QueryConn(_ context.Context, _ string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 	d.called, d.gotContext = true, queryContext
-	return d.results, nil
+	return d.results, d.err
 }
 
 func resultOf(columns []string, values ...string) *v1pb.QueryResult {
@@ -167,7 +169,7 @@ func (f *untracedFixture) export(ctx context.Context, results ...*v1pb.QueryResu
 				return err
 			}
 		}
-		return nil
+		return f.driver.err
 	}}
 	sink := &capturingSink{}
 	// As streamStatements does, with the fixture's masker.
@@ -183,7 +185,7 @@ func (f *untracedFixture) export(ctx context.Context, results ...*v1pb.QueryResu
 	}
 	stream := &exportResultStream{
 		ctx: ctx, instance: instance, database: database, driver: driver, queryContext: queryContext, run: f.execution(),
-		lineage: masking.lineage, qm: qm, columnMasking: masking.columns, sink: sink,
+		lineage: masking.lineage, qm: qm, columnMasking: masking.columns, sink: sink, syncDBs: func(context.Context, map[string]bool) error { return nil },
 	}
 	err = driver.QueryStream(ctx, "script", queryContext, stream)
 	return sink, stream.resolveError(err)
@@ -281,6 +283,69 @@ func TestUntracedStatementHidesItsErrorAndMessages(t *testing.T) {
 	f = untracedFixture{accesses: []StatementAccess{opaqueAccess}, spanErr: errOpaque}
 	_, err = f.export(context.Background(), &v1pb.QueryResult{Error: `cannot convert "111-11-1111"`})
 	require.EqualError(t, err, "failed to exec the SQL with error: "+want)
+}
+
+// SQL Server fails a batch of several statements as a whole, and its error may
+// quote a value any of them read.
+func TestFailedBatchHidesItsError(t *testing.T) {
+	t.Parallel()
+	const quoted = `Conversion failed when converting the varchar value '111-11-1111' to data type int.`
+	one := StatementAccess{StatementAccess: omnianalysis.StatementAccess{Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{}}}
+	oneSpan := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, Results: []omnianalysis.QuerySpanResult{{Name: "one"}}}
+	untraced := untracedErrorMessage([]StatementAccess{opaqueAccess})
+	for _, tc := range []struct {
+		name    string
+		fixture untracedFixture
+		err     error
+		want    string
+	}{
+		{"untraced", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan}, spanErr: errOpaque}, nil, untraced},
+		{"an object the sync did not find", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan, missingSpan()}}, nil, untraced},
+		{"a masked column", untracedFixture{accesses: []StatementAccess{one, usersAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan, usersSpan()}}, nil, maskedQueryErrorMessage},
+		{"no masked column", untracedFixture{accesses: []StatementAccess{one, one}, spans: []*omnianalysis.ResolvedSpan{oneSpan, oneSpan}}, nil, quoted},
+		{"nothing masked on the instance", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan}, spanErr: errOpaque, unmasked: true}, nil, quoted},
+		{"unmasked access", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spanErr: errOpaque, jit: true}, nil, quoted},
+		{"a timeout", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan}, spanErr: errOpaque}, &queryTimeoutError{}, (&queryTimeoutError{}).Error()},
+		// One statement reports its failure in its result, so this one kept the
+		// script from running.
+		{"a single statement", untracedFixture{accesses: []StatementAccess{opaqueAccess}, spanErr: errOpaque}, errors.New("login failed"), "login failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := tc.fixture
+			f.driver.err = tc.err
+			if f.driver.err == nil {
+				f.driver.err = errors.New(quoted)
+			}
+			_, err := f.run(context.Background())
+			require.EqualError(t, err, tc.want)
+			_, err = f.export(context.Background())
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
+
+// Under SET STATISTICS XML a statement's result is its rows, and the plan is an
+// extra result.
+func TestUntracedRowsBesideAPlanAreMasked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	statistics := opaqueAccess
+	statistics.ExplainAnalyze = true
+	results := func() []*v1pb.QueryResult {
+		return []*v1pb.QueryResult{resultOf([]string{"id", "ssn"}, "1", "111-11-1111"), resultOf([]string{"Showplan"}, "<ShowPlanXML/>")}
+	}
+	f := untracedFixture{accesses: []StatementAccess{statistics}, spanErr: errOpaque}
+	f.driver.results = results()
+	got, err := f.run(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{masked, masked}, valuesOf(got[0]))
+	require.Equal(t, []string{masked}, valuesOf(got[1]))
+	f.qm = nil
+	sink, err := f.export(ctx, results()...)
+	require.NoError(t, err)
+	require.Equal(t, []string{masked, masked}, exportedValues(sink.statements[0]))
+	require.Equal(t, []string{masked}, exportedValues(sink.statements[1]))
 }
 
 func TestUntracedStatementWithConditionsIsRefused(t *testing.T) {
@@ -425,6 +490,33 @@ func TestFailuresThatAreNotTheStatements(t *testing.T) {
 			require.False(t, f.driver.called)
 		})
 	}
+}
+
+// Cassandra's analysis resolves a statement without the catalog it failed to
+// read, and reports no error.
+func TestFailureToReadASchemaIsNotTheStatements(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	failing := errors.New("connection lost")
+	getSchema := func(context.Context, *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) {
+		return nil, failing
+	}
+	for _, engine := range []storepb.Engine{storepb.Engine_CASSANDRA, storepb.Engine_POSTGRES} {
+		instance := &store.InstanceMessage{ResourceID: "i", Metadata: &storepb.Instance{Engine: engine}}
+		_, err := BuildAccesses(ctx, nil, getSchema, instance, &store.DatabaseMessage{InstanceID: "i", DatabaseName: "app"}, []omnianalysis.QuerySpanStatement{{Text: "SELECT id FROM t"}}, "")
+		var catalog *catalogError
+		require.ErrorAs(t, err, &catalog, engine)
+		require.ErrorIs(t, err, failing, engine)
+	}
+}
+
+func TestLineageIsResolvedWithoutAMasker(t *testing.T) {
+	t.Parallel()
+	f := untracedFixture{accesses: []StatementAccess{usersAccess}, spans: []*omnianalysis.ResolvedSpan{usersSpan()}}
+	var known lineage
+	var none *queryMasker
+	require.NoError(t, none.resolveLineage(context.Background(), f.execution(), true, &known))
+	require.Equal(t, f.spans, known.spans)
 }
 
 func TestUntracedSourceNamesWhatTheStatementNames(t *testing.T) {

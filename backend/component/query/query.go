@@ -189,7 +189,8 @@ func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *sto
 	var known lineage
 	if run.accesses != nil {
 		known.accesses, err = run.accesses(ctx, false)
-	} else if known.spans, err = run.spans(ctx, false); err == nil {
+	} else {
+		known.spans, err = run.spans(ctx, false)
 		known.accesses = SpanAccesses(known.spans)
 	}
 	if err != nil {
@@ -244,7 +245,10 @@ func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *sto
 			return nil, refusal, err
 		}
 	}
-	return masking, "", refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, *queryContext, known.accesses)
+	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, *queryContext, known.accesses); err != nil {
+		return nil, "", err
+	}
+	return masking, "", nil
 }
 
 func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, run execution, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, time.Duration, error) {
@@ -264,6 +268,9 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		queryContext,
 	)
 	if queryErr != nil {
+		if masking.columns {
+			queryErr = (*qm).maskExecutionError(ctx, instance, user, run, &masking.lineage, queryErr)
+		}
 		return nil, duration, queryErr
 	}
 	slog.Debug("execute success", slog.String("instance", instance.ResourceID), slog.String("statement", originalStatement), slog.Duration("duration", duration))
@@ -299,7 +306,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 			return nil, duration, err
 		}
 	}
-	if masking.columns && run.accesses != nil && known.cutUntraced() {
+	if masking.columns && run.accesses != nil && known.cutUntraced(instance.Metadata.GetEngine()) {
 		if masking.columns, refusal, err = (*qm).withholdUntraced(ctx, instance, known); err != nil {
 			return nil, duration, err
 		}
@@ -328,7 +335,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		if known.untraced {
 			(*qm).untraced = true
 			traced = results[:min(len(known.spans), len(results))]
-			known.maskUntraced(results)
+			known.maskUntraced(instance.Metadata.GetEngine(), results)
 		}
 		if err := (*qm).MaskResults(ctx, known.spans, traced, instance, user); err != nil {
 			return nil, duration, connect.NewError(connect.CodeInternal, err.Error())
@@ -434,8 +441,8 @@ func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driv
 func LinkReads(access omnianalysis.StatementAccess) omnianalysis.ColumnSet {
 	reads := make(omnianalysis.ColumnSet, len(access.Tables)+len(access.TablesBehindViews))
 	for _, tables := range []omnianalysis.ColumnSet{access.Tables, access.TablesBehindViews} {
-		for column := range tables {
-			reads[column] = true
+		for table := range tables {
+			reads[table] = true
 		}
 	}
 	return reads
@@ -445,9 +452,9 @@ func LinkReads(access omnianalysis.StatementAccess) omnianalysis.ColumnSet {
 func LinkedColumns(accesses []StatementAccess) []omnianalysis.ColumnResource {
 	var linked []omnianalysis.ColumnResource
 	for _, access := range accesses {
-		for column := range LinkReads(access.StatementAccess) {
-			if column.Instance != "" {
-				linked = append(linked, column)
+		for table := range LinkReads(access.StatementAccess) {
+			if table.Instance != "" {
+				linked = append(linked, table)
 			}
 		}
 	}
@@ -514,7 +521,7 @@ func notFoundSyncDatabases(spans []*omnianalysis.ResolvedSpan, results []*v1pb.Q
 func (m *queryMasker) staleColumnSyncDatabases(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, synced map[string]bool) (map[string]bool, error) {
 	databases := make(map[string]bool)
 	for i, result := range results {
-		if i >= len(spans) || !returnsUnresolvedColumn(spans[i], result) {
+		if i >= len(spans) || !returnsUnresolvedColumn(instance.Metadata.GetEngine(), spans[i], result) {
 			continue
 		}
 		reads := make(map[string]bool)
@@ -535,8 +542,8 @@ func (m *queryMasker) staleColumnSyncDatabases(ctx context.Context, instance *st
 
 // returnsUnresolvedColumn reports whether a result that does not align with its
 // span has a column name that none of the span's results carries.
-func returnsUnresolvedColumn(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
-	if span == nil || returnsPlan(span) || result.Error != "" || !columnsMisalignedWithSpan(span, result) {
+func returnsUnresolvedColumn(engine storepb.Engine, span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
+	if span == nil || returnsPlan(engine, span.Type, span.ExplainAnalyze) || result.Error != "" || !columnsMisalignedWithSpan(span, result) {
 		return false
 	}
 	resolved := make(map[string]bool, len(span.Results))

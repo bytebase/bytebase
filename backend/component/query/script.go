@@ -129,6 +129,10 @@ func (s *scriptResolver[T]) load(ctx context.Context) {
 	if s.resolved, s.err = s.resolve(ctx, s.statements); s.err == nil {
 		return
 	}
+	if len(s.statements) == 1 {
+		s.resolved = nil
+		return
+	}
 	failing := sort.Search(len(s.statements), func(n int) bool {
 		_, err := s.resolve(ctx, s.statements[:n+1])
 		return err != nil
@@ -234,10 +238,10 @@ func BuildSpans(
 	engine := instance.Metadata.GetEngine()
 	request, catalogFailure := spanRequest(stores, getSchema, instance, database, schema)
 	spans, err := parser.GetQuerySpan(ctx, engine, request, statements)
+	if failure := catalogFailure(); failure != nil {
+		return nil, failure
+	}
 	if err != nil {
-		if failure := catalogFailure(); failure != nil {
-			return nil, failure
-		}
 		return nil, explainUnsynced(ctx, stores, database, err)
 	}
 	// With a backup table replaced by its source, the source's grants and

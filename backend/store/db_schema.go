@@ -144,12 +144,18 @@ func (s *Store) ListCatalogTags(ctx context.Context, workspace, instanceID strin
 		SELECT db_name, semantic_type, classification
 		FROM (
 			SELECT
-				db_schema.db_name,
-				db_schema.config::text LIKE '%"semanticType"%' AS semantic_type,
-				db_schema.config::text LIKE '%"classification"%' AS classification
-			FROM db_schema
-			JOIN instance ON instance.resource_id = db_schema.instance
-			WHERE db_schema.instance = $1 AND instance.workspace = $2
+				db_name,
+				config LIKE '%"semanticType"%' AS semantic_type,
+				config LIKE '%"classification"%' AS classification
+			FROM (
+				SELECT db_schema.db_name, db_schema.config::text AS config
+				FROM db_schema
+				JOIN instance ON instance.resource_id = db_schema.instance
+				WHERE db_schema.instance = $1 AND instance.workspace = $2 AND db_schema.config <> '{}'::jsonb
+				-- OFFSET 0 keeps the planner from writing a catalog as text once for each use.
+				OFFSET 0
+			) catalogs
+			OFFSET 0
 		) tagged
 		WHERE semantic_type OR classification`, instanceID, workspace)
 	if err != nil {

@@ -110,12 +110,21 @@ func TestReturnsPlan(t *testing.T) {
 		{storepb.Engine_POSTGRES, "EXPLAIN ANALYZE SELECT ssn FROM t", true},
 		{storepb.Engine_POSTGRES, "/* /* */ EXPLAIN */ SELECT ssn FROM t", false},
 		{storepb.Engine_TRINO, "EXPLAIN ANALYZE SELECT ssn FROM t", true},
+		{storepb.Engine_MSSQL, "SELECT ssn FROM t", false},
+		{storepb.Engine_MSSQL, "SET SHOWPLAN_XML ON\nGO\nSELECT ssn FROM t", true},
+		// The rows come back beside the plan.
+		{storepb.Engine_MSSQL, "SET STATISTICS XML ON\nGO\nSELECT ssn FROM t", false},
+		{storepb.Engine_MSSQL, "SET STATISTICS PROFILE ON\nGO\nSELECT ssn FROM t", false},
 	} {
 		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
 			t.Parallel()
 			schemaName := "public"
-			if tc.engine == storepb.Engine_MYSQL {
+			switch tc.engine {
+			case storepb.Engine_MYSQL:
 				schemaName = ""
+			case storepb.Engine_MSSQL:
+				schemaName = "dbo"
+			default:
 			}
 			gCtx := omnianalysis.QuerySpanRequest{
 				DefaultDatabase: "db", DefaultSchema: "public",
@@ -131,8 +140,9 @@ func TestReturnsPlan(t *testing.T) {
 			require.NoError(t, err)
 			spans, err := parser.GetQuerySpan(context.Background(), tc.engine, gCtx, stmts)
 			require.NoError(t, err)
-			require.Len(t, spans, 1)
-			require.Equal(t, tc.want, returnsPlan(spans[0]))
+			require.NotEmpty(t, spans)
+			last := spans[len(spans)-1]
+			require.Equal(t, tc.want, returnsPlan(tc.engine, last.Type, last.ExplainAnalyze))
 		})
 	}
 }

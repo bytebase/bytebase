@@ -55,7 +55,7 @@ func TestUnsyncedDatabaseFailsAScript(t *testing.T) {
 		resolve: func(ctx context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
 			return BuildSpans(ctx, nil, unsynced, instance, unsyncedDatabase(&storepb.DatabaseMetadata{}), statements, "")
 		},
-		statements: []omnianalysis.QuerySpanStatement{{Text: "DELETE FROM t"}},
+		statements: []omnianalysis.QuerySpanStatement{{Text: "DELETE FROM t"}, {Text: "SELECT 1"}},
 	}
 	_, err := script.between(0, 1)(ctx, false)
 	require.ErrorContains(t, err, "has not finished the first sync")

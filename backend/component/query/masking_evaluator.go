@@ -185,7 +185,6 @@ func (m *maskingEvaluator) canMask(database *store.DatabaseMessage, tags store.C
 		common.CELAttributeResourceInstanceID:    database.InstanceID,
 		common.CELAttributeResourceDatabaseName:  database.DatabaseName,
 		common.CELAttributeResourceSemanticType:  "",
-		common.CELAttributeRequestTime:           m.evalTime,
 	}
 	if database.EffectiveEnvironmentID != nil {
 		attributes[common.CELAttributeResourceEnvironmentID] = *database.EffectiveEnvironmentID

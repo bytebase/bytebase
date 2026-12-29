@@ -193,6 +193,9 @@ func (s *exportResultStream) resolveError(queryErr error) error {
 		if errors.Is(queryErr, context.Canceled) {
 			return interruptedQueryError(context.Canceled, s.timeout)
 		}
+		if s.columnMasking {
+			return s.qm.maskExecutionError(s.ctx, s.instance, s.user, s.run, &s.lineage, queryErr)
+		}
 		return queryErr
 	}
 	return nil
@@ -221,17 +224,28 @@ func (s *exportResultStream) currentUntraced() bool {
 		return false
 	}
 	idx := s.header.StatementIndex
-	return idx < 0 || idx >= len(s.lineage.accesses) || !accessReturnsPlan(s.lineage.accesses[idx])
+	if idx < 0 || idx >= len(s.lineage.accesses) {
+		return true
+	}
+	access := s.lineage.accesses[idx]
+	return !returnsPlan(s.instance.Metadata.GetEngine(), access.Type, access.ExplainAnalyze)
 }
 
 // withholdIfUntraced settles the masking of the current statement when its
 // span did not resolve, for good after the metadata syncs.
 func (s *exportResultStream) withholdIfUntraced() error {
-	span, ok := s.currentSpan()
-	if !s.columnMasking || s.run.accesses == nil || ok && !unresolved(span) || !ok && !s.lineage.untraced {
+	if !s.columnMasking || s.run.accesses == nil {
 		return nil
 	}
-	s.lineage.cutUntraced()
+	engine := s.instance.Metadata.GetEngine()
+	span, traced := s.currentSpan()
+	if traced && !unresolved(engine, span) {
+		return nil
+	}
+	if !traced && !s.lineage.untraced {
+		return nil
+	}
+	s.lineage.cutUntraced(engine)
 	masks, refusal, err := s.qm.withholdUntraced(s.ctx, s.instance, &s.lineage)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())
@@ -473,7 +487,7 @@ func (s *exportResultStream) prepareColumnMaskers(hasRows bool) error {
 		}
 		return nil
 	}
-	if span == nil || returnsPlan(span) {
+	if span == nil || returnsPlan(s.instance.Metadata.GetEngine(), span.Type, span.ExplainAnalyze) {
 		return nil
 	}
 	if span.FunctionNotSupportedError != nil {
@@ -513,7 +527,7 @@ func (s *exportResultStream) formatStatementError(stmtErr error) (string, error)
 	if s.currentUntraced() {
 		errMsg = untracedErrorMessage(s.lineage.untracedAccesses())
 	} else if s.columnMasking {
-		if span, ok := s.currentSpan(); ok && span != nil && !returnsPlan(span) {
+		if span, ok := s.currentSpan(); ok && span != nil && !returnsPlan(s.instance.Metadata.GetEngine(), span.Type, span.ExplainAnalyze) {
 			if maskingBlockedByUnresolvedColumns(span, s.instance) {
 				return "", connect.Errorf(connect.CodeInternal,
 					"masking cannot be applied: %v, so the query was not returned",
