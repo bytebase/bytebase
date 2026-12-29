@@ -15,7 +15,7 @@ import { HelpPopover } from "@/components/ui/help-popover";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 
 const BAND_CLASS =
-  "flex flex-wrap items-baseline gap-x-2 border-b border-block-border bg-control-bg px-4 py-2 text-sm font-semibold text-main";
+  "flex flex-wrap items-baseline gap-x-2 border-b border-block-border bg-control-bg px-3 py-2 text-sm font-semibold text-main sm:px-4";
 
 interface Props {
   readonly allowed: readonly MCPCapabilityRow[];
@@ -38,7 +38,7 @@ export function MCPCapabilitySwitches({ allowed, disabled, onToggle }: Props) {
             {t(mcpGroupKey(group))}{" "}
             <MCPGroupCount rows={group.rows} allowed={allowed} />
           </h4>
-          <div className="px-4">
+          <div className="px-3 sm:px-4">
             <SwitchList>
               {group.rows.map((row) => (
                 <CapabilitySwitch
@@ -55,7 +55,7 @@ export function MCPCapabilitySwitches({ allowed, disabled, onToggle }: Props) {
       ))}
       <section>
         <h4 className={BAND_CLASS}>{t("settings.mcp.ladder.floor.title")}</h4>
-        <p className="max-w-3xl p-4 text-sm text-control">
+        <p className="max-w-3xl px-3 py-4 text-sm text-control sm:px-4">
           {t("settings.mcp.ladder.floor.text")}
         </p>
       </section>

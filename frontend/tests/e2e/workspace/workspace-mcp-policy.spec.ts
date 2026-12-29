@@ -488,6 +488,32 @@ test.describe("The policy editor on a phone (X5)", () => {
       return to - from + 1;
     });
 
+  test("what a fold holds uses the width of the card", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).tap();
+    await page
+      .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode.customized.title}`) })
+      .tap();
+    const row = page.locator('[data-slot="switch-field"]', {
+      has: page.getByRole("switch", { name: rowTitle("run-queries") }),
+    });
+    const label = row.getByText(rowTitle("run-queries"), { exact: true });
+    const badge = row.getByText(COPY.ladder.tier.read, { exact: true });
+    const heading = page.getByRole("heading", { name: COPY.ladder.group.databases });
+    const fold = page.getByRole("button", { name: new RegExp(`^${COPY.ladder.heading}`) });
+    const box = async (part: Locator) => (await part.boundingBox())!;
+
+    await expect(badge).toBeVisible();
+    expect((await box(heading)).x).toBe((await box(fold)).x + 1);
+    // On the label's line, not under it.
+    expect((await box(badge)).x).toBeGreaterThan((await box(label)).x + (await box(label)).width);
+
+    // From 640px on, it lines up with the title behind the arrow.
+    await page.setViewportSize({ width: 640, height: 812 });
+    expect((await box(heading)).x).toBe((await box(fold)).x + 25);
+  });
+
   test("a finger reaches the small controls, and learns why one is locked", async ({ page }) => {
     await setCapability("READ_ONLY");
     await gotoMCPPage(page);

@@ -45,7 +45,7 @@ export function MCPFold({
         </CollapsibleTrigger>
       </h3>
       <MCPPanel open={open}>
-        <div className={cn("flex flex-col gap-y-3 pb-1 pl-6", className)}>
+        <div className={cn("flex flex-col gap-y-3 pb-1 sm:pl-6", className)}>
           {children}
         </div>
       </MCPPanel>

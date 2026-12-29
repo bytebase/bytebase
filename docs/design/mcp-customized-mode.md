@@ -206,6 +206,8 @@ modes, and the saved policy in every mode, show the rows as a list, the allowed 
   for, and the category bands do not fold (Peter Zhu, 2026-12-28). Rejected: no fold lines while the
   switches show, which leaves no short way to "Projects"; and a fold for each category, which hides
   most switches behind a click.
+- **On a phone, what a fold line holds starts at the edge of the card,** not under the title, so a
+  capability keeps room for its name and its mark (Peter Zhu, 2026-12-29). From 640px on it is indented.
 - **A category is a shaded band in one list,** heavier than the capability names and never smaller.
   "Never allowed over MCP" is the last band, and its text has no switch.
 - **A read or write mark always looks the same.** It says what the capability is, and the switch says
