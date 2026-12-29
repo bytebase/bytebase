@@ -258,8 +258,6 @@ func lookupKeepsOut(name string, cause auth.MCPProjectLimitCause, databases ...m
 	}
 }
 
-// The form then asks whether to use a listed database instead of the one kept
-// out, so an answer without a pick agrees to none of them.
 func TestDatabaseQuestionWithoutAFormWhenAMatchIsKeptOut(t *testing.T) {
 	endpoint, token, _ := lookupServer(t, lookupKeepsOut("instances/prod-pg/databases/employee_db", auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]))
 	res, err := queryAmbiguous(t, connectLegacy(t, endpoint, token, nil))
@@ -267,6 +265,8 @@ func TestDatabaseQuestionWithoutAFormWhenAMatchIsKeptOut(t *testing.T) {
 	require.Contains(t, listing(t, res).Message, "Ask the user which one they mean. For one listed here, call again with its database and instance.")
 }
 
+// The form then asks whether to use a listed database instead of the one kept
+// out, so an answer without a pick agrees to none of them.
 func TestDatabaseQuestionWithoutAPickWhenAMatchIsKeptOut(t *testing.T) {
 	const notChosen = "Nothing was done: the user was asked which database \"employee_db\" means, and declined. Ask them which one they mean; do not choose for them." +
 		"\nMatches:\n- database \"employee_db\", instance \"staging-pg\""
