@@ -428,11 +428,16 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     await page
       .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode["read-write"].title}`) })
       .click();
-    await page.route(/SettingService\/UpdateSetting/, (route) => route.abort());
+    const release = Promise.withResolvers<void>();
+    await page.route(/SettingService\/UpdateSetting/, async (route) => {
+      await release.promise;
+      await route.abort();
+    });
     const save = page.getByRole("button", { name: COPY.policy.save });
     await save.focus();
     await page.keyboard.press("Enter");
     await expect(save).toBeDisabled();
+    release.resolve();
     await expect(save).toBeEnabled();
     await expect(save).toBeFocused();
     expect(await readCapability()).toBe("READ_ONLY");
