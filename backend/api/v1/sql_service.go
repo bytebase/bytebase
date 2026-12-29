@@ -532,10 +532,10 @@ func getEffectiveQueryDataPolicy(
 	return value, nil
 }
 
-// refuseLinkedTargetsOutsideProject mirrors authorizeWriteTargets: the access check
-// evaluates the session project's IAM policy only, so a target in another project is
-// refused. Runs after remoteColumnRefusal, so every linked column is on the connected
-// instance. SUP-222 / BYT-9698, BYT-10226.
+// refuseLinkedTargetsOutsideProject mirrors authorizeWriteTargets: a target in another
+// project is refused, whatever that project's IAM policy grants. Runs after
+// remoteColumnRefusal, so every linked column is on the connected instance.
+// SUP-222 / BYT-9698, BYT-10226.
 func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns omnianalysis.ColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
 	targets := map[string]*store.DatabaseMessage{}
 	for _, column := range query.LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: columns}}) {
@@ -909,8 +909,9 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			grantedTargets[t] = struct{}{}
 		}
 	}
-	var bindings []queryBinding
-	resolved := false
+	// Read once per project, so every statement of the request is authorized
+	// against the access the user held at one moment.
+	bindingsByProject := map[string][]queryBinding{}
 	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
 		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans); err != nil {
 			if connect.CodeOf(err) == connect.CodePermissionDenied {
@@ -918,14 +919,18 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			}
 			return err
 		}
-		if !resolved {
-			var err error
-			if bindings, err = s.getQueryBindings(ctx, user, database.ProjectID); err != nil {
-				return err
+		projectBindings := func(projectID string) ([]queryBinding, error) {
+			if bindings, ok := bindingsByProject[projectID]; ok {
+				return bindings, nil
 			}
-			resolved = true
+			bindings, err := s.getQueryBindings(ctx, user, projectID)
+			if err != nil {
+				return nil, err
+			}
+			bindingsByProject[projectID] = bindings
+			return bindings, nil
 		}
-		return s.accessCheckWithGrantedTargets(ctx, instance, database, spans, isExplain, statements, bindings, grantedTargets, export, requestSchema, multiStatement)
+		return s.accessCheckWithGrantedTargets(ctx, instance, database, spans, isExplain, statements, projectBindings, grantedTargets, export, requestSchema, multiStatement)
 	}
 }
 
@@ -1009,6 +1014,7 @@ func queryPermission(t omnianalysis.QueryType, newACL bool) (permission.Permissi
 // accessCheckWithGrantedTargets authorizes each statement span. For Export,
 // reading data, including info-schema output, requires bb.sql.export in place
 // of bb.sql.select or bb.sql.info; explain, DML and DDL keep their permissions.
+// projectBindings returns the user's bindings in the workspace and a project.
 func (s *SQLService) accessCheckWithGrantedTargets(
 	ctx context.Context,
 	instance *store.InstanceMessage,
@@ -1016,12 +1022,17 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	spans []*omnianalysis.ResolvedSpan,
 	isExplain bool,
 	statements []omnianalysis.QuerySpanStatement,
-	bindings []queryBinding,
+	projectBindings func(projectID string) ([]queryBinding, error),
 	grantedTargets map[string]struct{},
 	export bool,
 	requestSchema string,
 	multiStatement bool,
 ) error {
+	bindings, err := projectBindings(database.ProjectID)
+	if err != nil {
+		return err
+	}
+
 	readPermission := func(perm permission.Permission) permission.Permission {
 		if export && (perm == permission.SQLSelect || perm == permission.SQLInfo) {
 			return permission.SQLExport
@@ -1193,27 +1204,28 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			}
 		}
 		var deniedResources []string
+		sources := map[string]*sourceDatabase{}
 		for column := range span.SourceColumns {
-			columnDatabaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
-				InstanceID:   instance.ResourceID,
-				DatabaseName: column.Database,
-			})
-			grantTargetName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
-				ProjectID:    database.ProjectID,
-				InstanceID:   instance.ResourceID,
-				DatabaseName: column.Database,
-			})
-			if grantSatisfies(grantTargetName, perm) {
+			source, ok := sources[column.Database]
+			if !ok {
+				if source, err = s.resolveSourceDatabase(ctx, instance, target, column.Database, projectBindings); err != nil {
+					return err
+				}
+				sources[column.Database] = source
+			}
+			// A grant belongs to the request project, so it conveys nothing on a
+			// database that another project owns.
+			if source.projectID == database.ProjectID && grantSatisfies(source.fullName, perm) {
 				continue
 			}
 			attributes := map[string]any{
 				common.CELAttributeRequestTime:        time.Now(),
-				common.CELAttributeResourceDatabase:   columnDatabaseFullName,
+				common.CELAttributeResourceDatabase:   source.fullName,
 				common.CELAttributeResourceSchemaName: column.Schema,
 				common.CELAttributeResourceTableName:  column.Table,
 			}
-			if !hasDatabaseAccessRights(bindings, perm, attributes) {
-				resource := columnDatabaseFullName
+			if !hasDatabaseAccessRights(source.bindings, perm, attributes) {
+				resource := source.fullName
 				if column.Schema != "" {
 					resource = fmt.Sprintf("%s/schemas/%s", resource, column.Schema)
 				}
@@ -1231,10 +1243,62 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	return nil
 }
 
+// sourceDatabase is a database a SELECT reads, and the user's bindings that
+// decide the read.
+type sourceDatabase struct {
+	fullName  string
+	projectID string
+	bindings  []queryBinding
+}
+
+// resolveSourceDatabase resolves the database a statement running in database
+// reads as name. Databases of several projects can share an instance, so the
+// bindings are those of the project that owns the database. A database that
+// Bytebase does not track, or whose project is archived, gets no bindings, so
+// the read is denied.
+func (s *SQLService) resolveSourceDatabase(
+	ctx context.Context,
+	instance *store.InstanceMessage,
+	database *store.DatabaseMessage,
+	name string,
+	projectBindings func(projectID string) ([]queryBinding, error),
+) (*sourceDatabase, error) {
+	owned := database
+	if name != database.DatabaseName {
+		var err error
+		if owned, err = s.findDatabaseAsTyped(ctx, instance, name); err != nil {
+			return nil, err
+		}
+	}
+	if owned == nil {
+		return &sourceDatabase{
+			fullName: formatDatabaseResourceName(instance, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: name}),
+		}, nil
+	}
+	source := &sourceDatabase{fullName: formatDatabaseResourceName(instance, owned), projectID: owned.ProjectID}
+	if owned.ProjectID != database.ProjectID {
+		project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
+			Workspace:  common.GetWorkspaceIDFromContext(ctx),
+			ResourceID: &owned.ProjectID,
+		})
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get project %q: %v", owned.ProjectID, err).WithCause(err)
+		}
+		if project == nil || project.Deleted {
+			return source, nil
+		}
+	}
+	var err error
+	if source.bindings, err = projectBindings(owned.ProjectID); err != nil {
+		return nil, err
+	}
+	return source, nil
+}
+
 // sessionDatabase returns the database named name that an earlier statement of
-// the script switched the session to (USE). The check reads the request
-// project's policy only, so a database of another project, or one Bytebase
-// does not manage, is refused, as authorizeWriteTargets refuses such a target.
+// the script switched the session to (USE). A database of another project, or
+// one Bytebase does not manage, is refused, as authorizeWriteTargets refuses
+// such a target.
 func (s *SQLService) sessionDatabase(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, name string, perm permission.Permission) (*store.DatabaseMessage, error) {
 	switched, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
