@@ -645,7 +645,7 @@ the record of what changes did; a workload identity is Workspace, an identity th
 an added instance is a server it manages; sync is Workspace, a refresh of what Bytebase knows about
 its inventory, with no effect on a database's contents; column
 classification, review configs and CEL parsing are Policies, the conditions rules apply; an
-instance's database roles are Databases. Masking exemptions are read through `GetPolicy` and
+instance's database roles are Workspace, since reading an instance returns them. Masking exemptions are read through `GetPolicy` and
 `ListPolicies`, which serve every policy type, so they are listed under the Policies read row while their writes are
 Changes and access. The read follows the method that returns it; splitting the method's result
 across two rows would make neither title true alone.

@@ -2038,7 +2038,9 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 			&v1pb.CreateIssueRequest{Parent: "projects/p", Issue: &v1pb.Issue{Type: v1pb.Issue_ACCESS_GRANT}})
 		require.False(t, got.dispatched)
 		require.ErrorContains(t, got.err, "approved as Read only")
-		require.ErrorContains(t, got.err, auth.MCPGrantReadOnlyWayOut)
+		// Connecting again allows the tool, and this call never.
+		require.ErrorContains(t, got.err, "To use request_access_grant instead, connect again and choose Read and write")
+		require.NotContains(t, got.err.Error(), "To allow it")
 		require.NotContains(t, got.err.Error(), "access policy does not allow")
 		require.NotContains(t, got.err.Error(), auth.MCPCeilingLocation)
 	})

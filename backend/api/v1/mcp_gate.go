@@ -314,8 +314,8 @@ func grantIssueRefusal(ctx context.Context, issueType v1pb.Issue_Type) (reason, 
 		return "", ""
 	case v1pb.Issue_ACCESS_GRANT:
 		if settings, ok := mcpSettingsFromContext(ctx); ok && auth.MCPRowAllowed(settings, "", mcpRowRequestAccess) && !mcpRowAllowed(ctx, mcpRowRequestAccess) {
-			return "an ACCESS_GRANT issue is a write and this MCP connection was approved as Read only",
-				auth.MCPGrantReadOnlyWayOut + ", or perform this action signed in to the Bytebase console instead"
+			return "an ACCESS_GRANT issue is not created directly, and this MCP connection was approved as Read only",
+				"To use request_access_grant instead, connect again and choose Read and write where the consent page offers it, or request the access signed in to the Bytebase console"
 		}
 		if !mcpRowAllowed(ctx, mcpRowRequestAccess) {
 			return fmt.Sprintf("an ACCESS_GRANT issue uses %q, which this workspace's MCP access policy does not allow", auth.MCPRowLabel(mcpRowRequestAccess)),
