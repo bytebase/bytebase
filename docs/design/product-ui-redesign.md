@@ -653,7 +653,9 @@ layout. The two buttons exchange keyboard focus. Phones use a separate drawer.
 as specified in the [original design](https://github.com/bytebase/bytebase/pull/22415).
 Keep SQL Editor beside Agent in both states. Allow project groups to collapse, use 14px labels
 in 30px desktop rows and keep My Issues visible above the account rather than inside its menu.
-The mockups show navigation only. Page widths, content and actions belong to Stage 2.4.
+The Stage 2.3 mockups illustrate sidebar geometry. For project and workspace switching,
+follow the [project switcher prototype](https://claude.ai/artifact/9KPD1rcJhCsuhAAEtcdX6L#page-dcb81aee8d83)
+and the updated [interaction contract](#shared-scope-picker) below.
 
 ![Project Issues at 1440px: full-height project navigation, visible My Issues shortcut and a page-specific top bar](product-ui-redesign/navigation-project.webp)
 
@@ -662,19 +664,18 @@ The mockups show navigation only. Page widths, content and actions belong to Sta
 Keep the existing 208px desktop width. Run the sidebar the full height beside the top bar and
 page. Use `bg-sidebar`, one `block-border` line on the right and 10px side insets. From top to bottom:
 
-1. Link the Bytebase or custom logo to the current workspace landing page
-   (`WORKSPACE_ROUTE_LANDING`), even from a project. Keep the hide button
-   (`panel-left-close`) and scope picker separate from the link.
-2. Use one [shared scope picker](#shared-scope-picker). Keep two lines in the full
-   trigger: **Workspace** above the workspace name, or the workspace name above
-   the selected project. The inline trigger shows only the active name.
-   **All projects** describes a list, not a selection. Keep the brand and sidebar controls
-   separate from [the trigger](../../frontend/src/components/header/HeaderBreadcrumb.tsx).
+1. Link the logo to the current or last accessible project Home, falling back to the
+   project chooser. Keep the hide button separate. The editor logo is not a link.
+2. Show a single-line [project switcher](#shared-scope-picker) in project navigation.
+   In workspace administration, replace it with **Back to {project}** above the
+   workspace label and name. Offer **Select project** if there is no project to return to.
 3. Scroll the destinations independently. Keep the switcher and footer in reach on short screens.
-4. Pin the person's avatar and name at the bottom with the existing
+4. Pin the person's avatar, name and workspace at the bottom with the existing
    [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include Want help
    on the Free plan. In a project, put **My Issues** directly above the account, outside the menu.
-   It crosses projects; **Issues** near the top only covers this project.
+   Keep the project sidebar and highlight My Issues on /issues, but keep the page
+   cross-project. Opening an issue adopts its owning project. Use workspace navigation
+   if no project is available. **Issues** near the top only covers the current project.
 
 | State | Look |
 | --- | --- |
@@ -727,62 +728,50 @@ visibility. Omit empty groups. A GitOps plan still highlights Releases, not Plan
 
 ### Shared scope picker
 
-Use the same trigger, selected indicator and menu in both places. Put it below the dashboard
-logo, or in the SQL Editor header beside its **non-interactive** logo. Do not move the
-dashboard sidebar into the editor. A compact dashboard breadcrumb can show just the project
-and chevron; opening it shows the same full picker. Only one picker is accessible at a time.
+**Project selection.** Use one compact project name below the logo in the dashboard,
+in the top bar when the sidebar is hidden, and beside the logo in SQL Editor.
+The [switcher](../../frontend/src/components/header/HeaderBreadcrumb.tsx) opens a
+272px popup constrained to the viewport. Focus project search on open. Keep the
+search and footer visible while results scroll.
 
-| Selection | Dashboard | SQL Editor |
-| --- | --- | --- |
-| Project | Project Home | Selected project's editor |
-| Current workspace | Sidebar logo opens workspace Home. Use Resources → Projects for the directory. | **SQL Editor home** below the list opens the editor directory. |
-| Another workspace | Workspace Home (`/landing`) | Its SQL Editor home |
+- List accessible recent projects first in visit order, then the remaining projects
+  by title. Show each once, with a check on the active project. Use a single line
+  with an inline monospace ID only to distinguish identical titles or explain an
+  ID-only search match. Preserve access to truncated names.
+- Search the entire accessible directory by title or ID. Load subsequent pages
+  on scroll or with Load more. Preserve earlier results if loading more fails.
+  Support Retry, Clear, arrows, Enter and Escape. Use 32px rows on desktop
+  and at least 44px touch targets on phones.
+- Selecting a project opens its Home in the dashboard or its SQL Editor in
+  the editor. Pin **New project** below the dashboard list when permitted.
+  In the editor pin **SQL Editor home** instead. Leave its directory table intact.
 
-Use one popup with two views. Switching projects is the primary task. Switching workspaces
-changes the session, so it requires a separate, deliberate choice.
+**Entry.** Keep onboarding, explicit links, the default editor preference and last
+meaningful visit. When there is no destination, show **Choose a project to open**
+with the same search, results and permitted creation action. Keep workspace Home
+available from the dashboard account menu and at /landing.
 
-1. **Workspace first.** Pin the current workspace name and plan above project search.
-   For multiple memberships, the entire row is a **Switch workspace** button with
-   a short **Switch** label and chevron. Otherwise show the same context without an
-   action. Never add a second workspace switch or a **View all projects** footer.
-   Enter or Space on the trigger focuses **Find a project by name or ID**, even
-   when the workspace row is actionable. Show the permitted **New project** action
-   beside search. Use one continuous focus underline: 1px for pointer focus, 2px
-   for keyboard navigation. Give the create action its own focus indicator.
-2. **One project list.** With recent visits, show **Recent** and **All projects**
-   as a segmented control. Start on up to three accessible recent projects in visit
-   order. Without recents, show the full list in title order without a redundant
-   selector. Show the count only when complete. Stack the name above the monospace
-   ID and check the current project. Search across all accessible projects, hiding
-   the segments but not the workspace row. Clearing restores the prior segment.
-   Keep the query through Retry and offer Clear on no matches.
+**Workspace access.** Provide workspace instances and settings from the account
+menu when permitted. With multiple memberships, **Switch workspace** replaces the
+menu in place with Back and a checked workspace list. Focus Back. Escape, Back or
+choosing the current workspace restores the menu and focus to the switch action.
+Keep all account actions reachable by scrolling on short screens. An MFA challenge
+opens a dialog for an authentication or recovery code. Keep the source page
+mounted until the switch succeeds; cancellation or a failed request preserves
+the current URL and draft. Offer retry for a failed request. Only a completed
+switch reloads the other tabs. When restoring a destination, skip unavailable
+recent projects and ignore uncompleted navigations and transient visit entries.
 
-   Only results scroll. Append pages on reaching **Load more**; keep the button
-   operable without automatic loading. Retain earlier rows on failure. Keep **SQL
-   Editor home** pinned in the editor only. This compact
-   [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx) does not
-   replace the editor directory's tabbed table.
-3. **Workspace view.** Replace the list in place, never with a nested popup. Focus
-   **Back**. Show each workspace's name and ID. Check the current workspace and show
-   its known plan only. Membership data does not supply other plans or a create action.
-   Back, Escape or selecting the current workspace returns to the same segment, filter and scroll
-   position, focusing **Switch workspace**. Escape from the project view closes the
-   picker and restores trigger focus before another Escape can close the drawer.
-
-Constrain both views to the viewport and keep phone targets at least 44px.
-Respect project visibility and permissions on each surface.
-
-- **Dashboard.** Run the current page's leave guard before switching workspaces. Canceling
-  keeps the form, URL and session intact. Confirming switches once and opens workspace
-  Home, even when the new workspace defaults to SQL Editor.
+- **Dashboard.** Honor the current page's leave guard before changing the session.
+  Cancel keeps the draft and URL. Confirm switches once, then returns to the new
+  workspace's last accessible project or shows the chooser.
 - **SQL Editor.** If any worksheet has unsaved changes, including SQL in a local draft,
   warn and block switching to another project or workspace in the same tab. Do not offer
   to discard SQL. Keep the URL, session, selection, tabs and drafts intact.
+  A successful workspace switch opens the destination SQL Editor home.
   Choosing **SQL Editor home** opens editor Home and preserves the current project's
   worksheets. Returning to that project is allowed. Ctrl/Cmd-click on a project or
   **SQL Editor home** opens a new tab without replacing the current session.
-
-![Project and workspace views in the dashboard and SQL Editor at 1440px and 390px](product-ui-redesign/navigation-switching.webp)
 
 ### Top bar
 
@@ -807,7 +796,7 @@ existing panel without leaving the page; the Home composer is not a replacement 
 | Regular plan | `Plans / #109`. Keep the plan title on the page. |
 | Draft plan | `Plans / Create Plan` |
 | Release or GitOps plan | `Releases / #117`. Link to Releases, matching the sidebar. Use the displayed plan's number for a GitOps plan, even when opened from a release. |
-| Home | Show the workspace or project name. On Project Home, place the resource path beside the name, wrapping below it on narrow screens. When the sidebar is hidden, the scope picker itself is the heading. |
+| Home | Show the workspace or project name. On Project Home, place the resource path beside the name, wrapping below it on narrow screens. When the sidebar is hidden, the project picker is the Project Home heading. |
 | SQL Editor | Keep the editor's own header and navigation. |
 
 **One page title.** The dashboard top bar owns the destination heading. Start the page
@@ -840,7 +829,7 @@ destination. Let the destination list scroll rather than shrinking rows to fit a
 
 - On drawer open, scroll only the list to the current link or, if hidden, to its collapsed
   group heading. Do not expand the group or move the underlying page.
-- Pin the switcher and account as on desktop. The logo still links to workspace home.
+- Pin the switcher and account as on desktop. The logo keeps its desktop destination.
   Opening or closing the drawer never changes the desktop preference.
 
 ![At 390px: project location with the drawer closed, project drawer on Issues and workspace drawer on General](product-ui-redesign/navigation-mobile.webp)

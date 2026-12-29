@@ -3631,14 +3631,17 @@
       "revoke-role-from-member": "¿Revocar '{{role}}' de '{{member}}'?"
     },
     "picker": {
+      "back-to": "Volver a {{project}}",
+      "choose": "Elige un proyecto para abrir",
       "editor-home": "Inicio del editor SQL",
       "load-error": "No se pudieron cargar los proyectos.",
       "no-matches": "Ningún proyecto coincide con tu búsqueda.",
       "no-projects": "Aún no hay proyectos accesibles.",
       "no-recent-projects": "No hay proyectos recientes.",
       "recent-error": "No se pudieron cargar los proyectos recientes.",
-      "search": "Buscar proyecto por nombre o ID",
-      "switch": "Cambiar"
+      "resume": "La próxima vez volverás a este proyecto.",
+      "search": "Buscar proyecto…",
+      "workspace-instances": "Instancias del espacio de trabajo"
     },
     "select": "Seleccionar proyecto",
     "settings": {

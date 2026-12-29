@@ -488,6 +488,7 @@ interface CreateGroupSheetProps {
 type PendingLeaveTarget = {
   fullPath: string;
   historyAction: NavigationHistoryAction;
+  onWorkspaceLeave?: () => void;
   reset?: () => void;
   retry?: () => void;
 };
@@ -560,6 +561,11 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   const discardChanges = useCallback(() => {
     if (requestingRef.current) return;
     const target = pendingLeaveTarget;
+    if (target?.onWorkspaceLeave) {
+      clearPendingLeave();
+      target.onWorkspaceLeave();
+      return;
+    }
     closeWithoutConfirm();
     if (target) {
       if (target.historyAction === "POP" && target.retry) {
@@ -571,7 +577,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
         target.historyAction === "REPLACE" ? router.replace : router.push;
       void navigate(target.fullPath);
     }
-  }, [closeWithoutConfirm, pendingLeaveTarget]);
+  }, [clearPendingLeave, closeWithoutConfirm, pendingLeaveTarget]);
 
   useEffect(() => {
     if (!open) {
@@ -608,6 +614,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
       setPendingLeaveTarget({
         fullPath: to.fullPath,
         historyAction: options?.historyAction ?? "PUSH",
+        onWorkspaceLeave: options?.onWorkspaceLeave,
         reset: options?.reset,
         retry: options?.retry,
       });

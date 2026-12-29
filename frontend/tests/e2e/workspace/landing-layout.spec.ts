@@ -1,5 +1,6 @@
 import { create, fromBinary, fromJsonString, toBinary, toJsonString } from "@bufbuild/protobuf";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { LoginResponseSchema, SwitchWorkspaceRequestSchema } from "../../../src/types/proto-es/v1/auth_service_pb";
 import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_service_pb";
 import { ListProjectsResponseSchema, SearchProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
 import { ListWorkspacesResponseSchema, WorkspaceSchema } from "../../../src/types/proto-es/v1/workspace_service_pb";
@@ -472,7 +473,7 @@ for (const [path, group, child] of [
 
 test("closing mobile navigation on desktop resize also closes its project picker", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${env.baseURL}/landing`);
+  await page.goto(`${env.baseURL}/${projectName}`);
   await page.getByRole("button", { name: "Open mobile sidebar", exact: true }).click();
   const navigation = page.getByRole("dialog", { name: "Navigation", exact: true });
   await navigation.getByRole("button", { name: "Select project", exact: true }).click();
@@ -554,13 +555,10 @@ test("project and workspace Issues share the desktop preference without changing
   await expect(
     sidebar.getByRole("link", { name: "My Issues" })
   ).toHaveAttribute("aria-current", "page");
-  const resources = await sidebarRowGeometry(
-    sidebar.getByRole("button", { name: "Resources" })
-  );
-  const admin = await sidebarRowGeometry(
-    sidebar.getByRole("button", { name: "IAM & Admin" })
-  );
-  expect(admin).toEqual(resources);
+  await expect(page).toHaveURL(env.baseURL + "/issues");
+  await expect(sidebar.getByRole("button", {name:"Select project"})).toHaveText(projectTitle);
+  await expect(sidebar.getByRole("link", {name:"Home",exact:true})).toHaveAttribute("href", "/" + projectName);
+  await expect(sidebar.getByRole("link",{name:"Issues",exact:true})).not.toHaveAttribute("aria-current","page");
 });
 
 test("canceling navigation preserves unsaved settings and the active workspace destination", async ({
@@ -618,9 +616,7 @@ for (const width of [390, 1440]) {
       const picker = page.getByRole("button", { name: "Select project", exact: true });
       await expect(picker).toHaveCount(1);
       const lines = picker.locator("span[title]");
-      await expect(lines).toHaveText(editor || width >= 768
-        ? ["Default workspace", "Sample Project"] : ["Sample Project"]);
-      const projectHeight = (await picker.boundingBox())!.height;
+      await expect(lines).toHaveText(["Sample Project"]);
       await picker.press("Enter");
       const dialog = page.getByRole("dialog", { name: "Select project", exact: true });
       const search = dialog.getByRole("textbox", { name: "Search" });
@@ -639,24 +635,47 @@ for (const width of [390, 1440]) {
       await expect(search).toBeFocused();
       await expect.poll(focusStyle).toEqual(["none", "1px", true]);
       await expect(dialog.getByRole("link")).toHaveCount(0);
+      await expect(dialog.getByRole("radiogroup")).toHaveCount(0);
+      const current = dialog.getByRole("button", {name:"Sample Project",exact:true});
+      await expect(current).toHaveAttribute("aria-current","true");
+      await search.press("ArrowDown");
+      await expect(current).toBeFocused();
+      await current.press("ArrowUp");
+      await expect(search).toBeFocused();
       if (editor) {
         await dialog.getByRole("button", { name: "SQL Editor home", exact: true }).click();
         await expect(page).toHaveURL(env.baseURL + "/sql-editor");
       } else {
         await expect(dialog.getByRole("button", { name: "SQL Editor home" })).toHaveCount(0);
         await page.goto(env.baseURL + "/landing");
-        if (width < 768) {
-          await expect(picker).toHaveText("Default workspace");
-          await page.getByRole("button", { name: "Open mobile sidebar" }).click();
-        }
-      }
-      await expect(lines).toHaveText(["Workspace", "Default workspace"]);
-      if (editor || width >= 768) {
-        expect((await picker.boundingBox())!.height).toBe(projectHeight);
+        if (width < 768) await page.getByRole("button", { name: "Open mobile sidebar" }).click();
+        await expect(picker).toHaveCount(0);
+        const back = page.getByRole("link", {name:"Back to Sample Project"});
+        await expect(back).toHaveAttribute("href","/" + env.project);
+        await back.click();
+        await expect(page).toHaveURL(env.baseURL + "/" + env.project);
       }
     }
   });
 }
+
+test("the chooser opens a project and root resumes it", async ({page})=>{
+  await page.goto(env.baseURL + "/choose-project");
+  await expect(page.getByRole("heading",{name:"Choose a project to open"})).toBeVisible();
+  const search=page.getByRole("textbox",{name:"Search",exact:true});
+  await search.fill("landing-navigation");
+  await expect(page.getByRole("button",{name:projectTitle,exact:true})).toBeVisible();
+  await expect(page.locator("[data-project-option]")).toHaveCount(1);
+  await search.press("Enter");
+  await expect(page).toHaveURL(env.baseURL+"/"+projectName);
+  await expect(page.getByRole("heading", {name:projectTitle, exact:true})).toBeVisible();
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "[]"), storageKeyRecentVisit("",env.adminEmail))).toContain("/" + projectName);
+  await page.goto(env.baseURL+"/");
+  await expect(page).toHaveURL(env.baseURL+"/"+projectName);
+  await expect(page.getByRole("button", {name:"Select project"})).toHaveText(projectTitle);
+  await page.goto(env.baseURL+"/choose-project?resume=1");
+  await expect(page).toHaveURL(env.baseURL+"/"+projectName);
+});
 
 async function addWorkspaceChoice(page: Page) {
   await page.route("**/bytebase.v1.WorkspaceService/ListWorkspaces*", async (route) => {
@@ -711,19 +730,12 @@ for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [
       const results = picker.getByRole("group", { name: "All projects", exact: true });
       const more = results.getByRole("button", { name: "Load more" });
       await expect(more).toBeVisible();
-      await expect(picker.getByText(title, { exact: true })).toBeVisible();
-      const badge = picker.getByText("Enterprise", { exact: true });
-      await expect(badge).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-      expect.soft(await badge.evaluate((node) => {
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        return range.getClientRects().length;
-      })).toBe(1);
-      const action = picker.getByRole("button", { name: editor ? "SQL Editor home" : "Switch workspace" });
+      await expect(picker.getByText(title, {exact:true})).toHaveCount(0);
+      await expect(picker.getByText("Enterprise", {exact:true})).toHaveCount(0);
+      const action = picker.getByRole("button", { name: editor ? "SQL Editor home" : "New Project" });
       const search = picker.getByRole("textbox", { name: "Search" });
       await expect(action).toBeInViewport({ ratio: 1 });
-      await expect(results.getByText("team-0", { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(results.getByText("Team 0", { exact: true })).toBeInViewport({ ratio: 1 });
       nextPage = true;
       await more.scrollIntoViewIfNeeded();
       await expect(results.getByRole("button", { name: "Team 50", exact: true })).toBeVisible();
@@ -731,12 +743,7 @@ for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [
       const last = results.getByRole("button", { name: "Team 50", exact: true });
       await last.scrollIntoViewIfNeeded();
       await expect(last).toBeInViewport({ ratio: 1 });
-      const change = picker.getByRole("button", { name: "Switch workspace" });
-      await change.click();
-      await page.keyboard.press("Escape");
-      await expect(change).toBeFocused();
-      await expect(last).toBeInViewport({ ratio: 1 });
-      await expect(results.getByText("team-0", { exact: true })).not.toBeInViewport();
+      await expect(results.getByText("Team 0", { exact: true })).not.toBeInViewport();
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect(action).toBeInViewport({ ratio: 1 });
       expect.soft(await picker.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
@@ -745,7 +752,7 @@ for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [
 }
 
 for (const width of [390, 1440]) {
-  test(`workspace view returns to the filtered picker at ${width}px`, async ({ page }) => {
+  test(`account workspace choices return to the account menu at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await addWorkspaceChoice(page);
     for (const editor of [false, true]) {
@@ -756,30 +763,143 @@ for (const width of [390, 1440]) {
       const picker = page.getByRole("dialog", { name: "Select project", exact: true });
       const search = picker.getByRole("textbox", { name: "Search" });
       await expect(search).toBeFocused();
-      const change = picker.getByRole("button", {name:"Switch workspace"});
-      expect((await change.boundingBox())!.y).toBeLessThan((await search.boundingBox())!.y);
+      await expect(picker.getByText("Switch workspace")).toHaveCount(0);
       await search.fill("landing-navigation");
       await expect(picker.getByRole("button", { name: projectTitle })).toBeVisible();
       await expect(picker.getByRole("radiogroup")).toHaveCount(0);
-      for (const escape of [false, true]) {
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      const account = page.locator('button[aria-haspopup="menu"]:visible').first();
+      await account.click();
+      const menu = page.getByRole("menu");
+      const change = menu.getByRole("menuitem", {name:"Switch workspace"});
+      for (const escape of [false,true]) {
         await change.click();
-        const choices = page.getByRole("dialog", { name: "Switch workspace" });
-        const back = choices.getByRole("button", { name: "Back", exact: true });
+        const back = menu.getByRole("menuitem",{name:"Back",exact:true});
         await expect(back).toBeFocused();
-        await expect(choices.getByRole("button", { name: /Second workspace/ })).toBeInViewport({ ratio: 1 });
-        await expect(choices.getByRole("button", { name: /Enterprise/ })).toHaveCount(1);
-        await expect(choices.getByRole("button", { name: /Second workspace/ })).not.toContainText("Enterprise");
-        await expect(picker).toBeHidden();
+        await expect(menu.getByRole("menuitem", {name:/Second workspace/})).toBeInViewport({ratio:1});
+        await expect(menu.locator('[aria-current="true"]')).toHaveCount(1);
         if (escape) await page.keyboard.press("Escape");
         else await back.click();
         await expect(change).toBeFocused();
-        await expect(search).toHaveValue("landing-navigation");
       }
       await page.keyboard.press("Escape");
-      await expect(trigger).toBeFocused();
+      await expect(account).toBeFocused();
     }
   });
 }
+
+test("canceled project changes do not replace the last visited project", async ({ page }) => {
+  await page.goto(env.baseURL + "/choose-project");
+  await page.getByRole("button", { name: "Sample Project", exact: true }).click();
+  await expect(page).toHaveURL(env.baseURL + "/" + env.project);
+  await expect(page.getByRole("main").getByRole("group", {name:"Actions", exact:true})).toBeVisible();
+  await page.goto(env.baseURL + "/" + env.project + "/settings");
+  const field = page.locator("#project-name");
+  await field.fill("Edited name");
+  await page.getByRole("button", { name: "Select project", exact: true }).click();
+  page.once("dialog", (prompt) => prompt.dismiss());
+  await page.getByRole("button", { name: projectTitle }).click();
+  await expect(field).toHaveValue("Edited name");
+  page.once("dialog", (prompt) => prompt.accept());
+  await page.goto(env.baseURL + "/");
+  await expect(page).toHaveURL(env.baseURL + "/" + env.project);
+});
+
+for (const editor of [false, true]) {
+  test(`workspace switch preserves context through failure and verification in ${editor ? "editor" : "dashboard"}`, async ({page}) => {
+    await addWorkspaceChoice(page);
+    let attempts = 0;
+    await page.route("**/bytebase.v1.AuthService/SwitchWorkspace*", async route => {
+      attempts++;
+      if (attempts === 1) {
+        await route.fulfill({status: 503, json: {code: "unavailable", message: "Workspace unavailable"}});
+        return;
+      }
+      const binary = route.request().headers()["content-type"]?.includes("application/proto");
+      const request = binary ? fromBinary(SwitchWorkspaceRequestSchema, route.request().postDataBuffer()!) :
+        fromJsonString(SwitchWorkspaceRequestSchema, route.request().postData()!);
+      expect(request.workspace).toBe("workspaces/second");
+      if (attempts === 3) {
+        expect(request.mfaTempToken).toBe("challenge");
+        expect(request.otpCode).toBe("123456");
+        await route.fulfill({status: 401, json: {code:"unauthenticated", message:"Invalid verification code"}});
+        return;
+      }
+      if (attempts === 4) {
+        expect(request.mfaTempToken).toBe("challenge");
+        expect(request.recoveryCode).toBe("example-code");
+        expect(request.otpCode).toBeUndefined();
+      }
+      const response = create(LoginResponseSchema, attempts === 2 ? {mfaTempToken: "challenge"} : {});
+      await route.fulfill({
+        contentType: binary ? "application/proto" : "application/json",
+        body: binary ? Buffer.from(toBinary(LoginResponseSchema, response)) : toJsonString(LoginResponseSchema, response),
+      });
+    });
+    const source = env.baseURL + (editor ? "/sql-editor/" + env.project : "/setting/general");
+    await page.goto(source);
+    const field = page.locator("#external-url").getByRole("textbox", {includeHidden:true});
+    let confirmations = 0;
+    if (!editor) {
+      await field.fill("https://example.com");
+      page.on("dialog", async prompt => { confirmations++; await prompt.accept(); });
+    }
+    await page.locator('button[aria-haspopup="menu"]:visible').first().click();
+    await page.getByRole("menuitem", { name: "Switch workspace" }).click();
+    await page.getByRole("menuitem", { name: /Second workspace/ }).click();
+    const dialog = page.getByRole("dialog", {name:"Switch workspace"});
+    await expect(dialog.getByText("Workspace unavailable")).toBeVisible();
+    await expect(page).toHaveURL(source);
+    if (!editor) await expect(field).toHaveValue("https://example.com");
+    await dialog.getByRole("button", {name:"Retry"}).click();
+    const input = dialog.getByLabel("Authentication code");
+    await expect(input).toBeFocused();
+    await input.fill("123456");
+    await dialog.getByRole("button", {name:"Verify"}).click();
+    await expect(dialog.getByText("Invalid verification code")).toBeVisible();
+    await expect(page).toHaveURL(source);
+    await dialog.getByRole("button", {name:"Use a recovery code"}).click();
+    await dialog.getByLabel("Recovery code", {exact:true}).fill("example-code");
+    await dialog.getByRole("button", {name:"Verify"}).click();
+    await expect(page).toHaveURL(env.baseURL + (editor ? "/sql-editor" : "/choose-project?resume=1"));
+    expect(attempts).toBe(4);
+    expect(confirmations).toBe(editor ? 0 : 1);
+  });
+}
+
+test("returning from workspace settings and skipping a stale recent project", async ({ page }) => {
+  await page.goto(env.baseURL + "/" + env.project);
+  await page.getByRole("link", {name:"My Issues", exact:true}).click();
+  await expect(page).toHaveURL(env.baseURL + "/issues");
+  await page.locator('button[aria-haspopup="menu"]:visible').first().click();
+  await page.getByRole("menuitem", {name:"Workspace settings"}).click();
+  await page.getByRole("link", {name:"Back to Sample Project"}).click();
+  await expect(page.getByRole("main").getByRole("group", {name:"Actions", exact:true})).toBeVisible();
+  await page.goto(env.baseURL + "/");
+  await expect(page).toHaveURL(env.baseURL + "/" + env.project);
+  await page.evaluate(({key, project}) => {
+    localStorage.setItem(key, JSON.stringify(["projects/former-project",project]));
+  }, {key: storageKeyRecentProjects("",env.adminEmail), project:projectName});
+  await page.goto(env.baseURL + "/choose-project?resume=1");
+  await expect(page).toHaveURL(env.baseURL + "/" + projectName);
+});
+
+test("short editor windows keep all account commands reachable", async ({page}) => {
+  await addWorkspaceChoice(page);
+  await page.setViewportSize({width:844, height:390});
+  await page.goto(env.baseURL + "/sql-editor/" + env.project);
+  await page.locator('header button[aria-haspopup="menu"]').first().click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeInViewport({ratio:1});
+  const logout = menu.getByRole("menuitem", {name:"Logout"});
+  await logout.scrollIntoViewIfNeeded();
+  const menuBox = (await menu.boundingBox())!;
+  const itemBox = (await logout.boundingBox())!;
+  expect(itemBox.y).toBeGreaterThanOrEqual(menuBox.y);
+  expect(itemBox.y + itemBox.height).toBeLessThanOrEqual(menuBox.y + menuBox.height + 1);
+  await logout.click({trial:true});
+});
 
 async function expectPhoneTarget(target: Locator) {
   await expect(target).toBeVisible();
@@ -788,11 +908,11 @@ async function expectPhoneTarget(target: Locator) {
   expect(box!.width).toBeGreaterThanOrEqual(44);
 }
 
-test.describe("project picker segments", () => {
+test.describe("project picker rows", () => {
   test.use({ hasTouch: true });
 
   for (const surface of ["dashboard", "sql-editor"]) {
-    test(`${surface} uses touch targets on phones and compact segments on desktop`, async ({ page }) => {
+    test(`${surface} uses touch targets on phones and compact rows on desktop`, async ({ page }) => {
       await page.addInitScript(({ key, project }) => {
         localStorage.setItem(key, JSON.stringify([project]));
       }, { key: storageKeyRecentProjects("", env.adminEmail), project: projectName });
@@ -803,18 +923,11 @@ test.describe("project picker segments", () => {
         await page.goto(env.baseURL + path);
         await page.getByRole("button", { name: "Select project", exact: true }).tap();
         const picker = page.getByRole("dialog", { name: "Select project", exact: true });
-        const segments = picker.getByRole("radiogroup");
-        if (width >= 768) await expect(segments).toHaveCSS("height", "32px");
-
-        // The visible label is the hit area; the radio itself is visually hidden.
-        for (const name of [/^All projects/, /^Recent$/]) {
-          const radio = segments.getByRole("radio", { name });
-          const target = segments.locator("label").filter({ hasText: name });
-          if (width < 768) await expectPhoneTarget(target);
-          await target.tap();
-          await expect(radio).toBeChecked();
-          await expect(picker.getByRole("group", { name })).toBeVisible();
-        }
+        await expect(picker.getByRole("radiogroup")).toHaveCount(0);
+        const row = picker.getByRole("button",{name:projectTitle,exact:true});
+        if (width < 768) await expectPhoneTarget(row);
+        else await expect(row).toHaveCSS("height","32px");
+        await expect(row).toHaveAttribute("aria-current","true");
       }
     });
   }

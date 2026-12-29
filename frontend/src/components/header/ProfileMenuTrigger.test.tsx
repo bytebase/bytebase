@@ -13,6 +13,8 @@ import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 const mocks = vi.hoisted(() => ({
   logout: vi.fn(),
+  workspaces: [] as {name:string;title:string}[],
+  permissions: new Set<string>(),
   uploadLicense: vi.fn(),
   emitStorageChangedEvent: vi.fn(),
   push: vi.fn(),
@@ -127,6 +129,8 @@ vi.mock("@/app/router", () => ({
   AUTH_SIGNIN_MODULE: "auth.signin",
   WORKSPACE_ROUTE_LANDING: "workspace.landing",
   ACCOUNT_ROUTE: "account",
+  INSTANCE_ROUTE_DASHBOARD: "instances",
+  SETTING_ROUTE_WORKSPACE_GENERAL: "settings",
   SQL_EDITOR_DATABASE_MODULE: "sql-editor.database",
   SQL_EDITOR_HOME_MODULE: "sql-editor.home",
   SQL_EDITOR_PROJECT_MODULE: "sql-editor.project",
@@ -141,7 +145,11 @@ vi.mock("@/hooks/useAppState", () => ({
     subscription: { plan: PlanType.FREE },
     uploadLicense: mocks.uploadLicense,
   }),
+  useWorkspaceList: () => mocks.workspaces,
+  useWorkspacePermission: (name: string) => mocks.permissions.has(name),
   useWorkspace: () => ({
+    name: "workspaces/one",
+    title: "One",
     logo: "",
   }),
   useAppFeature: () => mocks.hideQuickStart,
@@ -248,6 +256,31 @@ describe("ProfileMenuTrigger", () => {
     }
   );
 
+  test("only exposes allowed workspace actions and switches through the account menu", () => {
+    mocks.workspaces=[{name:"workspaces/one",title:"One"},{name:"workspaces/two",title:"Two"}];
+    mocks.permissions.add("bb.instances.list");
+    mocks.permissions.add("bb.settings.getWorkspaceProfile");
+    const change=vi.fn();
+    const view=renderIntoContainer(<ProfileMenuTrigger sidebar onSwitchWorkspace={change}/>);
+    try {
+      view.render();
+      const menu=within(view.container);
+      expect(menu.getByText("project.picker.workspace-instances")).toBeVisible();
+      expect(menu.queryByText("common.workspace-settings")).toBeNull();
+      act(()=>menu.getByText("common.switch-workspace").click());
+      expect(view.container.querySelector('[aria-current="true"]')).toHaveTextContent("One");
+      act(()=>menu.getByText("common.back").click());
+      expect(change).not.toHaveBeenCalled();
+      act(()=>menu.getByText("common.switch-workspace").click());
+      act(()=>menu.getByText("Two").click());
+      expect(change).toHaveBeenCalledWith("workspaces/two",expect.anything());
+    } finally {
+      view.unmount();
+      mocks.workspaces=[];
+      mocks.permissions.clear();
+    }
+  });
+
   test("keeps Free-plan help reachable from the sidebar account", () => {
     mocks.currentRoute.name = "workspace.landing";
     const view = renderIntoContainer(<ProfileMenuTrigger sidebar />);
@@ -262,7 +295,7 @@ describe("ProfileMenuTrigger", () => {
     view.unmount();
   });
 
-  test("expands the profile menu content instead of scrolling it", () => {
+  test("keeps editor account actions scrollable on short desktop viewports", () => {
     const { container, render, unmount } = renderIntoContainer(
       <ProfileMenuTrigger size="medium" link />
     );
@@ -272,8 +305,8 @@ describe("ProfileMenuTrigger", () => {
     const content = container.querySelector(
       "[data-testid='profile-menu-content']"
     );
-    expect(content?.className).toContain("max-h-none");
-    expect(content?.className).toContain("overflow-visible");
+    expect(content?.className).toContain("max-h-[var(--available-height)]");
+    expect(content?.className).toContain("overflow-y-auto");
 
     unmount();
   });

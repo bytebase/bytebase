@@ -3631,14 +3631,17 @@
       "revoke-role-from-member": "从 '{{member}}' 撤销 '{{role}}' 角色？"
     },
     "picker": {
+      "back-to": "返回 {{project}}",
+      "choose": "选择要打开的项目",
       "editor-home": "SQL 编辑器首页",
       "load-error": "无法加载项目。",
       "no-matches": "没有匹配搜索条件的项目。",
       "no-projects": "暂无可访问的项目。",
       "no-recent-projects": "暂无最近访问的项目。",
       "recent-error": "无法加载最近访问的项目。",
-      "search": "按名称或 ID 查找项目",
-      "switch": "切换"
+      "resume": "下次访问时将返回此项目。",
+      "search": "查找项目…",
+      "workspace-instances": "工作区实例"
     },
     "select": "选择项目",
     "settings": {

@@ -26,12 +26,15 @@ export function useLeaveGuard() {
     (s) => s.setPendingLeaveConfirm
   );
 
+  const workspaceLeave = useRef<(() => void) | undefined>(undefined);
   const isEditing = Object.keys(editingScopes).length > 0;
 
   const resolveLeaveConfirm = useCallback(
     (confirmed: boolean) => {
       const state = storeApi.getState();
       const target = confirmed ? state.pendingLeaveTarget : null;
+      const switchWorkspace = workspaceLeave.current;
+      workspaceLeave.current = undefined;
       const handoff = pendingAgentHandoff.current;
       pendingAgentHandoff.current = undefined;
       setPendingLeaveTarget(null);
@@ -40,6 +43,10 @@ export function useLeaveGuard() {
       // left in place, it would fire whenever that spec is next shown.
       if (!confirmed && state.threadFocus) {
         state.clearThreadFocus(state.threadFocus.nonce);
+      }
+      if (target && switchWorkspace) {
+        switchWorkspace();
+        return;
       }
       if (target) {
         state.bypassLeaveGuardOnce();
@@ -75,7 +82,7 @@ export function useLeaveGuard() {
       event.preventDefault();
     };
     window.addEventListener("beforeunload", onBeforeUnload);
-    const removeGuard = router.beforeEach((to, _from, next) => {
+    const removeGuard = router.beforeEach((to, _from, next, options) => {
       const state = storeApi.getState();
       const decision = decideLeaveAction({
         editingScopes: state.editingScopes,
@@ -89,6 +96,7 @@ export function useLeaveGuard() {
       // Cancel the navigation synchronously and remember the target so we
       // can re-issue it from resolveLeaveConfirm after the user confirms.
       // Always overwrite the pending target — the latest navigation wins.
+      workspaceLeave.current = options?.onWorkspaceLeave;
       setPendingLeaveTarget(decision.pendingTarget);
       const handoff = takeAgentPageNavigation(to.fullPath);
       pendingAgentHandoff.current = handoff;

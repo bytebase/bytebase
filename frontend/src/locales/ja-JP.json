@@ -3631,14 +3631,17 @@
       "revoke-role-from-member": "'{{member}}' から '{{role}}' を取り消しますか？"
     },
     "picker": {
+      "back-to": "{{project}} に戻る",
+      "choose": "開くプロジェクトを選択",
       "editor-home": "SQL エディターのホーム",
       "load-error": "プロジェクトを読み込めませんでした。",
       "no-matches": "検索に一致するプロジェクトはありません。",
       "no-projects": "アクセス可能なプロジェクトはまだありません。",
       "no-recent-projects": "最近のプロジェクトはありません。",
       "recent-error": "最近のプロジェクトを読み込めませんでした。",
-      "search": "プロジェクト名または ID で検索",
-      "switch": "切り替え"
+      "resume": "次回はこのプロジェクトに戻ります。",
+      "search": "プロジェクトを検索…",
+      "workspace-instances": "ワークスペースのインスタンス"
     },
     "select": "プロジェクトを選択",
     "settings": {

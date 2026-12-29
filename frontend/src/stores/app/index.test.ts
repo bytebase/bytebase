@@ -2402,6 +2402,49 @@ describe("useAppStore", () => {
     }
   );
 
+  test("a workspace challenge is not a session change until verification succeeds", async () => {
+    const { authServiceClientConnect } = await import("@/api");
+    const { broadcastWorkspaceSwitch } = await import(
+      "@/stores/workspaceSwitchChannel"
+    );
+    const { LoginResponseSchema } = await import(
+      "@/types/proto-es/v1/auth_service_pb"
+    );
+    const store = createAppStore();
+    const redirect = vi.fn();
+    const request = vi.mocked(authServiceClientConnect.switchWorkspace);
+    request.mockResolvedValueOnce(
+      createProto(LoginResponseSchema, { mfaTempToken: "challenge" })
+    );
+    vi.mocked(broadcastWorkspaceSwitch).mockClear();
+    const revision = store.getState().workspaceRevision;
+    const target = "workspaces/next";
+    const challenge = await store
+      .getState()
+      .switchWorkspace(target, redirect, false);
+    expect(challenge).toBe("challenge");
+    expect(store.getState().workspaceRevision).toBe(revision);
+    expect(redirect).not.toHaveBeenCalled();
+    expect(broadcastWorkspaceSwitch).not.toHaveBeenCalled();
+
+    request.mockResolvedValueOnce(createProto(LoginResponseSchema));
+    await store.getState().switchWorkspace(target, redirect, false, {
+      mfaTempToken: "challenge",
+      otpCode: "123456",
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        workspace: target,
+        web: true,
+        mfaTempToken: "challenge",
+        otpCode: "123456",
+      }),
+      expect.anything()
+    );
+    expect(broadcastWorkspaceSwitch).toHaveBeenCalledExactlyOnceWith(target);
+    expect(redirect).toHaveBeenCalledOnce();
+  });
+
   test("checks workspace permission through user, groups, and roles", () => {
     const store = createAppStore();
     store.setState({

@@ -61,8 +61,10 @@ export function currentDestination(items: SidebarItem[], name: string) {
 type RecordVisit = (path: string) => void;
 export function MyIssuesLink({ record }: { record: RecordVisit }) {
   const { t } = useTranslation();
+  const route = useCurrentRoute();
   return (
     <SidebarLink
+      active={route.name === WORKSPACE_ROUTE_MY_ISSUES}
       item={{
         title: t("issue.my-issues"),
         icon: Inbox,

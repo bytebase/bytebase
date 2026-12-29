@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
 import type { ProjectPickerProps } from "@/components/ProjectPicker";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
 import { SearchInput } from "@/components/ui/search-input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { getProjectName } from "@/lib/resourceName";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 
@@ -13,10 +13,6 @@ type Props = Pick<
   ProjectPickerProps,
   "toolbarActions" | "currentProjectName" | "onSelectProject"
 > & {
-  tab: "recent" | "all";
-  onSelectTab: (tab: "recent" | "all") => void;
-  hasRecent: boolean;
-  total?: number;
   search: string;
   onSearch: (value: string) => void;
   projects: Project[];
@@ -47,10 +43,6 @@ function Retry({ message, onRetry }: { message: string; onRetry: () => void }) {
 }
 
 export function ProjectPickerMenu({
-  tab,
-  onSelectTab,
-  hasRecent,
-  total,
   toolbarActions,
   search,
   onSearch,
@@ -70,7 +62,7 @@ export function ProjectPickerMenu({
   const query = search.trim();
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0;
-  }, [query, tab]);
+  }, [query]);
   useEffect(() => {
     if (
       !more.current ||
@@ -91,80 +83,106 @@ export function ProjectPickerMenu({
     return () => observer.disconnect();
   }, [loading, fetchingMore, loadMore, retry]);
 
-  const row = (project: Project) => {
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const project of projects) {
+    const title = project.title || getProjectName(project.name);
+    if (names.has(title)) duplicates.add(title);
+    names.add(title);
+  }
+  function focusRow(index: number) {
+    if (loading || input.current?.value.trim() !== query) return;
+    if (index < 0) input.current?.focus();
+    else if (index === projects.length) more.current?.focus();
+    else
+      list.current
+        ?.querySelectorAll<HTMLButtonElement>("[data-project-option]")
+        [index]?.focus();
+  }
+  const row = (project: Project, index: number) => {
     const current = project.name === currentProjectName;
     const id = getProjectName(project.name);
+    const title = project.title || id;
+    const keyword = query.toLowerCase();
+    const showId =
+      duplicates.has(title) ||
+      (keyword &&
+        !title.toLowerCase().includes(keyword) &&
+        id.toLowerCase().includes(keyword));
     return (
       <Button
         key={project.name}
         type="button"
         appearance="secondary"
-        className="flex h-auto w-full justify-start gap-2 rounded-xs px-2.5 py-1.5 text-left text-main hover:bg-link-hover max-md:min-h-14"
+        data-project-option=""
+        className="w-full justify-start gap-2 rounded-xs px-2 text-left text-sm font-normal text-main hover:bg-link-hover focus-visible:-outline-offset-2 max-md:min-h-11 aria-current:bg-link-hover"
         aria-current={current || undefined}
-        aria-label={project.title || id}
+        aria-label={title}
         aria-description={id}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          focusRow(index + (event.key === "ArrowDown" ? 1 : -1));
+        }}
         onClick={(event) => onSelectProject(project, event)}
       >
-        <span className="min-w-0 flex-1">
-          <span className="block whitespace-normal wrap-anywhere font-medium">
-            {project.title || id}
-          </span>
-          <span
-            title={id}
-            className="block truncate font-mono text-xs font-normal text-control-light"
-          >
-            {id}
-          </span>
-        </span>
+        <EllipsisText text={title} className="min-w-0" />
+        {showId && (
+          <EllipsisText
+            text={id}
+            className="min-w-0 max-w-[55%] font-mono text-xs text-control-light"
+          />
+        )}
         {current && (
-          <Check aria-hidden="true" className="size-4 shrink-0 text-accent" />
+          <Check
+            aria-hidden="true"
+            className="ml-auto size-4 shrink-0 text-accent"
+          />
         )}
       </Button>
     );
   };
-  const allLabel = t("common.all-projects");
-  const allWithCount = total ? `${allLabel} (${total})` : allLabel;
   return (
     <>
       <div className="field-group project-picker-search flex shrink-0 items-center gap-1 border-b border-block-border px-1 py-0.5">
         <SearchInput
           ref={input}
           wrapperClassName="min-w-0"
-          className="h-10 border-none max-md:min-h-11"
+          className="h-9 border-none max-md:min-h-11"
+          onKeyDown={(event) => {
+            if (
+              event.nativeEvent.isComposing ||
+              !projects.length ||
+              loading ||
+              event.currentTarget.value.trim() !== query
+            )
+              return;
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              focusRow(event.key === "ArrowDown" ? 0 : projects.length - 1);
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              const first = list.current?.querySelector<HTMLButtonElement>(
+                "[data-project-option]"
+              );
+              first?.dispatchEvent(
+                new MouseEvent("click", {
+                  bubbles: true,
+                  ctrlKey: event.ctrlKey,
+                  metaKey: event.metaKey,
+                })
+              );
+            }
+          }}
           value={search}
           aria-label={t("common.search")}
           placeholder={t("project.picker.search")}
           onChange={(event) => onSearch(event.target.value)}
         />
-        {toolbarActions && (
-          <div className="border-l border-block-border pl-1">
-            {toolbarActions}
-          </div>
-        )}
       </div>
-      {!query && (
-        <div className="shrink-0 px-3.5 pb-1 pt-2">
-          {hasRecent ? (
-            <SegmentedControl
-              ariaLabel={t("project.select")}
-              className="max-md:[&>label]:min-h-11! max-md:[&>label]:min-w-11"
-              value={tab}
-              options={[
-                { value: "recent", label: t("common.recent") },
-                { value: "all", label: allWithCount },
-              ]}
-              onValueChange={onSelectTab}
-            />
-          ) : (
-            <div className="text-xs font-medium text-control-light">
-              {allWithCount}
-            </div>
-          )}
-        </div>
-      )}
       <div
         ref={list}
-        className="min-h-14 max-h-[17rem] overflow-y-auto overscroll-contain max-md:max-h-80"
+        className="min-h-14 max-h-[20rem] overflow-y-auto overscroll-contain max-md:max-h-80"
       >
         <div className="p-1">
           {!query && retryRecent && (
@@ -175,7 +193,7 @@ export function ProjectPickerMenu({
           )}
           <div
             role="group"
-            aria-label={tab === "recent" ? t("common.recent") : allLabel}
+            aria-label={t("common.all-projects")}
             aria-busy={loading || fetchingMore}
           >
             {!loading && projects.map(row)}
@@ -221,6 +239,7 @@ export function ProjectPickerMenu({
           </div>
         </div>
       </div>
+      {toolbarActions}
     </>
   );
 }

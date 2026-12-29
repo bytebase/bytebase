@@ -3,17 +3,20 @@ import { createPortal } from "react-dom";
 import { Outlet, useLocation, useMatches } from "react-router";
 import {
   type DashboardShellTargets,
+  ReturnProjectContext,
   SidebarVisibilityContext,
 } from "@/app/dashboard-shell";
 import {
   PROJECT_V1_ROUTE_DASHBOARD,
   WORKSPACE_ROOT_MODULE,
+  WORKSPACE_ROUTE_MY_ISSUES,
 } from "@/app/router/handles";
 import { DashboardBodyShell } from "@/components/DashboardBodyShell";
 import { DashboardSidebar } from "@/components/DashboardSidebar";
 import { DashboardSwitchProvider } from "@/components/header/HeaderBreadcrumb";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { RoutePermissionGuardShell } from "@/components/RoutePermissionGuardShell";
+import { useReturnProject } from "@/hooks/useReturnProject";
 import { GuideContextProvider } from "@/modules/workspace-setup-guide/GuideContextProvider";
 import { WorkspaceSetupGuide } from "@/modules/workspace-setup-guide/WorkspaceSetupGuide";
 
@@ -34,7 +37,15 @@ export function BodyLayout() {
   const isProjectRoute = Boolean(
     currentRouteName?.startsWith(`${PROJECT_V1_ROUTE_DASHBOARD}.`)
   );
-  const Sidebar = isProjectRoute ? ProjectSidebar : DashboardSidebar;
+  const returnProject = useReturnProject(
+    isProjectRoute ? matches.at(-1)?.params?.projectId : undefined
+  );
+  const retainedId =
+    currentRouteName === WORKSPACE_ROUTE_MY_ISSUES
+      ? returnProject.projectId
+      : undefined;
+  const Sidebar =
+    isProjectRoute || retainedId ? ProjectSidebar : DashboardSidebar;
   const routeKey = `${location.pathname}${location.search}`;
 
   const [targets, setTargets] = useState<DashboardShellTargets>({
@@ -73,53 +84,55 @@ export function BodyLayout() {
 
   return (
     <GuideContextProvider>
-      <DashboardSwitchProvider>
-        <DashboardBodyShell
-          isRootPath={isRootPath}
-          routeKey={routeKey}
-          onReady={setTargets}
-        />
-      </DashboardSwitchProvider>
+      <ReturnProjectContext.Provider value={returnProject}>
+        <DashboardSwitchProvider>
+          <DashboardBodyShell
+            isRootPath={isRootPath}
+            routeKey={routeKey}
+            onReady={setTargets}
+          />
 
-      {showSidebar
-        ? sidebarTargets.map((target, i) =>
-            target
-              ? createPortal(
-                  <SidebarVisibilityContext.Provider
-                    value={i === 0 || targets.mobileSidebarOpen === true}
-                  >
-                    <Sidebar mobile={i === 1} />
-                  </SidebarVisibilityContext.Provider>,
-                  target,
-                  `sidebar-${i}`
-                )
+          {showSidebar
+            ? sidebarTargets.map((target, i) =>
+                target
+                  ? createPortal(
+                      <SidebarVisibilityContext.Provider
+                        value={i === 0 || targets.mobileSidebarOpen === true}
+                      >
+                        <Sidebar mobile={i === 1} projectId={retainedId} />
+                      </SidebarVisibilityContext.Provider>,
+                      target,
+                      `sidebar-${i}`
+                    )
+                  : null
+              )
+            : null}
+
+          {isProjectRoute
+            ? targets.content
+              ? createPortal(<Outlet />, targets.content)
               : null
-          )
-        : null}
+            : targets.content
+              ? createPortal(
+                  <RoutePermissionGuardShell
+                    routeKey={routeKey}
+                    className="m-4"
+                    targetClassName="h-full min-h-0"
+                    onReady={setPermissionTarget}
+                  />,
+                  targets.content
+                )
+              : null}
 
-      {isProjectRoute
-        ? targets.content
-          ? createPortal(<Outlet />, targets.content)
-          : null
-        : targets.content
-          ? createPortal(
-              <RoutePermissionGuardShell
-                routeKey={routeKey}
-                className="m-4"
-                targetClassName="h-full min-h-0"
-                onReady={setPermissionTarget}
-              />,
-              targets.content
-            )
-          : null}
+          {!isProjectRoute && permissionTarget
+            ? createPortal(<Outlet />, permissionTarget)
+            : null}
 
-      {!isProjectRoute && permissionTarget
-        ? createPortal(<Outlet />, permissionTarget)
-        : null}
-
-      {targets.quickstart
-        ? createPortal(<WorkspaceSetupGuide />, targets.quickstart)
-        : null}
+          {targets.quickstart
+            ? createPortal(<WorkspaceSetupGuide />, targets.quickstart)
+            : null}
+        </DashboardSwitchProvider>
+      </ReturnProjectContext.Provider>
     </GuideContextProvider>
   );
 }

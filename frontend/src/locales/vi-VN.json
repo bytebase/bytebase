@@ -3631,14 +3631,17 @@
       "revoke-role-from-member": "Thu hồi '{{role}}' từ '{{member}}'?"
     },
     "picker": {
+      "back-to": "Quay lại {{project}}",
+      "choose": "Chọn một dự án để mở",
       "editor-home": "Trang chủ trình soạn thảo SQL",
       "load-error": "Không thể tải dự án.",
       "no-matches": "Không có dự án khớp với tìm kiếm.",
       "no-projects": "Chưa có dự án nào bạn có thể truy cập.",
       "no-recent-projects": "Không có dự án gần đây.",
       "recent-error": "Không thể tải các dự án gần đây.",
-      "search": "Tìm dự án theo tên hoặc ID",
-      "switch": "Chuyển"
+      "resume": "Lần sau bạn sẽ quay lại dự án này.",
+      "search": "Tìm dự án…",
+      "workspace-instances": "Phiên bản trong không gian làm việc"
     },
     "select": "Chọn dự án",
     "settings": {

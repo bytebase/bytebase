@@ -98,6 +98,27 @@ export function ProjectRouteGate() {
     });
 
   const loaded = loadedProjectName === projectName;
+  const record = useAppStore((s) => s.recordRecentVisit);
+  useEffect(() => {
+    // The picker, logo and workspace return link can all be blocked by a leave guard.
+    if (
+      loaded &&
+      project &&
+      permissionReady &&
+      permitted &&
+      route.name === PROJECT_V1_ROUTE_DETAIL
+    ) {
+      record(route.fullPath);
+    }
+  }, [
+    loaded,
+    project,
+    permissionReady,
+    permitted,
+    route.name,
+    route.fullPath,
+    record,
+  ]);
 
   if (!loaded || !project || !permissionReady) {
     return (

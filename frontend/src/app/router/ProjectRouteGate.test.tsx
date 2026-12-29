@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   // Stable ref — mirrors the real `useNotify` (returns `state.notify`). A fresh
   // function each render would make the load effect's deps unstable and loop.
   notify: vi.fn(),
+  recordRecentVisit: vi.fn(),
 }));
 
 vi.mock("react-router", () => ({
@@ -72,6 +73,7 @@ vi.mock("@/stores/app", () => {
     },
     serverInfo: { defaultProject: "projects/default" },
     fetchProject: mocks.fetchProject,
+    recordRecentVisit: mocks.recordRecentVisit,
     loadCurrentUser: vi.fn(async () => undefined),
     loadServerInfo: vi.fn(async () => undefined),
     loadWorkspacePermissionState: vi.fn(async () => {}),
@@ -106,6 +108,9 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  mocks.recordRecentVisit.mockClear();
+  mocks.route.name = "workspace.project.database";
+  mocks.route.fullPath = "/projects/prod/databases";
   mocks.route.requiredPermissions = ["bb.projects.get", "bb.databases.list"];
   mocks.params = { projectId: "prod" };
   mocks.projectsByName = {
@@ -139,6 +144,15 @@ const render = async () => {
 };
 
 describe("ProjectRouteGate", () => {
+  test.each([true, false])("records project Home on arrival only when permitted (%s)", async (allowed) => {
+    mocks.route.name = "workspace.project.detail";
+    mocks.route.fullPath = "/projects/prod";
+    mocks.route.requiredPermissions = ["bb.projects.get"];
+    if (allowed) mocks.projectPermissions.add("bb.projects.get");
+    await render();
+    if (allowed) expect(mocks.recordRecentVisit).toHaveBeenCalledExactlyOnceWith("/projects/prod");
+    else expect(mocks.recordRecentVisit).not.toHaveBeenCalled();
+  });
   test("renders the Outlet when project route permissions pass", async () => {
     mocks.projectPermissions = new Set([
       "bb.projects.get",

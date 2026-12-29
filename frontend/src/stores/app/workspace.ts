@@ -1,6 +1,6 @@
 import { create as createProto } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
-import { createContextValues } from "@connectrpc/connect";
+import { Code, createContextValues } from "@connectrpc/connect";
 import dayjs from "dayjs";
 import semver from "semver";
 import {
@@ -10,7 +10,7 @@ import {
   subscriptionServiceClientConnect,
   workspaceServiceClientConnect,
 } from "@/api";
-import { silentContextKey } from "@/api/context-key";
+import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
 import { resolvePath } from "@/app/router/navigation";
 import { settingNamePrefix, workspaceNamePrefix } from "@/lib/resourceName";
@@ -209,11 +209,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   // from this tab (e.g. the OAuth2 consent page's in-place switch).
   if (!workspaceSwitchListenerRegistered) {
     workspaceSwitchListenerRegistered = true;
-    workspaceSwitchChannel.addEventListener("message", (event) => {
-      get().recordRecentVisit(
-        resolvePath(WORKSPACE_ROUTE_LANDING),
-        typeof event.data === "string" ? event.data : undefined
-      );
+    workspaceSwitchChannel.addEventListener("message", () => {
       window.location.href = "/";
     });
   }
@@ -389,15 +385,23 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     switchWorkspace: async (
       workspaceName: string,
-      redirect: boolean | string = true,
-      recordVisit = true
+      redirect = true,
+      recordVisit = true,
+      verification
     ) => {
-      await authServiceClientConnect.switchWorkspace(
+      const contextValues = createContextValues().set(silentContextKey, true);
+      // An invalid code belongs to the challenge, not the signed-in session.
+      if (verification)
+        contextValues.set(ignoredCodesContextKey, [Code.Unauthenticated]);
+      const response = await authServiceClientConnect.switchWorkspace(
         createProto(SwitchWorkspaceRequestSchema, {
           workspace: workspaceName,
           web: true,
-        })
+          ...verification,
+        }),
+        { contextValues }
       );
+      if (response?.mfaTempToken) return response.mfaTempToken;
       if (recordVisit) {
         get().recordRecentVisit(
           resolvePath(WORKSPACE_ROUTE_LANDING),
@@ -423,9 +427,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       });
       // Notify other tabs to reload with the new workspace.
       broadcastWorkspaceSwitch(workspaceName);
-      if (redirect) {
+      if (typeof redirect === "function") redirect();
+      else if (redirect)
         window.location.href = redirect === true ? "/" : redirect;
-      }
+      return undefined;
     },
 
     loadWorkspaceProfile: async (force = false, report) => {
