@@ -27,7 +27,6 @@ import {
   duplicateInstanceIds,
   effectiveSettings,
   entryRetryable,
-  importsActivated,
   isNeonPooledHost,
   makeDraft,
   mergeDiscovery,
@@ -306,54 +305,18 @@ describe("discovery drafts", () => {
 });
 
 describe("instance limits", () => {
-  const license = {
-    instanceCountLimit: 20,
-    totalInstanceCount: 5,
-    instanceLicenseCount: 20,
-    activatedInstanceCount: 5,
-  };
-
-  it("counts what the workspace can still add under a unified license", () => {
-    expect(remainingInstanceCapacity(license)).toBe(15);
-    expect(importsActivated(license)).toBe(true);
-  });
-
-  it("caps a split license by its remaining activations", () => {
-    const split = {
-      ...license,
-      instanceCountLimit: 50,
-      instanceLicenseCount: 10,
-      activatedInstanceCount: 7,
-    };
-    expect(remainingInstanceCapacity(split)).toBe(3);
-    expect(
-      remainingInstanceCapacity({ ...split, instanceCountLimit: UNLIMITED })
-    ).toBe(3);
-  });
-
-  it("treats an unlimited license as no limit", () => {
-    expect(
-      remainingInstanceCapacity({
-        ...license,
-        instanceCountLimit: UNLIMITED,
-        instanceLicenseCount: UNLIMITED,
-      })
-    ).toBeUndefined();
-  });
-
-  it("imports without activation where the license provides none", () => {
-    const free = {
-      ...license,
-      instanceCountLimit: 10,
-      instanceLicenseCount: 0,
-      activatedInstanceCount: 0,
-    };
-    expect(importsActivated(free)).toBe(false);
-    expect(remainingInstanceCapacity(free)).toBe(5);
-    expect(remainingInstanceCapacity({ ...free, totalInstanceCount: 12 })).toBe(
-      0
-    );
-  });
+  it.each([
+    [20, 5, 15],
+    [10, 12, 0],
+    [UNLIMITED, 5, undefined],
+  ])(
+    "a limit of %s with %s registered leaves %s",
+    (instanceCountLimit, totalInstanceCount, remaining) => {
+      expect(
+        remainingInstanceCapacity({ instanceCountLimit, totalInstanceCount })
+      ).toBe(remaining);
+    }
+  );
 });
 
 describe("structured request failures", () => {
@@ -770,7 +733,6 @@ describe("import requests", () => {
       credential: { case: "neonCredential", value: { apiKey: "example-key" } },
     });
     expect(request.imports).toHaveLength(1);
-    expect(request.imports[0]).not.toHaveProperty("activation");
     expect(request.imports[0]).toMatchObject({
       source: {
         case: "neonBranch",
@@ -815,7 +777,7 @@ describe("import requests", () => {
     });
   });
 
-  it("turns the schedule off where instances are not activated, and sends the default interval where the plan fixes it", () => {
+  it("turns the schedule off where the plan syncs none on a schedule, and sends the default interval where the plan fixes it", () => {
     expect(scheduleMode(false, true)).toBe("off");
     expect(scheduleMode(true, false)).toBe("default");
     expect(scheduleMode(true, true)).toBe("editable");

@@ -297,7 +297,7 @@ export function UsersPage() {
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
 
   const hasDirectorySyncFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
+    s.hasFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
   );
   const canAccessSettings = hasWorkspacePermissionV2("bb.settings.get");
   const canCreateUser = hasWorkspacePermissionV2("bb.users.create");

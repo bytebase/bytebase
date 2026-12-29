@@ -35,7 +35,6 @@ const mocks = vi.hoisted(() => ({
   getSettingByName: vi.fn(),
   getProjectClassification: vi.fn(),
   hasFeature: vi.fn(() => true),
-  instanceMissingLicense: vi.fn(() => false),
   updateColumnCatalog: vi.fn(),
   getDatabaseProject: vi.fn(),
   getInstanceResource: vi.fn(),
@@ -251,7 +250,6 @@ vi.mock("@/stores/app", () => {
     getSettingByName: mocks.getSettingByName,
     getProjectClassification: mocks.getProjectClassification,
     hasFeature: mocks.hasFeature,
-    instanceMissingLicense: mocks.instanceMissingLicense,
   });
   return {
     useAppStore: Object.assign(
@@ -390,8 +388,6 @@ beforeEach(async () => {
   });
   mocks.hasFeature.mockReset();
   mocks.hasFeature.mockReturnValue(true);
-  mocks.instanceMissingLicense.mockReset();
-  mocks.instanceMissingLicense.mockReturnValue(false);
   mocks.useDatabaseCatalog.mockReset();
   mocks.useDatabaseCatalog.mockReturnValue({
     name: "instances/inst1/databases/db/catalog",

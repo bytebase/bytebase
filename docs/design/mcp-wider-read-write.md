@@ -39,7 +39,7 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 10. Exporting the audit log does not ask.
 11. The rest of the four methods served in part today is served, in this pull request.
 12. These ask first: restoring a user, a service account, a workload identity or an instance;
-    reactivating an access grant; and changing a database's labels or an instance's activation.
+    reactivating an access grant; and changing a database's labels.
 13. Read-only serves the new reads.
 14. A request that classifies some columns is merged into the stored catalog.
 15. A connection approved before this release gains the new actions if it follows the workspace.
@@ -399,7 +399,7 @@ groups".
 
 | Method | Asks | Selected projects |
 |---|---|---|
-| `InstanceService/UpdateInstance`, `BatchUpdateInstances` | – for only the title, external link, sync interval or labels · `manage_instances` for the environment, activation, synced databases and anything else | Instance |
+| `InstanceService/UpdateInstance`, `BatchUpdateInstances` | – for only the title, external link, sync interval or labels · `manage_instances` for the environment, synced databases and anything else | Instance |
 | `InstanceService/DeleteInstance` | `manage_instances` | Instance |
 | `InstanceService/UndeleteInstance` | `manage_instances` | Instance |
 | `InstanceService/AddDataSource`, `UpdateDataSource` | `manage_instances` | Refused |
@@ -416,10 +416,7 @@ Some of these answers are not obvious:
 - **Labels on a database ask.** A database group can select by label (`databaseGroupCELAttributes`
   in `backend/common/cel.go`), so a label can add a database to a change. Labels on an instance do
   not.
-- **Activation asks.** Masking skips an instance that is not activated, unless the license covers
-  every instance.
-- **Restoring an instance asks.** Archiving a workspace instance turns its activation off, and a
-  restore does not turn it on, so its data can come back unmasked.
+- **Restoring an instance asks.** Its databases can be queried and changed again.
 - **A new environment reaches more databases than the request names.** A database with no
   environment of its own takes its instance's, and with it that environment's approval and rollout
   rules. So the form for an instance's environment says how many databases move with it, and the
@@ -484,7 +481,7 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Changes and approvals | `decide_issues` | Approve or reject issues | Approving or rejecting a database change, an access request or a role request |
 | Changes and approvals | `request_access` | Request access grants and project roles | An access request or a role request that is granted at once |
 | Changes and approvals | `manage_data_access` | Manage data access | Granting or revoking a masking exemption; reactivating an access grant |
-| Workspace administration | `manage_instances` | Manage instances | Adding or importing one; its connections, credentials, environment, activation and synced databases; archiving, restoring or deleting it; connecting to a server named in the request |
+| Workspace administration | `manage_instances` | Manage instances | Adding or importing one; its connections, credentials, environment and synced databases; archiving, restoring or deleting it; connecting to a server named in the request |
 | Workspace administration | `manage_databases` | Manage databases and database groups | A database's project, environment or labels; database groups |
 | Workspace administration | `manage_projects` | Manage projects | A project's rules, such as self-approval and required checks, its export destination and webhooks; archiving, restoring or deleting it |
 | Workspace administration | `manage_service_accounts` | Manage service accounts and workload identities | Creating, changing, re-keying, deleting or restoring one, and the project role a new CI identity is created with |
@@ -698,7 +695,6 @@ sentence and a row here.
 | Turning on "Allow access grants" | How many earlier grants work again | One is active and has not expired |
 | The review rules | Which rules go off, and that every one does without `SYNTAX` | One goes off, whether or not the request names it |
 | Changing what a masking rule reads: a column's semantic type or classification, a semantic type, the data classification, or a database's environment or project, also when removing an environment or deleting a project moves it | How many columns stop being masked. Past 100 databases to read, that columns may, and in how many databases | One does |
-| Adding or restoring an instance, or turning its activation off | That its data is not masked | The instance ends up not activated, the license covers instances one by one, and the plan includes masking |
 | Removing a read-only data source | That queries then connect with the admin one | It is the only read-only one |
 | Moving a database to another project | The project it leaves, whose roles and policies stop applying. The move is refused if that project has changed since | Always |
 | Changing a group's members, or deleting it | The roles and masking exemptions the group holds, which its members gain or lose | It holds one |
@@ -720,7 +716,6 @@ sentence and a row here.
 | Changing who holds a workspace role, or a group's members, or deleting a group | That the user loses access to this workspace, and this connection stops | It ends their own membership |
 | Replacing a service account's key or the directory sync token | That the old one stops working at once | Always |
 | Changing or clearing the external URL | How many MCP connections it ends. For a new address, how many OAuth and OIDC providers must accept it before people can sign in through them. For none, that every provider and webhook stops working | There is one |
-| Turning an instance's activation off | That queries through its read-only data source fail, and that connections stop using the secret manager. One sentence when both do | It has one, and the license covers instances one by one |
 | Removing the SharePoint application | How many projects can no longer export to SharePoint | One exports there |
 | Taking a basic permission from a custom role | That someone with only this role can no longer open the console | Someone holds it |
 | Turning off "Allow access grants" | How many active grants stop working | There is one |

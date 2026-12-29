@@ -124,25 +124,14 @@ func runStreamWithMasker(
 	instance := instanceOn(storepb.Engine_POSTGRES)
 	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app", ProjectID: "proj-1"}
 	ctx := context.Background()
-	queryCtx, cancelQuery := context.WithCancel(ctx)
-	defer cancelQuery()
-	stream := &exportResultStream{
-		ctx:             ctx,
-		queryCtx:        queryCtx,
-		cancelQuery:     cancelQuery,
-		instance:        instance,
-		database:        database,
-		driver:          driver,
-		queryContext:    qc,
-		spans:           spans,
-		qm:              qm,
-		docPlan:         docPlan,
-		maskingEnabled:  qm != nil || docPlan != nil,
-		columnMasking:   qm != nil,
-		documentMasking: docPlan != nil,
-		sink:            sink,
-	}
-	err := driver.QueryStream(queryCtx, "SELECT id, ssn, note FROM users", qc, stream)
+	request := (Env{}).newRequest(nil, instance, database, driver, qc, nil)
+	request.masker = qm
+	stream := request.newExportStream(ctx, &resultMasking{
+		columns: qm != nil, documents: docPlan != nil, docPlan: docPlan,
+		lineage: lineage{accesses: SpanAccesses(spans), spans: spans},
+	}, sink)
+	defer stream.cancelQuery()
+	err := driver.QueryStream(stream.queryCtx, "SELECT id, ssn, note FROM users", qc, stream)
 	stream.closeConsumer()
 	return stream.resolveError(err)
 }
@@ -480,20 +469,16 @@ func TestStreamExportDocumentMasking(t *testing.T) {
 
 func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 	t.Parallel()
-	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+	run := execution{spans: func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
 		return nil, nil
-	}
+	}}
 	instance := &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}}
 	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
 
 	t.Run("query policy timeout returned directly", func(t *testing.T) {
 		t.Parallel()
-		_, err := (Env{}).streamStatements(
-			context.Background(), nil, instance, database, blockingQueryDriver{},
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT 1"}}, resolve,
-			"SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Millisecond)},
-			nil, false, &capturingSink{},
-		)
+		_, err := (Env{}).newRequest(nil, instance, database, blockingQueryDriver{}, db.QueryContext{Timeout: durationpb.New(time.Millisecond)}, nil).
+			stream(context.Background(), run, "SELECT 1", &capturingSink{})
 		var timedOut *queryTimeoutError
 		require.ErrorAs(t, err, &timedOut)
 		require.Equal(t, "timeout reached: 1ms", err.Error())
@@ -503,12 +488,8 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		_, err := (Env{}).streamStatements(
-			ctx, nil, instance, database, blockingQueryDriver{started: cancel},
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT 1"}}, resolve,
-			"SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Hour)},
-			nil, false, &capturingSink{},
-		)
+		_, err := (Env{}).newRequest(nil, instance, database, blockingQueryDriver{started: cancel}, db.QueryContext{Timeout: durationpb.New(time.Hour)}, nil).
+			stream(ctx, run, "SELECT 1", &capturingSink{})
 		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
 	})
 
@@ -523,12 +504,8 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 				return stream.OnResultEnd(odriver.ResultEnd{Err: errors.New("ERROR: canceling statement due to user request (SQLSTATE 57014)")})
 			},
 		}
-		_, err := (Env{}).streamStatements(
-			context.Background(), nil, instance, database, driver,
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, resolve,
-			"SELECT pg_sleep(5)", db.QueryContext{Timeout: durationpb.New(time.Millisecond)},
-			nil, false, &capturingSink{},
-		)
+		_, err := (Env{}).newRequest(nil, instance, database, driver, db.QueryContext{Timeout: durationpb.New(time.Millisecond)}, nil).
+			stream(context.Background(), run, "SELECT pg_sleep(5)", &capturingSink{})
 		var timedOut *queryTimeoutError
 		require.ErrorAs(t, err, &timedOut)
 		require.Equal(t, "timeout reached: 1ms", err.Error())
@@ -548,15 +525,18 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 				return stream.OnResultEnd(odriver.ResultEnd{Err: errors.New("ERROR: canceling statement due to user request (SQLSTATE 57014)")})
 			},
 		}
-		_, err := (Env{}).streamStatements(
-			ctx, nil, instance, database, driver,
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, resolve,
-			"SELECT pg_sleep(5)", db.QueryContext{Timeout: durationpb.New(time.Hour)},
-			nil, false, &capturingSink{},
-		)
+		_, err := (Env{}).newRequest(nil, instance, database, driver, db.QueryContext{Timeout: durationpb.New(time.Hour)}, nil).
+			stream(ctx, run, "SELECT pg_sleep(5)", &capturingSink{})
 		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
 		require.Equal(t, "canceled: the request was canceled before the query finished", err.Error())
 	})
+}
+
+func newMaskedStream(driver db.Driver, qm *queryMasker, known lineage, sink StatementSink, syncDBs func(context.Context, map[string]bool) error) *exportResultStream {
+	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"}
+	request := (Env{}).newRequest(nil, instanceOn(storepb.Engine_POSTGRES), database, driver, db.QueryContext{MaskingEnabled: true}, nil)
+	request.masker, request.syncDBs = qm, syncDBs
+	return request.newExportStream(context.Background(), &resultMasking{columns: true, lineage: known}, sink)
 }
 
 func TestStreamExportLazyMetadataSync(t *testing.T) {
@@ -603,25 +583,13 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		sink := &capturingSink{}
 		spans, err := resolve(context.Background(), false)
 		require.NoError(t, err)
-		stream := &exportResultStream{
-			ctx:            context.Background(),
-			instance:       instanceOn(storepb.Engine_POSTGRES),
-			database:       &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
-			driver:         driver,
-			queryContext:   db.QueryContext{MaskingEnabled: true},
-			resolveSpans:   resolve,
-			spans:          spans,
-			qm:             qm,
-			maskingEnabled: true,
-			columnMasking:  true,
-			sink:           sink,
-			syncDBs: func(_ context.Context, names map[string]bool) error {
-				for name := range names {
-					syncedDBs = append(syncedDBs, name)
-				}
-				return nil
-			},
-		}
+		stream := newMaskedStream(driver, qm, lineage{run: execution{spans: resolve}, accesses: SpanAccesses(spans), spans: spans}, sink, func(_ context.Context, names map[string]bool) error {
+			for name := range names {
+				syncedDBs = append(syncedDBs, name)
+			}
+			return nil
+		})
+		defer stream.cancelQuery()
 
 		err = driver.QueryStream(context.Background(), "SELECT id, ssn FROM reporting.v_users", db.QueryContext{MaskingEnabled: true}, stream)
 		stream.closeConsumer()
@@ -667,25 +635,13 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		sink := &capturingSink{}
 		spans, err := resolve(context.Background(), false)
 		require.NoError(t, err)
-		stream := &exportResultStream{
-			ctx:            context.Background(),
-			instance:       instanceOn(storepb.Engine_POSTGRES),
-			database:       &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
-			driver:         driver,
-			queryContext:   db.QueryContext{MaskingEnabled: true},
-			resolveSpans:   resolve,
-			spans:          spans,
-			qm:             qm,
-			maskingEnabled: true,
-			columnMasking:  true,
-			sink:           sink,
-			syncDBs: func(_ context.Context, names map[string]bool) error {
-				for name := range names {
-					syncedDBs = append(syncedDBs, name)
-				}
-				return nil
-			},
-		}
+		stream := newMaskedStream(driver, qm, lineage{run: execution{spans: resolve}, accesses: SpanAccesses(spans), spans: spans}, sink, func(_ context.Context, names map[string]bool) error {
+			for name := range names {
+				syncedDBs = append(syncedDBs, name)
+			}
+			return nil
+		})
+		defer stream.cancelQuery()
 
 		err = driver.QueryStream(context.Background(), "SELECT id FROM reporting.v_filtered", db.QueryContext{MaskingEnabled: true}, stream)
 		stream.closeConsumer()
@@ -694,7 +650,7 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		require.Empty(t, sink.statements, "sink must not be opened when post-sync predicate check refuses")
 	})
 
-	t.Run("skips lazy metadata sync when statement fails", func(t *testing.T) {
+	t.Run("skips lazy metadata sync and hides the error when statement fails", func(t *testing.T) {
 		t.Parallel()
 		qm := maskedUsersMasker()
 		syncCalled := false
@@ -709,26 +665,15 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 			},
 		}
 		sink := &capturingSink{}
-		stream := &exportResultStream{
-			ctx:            context.Background(),
-			instance:       instanceOn(storepb.Engine_POSTGRES),
-			database:       &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
-			driver:         driver,
-			queryContext:   db.QueryContext{MaskingEnabled: true},
-			spans:          spans,
-			qm:             qm,
-			maskingEnabled: true,
-			columnMasking:  true,
-			sink:           sink,
-			syncDBs: func(context.Context, map[string]bool) error {
-				syncCalled = true
-				return nil
-			},
-		}
+		stream := newMaskedStream(driver, qm, lineage{accesses: SpanAccesses(spans), spans: spans}, sink, func(context.Context, map[string]bool) error {
+			syncCalled = true
+			return nil
+		})
+		defer stream.cancelQuery()
 
 		err := driver.QueryStream(context.Background(), "SELECT * FROM reporting.missing", db.QueryContext{MaskingEnabled: true}, stream)
 		stream.closeConsumer()
-		require.EqualError(t, err, `failed to exec the SQL with error: relation "missing" does not exist`)
+		require.EqualError(t, err, "failed to exec the SQL with error: "+maskedQueryErrorMessage)
 		require.False(t, syncCalled)
 		require.Empty(t, sink.statements)
 	})
@@ -736,9 +681,9 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 
 func TestStreamExportCancelsQueryContextOnCallbackAbort(t *testing.T) {
 	t.Parallel()
-	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+	run := execution{spans: func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
 		return nil, nil
-	}
+	}}
 	instance := &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}}
 	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
 
@@ -776,12 +721,8 @@ func TestStreamExportCancelsQueryContextOnCallbackAbort(t *testing.T) {
 				},
 			}
 			sink := &capturingSink{rowErr: export.ErrExportLimitExceeded}
-			_, err := (Env{}).streamStatements(
-				context.Background(), nil, instance, database, driver,
-				[]omnianalysis.QuerySpanStatement{{Text: "SELECT id FROM big_table"}}, resolve,
-				"SELECT id FROM big_table", db.QueryContext{Timeout: tc.timeout},
-				nil, false, sink,
-			)
+			_, err := (Env{}).newRequest(nil, instance, database, driver, db.QueryContext{Timeout: tc.timeout}, nil).
+				stream(context.Background(), run, "SELECT id FROM big_table", sink)
 			require.ErrorIs(t, ctxErrDuringCleanup, context.Canceled)
 			require.ErrorIs(t, err, export.ErrExportLimitExceeded)
 			require.NotEqual(t, connect.CodeCanceled, connect.CodeOf(err))
@@ -847,7 +788,7 @@ func TestStreamExportDiscardsPartialRowsOnMidStreamResultEndError(t *testing.T) 
 		require.True(t, sink.statements[0].closed)
 	})
 
-	t.Run("streamStatements returns abort error rather than canceled after partial rows", func(t *testing.T) {
+	t.Run("stream returns abort error rather than canceled after partial rows", func(t *testing.T) {
 		t.Parallel()
 		resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
 			return nil, nil
@@ -873,12 +814,8 @@ func TestStreamExportDiscardsPartialRowsOnMidStreamResultEndError(t *testing.T) 
 		}
 
 		sink := &capturingSink{}
-		_, err := (Env{}).streamStatements(
-			context.Background(), nil, instance, database, driver,
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT id, ssn FROM users"}}, resolve,
-			"SELECT id, ssn FROM users", db.QueryContext{Timeout: durationpb.New(time.Hour)},
-			nil, false, sink,
-		)
+		_, err := (Env{}).newRequest(nil, instance, database, driver, db.QueryContext{Timeout: durationpb.New(time.Hour)}, nil).
+			stream(context.Background(), execution{spans: resolve}, "SELECT id, ssn FROM users", sink)
 		require.ErrorIs(t, ctxErrDuringCleanup, context.Canceled)
 		require.EqualError(t, err, "failed to exec the SQL with error: server closed the connection unexpectedly at row 600")
 		require.NotEqual(t, connect.CodeCanceled, connect.CodeOf(err))

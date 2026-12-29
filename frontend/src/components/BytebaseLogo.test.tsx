@@ -122,7 +122,7 @@ describe("BytebaseLogo", () => {
     unmount();
   });
 
-  test("records and navigates when a redirect is provided", () => {
+  test("navigates without recording an unconfirmed visit", () => {
     mocks.workspaceLogo = "";
     const { container, render, unmount } = renderIntoContainer(
       <BytebaseLogo redirect="workspace.landing" />
@@ -136,7 +136,7 @@ describe("BytebaseLogo", () => {
     });
 
     expect(mocks.resolve).toHaveBeenCalledWith({ name: "workspace.landing" });
-    expect(mocks.record).toHaveBeenCalledWith("/landing");
+    expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.landing" });
     unmount();
   });

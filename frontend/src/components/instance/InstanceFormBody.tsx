@@ -26,7 +26,6 @@ import { EnvironmentSelect } from "@/components/EnvironmentSelect";
 import { LabelListEditor } from "@/components/LabelListEditor";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { ResourceIdField } from "@/components/ResourceIdField";
-import { RouterLink } from "@/components/RouterLink";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -80,7 +79,6 @@ import {
   SyncDatabasesSchema,
   Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   engineNameV1,
   extractInstanceResourceName,
@@ -1174,12 +1172,6 @@ export function InstanceFormBody({
   const { defaultPort, instanceLink, allowEditPort, allowUsingEmptyPassword } =
     specs;
 
-  const hasUnifiedInstanceLicense = useAppStore((s) =>
-    s.hasUnifiedInstanceLicense()
-  );
-  const instanceLicenseCount = useAppStore((s) => s.instanceLicenseCount());
-  const activatedInstanceCount = useAppStore((s) => s.activatedInstanceCount());
-  const currentPlan = useAppStore((s) => s.currentPlan());
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
 
   const guideId = useId();
@@ -1188,18 +1180,6 @@ export function InstanceFormBody({
     useState(engineOnly);
 
   // --- Computed values ---
-
-  const availableLicenseCount = useMemo(
-    () => Math.max(0, instanceLicenseCount - activatedInstanceCount),
-    [instanceLicenseCount, activatedInstanceCount]
-  );
-
-  const availableLicenseCountText = useMemo((): string => {
-    if (instanceLicenseCount === Number.MAX_VALUE) {
-      return t("common.unlimited");
-    }
-    return `${availableLicenseCount}`;
-  }, [instanceLicenseCount, availableLicenseCount, t]);
 
   const resourceId = useMemo(() => {
     const id = extractInstanceResourceName(basicInfo.name);
@@ -1450,26 +1430,6 @@ export function InstanceFormBody({
       }),
     }));
   }, [setDataSourceEditState]);
-
-  const changeInstanceActivation = useCallback(
-    async (on: boolean) => {
-      updateBasicInfo({ activation: on });
-      if (instance) {
-        const instancePatch = { ...instance, activation: on };
-        const updated = await useAppStore
-          .getState()
-          .updateInstance(instancePatch, ["activation"]);
-        useAppStore.getState().updateDatabaseInstance(updated);
-        await useAppStore.getState().fetchServerInfo();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.updated"),
-        });
-      }
-    },
-    [instance, updateBasicInfo, t]
-  );
 
   const handleDataSourceChange = useCallback(
     (updated: EditDataSource) => {
@@ -1825,35 +1785,6 @@ export function InstanceFormBody({
                 }
               />
             </FormField>
-            {/* Activation toggle */}
-            {currentPlan !== PlanType.FREE &&
-              !hasUnifiedInstanceLicense &&
-              allowEdit && (
-                <FormField
-                  title={t("subscription.instance-assignment.assign-license")}
-                >
-                  <FormControlRow className="w-fit">
-                    <Switch
-                      aria-label={t(
-                        "subscription.instance-assignment.assign-license"
-                      )}
-                      checked={basicInfo.activation}
-                      disabled={
-                        !basicInfo.activation && availableLicenseCount === 0
-                      }
-                      onCheckedChange={changeInstanceActivation}
-                    />
-                    <RouterLink
-                      to="/setting/subscription"
-                      className="accent-link"
-                    >
-                      {t("subscription.instance-assignment.n-license-remain", {
-                        n: availableLicenseCountText,
-                      })}
-                    </RouterLink>
-                  </FormControlRow>
-                </FormField>
-              )}
 
             {!isCreating && labels}
 

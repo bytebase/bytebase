@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"math"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -107,6 +106,8 @@ type LicenseService struct {
 // Claims creates a struct that will be encoded to a JWT.
 // We add jwt.RegisteredClaims as an embedded type, to provide fields such as name.
 type Claims struct {
+	// ActiveInstances limits nothing. The console shows it for licenses that
+	// sold it separately.
 	ActiveInstances int         `json:"instanceCount"`
 	Instances       int         `json:"instance"`
 	Seats           int         `json:"seat"`
@@ -193,11 +194,7 @@ func (s *LicenseService) resolveCapacity(ctx context.Context, tx *sql.Tx, worksp
 		return store.CapacityLimits{}, stderrors.Join(ErrPolicyUnavailable, err)
 	}
 	policy := pricing.Resolve(s.effectiveSubscription(sub))
-	limits := store.CapacityLimits{Seats: policy.UserLimit, Instances: store.InstanceLimits{Count: new(policy.InstanceLimit)}}
-	if !policy.Unified() {
-		limits.Instances.Activated = new(policy.ActivatedInstanceLimit)
-	}
-	return limits, nil
+	return store.CapacityLimits{Seats: policy.UserLimit, Instances: policy.InstanceLimit}, nil
 }
 
 func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
@@ -365,7 +362,8 @@ func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (
 	return pricing.Resolve(sub), nil
 }
 
-// Feature and instance checks do not depend on paid seat counts.
+// FeaturePolicy returns a policy snapshot for feature checks, which do not
+// depend on paid seats, so it does not count them.
 func (s *LicenseService) FeaturePolicy(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
 	sub, err := s.resolveSubscription(ctx, workspaceID, subscriptionRead{profileOnly: true})
 	if err != nil {
@@ -392,38 +390,6 @@ func checkFeature(policy pricing.Entitlements, f v1pb.PlanFeature) error {
 		return errors.Errorf("feature %s is unavailable in this workspace", f.String())
 	}
 	return errors.Errorf("feature %s is a %s feature, please upgrade to access it", f.String(), target.String())
-}
-
-// IsFeatureEnabledForInstance returns whether a feature is enabled for the instance.
-func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, workspaceID string, f v1pb.PlanFeature, instance *store.InstanceMessage) error {
-	policy, err := s.FeaturePolicy(ctx, workspaceID)
-	if err != nil {
-		return err
-	}
-	if err := checkFeature(policy, f); err != nil {
-		return err
-	}
-	if policy.ChecksActivation() && !effectivelyActivated(instance, policy.Unified) {
-		instanceID := ""
-		if instance != nil {
-			instanceID = instance.ResourceID
-		}
-		return errors.Errorf(`feature "%s" requires an activated instance under the current license: %s`, f.String(), instanceID)
-	}
-	return nil
-}
-
-// GetUserLimitUncached returns the effective user limit read directly from the
-// database, bypassing the per-replica subscription cache. Metrics
-// collection uses this so replicas derive equivalent values from shared
-// metadata. A metadata read failure is returned as an error instead of silently
-// falling back to the Free plan.
-func (s *LicenseService) GetUserLimitUncached(ctx context.Context, workspaceID string) (int, error) {
-	state, err := s.GetVerifiedStateUncached(ctx, workspaceID)
-	if err != nil {
-		return 0, err
-	}
-	return state.UserLimit, nil
 }
 
 // VerifiedState is the effective license state read directly from shared
@@ -476,32 +442,11 @@ func verifiedState(subscription *v1pb.Subscription) *VerifiedState {
 	return state
 }
 
-// IsUnifiedInstanceLicense returns whether every registrable instance is effectively activated.
-func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool {
+// ScheduledInstanceSync reports whether Bytebase syncs the instances of a
+// workspace on a schedule. It is false while the policy cannot be read.
+func (s *LicenseService) ScheduledInstanceSync(ctx context.Context, workspaceID string) bool {
 	policy, err := s.FeaturePolicy(ctx, workspaceID)
-	return err == nil && policy.Unified()
-}
-
-// InstanceActivation resolves a single workspace policy lazily for one response.
-// Explicitly activated instances do not need a license lookup.
-func (s *LicenseService) InstanceActivation(ctx context.Context, workspaceID string) func(*store.InstanceMessage) bool {
-	unified := sync.OnceValue(func() bool {
-		return s.IsUnifiedInstanceLicense(ctx, workspaceID)
-	})
-	return func(instance *store.InstanceMessage) bool {
-		return effectivelyActivated(instance, unified)
-	}
-}
-
-// IsInstanceEffectivelyActivated returns whether the instance can use instance-gated features.
-func (s *LicenseService) IsInstanceEffectivelyActivated(ctx context.Context, workspaceID string, instance *store.InstanceMessage) bool {
-	return effectivelyActivated(instance, func() bool {
-		return s.IsUnifiedInstanceLicense(ctx, workspaceID)
-	})
-}
-
-func effectivelyActivated(instance *store.InstanceMessage, unified func() bool) bool {
-	return instance != nil && (instance.Metadata.GetActivation() || unified())
+	return err == nil && policy.ScheduledInstanceSync()
 }
 
 // StoreLicense validates and updates the workspace license.

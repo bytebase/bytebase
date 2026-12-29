@@ -238,7 +238,6 @@ func (ctl *controller) createTestMySQLDatabase(ctx context.Context, t *testing.T
 			Title:       "Test MySQL Instance",
 			Engine:      v1pb.Engine_MYSQL,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{{
 				Type:     v1pb.DataSourceType_ADMIN,
 				Host:     mysqlContainer.GetHost(),

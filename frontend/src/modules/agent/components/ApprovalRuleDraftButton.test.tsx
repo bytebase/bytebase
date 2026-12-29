@@ -35,7 +35,7 @@ vi.mock("@/stores/app", () => {
     workspaceResourceName: () => mocks.workspaceName,
     environmentList: [{ id: "prod", title: "Production" }, { id: "east", title: "Regional" }, { id: "west", title: "Regional" }],
     hasWorkspacePermission: (permission: string) => permission !== mocks.denied,
-    hasInstanceFeature: () => mocks.denied !== "feature",
+    hasFeature: () => mocks.denied !== "feature",
   };
   const useAppStore = <T,>(select: (value: typeof state) => T) => select(state);
   useAppStore.getState = () => state;

@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
+import { SidebarVisitContext } from "@/app/dashboard-shell";
 import { useCurrentRoute } from "@/app/router";
 import {
   PermissionDeniedFallback,
   useComponentPermissionState,
   usePermissionDataReady,
 } from "@/components/ComponentPermissionGuard";
+import { useAppStore } from "@/stores/app";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 
 export interface RoutePermissionGuardShellProps {
@@ -23,6 +25,7 @@ export function RoutePermissionGuardShell({
   onReady,
 }: RoutePermissionGuardShellProps) {
   const route = useCurrentRoute();
+  const sidebarPath = useContext(SidebarVisitContext);
   const targetRef = useRef<HTMLDivElement>(null);
   const onReadyRef = useRef(onReady);
   const permissions = route.requiredPermissions;
@@ -50,8 +53,18 @@ export function RoutePermissionGuardShell({
       onReadyRef.current?.(null);
       return;
     }
+    if (permitted && sidebarPath && sidebarPath === route.fullPath) {
+      useAppStore.getState().recordRecentVisit(sidebarPath);
+    }
     onReadyRef.current?.(permitted ? targetRef.current : null);
-  }, [permissionReady, permitted, project?.name, route.fullPath, routeKey]);
+  }, [
+    permissionReady,
+    permitted,
+    project?.name,
+    route.fullPath,
+    routeKey,
+    sidebarPath,
+  ]);
 
   if (!permissionReady) {
     return <div className={targetClassName} />;

@@ -5286,7 +5286,6 @@ Actuator concept is similar to the Spring Boot Actuator.
 | last_active_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The last time any API call was made, refreshed on each request. |
 | workspace | [string](#string) |  | The unique identifier for the workspace. Format: workspaces/{id} |
 | unlicensed_features | [string](#string) | repeated | List of features that are not licensed. |
-| activated_instance_count | [int32](#int32) |  | The number of activated database instances. |
 | total_instance_count | [int32](#int32) |  | The total number of database instances. |
 | external_url_from_flag | [bool](#bool) |  | Whether the external URL is set via command-line flag (and thus cannot be changed via UI). |
 | replica_count | [int32](#int32) |  | The number of active replicas (servers sharing the same database). |
@@ -8180,7 +8179,6 @@ This value should be 4-63 characters, and valid characters are /[a-z][0-9]-/. |
 | external_link | [string](#string) |  | External URL to the database instance console. |
 | data_sources | [DataSource](#bytebase-v1-DataSource) | repeated | Data source configurations for connecting to the instance. |
 | environment | [string](#string) | optional | The environment resource. Format: environments/prod where prod is the environment resource ID. |
-| activation | [bool](#bool) |  | Whether the instance is activated for use. |
 | roles | [InstanceRole](#bytebase-v1-InstanceRole) | repeated | Database roles available in this instance. |
 | sync_interval | [google.protobuf.Duration](#google-protobuf-Duration) |  | How often the instance is synced. |
 | sync_databases | [SyncDatabases](#bytebase-v1-SyncDatabases) |  | Enable sync for following databases. Not set means sync all schemas &amp; databases. |
@@ -8218,7 +8216,7 @@ This value should be 4-63 characters, and valid characters are /[a-z][0-9]-/. |
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | instance_id | [string](#string) |  | Bytebase instance resource ID. Uniqueness does not provide idempotency. |
-| instance | [Instance](#bytebase-v1-Instance) |  | The instance to register, with the same meaning as in CreateInstance. The source determines engine, vendor, and data_sources, which must be unset. The workspace license determines activation, so a supplied value is ignored. |
+| instance | [Instance](#bytebase-v1-Instance) |  | The instance to register, with the same meaning as in CreateInstance. The source determines engine, vendor, and data_sources, which must be unset. |
 | username | [string](#string) |  | Existing database user for the instance&#39;s ADMIN data source. The server derives the host and port from the source. |
 | connection_database | [string](#string) |  | Initial connection target, independent of instance.sync_databases. |
 | password | [string](#string) | optional | Omit to let the vendor supply the password. A supplied empty value is invalid. |
@@ -8273,7 +8271,6 @@ This value should be 4-63 characters, and valid characters are /[a-z][0-9]-/. |
 | engine | [Engine](#bytebase-v1-Engine) |  | The database engine type. |
 | engine_version | [string](#string) |  | The version of the database engine. |
 | data_sources | [DataSource](#bytebase-v1-DataSource) | repeated | Data source configurations for the instance. |
-| activation | [bool](#bool) |  | Whether the instance is activated. |
 | name | [string](#string) |  | The name of the instance. Format: instances/{instance} or projects/{project}/instances/{instance} |
 | environment | [string](#string) | optional | The environment resource. Format: environments/prod where prod is the environment resource ID. |
 
@@ -13675,7 +13672,6 @@ the resolved entitlements returned for an individual workspace.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated | Declaration order controls the order of purchase offers only. |
-| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features that can require activation of the target instance. |
 | feature_groups | [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry) | repeated | Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups. |
 
 
@@ -13713,10 +13709,9 @@ Defaults for one plan before license overrides.
 | features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Additional grants specific to this plan, such as a support entitlement. |
 | groups | [string](#string) | repeated | Named groups to include. Each feature must occur only once across all referenced groups and the plan-specific features. |
 | audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Zero means no access, -1 means unlimited. |
-| requires_instance_activation | [bool](#bool) |  | Whether instance features require assignment when activation capacity is lower than registration capacity. |
 | offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Omit to exclude the plan from the purchase catalog. An empty offer lists the plan without enabling self-service purchase. |
 | upgrade_targets | [PlanType](#bytebase-v1-PlanType) | repeated | Eligible feature upgrades in preference order, independent of checkout. |
-| activate_all_instances | [bool](#bool) |  | Every registration is active, regardless of the stored activation bit. |
+| scheduled_instance_sync | [bool](#bool) |  | Whether Bytebase syncs instances on a schedule. |
 
 
 
@@ -13838,7 +13833,7 @@ rather than inferring them from the plan or the license claims below.
 | plan | [PlanType](#bytebase-v1-PlanType) |  | Effective plan after license validation and deployment-specific fallback. |
 | seats | [int32](#int32) |  | Effective total seats on CLOUD, otherwise the licensed seat limit. Zero or negative values use the plan default. |
 | instances | [int32](#int32) |  | Instance registration limit from the license. Only positive values override the plan default. |
-| active_instances | [int32](#int32) |  | Licensed activation limit, not the number of instances currently activated. Zero means no activation slots; a negative value means unlimited. |
+| active_instances | [int32](#int32) |  | Licensed instance count written in the license. It limits nothing: the console shows it until a license that sold it separately is renewed. |
 | expires_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | License expiration, retained on fallback to FREE. For Stripe-managed subscriptions, use GetPaymentInfo for the billing period instead. |
 | trialing | [bool](#bool) |  |  |
 | org_name | [string](#string) |  |  |
@@ -13859,14 +13854,12 @@ Each maximum is a capacity, not current usage; -1 means unlimited.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features included in the subscription, before any per-instance checks. |
-| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Catalog-wide list of features subject to instance activation. Membership here does not grant access: the feature must also appear in features. |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features included in the subscription, for every registered instance. |
 | maximum_seat_count | [int32](#int32) |  | Maximum number of seat-occupying users in the workspace. |
 | maximum_instance_count | [int32](#int32) |  | Maximum number of instances the workspace can register. |
-| maximum_active_instance_count | [int32](#int32) |  | Maximum number of activated instances. This can be lower than the registration limit when licenses are assigned to individual instances. |
 | audit_log_retention_days | [int32](#int32) |  | How far back audit logs are visible: 0 for no access, -1 for all history. |
 | requirements | [FeatureRequirement](#bytebase-v1-FeatureRequirement) | repeated | Suggested upgrades for features missing from this workspace. A missing entry means there is no upgrade to suggest, not that access was granted. |
-| requires_instance_activation | [bool](#bool) |  | When true, an included instance feature also requires an activated target. False means the plan skips this check or every registrable instance is covered. |
+| scheduled_instance_sync | [bool](#bool) |  | Whether Bytebase syncs instances on a schedule. |
 
 
 

@@ -1,9 +1,8 @@
-import { Lock, Sparkles, X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { captureFeatureGateMetric } from "@/app/analytics/feature-gate";
 import { router } from "@/app/router";
-import { INSTANCE_ROUTE_DASHBOARD } from "@/app/router/handles";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,21 +15,16 @@ import { useIsSaaSMode } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { planTitleKey } from "@/types/plan";
-import type {
-  Instance,
-  InstanceResource,
-} from "@/types/proto-es/v1/instance_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { autoSubscriptionRoute, hasWorkspacePermissionV2 } from "@/utils";
 
 type Props = {
   readonly open: boolean;
   readonly feature: PlanFeature | undefined;
-  readonly instance?: Instance | InstanceResource;
   readonly onOpenChange: (open: boolean) => void;
 };
 
-export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
+export function FeatureModal({ open, feature, onOpenChange }: Props) {
   const { t } = useTranslation();
   const isSaaSMode = useIsSaaSMode();
   const hasPermission = hasWorkspacePermissionV2("bb.settings.set");
@@ -40,12 +34,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
   const subscriptionUnavailable = useAppStore((state) =>
     state.subscriptionUnavailable()
   );
-  const hasFeature = useAppStore((state) =>
-    state.hasInstanceFeature(resolvedFeature, instance)
-  );
-  const instanceMissingLicense = useAppStore((state) =>
-    state.instanceMissingLicense(resolvedFeature, instance)
-  );
+  const hasFeature = useAppStore((state) => state.hasFeature(resolvedFeature));
   const requiredPlan = useAppStore((state) =>
     state.getMinimumRequiredPlan(resolvedFeature)
   );
@@ -55,19 +44,14 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
     if (open && feature && hasFeature) onOpenChange(false);
   }, [feature, hasFeature, onOpenChange, open]);
 
-  const canShow =
-    !!feature && !hasFeature && (instanceMissingLicense || !!requiredPlanKey);
+  const canShow = !!feature && !hasFeature && !!requiredPlanKey;
   useEffect(() => {
     const isOpen = open && canShow;
     if (isOpen && !wasOpenRef.current) {
-      captureFeatureGateMetric(
-        "locked feature clicked",
-        resolvedFeature,
-        instance
-      );
+      captureFeatureGateMetric("locked feature clicked", resolvedFeature);
     }
     wasOpenRef.current = isOpen;
-  }, [canShow, instance, open, resolvedFeature]);
+  }, [canShow, open, resolvedFeature]);
 
   if (feature && subscriptionUnavailable) {
     return (
@@ -90,28 +74,10 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
   if (!canShow) return null;
 
   const featureKey = PlanFeature[feature].split(".").join("-");
-  const title = instanceMissingLicense
-    ? t("subscription.instance-assignment.require-license")
-    : t("subscription.disabled-feature");
-
   const close = () => onOpenChange(false);
 
-  const confirmLabel = instanceMissingLicense
-    ? t("subscription.instance-assignment.assign-license")
-    : t("common.learn-more");
-
   const handleConfirm = () => {
-    if (instanceMissingLicense) {
-      void router.push({
-        name: INSTANCE_ROUTE_DASHBOARD,
-        query: {
-          assignLicense: "1",
-          instances: instance?.name,
-        },
-      });
-    } else {
-      void router.push(autoSubscriptionRoute());
-    }
+    void router.push(autoSubscriptionRoute());
     close();
   };
 
@@ -120,7 +86,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
       <DialogContent className="max-w-2xl">
         <div>
           <div className="flex items-center justify-between border-b pb-2 mb-4">
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle>{t("subscription.disabled-feature")}</DialogTitle>
             <DialogClose
               aria-label={t("common.close")}
               className="rounded-xs p-1 text-control hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
@@ -130,11 +96,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
           </div>
           <div className="flex items-start gap-x-2">
             <div className="flex items-center">
-              {instanceMissingLicense ? (
-                <Lock className="size-6 text-accent" />
-              ) : (
-                <Sparkles className="size-6 text-accent" />
-              )}
+              <Sparkles className="size-6 text-accent" />
             </div>
             <h3 className="flex self-center text-base font-semibold">
               {t(`dynamic.subscription.features.${featureKey}.title`)}
@@ -149,16 +111,10 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
 
           <div className="mt-3">
             <p className="whitespace-pre-wrap">
-              {instanceMissingLicense || !requiredPlanKey
-                ? t(
-                    "subscription.instance-assignment.missing-license-attention"
-                  )
-                : t("subscription.require-subscription", {
-                    requiredPlan: t(requiredPlanKey),
-                  })}
-              {!instanceMissingLicense &&
-                !hasPermission &&
-                ` ${t("subscription.contact-to-upgrade")}`}
+              {t("subscription.require-subscription", {
+                requiredPlan: t(requiredPlanKey),
+              })}
+              {!hasPermission && ` ${t("subscription.contact-to-upgrade")}`}
             </p>
           </div>
 
@@ -167,7 +123,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
               <Button variant="default" onClick={close}>
                 {t("common.ok")}
               </Button>
-            ) : !isSaaSMode && !instanceMissingLicense ? (
+            ) : !isSaaSMode ? (
               <Button
                 variant="default"
                 onClick={() => {
@@ -181,7 +137,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
               </Button>
             ) : (
               <Button variant="default" onClick={handleConfirm}>
-                {confirmLabel}
+                {t("common.learn-more")}
               </Button>
             )}
           </div>

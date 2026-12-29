@@ -53,7 +53,6 @@ describe("getAgentApiRecoveryGuidance", () => {
   test.each([
     ["seats", "free up seats"],
     ["instances", "review unused instances"],
-    ["activatedInstances", "unassign unused instance licenses"],
   ])("identifies %s in RPC and client errors", (resource, action) => {
     const error = capacityError(resource);
     const client = agentApiErrorResult(undefined, error, "failed");

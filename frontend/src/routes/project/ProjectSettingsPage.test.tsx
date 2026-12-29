@@ -36,7 +36,6 @@ vi.mock("@/stores/app", () => {
     projectsByName: {},
     getPolicyByParentAndType:()=>mocks.hasPolicy?{policy:{case:"queryDataPolicy"}}:{},
     getQueryDataPolicyByParent: () => undefined,
-    hasInstanceFeature: () => true,
     updateProject:mocks.updateProject,upsertPolicy:mocks.upsertPolicy,
     hasFeature: () => true,
     getOrFetchPolicyByParentAndType: vi.fn(),

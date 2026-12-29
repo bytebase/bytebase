@@ -100,7 +100,6 @@ describe("InstanceLabel", () => {
         name: "instances/prod",
         title: "Prod Instance",
         engine: Engine.POSTGRES,
-        activation: true,
         dataSources: [],
       } as never,
     };
@@ -131,7 +130,6 @@ describe("InstanceLabel", () => {
           name: "instances/reporting",
           title: "Reporting",
           engine: Engine.MYSQL,
-          activation: true,
           dataSources: [],
         } as never}
       />
@@ -167,7 +165,6 @@ describe("InstanceLabel", () => {
         name: "projects/app/instances/prod",
         title: "Prod Instance",
         engine: Engine.POSTGRES,
-        activation: true,
         dataSources: [],
       } as never,
     };

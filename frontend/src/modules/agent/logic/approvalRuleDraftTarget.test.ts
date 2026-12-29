@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
     workspace: { name: "workspaces/example" },
     workspaceResourceName: () => "workspaces/example",
     hasWorkspacePermission: vi.fn(() => true),
-    hasInstanceFeature: vi.fn(() => true),
+    hasFeature: vi.fn(() => true),
   },
   agent: {
     currentChatId: "approval-chat",
@@ -91,7 +91,7 @@ beforeEach(() => {
   mocks.state.currentUser.name = context.userName;
   mocks.state.serverInfo.workspace = context.workspaceName;
   mocks.state.hasWorkspacePermission.mockReturnValue(true);
-  mocks.state.hasInstanceFeature.mockReturnValue(true);
+  mocks.state.hasFeature.mockReturnValue(true);
   mocks.agent.currentChatId = context.chatId;
   mocks.agent.getChat.mockReturnValue({ workspaceName: context.workspaceName });
 });
@@ -296,11 +296,11 @@ describe("approval rule draft native targets", () => {
 
   it("rejects lost feature access and stale actors before invoking a target", async () => {
     const open = opener();
-    mocks.state.hasInstanceFeature.mockReturnValue(false);
+    mocks.state.hasFeature.mockReturnValue(false);
     await expect(
       openApprovalRuleDraftInEditor(draft(), context, action)
     ).rejects.toThrow(/feature/i);
-    mocks.state.hasInstanceFeature.mockReturnValue(true);
+    mocks.state.hasFeature.mockReturnValue(true);
     mocks.state.currentUser.name = "users/other@example.com";
     await expect(
       openApprovalRuleDraftInEditor(draft(), context, action)

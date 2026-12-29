@@ -8,7 +8,6 @@ import { captureFeatureGateMetric } from "./feature-gate";
 
 const mocks = vi.hoisted(() => ({
   captureMetric: vi.fn(),
-  instanceMissingLicense: vi.fn(),
   getMinimumRequiredPlan: vi.fn(),
 }));
 
@@ -19,7 +18,6 @@ vi.mock("@/app/router", () => ({
 vi.mock("@/stores/app", () => ({
   useAppStore: {
     getState: () => ({
-      instanceMissingLicense: mocks.instanceMissingLicense,
       getMinimumRequiredPlan: mocks.getMinimumRequiredPlan,
     }),
   },
@@ -32,7 +30,6 @@ vi.mock("./provider", () => ({
 describe("feature gate analytics", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.instanceMissingLicense.mockReturnValue(false);
     mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.TEAM);
   });
 
@@ -51,23 +48,5 @@ describe("feature gate analytics", () => {
         required_plan: "TEAM",
       },
     });
-  });
-
-  test("distinguishes an instance license gate", () => {
-    mocks.instanceMissingLicense.mockReturnValue(true);
-
-    captureFeatureGateMetric(
-      "locked feature clicked",
-      PlanFeature.FEATURE_DATA_MASKING,
-      { name: "instances/test" } as never
-    );
-
-    expect(mocks.captureMetric).toHaveBeenCalledWith(
-      expect.objectContaining({
-        properties: expect.objectContaining({
-          lock_reason: "instance_license",
-        }),
-      })
-    );
   });
 });

@@ -30,14 +30,14 @@ func TestCreateMetadataEnforcesInstanceLimit(t *testing.T) {
 		InstanceID:        "first-sample",
 		AdminDataSource:   &storepb.DataSource{Id: "admin", Type: storepb.DataSourceType_ADMIN},
 	}
-	require.Error(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID))
+	require.Error(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID, 1))
 	limit := 2
 	stores.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
-		return store.CapacityLimits{Instances: store.InstanceLimits{Count: &limit}}, nil
+		return store.CapacityLimits{Instances: limit}, nil
 	})
 	_, err = CreateMetadata(ctx, stores, registration)
 	require.NoError(t, err)
-	require.NoError(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID))
+	require.NoError(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID, 1))
 	limit = 1
 	registration.InstanceID = "second-sample"
 	_, err = CreateMetadata(ctx, stores, registration)
@@ -45,7 +45,7 @@ func TestCreateMetadataEnforcesInstanceLimit(t *testing.T) {
 	require.ErrorAs(t, err, &quota)
 	require.Equal(t, store.CapacityInstances, quota.Resource)
 	require.Equal(t, 1, quota.Limit)
-	require.ErrorAs(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID), &quota)
+	require.ErrorAs(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID, 1), &quota)
 	var count int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM instance WHERE workspace = $1`, registration.WorkspaceID).Scan(&count))
 	require.Equal(t, 1, count)

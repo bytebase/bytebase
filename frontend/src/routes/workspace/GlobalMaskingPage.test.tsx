@@ -122,7 +122,7 @@ const {
     fetchPolicyByParentAndType: vi.fn(),
     getOrFetchSettingByName: vi.fn(async () => undefined),
     setSettingByName: vi.fn(),
-    hasInstanceFeature: vi.fn(() => true),
+    hasFeature: vi.fn(() => true),
     hasPermission: true,
     availableSemanticTypeIds: ["DEFAULT", "PARTIAL", "CUSTOM"],
     settingsByName: {},
@@ -555,7 +555,7 @@ beforeEach(() => {
   state.getOrFetchProjectByName.mockReset().mockResolvedValue(undefined);
   state.availableSemanticTypeIds = ["DEFAULT", "PARTIAL", "CUSTOM"];
   validateCondition.mockReturnValue(true);
-  state.hasInstanceFeature.mockReturnValue(true);
+  state.hasFeature.mockReturnValue(true);
   state.upsertPolicy.mockReset().mockResolvedValue(undefined);
   state.getOrFetchPolicyByParentAndType.mockResolvedValue({
     policy: {
@@ -575,7 +575,7 @@ async function renderPage() {
   await screen.findByText("Test masking");
   await waitFor(() =>
     expect(isMaskingRuleDraftTargetReady(agentContext)).toBe(
-      state.hasPermission && state.hasInstanceFeature()
+      state.hasPermission && state.hasFeature()
     )
   );
 }
@@ -1233,7 +1233,7 @@ describe("GlobalMaskingPage", () => {
     if (changed === "user") state.currentUser = { name: "users/other@example.com" };
     else if (changed === "chat") agentState.currentChatId = "other-chat";
     else if (changed === "permission") state.hasPermission = false;
-    else state.hasInstanceFeature.mockReturnValue(false);
+    else state.hasFeature.mockReturnValue(false);
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
     await screen.findByText("agent.masking-rule-draft.queue.check-failed");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
@@ -1811,7 +1811,7 @@ describe("GlobalMaskingPage", () => {
   it.each([true, false])(
     "shows the original info banner with masking feature enabled: %s",
     async (enabled) => {
-      state.hasInstanceFeature.mockReturnValue(enabled);
+      state.hasFeature.mockReturnValue(enabled);
       await renderPage();
       const info = screen.getAllByRole("note").find((note) =>
         note.textContent?.includes(prefix + "description")
@@ -2303,7 +2303,7 @@ describe("GlobalMaskingPage", () => {
     "blocks writes without the %s",
     async (limitation) => {
       if (limitation === "permission") state.hasPermission = false;
-      else state.hasInstanceFeature.mockReturnValue(false);
+      else state.hasFeature.mockReturnValue(false);
       await renderPage();
       expect(
         screen.getByRole("button", { name: prefix + "create-rule" })

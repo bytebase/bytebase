@@ -164,18 +164,11 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream v1connect.SQLServi
 			}
 		}
 
-		queryRestriction, err := getEffectiveQueryDataPolicy(
-			ctx,
-			s.store,
-			s.licenseService,
-			s.profile.SaaS,
-			request.Limit,
-			database.ProjectID,
-		)
+		queryRestriction, err := s.getQueryRestriction(ctx, request.Limit, database.ProjectID)
 		if err != nil {
 			return err
 		}
-		queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), false)
+		queryContext := buildQueryContext(queryRestriction.EffectiveQueryDataPolicy, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), false)
 
 		result, duration, queryErr := query.ExecuteWithTimeout(
 			ctx,
@@ -204,7 +197,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream v1connect.SQLServi
 }
 
 // buildQueryContext assembles the common db.QueryContext fields from the effective
-// query policy. query.Env.Run/RunStatements read SkipMasking; drivers ignore it.
+// query policy. query.Env.Run and StreamExport read SkipMasking; drivers ignore it.
 func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, engine storepb.Engine, schema *string, container string, skipMasking bool) db.QueryContext {
 	qc := db.QueryContext{
 		Limit:                int(restriction.MaximumResultRows),
@@ -379,14 +372,7 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 		return nil, permissionDeniedError(ctx, errors.Errorf("an MCP session explains only statements Bytebase can show are reads. %s", mcpConsoleWayOut))
 	}
 
-	queryRestriction, err := getEffectiveQueryDataPolicy(
-		ctx,
-		s.store,
-		s.licenseService,
-		s.profile.SaaS,
-		request.Limit,
-		database.ProjectID,
-	)
+	queryRestriction, err := s.getQueryRestriction(ctx, request.Limit, database.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +386,7 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 		return nil, err
 	}
 
-	dataSource, err := checkAndGetDataSourceQueriable(ctx, s.store, s.licenseService, database, resolvedDataSourceID)
+	dataSource, err := s.getQueryableDataSource(ctx, instance, queryRestriction, resolvedDataSourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -428,7 +414,7 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 	defer driver.Close(ctx)
 
 	startTime := time.Now()
-	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
+	queryContext := buildQueryContext(queryRestriction.EffectiveQueryDataPolicy, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
 	queryContext.Explain = request.Explain
 	queryContext.DataSourceType = dataSource.GetType()
 	queryContext.Option = request.QueryOption
@@ -438,8 +424,8 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 	// (e.g. `SELECT * FROM db_b.secret` from a grant on `db_a`) still has
 	// to clear the regular IAM check on the foreign database. See PR
 	// #20487 review for the cross-DB exfiltration scenario this guards.
-	optionalAccessCheck := s.accessCheckWithGrant(accessGrant, false /* export */)
-	results, _, duration, queryErr := s.queryEnv().Run(ctx, user, instance, database, driver, statement, queryContext, optionalAccessCheck)
+	optionalAccessCheck := s.accessCheckWithGrant(user, instance, database, queryContext, accessGrant, false /* export */)
+	results, duration, queryErr := s.queryEnv().Run(ctx, user, instance, database, driver, statement, queryContext, optionalAccessCheck)
 	slog.Debug("query finished",
 		log.BBError(queryErr),
 		slog.Duration("duration", time.Since(startTime)),
@@ -496,40 +482,44 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 	return response, nil
 }
 
-func getEffectiveQueryDataPolicy(
-	ctx context.Context,
-	stores *store.Store,
-	licenseService *enterprise.LicenseService,
-	saas bool,
-	limit int32,
-	projectID string,
-) (*store.EffectiveQueryDataPolicy, error) {
-	value := &store.EffectiveQueryDataPolicy{
+// queryRestriction is what the workspace's query policy and plan allow a request.
+type queryRestriction struct {
+	*store.EffectiveQueryDataPolicy
+	// refusesAdminDataSource is set when the policy keeps queries off the admin
+	// data source of an instance with a read-only one. A plan without the query
+	// policy refuses none, though it routes no query there by itself.
+	refusesAdminDataSource bool
+}
+
+func (s *SQLService) getQueryRestriction(ctx context.Context, limit int32, projectID string) (*queryRestriction, error) {
+	restriction := &queryRestriction{EffectiveQueryDataPolicy: &store.EffectiveQueryDataPolicy{
 		MaximumResultSize: common.DefaultMaximumSQLResultSize,
 		MaximumResultRows: math.MaxInt32,
-	}
-	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
+	}}
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	entitlements, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
+		return nil, featureAccessError(err)
 	}
 	if entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
-		policy, err := stores.GetEffectiveQueryDataPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatProject(projectID))
+		policy, err := s.store.GetEffectiveQueryDataPolicy(ctx, workspaceID, common.FormatProject(projectID))
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to get the query data policy: %v", err).WithCause(err)
 		}
-		value = policy
+		restriction.EffectiveQueryDataPolicy = policy
+		restriction.refusesAdminDataSource = !policy.AllowAdminDataSource
 	}
-	if saas {
+	if s.profile.SaaS {
 		// A workspace may have stored a size before SaaS disallowed changing it.
-		value.MaximumResultSize = common.DefaultMaximumSQLResultSize
+		restriction.MaximumResultSize = common.DefaultMaximumSQLResultSize
 	}
 	if limit > 0 {
-		value.MaximumResultRows = min(limit, value.MaximumResultRows)
+		restriction.MaximumResultRows = min(limit, restriction.MaximumResultRows)
 	}
-	if value.MaximumResultRows == math.MaxInt32 {
-		value.MaximumResultRows = 0
+	if restriction.MaximumResultRows == math.MaxInt32 {
+		restriction.MaximumResultRows = 0
 	}
-	return value, nil
+	return restriction, nil
 }
 
 // refuseLinkedTargetsOutsideProject mirrors authorizeWriteTargets: the access check
@@ -538,7 +528,7 @@ func getEffectiveQueryDataPolicy(
 // instance. SUP-222 / BYT-9698, BYT-10226.
 func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns omnianalysis.ColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
 	targets := map[string]*store.DatabaseMessage{}
-	for _, column := range query.LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: columns}}) {
+	for _, column := range query.LinkedColumns([]query.StatementAccess{{StatementAccess: omnianalysis.StatementAccess{Tables: columns}}}) {
 		target, seen := targets[column.Database]
 		if !seen {
 			databaseName := column.Database
@@ -614,7 +604,6 @@ func remoteColumnRefusal(ctx context.Context, columns omnianalysis.ColumnSet, co
 // Export exports the SQL query result.
 func (s *SQLService) Export(ctx context.Context, req *v1pb.ExportRequest) (*v1pb.ExportResponse, error) {
 	request := req
-	exportTime := time.Now()
 	// Prepare related message.
 	user, instance, database, err := s.prepareRelatedMessage(ctx, request.Name)
 	if err != nil {
@@ -645,12 +634,16 @@ func (s *SQLService) Export(ctx context.Context, req *v1pb.ExportRequest) (*v1pb
 		}
 	}
 
+	queryRestriction, err := s.getQueryRestriction(ctx, request.Limit, database.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	resolvedDataSourceID, err := resolveDataSourceID(ctx, instance, request.DataSourceId, statement, false)
 	if err != nil {
 		return nil, err
 	}
 
-	dataSource, err := checkAndGetDataSourceQueriable(ctx, s.store, s.licenseService, database, resolvedDataSourceID)
+	dataSource, err := s.getQueryableDataSource(ctx, instance, queryRestriction, resolvedDataSourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -666,14 +659,7 @@ func (s *SQLService) Export(ctx context.Context, req *v1pb.ExportRequest) (*v1pb
 	}
 	defer releaseSlot()
 
-	// The JIT grant satisfies bb.sql.export only on its target databases, so
-	// span-level ACL still runs for every other database.
-	optionalAccessCheck := s.accessCheckWithGrant(accessGrant, true /* export */)
-	skipMasking := false
-	if accessGrant != nil {
-		skipMasking = accessGrant.Payload.Unmask
-	}
-	exportResponse, duration, exportErr := s.doExport(ctx, request, user, instance, database, optionalAccessCheck, dataSource, skipMasking, sharePointTarget, exportTime)
+	exportResponse, duration, exportErr := s.doExport(ctx, request, user, instance, database, dataSource, queryRestriction, accessGrant, sharePointTarget)
 
 	s.createQueryHistory(instance, database, store.QueryHistoryTypeExport, statement, user.Email, duration, exportErr)
 
@@ -740,15 +726,11 @@ func (s *SQLService) doExport(
 	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	optionalAccessCheck query.AccessCheck,
 	dataSource *storepb.DataSource,
-	skipMasking bool,
+	queryRestriction *queryRestriction,
+	accessGrant *store.AccessGrantMessage,
 	sharePointTarget *sharePointExportTarget,
-	exportTime time.Time,
 ) (*v1pb.ExportResponse, time.Duration, error) {
-	if dataSource == nil {
-		return nil, 0, connect.NewError(connect.CodeNotFound, "cannot found valid data source")
-	}
 	driver, err := s.dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
 		DatabaseName: database.DatabaseName,
 		DataShare:    database.Metadata.GetDatashare(),
@@ -766,18 +748,7 @@ func (s *SQLService) doExport(
 	}
 	defer closeDriver()
 
-	queryRestriction, err := getEffectiveQueryDataPolicy(
-		ctx,
-		s.store,
-		s.licenseService,
-		s.profile.SaaS,
-		request.Limit,
-		database.ProjectID,
-	)
-	if err != nil {
-		return nil, 0, err
-	}
-	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), skipMasking)
+	queryContext := buildQueryContext(queryRestriction.EffectiveQueryDataPolicy, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
 	queryContext.DataSourceType = dataSource.GetType()
 	if sharePointTarget != nil {
 		queryContext.MaximumSQLResultSize = 0
@@ -806,7 +777,10 @@ func (s *SQLService) doExport(
 		sink = zipSink
 	}
 
-	duration, queryErr := s.queryEnv().StreamExport(ctx, user, instance, database, driver, statements, request.Statement, queryContext, optionalAccessCheck, len(statements) > 1, sink)
+	// The JIT grant satisfies bb.sql.export only on its target databases, so
+	// span-level ACL still runs for every other database.
+	optionalAccessCheck := s.accessCheckWithGrant(user, instance, database, queryContext, accessGrant, true /* export */)
+	duration, queryErr := s.queryEnv().StreamExport(ctx, user, instance, database, driver, statements, request.Statement, queryContext, optionalAccessCheck, sink)
 	// Release the database session and snapshot before uploading to SharePoint.
 	closeDriver()
 	if queryErr != nil {
@@ -817,7 +791,7 @@ func (s *SQLService) doExport(
 		if len(spoolSink.files) == 0 {
 			return nil, duration, errors.Errorf("empty export data for database %s", database.DatabaseName)
 		}
-		resp, err := sendExport(ctx, sharePointTarget, user, database, spoolSink.files, exportTime)
+		resp, err := sendExport(ctx, sharePointTarget, user, database, spoolSink.files)
 		return resp, duration, err
 	}
 
@@ -897,11 +871,12 @@ func (s *SQLService) GetQueryHistory(ctx context.Context, req *v1pb.GetQueryHist
 // which blocks cross-database exfiltration like `SELECT * FROM db_b.t` through
 // a grant on `db_a`. Cross-project resources are not supported.
 //
-// The check serves one request on one database. Its first statement resolves the
-// user's bindings together with their roles' permissions, and every statement is
-// authorized against those. Reading a role or group again for a later statement
-// could combine it with a binding removed since and allow what was never granted.
-func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage, export bool) query.AccessCheck {
+// The check serves one request, which queryContext describes. Its first statement
+// resolves the user's bindings together with their roles' permissions, and every
+// statement is authorized against those. Reading a role or group again for a later
+// statement could combine it with a binding removed since and allow what was never
+// granted.
+func (s *SQLService) accessCheckWithGrant(user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, queryContext db.QueryContext, accessGrant *store.AccessGrantMessage, export bool) query.AccessCheck {
 	var grantedTargets map[string]struct{}
 	if accessGrant != nil && accessGrant.Payload != nil {
 		grantedTargets = make(map[string]struct{}, len(accessGrant.Payload.Targets))
@@ -911,8 +886,8 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 	}
 	var bindings []queryBinding
 	resolved := false
-	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
-		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans); err != nil {
+	return func(ctx context.Context, accesses []query.StatementAccess, statements []omnianalysis.QuerySpanStatement, multiStatement bool) error {
+		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, accesses); err != nil {
 			if connect.CodeOf(err) == connect.CodePermissionDenied {
 				return &queryError{err: err, mcpRefused: true}
 			}
@@ -925,7 +900,7 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			}
 			resolved = true
 		}
-		return s.accessCheckWithGrantedTargets(ctx, instance, database, spans, isExplain, statements, bindings, grantedTargets, export, requestSchema, multiStatement)
+		return s.accessCheckWithGrantedTargets(ctx, instance, database, accesses, queryContext.Explain, statements, bindings, grantedTargets, export, queryContext.Schema, multiStatement)
 	}
 }
 
@@ -1006,14 +981,14 @@ func queryPermission(t omnianalysis.QueryType, newACL bool) (permission.Permissi
 	}
 }
 
-// accessCheckWithGrantedTargets authorizes each statement span. For Export,
+// accessCheckWithGrantedTargets authorizes each statement's access. For Export,
 // reading data, including info-schema output, requires bb.sql.export in place
 // of bb.sql.select or bb.sql.info; explain, DML and DDL keep their permissions.
 func (s *SQLService) accessCheckWithGrantedTargets(
 	ctx context.Context,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	spans []*omnianalysis.ResolvedSpan,
+	accesses []query.StatementAccess,
 	isExplain bool,
 	statements []omnianalysis.QuerySpanStatement,
 	bindings []queryBinding,
@@ -1077,9 +1052,9 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		return nil
 	}
 
-	// No spans: an engine without a span extractor. Check at the database level,
+	// No accesses: an engine whose statements are not analyzed. Check at the database level,
 	// with the explain permission for an explain request.
-	if len(spans) == 0 {
+	if len(accesses) == 0 {
 		perm := readPermission(permission.SQLSelect)
 		if isExplain {
 			perm = permission.SQLExplain
@@ -1088,18 +1063,18 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	}
 
 	newACL := engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)
-	for i, span := range spans {
+	for i, access := range accesses {
 		// An explain request plans a write without running it on these engines,
 		// so it needs only bb.sql.explain, checked below.
-		perm, err := queryPermission(span.Type, newACL || isExplain)
+		perm, err := queryPermission(access.Type, newACL || isExplain)
 		if err != nil {
 			return permissionDeniedError(ctx, err)
 		}
 		perm = readPermission(perm)
 		// The statement runs in the database an earlier statement switched to.
 		target := database
-		if span.Database != "" {
-			if target, err = s.sessionDatabase(ctx, instance, database, span.Database, perm); err != nil {
+		if access.Database != "" {
+			if target, err = s.sessionDatabase(ctx, instance, database, access.Database, perm); err != nil {
 				return err
 			}
 		}
@@ -1108,14 +1083,14 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && newACL) {
-			if err := s.checkExplainAccess(ctx, instance, target, span, bindings); err != nil {
+		if isExplain || perm == permission.SQLExplain || (access.ExplainAnalyze && newACL) {
+			if err := s.checkExplainAccess(ctx, instance, target, access.Tables, bindings); err != nil {
 				return err
 			}
 			// An engine that plans a statement only by running it, as
 			// Elasticsearch profiles a search, reads what the statement reads,
 			// so it needs that permission too, as EXPLAIN ANALYZE does.
-			explainRuns := span.ExplainAnalyze ||
+			explainRuns := access.ExplainAnalyze ||
 				(isExplain && parser.Execution(instance.Metadata.GetEngine()).ExplainRuns)
 			if !explainRuns {
 				continue
@@ -1123,7 +1098,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		}
 
 		// DML/DDL: authorize per write-target so table/schema-scoped grants work. Resolve the
-		// write targets of the statement aligned with this span.
+		// write targets of the statement aligned with this access.
 		//
 		// A single statement is authorized at full per-(schema,table) precision. A multi-statement
 		// batch can rebind the session's default schema (SET search_path) or database (USE) mid-
@@ -1167,7 +1142,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 
 		// For non-SELECT queries or SELECT queries with no source columns (e.g., SELECT 1),
 		// check at database level and skip column-level checks
-		if span.Type != omnianalysis.Select || len(span.SourceColumns) == 0 {
+		if access.Type != omnianalysis.Select || len(access.Tables) == 0 {
 			if err := checkDatabaseAccess(target, perm); err != nil {
 				return err
 			}
@@ -1181,44 +1156,44 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
 		if _, ok := parser.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
-			if qe := remoteColumnRefusal(ctx, query.LinkReads(span), instance.ResourceID, perm); qe != nil {
+			if qe := remoteColumnRefusal(ctx, query.LinkReads(access.StatementAccess), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
 			// An authorization, so like the grant check below it reads only what the
 			// statement names.
-			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, target, perm); err != nil {
+			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, access.Tables, instance, target, perm); err != nil {
 				return err
 			} else if qe != nil {
 				return qe
 			}
 		}
 		var deniedResources []string
-		for column := range span.SourceColumns {
-			columnDatabaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
+		for table := range access.Tables {
+			databaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
 				InstanceID:   instance.ResourceID,
-				DatabaseName: column.Database,
+				DatabaseName: table.Database,
 			})
 			grantTargetName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
 				ProjectID:    database.ProjectID,
 				InstanceID:   instance.ResourceID,
-				DatabaseName: column.Database,
+				DatabaseName: table.Database,
 			})
 			if grantSatisfies(grantTargetName, perm) {
 				continue
 			}
 			attributes := map[string]any{
 				common.CELAttributeRequestTime:        time.Now(),
-				common.CELAttributeResourceDatabase:   columnDatabaseFullName,
-				common.CELAttributeResourceSchemaName: column.Schema,
-				common.CELAttributeResourceTableName:  column.Table,
+				common.CELAttributeResourceDatabase:   databaseFullName,
+				common.CELAttributeResourceSchemaName: table.Schema,
+				common.CELAttributeResourceTableName:  table.Table,
 			}
 			if !hasDatabaseAccessRights(bindings, perm, attributes) {
-				resource := columnDatabaseFullName
-				if column.Schema != "" {
-					resource = fmt.Sprintf("%s/schemas/%s", resource, column.Schema)
+				resource := databaseFullName
+				if table.Schema != "" {
+					resource = fmt.Sprintf("%s/schemas/%s", resource, table.Schema)
 				}
-				if column.Table != "" {
-					resource = fmt.Sprintf("%s/tables/%s", resource, column.Table)
+				if table.Table != "" {
+					resource = fmt.Sprintf("%s/tables/%s", resource, table.Table)
 				}
 				deniedResources = append(deniedResources, resource)
 			}
@@ -1259,25 +1234,25 @@ func deniedResourcesError(ctx context.Context, resources []string, perm permissi
 	}
 }
 
-// checkExplainAccess requires bb.sql.explain on every database a plan of the
-// span's statement would describe: the connected database and each tracked
-// database the statement's tables live in, authorized like a write's targets.
+// checkExplainAccess requires bb.sql.explain on every database a plan of a
+// statement that names tables would describe: the connected database and each
+// tracked database the tables live in, authorized like a write's targets.
 // Access grants do not apply; they convey data access, not plan access. What
-// the span cannot place in a tracked database — a procedure call that names no
+// has no place in a tracked database — a procedure call that names no
 // table, a system schema such as Oracle's SYS — is left to the connected
 // database's check.
 func (s *SQLService) checkExplainAccess(
 	ctx context.Context,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	span *omnianalysis.ResolvedSpan,
+	tables omnianalysis.ColumnSet,
 	bindings []queryBinding,
 ) error {
 	targets := []writeTargetResource{{database: database.DatabaseName}}
 	var referenced []string
-	for column := range span.SourceColumns {
-		if column.Database != "" && column.Database != database.DatabaseName {
-			referenced = append(referenced, column.Database)
+	for table := range tables {
+		if table.Database != "" && table.Database != database.DatabaseName {
+			referenced = append(referenced, table.Database)
 		}
 	}
 	slices.Sort(referenced)
@@ -1505,7 +1480,7 @@ func (s *SQLService) resolveWriteTargets(
 
 	stmts, err := parser.ParseStatements(engine, statement)
 	if err != nil {
-		//nolint:nilerr // unparseable here → fall back to database-level check (already parsed once for the span)
+		//lint:ignore nilerr Unparseable here; fall back to database-level check (already parsed once for the span).
 		return nil, nil
 	}
 	if len(stmts) == 0 {
@@ -1526,7 +1501,7 @@ func (s *SQLService) resolveWriteTargets(
 		engine, database.DatabaseName, targetSchema, dbMeta, stmts, statement,
 	)
 	if err != nil {
-		//nolint:nilerr // unsupported engine → fall back to database-level check
+		//lint:ignore nilerr Unsupported engine; fall back to database-level check.
 		return nil, nil
 	}
 	return writeTargetsFromChangeSummary(changeSummary), nil
@@ -1844,62 +1819,29 @@ func requiresAdminDataSource(ctx context.Context, engine storepb.Engine, stateme
 	return verdict == verdictWrite
 }
 
-func checkAndGetDataSourceQueriable(
-	ctx context.Context,
-	storeInstance *store.Store,
-	licenseService *enterprise.LicenseService,
-	database *store.DatabaseMessage,
-	dataSourceID string,
-) (*storepb.DataSource, error) {
+// getQueryableDataSource returns the data source of instance named
+// dataSourceID, or refuses it when the plan or the query policy does not allow
+// querying it.
+func (s *SQLService) getQueryableDataSource(ctx context.Context, instance *store.InstanceMessage, restriction *queryRestriction, dataSourceID string) (*storepb.DataSource, error) {
 	if dataSourceID == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "data source id is required")
 	}
 
-	instance, err := storeInstance.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &database.InstanceID})
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance %v with error: %v", database.InstanceID, err.Error())
-	}
-	if instance == nil {
-		return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", database.InstanceID)
-	}
-	dataSource := func() *storepb.DataSource {
-		for _, ds := range instance.Metadata.GetDataSources() {
-			if ds.GetId() == dataSourceID {
-				return ds
-			}
-		}
-		return nil
-	}()
-	if dataSource == nil {
+	dataSources := instance.Metadata.GetDataSources()
+	i := slices.IndexFunc(dataSources, func(ds *storepb.DataSource) bool { return ds.GetId() == dataSourceID })
+	if i < 0 {
 		return nil, connect.Errorf(connect.CodeNotFound, "data source %q not found", dataSourceID)
 	}
+	dataSource := dataSources[i]
 
 	if dataSource.GetType() != storepb.DataSourceType_ADMIN {
-		if err := licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
+		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION); err != nil {
 			return nil, featureAccessError(err)
 		}
 		return dataSource, nil
 	}
 
-	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
-	}
-	if !entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
-		return dataSource, nil
-	}
-
-	queryDataPolicy, err := storeInstance.GetEffectiveQueryDataPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatProject(database.ProjectID))
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to get query data policy with error: %v", err.Error())
-	}
-
-	if queryDataPolicy.AllowAdminDataSource {
-		return dataSource, nil
-	}
-
-	ds := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_READ_ONLY)
-	if ds != nil {
+	if restriction.refusesAdminDataSource && utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_READ_ONLY) != nil {
 		return nil, connect.Errorf(connect.CodePermissionDenied, "data source %q is not queryable", dataSourceID)
 	}
 	return dataSource, nil

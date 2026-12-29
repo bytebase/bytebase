@@ -107,7 +107,6 @@ export function InstanceDetailView({
   const instanceId = extractInstanceResourceName(instanceName);
   const isProjectOwned = !!project;
   const cachedInstance = useAppStore((s) => s.instancesByName[instanceName]);
-  const staleActivation = useAppStore((s) => s.staleActivation);
   const instance = useMemo(
     () => cachedInstance ?? unknownInstance(),
     [cachedInstance, instanceName]
@@ -321,7 +320,7 @@ export function InstanceDetailView({
   );
   useEffect(() => {
     void useAppStore.getState().getOrFetchInstanceByName(instanceName);
-  }, [instanceName, staleActivation]);
+  }, [instanceName]);
 
   // Canonicalize legacy query state and invalid/missing hashes. The location
   // remains the tab source of truth, so Back/Forward updates the selected tab.

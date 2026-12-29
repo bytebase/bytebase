@@ -609,7 +609,7 @@ export function RuleEditSheet({
           !isCurrent() ||
           !state.hasWorkspacePermission("bb.settings.get") ||
           !state.hasWorkspacePermission("bb.settings.set") ||
-          !state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+          !state.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
         )
           throw new Error("The approval rule editor changed.");
       };

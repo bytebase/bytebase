@@ -1,6 +1,10 @@
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Outlet, useParams } from "react-router";
+import {
+  ReturnProjectContext,
+  SidebarVisitContext,
+} from "@/app/dashboard-shell";
 import {
   PROJECT_V1_ROUTE_DETAIL,
   useCurrentRoute,
@@ -23,6 +27,8 @@ import { projectResourceNameFromId, useAppStore } from "@/stores/app";
 // lacking a route permission sees the request-role / permission-denied fallback
 // instead of mounting the page and failing on individual API calls.
 export function ProjectRouteGate() {
+  const { onProjectVisit } = useContext(ReturnProjectContext);
+  const sidebarPath = useContext(SidebarVisitContext);
   const params = useParams();
   const projectId = params.projectId ?? "";
   const projectName = projectResourceNameFromId(projectId);
@@ -55,7 +61,7 @@ export function ProjectRouteGate() {
           name: PROJECT_V1_ROUTE_DETAIL,
           params: { projectId },
         });
-        removeRecentVisit(projectRoute.fullPath);
+        removeRecentVisit(projectRoute.fullPath, true);
         const error = useAppStore.getState().projectErrorsByName[projectName];
         if (error) {
           notify({
@@ -68,7 +74,6 @@ export function ProjectRouteGate() {
         void navigateRef.current.replace({ name: WORKSPACE_ROUTE_LANDING });
         return;
       }
-      setRecentProject(nextProject.name);
       if (!stale) {
         setLoadedProjectName(projectName);
       }
@@ -86,7 +91,6 @@ export function ProjectRouteGate() {
     projectId,
     projectName,
     removeRecentVisit,
-    setRecentProject,
   ]);
 
   const permissionReady = usePermissionDataReady(project);
@@ -98,6 +102,40 @@ export function ProjectRouteGate() {
     });
 
   const loaded = loadedProjectName === projectName;
+  const missingProject = missedPermissions.includes("bb.projects.get");
+  const record = useAppStore((s) => s.recordRecentVisit);
+  useEffect(() => {
+    if (!loaded || !project || !permissionReady) return;
+    if (!permitted) {
+      removeRecentVisit(
+        missingProject ? "/" + projectName : route.fullPath,
+        missingProject
+      );
+      return;
+    }
+    setRecentProject(project.name);
+    onProjectVisit?.(project.name);
+    if (
+      route.name === PROJECT_V1_ROUTE_DETAIL ||
+      sidebarPath === route.fullPath
+    ) {
+      record(route.fullPath);
+    }
+  }, [
+    loaded,
+    project,
+    projectName,
+    permissionReady,
+    permitted,
+    missingProject,
+    route.name,
+    route.fullPath,
+    sidebarPath,
+    setRecentProject,
+    onProjectVisit,
+    record,
+    removeRecentVisit,
+  ]);
 
   if (!loaded || !project || !permissionReady) {
     return (

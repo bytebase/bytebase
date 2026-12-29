@@ -1830,7 +1830,7 @@ export function createToolExecutor(
       app.serverInfo?.workspace === options.workspaceName &&
       app.currentUser?.name === options.userName &&
       APPROVAL_REVIEWER_PERMISSIONS.every(app.hasWorkspacePermission) &&
-      app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
+      app.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
       options.canUseCurrentChat?.() !== false
     );
   };

@@ -197,7 +197,6 @@ export function InstanceFormButtons({
     editingDataSource,
     basicInfo.engine,
     basicInfo.vendor,
-    basicInfo.activation,
     parent,
     hasInvalidSecretInputs,
   ]);
@@ -526,8 +525,6 @@ export function InstanceFormButtons({
       if (instancePatch.vendor !== inst.vendor) updateMask.push("vendor");
       if (instancePatch.externalLink !== inst.externalLink)
         updateMask.push("external_link");
-      if (instancePatch.activation !== inst.activation)
-        updateMask.push("activation");
       if (instancePatch.environment !== inst.environment)
         updateMask.push("environment");
       if (

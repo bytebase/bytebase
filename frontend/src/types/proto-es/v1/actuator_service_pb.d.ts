@@ -139,13 +139,6 @@ export declare type ActuatorInfo = Message<"bytebase.v1.ActuatorInfo"> & {
   unlicensedFeatures: string[];
 
   /**
-   * The number of activated database instances.
-   *
-   * @generated from field: int32 activated_instance_count = 20;
-   */
-  activatedInstanceCount: number;
-
-  /**
    * The total number of database instances.
    *
    * @generated from field: int32 total_instance_count = 21;

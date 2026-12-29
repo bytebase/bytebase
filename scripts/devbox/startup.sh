@@ -218,7 +218,7 @@ working() { pgrep -u "$1" -f Runner.Worker >/dev/null; }
 # so only a build or test command counts.
 JS='^([^ ]*/)?node( -[^ ]+)* [^ ]*(vitest|vue-tsc|/tsc|eslint)|vite(\.js)? build'
 PM='^(([^ ]*/)?node( -[^ ]+)* )?([^ ]*/)?p?npm(\.[cm]?js)?( [^ ]+)* (install|ci|test|build|fix)( |$)'
-building() { pgrep -u "$1" '^(go|compile|link)$|^golangci-lint' >/dev/null || pgrep -u "$1" -f "$JS|$PM" >/dev/null; }
+building() { pgrep -u "$1" '^(go|compile|link|staticcheck|bbvet)$|^golangci-lint' >/dev/null || pgrep -u "$1" -f "$JS|$PM" >/dev/null; }
 
 # An idle runner stays stopped until the sweep ends, so no job can start on files being
 # deleted. An interactive account is only sampled.

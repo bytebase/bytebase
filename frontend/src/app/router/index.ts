@@ -277,6 +277,8 @@ type GuardNext = (target?: boolean | RouteTarget) => void;
 export type NavigationHistoryAction = "POP" | "PUSH" | "REPLACE";
 export type BeforeEachGuardOptions = {
   historyAction?: NavigationHistoryAction;
+  state?: NavigationOptions["state"];
+  onWorkspaceLeave?: () => void;
   reset?: () => void;
   retry?: () => void;
 };

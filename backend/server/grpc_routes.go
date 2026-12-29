@@ -57,7 +57,7 @@ func configureGrpcRouters(
 	gatewayMarshaler := &grpcruntime.HTTPBodyMarshaler{
 		Marshaler: newSuggestingMarshaler(&grpcruntime.JSONPb{
 			MarshalOptions: protojson.MarshalOptions{},
-			//nolint:forbidigo
+			//lint:ignore forbidigo gRPC gateway keeps strict request unmarshaling.
 			UnmarshalOptions: protojson.UnmarshalOptions{},
 		}),
 	}
@@ -99,7 +99,7 @@ func configureGrpcRouters(
 	changelogService := apiv1.NewChangelogService(stores)
 	databaseCatalogService := apiv1.NewDatabaseCatalogService(stores)
 	databaseGroupService := apiv1.NewDatabaseGroupService(stores, licenseService)
-	databaseService := apiv1.NewDatabaseService(stores, schemaSyncer, profile, iamManager, licenseService)
+	databaseService := apiv1.NewDatabaseService(stores, schemaSyncer, profile, iamManager)
 	groupService := apiv1.NewGroupService(stores, iamManager, licenseService)
 	identityProviderService := apiv1.NewIdentityProviderService(stores, licenseService, profile)
 	instanceRoleService := apiv1.NewInstanceRoleService(stores)

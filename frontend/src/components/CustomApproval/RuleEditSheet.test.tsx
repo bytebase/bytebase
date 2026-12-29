@@ -52,7 +52,7 @@ const appState = () => ({
   workspace: { name: identity.workspaceName },
   workspaceResourceName: () => identity.workspaceName,
   hasWorkspacePermission: (permission: string) => permission !== availability.missingPermission,
-  hasInstanceFeature: () => availability.hasFeature,
+  hasFeature: () => availability.hasFeature,
   settingsByName: { "settings/AI": { value: { value: { case: "ai", value: { enabled: availability.aiConfigured } } } }, ...(saved.setting ? { "settings/WORKSPACE_APPROVAL": saved.setting } : {}) },
 });
 vi.mock("@/stores/app", () => ({

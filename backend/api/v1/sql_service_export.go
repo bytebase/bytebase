@@ -21,7 +21,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/query"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
@@ -115,6 +114,8 @@ func sharePointErrorReason(err error) string {
 type sharePointExportTarget struct {
 	client   sharepoint.Client
 	location *sharepoint.Location
+	// exportTime names the folder the export is uploaded into.
+	exportTime time.Time
 }
 
 // prepareExportDestination decides the destination and, for SharePoint,
@@ -129,7 +130,7 @@ func (s *SQLService) prepareExportDestination(ctx context.Context, request *v1pb
 	if in.destination == v1pb.ExportDestination_SHAREPOINT {
 		policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
+			return nil, featureAccessError(err)
 		}
 		in.sharePointFeatureEnabled = policy.HasFeature(v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT)
 		project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &database.ProjectID})
@@ -185,7 +186,7 @@ func resolveSharePointExportTarget(ctx context.Context, newClient func(sharepoin
 		}
 		return nil, sharePointExportError(connect.CodeFailedPrecondition, err, reason, "")
 	}
-	return &sharePointExportTarget{client: client, location: location}, nil
+	return &sharePointExportTarget{client: client, location: location, exportTime: time.Now()}, nil
 }
 
 // uploadSharePointExport uploads files into folderName under the captured
@@ -502,12 +503,12 @@ func (c *zipRowConsumer) Close() error {
 }
 
 // sendExport uploads the export's files to the captured SharePoint target.
-func sendExport(ctx context.Context, target *sharePointExportTarget, user *store.UserMessage, database *store.DatabaseMessage, files []sharepoint.File, exportTime time.Time) (*v1pb.ExportResponse, error) {
+func sendExport(ctx context.Context, target *sharePointExportTarget, user *store.UserMessage, database *store.DatabaseMessage, files []sharepoint.File) (*v1pb.ExportResponse, error) {
 	exportID, err := newExportID()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	folderName := sharePointExportFolderName(exportTime, user.Email, database.DatabaseName, exportID)
+	folderName := sharePointExportFolderName(target.exportTime, user.Email, database.DatabaseName, exportID)
 	uri, err := uploadSharePointExport(ctx, target, folderName, files)
 	if err != nil {
 		return nil, err

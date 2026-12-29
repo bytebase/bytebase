@@ -365,7 +365,6 @@ func createReviewablePlan(ctx context.Context, t *testing.T, stores *store.Store
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
 			Engine:      storepb.Engine_POSTGRES,
-			Activation:  true,
 			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
 		},
 	})
@@ -779,7 +778,6 @@ func TestUpdatePlanStartsTheReviewBeforeTheChecks(t *testing.T) {
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
 			Engine:      storepb.Engine_POSTGRES,
-			Activation:  true,
 			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
 		},
 	})

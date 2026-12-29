@@ -24,7 +24,6 @@ func TestDataSource(t *testing.T) {
 			Title:       "test",
 			Engine:      v1pb.Engine_POSTGRES,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{pgContainer.dataSource(v1pb.DataSourceType_ADMIN, "admin-ds")},
 		},
 	})
@@ -125,7 +124,6 @@ func TestDataSource(t *testing.T) {
 			Title:       "invalid",
 			Engine:      v1pb.Engine_POSTGRES,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{
 				pgContainer.adminDataSource(),
 				pgContainer.dataSource(v1pb.DataSourceType_READ_ONLY, "readonly-1"),
@@ -169,7 +167,6 @@ func TestDataSourceValidateOnly(t *testing.T) {
 			Title:       "test",
 			Engine:      v1pb.Engine_POSTGRES,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{pgContainer.dataSource(v1pb.DataSourceType_ADMIN, "admin-ds")},
 		},
 	})

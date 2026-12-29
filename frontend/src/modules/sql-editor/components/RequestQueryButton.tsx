@@ -54,7 +54,7 @@ export function RequestQueryButton({
   const projectName = useSQLEditorEditorState((s) => s.project);
   const project = useAppProject(projectName);
   const hasCustomRoleFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
+    s.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
   );
   const defaultQueryRole = useMemo(
     () =>

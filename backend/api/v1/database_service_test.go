@@ -56,7 +56,7 @@ func TestListDatabasesProjectParentChecksDatabasesList(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "elsewhere@example.com", "roles/database-lister")
 
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 	list := func(email string) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
 		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
@@ -126,7 +126,7 @@ func TestSearchDatabases(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "getter@example.com", "roles/database-getter")
 
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 	search := func(email, filter string, pageSize int32) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
 		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
@@ -235,7 +235,7 @@ func TestSearchDatabasesByName(t *testing.T) {
 		require.NoError(t, err)
 	}
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 	callerCtx := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
 
 	for _, tc := range []struct {
@@ -293,7 +293,7 @@ func TestBatchGetDatabases(t *testing.T) {
 	})
 	require.NoError(t, err)
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 
 	notFound := func(name string) string { return `database "` + name + `" not found` }
 	for _, tc := range []struct {
@@ -379,7 +379,7 @@ func TestBatchSyncDatabases(t *testing.T) {
 func TestBatchUpdateDatabases(t *testing.T) {
 	t.Parallel()
 	ctx, stores := newDatabaseBatchFixture(t)
-	service := &DatabaseService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores}
 
 	for i, tc := range []struct {
 		name    string
@@ -428,7 +428,7 @@ func TestBatchUpdateDatabases(t *testing.T) {
 func TestBatchTransferDatabases(t *testing.T) {
 	t.Parallel()
 	ctx, stores := newDatabaseBatchFixture(t)
-	service := &DatabaseService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores}
 	transfer := func(project string, names ...string) ([]*v1pb.Database, error) {
 		request := &v1pb.BatchUpdateDatabasesRequest{Parent: "-"}
 		for _, name := range names {

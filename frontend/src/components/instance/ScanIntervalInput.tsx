@@ -48,10 +48,7 @@ export function ScanIntervalInput({
   const canEditInterval = useAppStore(
     (state) =>
       allowEdit &&
-      state.hasInstanceFeature(
-        PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
-        instance
-      )
+      state.hasFeature(PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME)
   );
 
   const [mode, setMode] = useState<"DEFAULT" | "CUSTOM">(
@@ -105,7 +102,6 @@ export function ScanIntervalInput({
           {t("instance.scan-interval.self")}
           <FeatureBadge
             feature={PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME}
-            instance={instance}
           />
           <Tooltip
             content={t("instance.scan-interval.description")}

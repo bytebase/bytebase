@@ -114,7 +114,6 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 			Title:         "MCP masking",
 			Engine:        v1pb.Engine_POSTGRES,
 			Environment:   new("environments/prod"),
-			Activation:    true,
 			DataSources:   []*v1pb.DataSource{container.adminDataSource()},
 		},
 	})

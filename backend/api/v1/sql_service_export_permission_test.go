@@ -15,8 +15,10 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -72,7 +74,7 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 	require.NoError(t, err)
 	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "test", Workspace: "default",
-		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	database, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
@@ -89,7 +91,7 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 
 func (f *exportAccessFixture) check(ctx context.Context, email string, export bool, grant *store.AccessGrantMessage, statement string, spans ...*omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrant(grant, export)(ctx, f.instance, f.database, user, spans, false, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+	return f.service.accessCheckWithGrant(user, f.instance, f.database, db.QueryContext{}, grant, export)(ctx, query.SpanAccesses(spans), []omnianalysis.QuerySpanStatement{{Text: statement}}, false)
 }
 
 func readsTable(database, table string) *omnianalysis.ResolvedSpan {
@@ -222,9 +224,9 @@ func TestLaterStatementKeepsFirstStatementAccess(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			access := f.service.accessCheckWithGrant(nil, false)
+			access := f.service.accessCheckWithGrant(&store.UserMessage{Email: email}, f.instance, f.database, db.QueryContext{}, nil, false)
 			check := func(statement string, span *omnianalysis.ResolvedSpan) error {
-				return access(ctx, f.instance, f.database, &store.UserMessage{Email: email}, []*omnianalysis.ResolvedSpan{span}, false, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", true)
+				return access(ctx, query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), []omnianalysis.QuerySpanStatement{{Text: statement}}, true)
 			}
 			require.NoError(t, check("SELECT * FROM t1", read))
 			_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
@@ -245,11 +247,11 @@ func TestExplainOfWriteOnLegacyACLEngine(t *testing.T) {
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	f := newExportAccessFixture(ctx, t)
 	instance := *f.instance
-	instance.Metadata = &storepb.Instance{Engine: storepb.Engine_MARIADB, Activation: true}
+	instance.Metadata = &storepb.Instance{Engine: storepb.Engine_MARIADB}
 	const statement = "DELETE FROM t1"
 	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
 	check := func(email string, isExplain bool) error {
-		return f.service.accessCheckWithGrant(nil, false)(ctx, &instance, f.database, &store.UserMessage{Email: email}, []*omnianalysis.ResolvedSpan{write}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+		return f.service.accessCheckWithGrant(&store.UserMessage{Email: email}, &instance, f.database, db.QueryContext{Explain: isExplain}, nil, false)(ctx, query.SpanAccesses([]*omnianalysis.ResolvedSpan{write}), []omnianalysis.QuerySpanStatement{{Text: statement}}, false)
 	}
 
 	require.ErrorIs(t, check("reader@example.com", false), errReadOnlyStatementsOnly)
@@ -282,7 +284,7 @@ func TestExportRefusesNonReadOnlyStatementWithInvalidArgument(t *testing.T) {
 	f := newExportAccessFixture(ctx, t)
 	_, err := f.service.store.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "mssql", Workspace: "default",
-		Metadata: &storepb.Instance{Engine: storepb.Engine_MSSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: storepb.Engine_MSSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	_, err = f.service.store.UpsertDatabase(ctx, &store.DatabaseMessage{

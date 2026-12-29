@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
   roleList: [] as Array<{ name: string; permissions: string[] }>,
   hasFeature: vi.fn(() => true),
   loadSubscription: vi.fn(),
-  hasInstanceFeature: vi.fn(() => true),
   appHasFeature: vi.fn((_feature: number) => true),
   parseStringToResource: vi.fn((s: string) => ({
     databaseFullName: s,
@@ -62,7 +61,6 @@ vi.mock("@/stores/app", () => {
   const buildState = () => ({
     roleList: mocks.roleList,
     loadSubscription: mocks.loadSubscription,
-    hasInstanceFeature: mocks.hasInstanceFeature,
     hasFeature: mocks.appHasFeature,
   });
   type State = ReturnType<typeof buildState>;
@@ -213,8 +211,9 @@ const setupDefaultMocks = (allowJIT = false, allowRequestRole = true) => {
       permissions: ["bb.sql.select", "bb.sql.explain"],
     },
   ];
-  mocks.hasInstanceFeature.mockReturnValue(false);
-  mocks.appHasFeature.mockReturnValue(true);
+  mocks.appHasFeature.mockImplementation(
+    (feature) => feature !== PlanFeature.FEATURE_CUSTOM_ROLES
+  );
 };
 
 beforeEach(async () => {
@@ -464,7 +463,7 @@ describe("RequestQueryButton", () => {
 
   test("non-JIT role request can default to custom role when feature is enabled", async () => {
     setupDefaultMocks(false, true);
-    mocks.hasInstanceFeature.mockReturnValue(true);
+    mocks.appHasFeature.mockReturnValue(true);
     const { container, render, unmount } = renderIntoContainer(
       <RequestQueryButton
         text={false}

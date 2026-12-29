@@ -324,7 +324,6 @@ func TestMCPAddsAPostgreSQLInstanceAfterAConfirmation(t *testing.T) {
 				Title:       "Staging",
 				Engine:      v1pb.Engine_POSTGRES,
 				Environment: new("environments/test"),
-				Activation:  true,
 				DataSources: []*v1pb.DataSource{dataSource},
 			},
 		})

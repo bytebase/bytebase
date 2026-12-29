@@ -20,10 +20,10 @@ message SyncDatabases {
 
 // Instance is the proto for instances.
 message Instance {
-  reserved 8;
+  reserved 3, 8;
+  reserved "activation";
   string title = 1;
   Engine engine = 2;
-  bool activation = 3;
   string version = 4;
   string external_link = 5;
 

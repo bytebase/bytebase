@@ -27,11 +27,11 @@ func TestConvertToV1InstanceUsesOwningProjectName(t *testing.T) {
 		},
 	}
 
-	got := convertToV1Instance(instance, false)
+	got := convertToV1Instance(instance)
 	require.Equal(t, "projects/project-a/instances/instance-a", got.Name)
 	require.Equal(t, "projects/project-a/instances/instance-a/roles/role-a", got.Roles[0].Name)
 
-	resource := convertToV1InstanceResource(instance, false)
+	resource := convertToV1InstanceResource(instance)
 	require.Equal(t, "projects/project-a/instances/instance-a", resource.Name)
 }
 

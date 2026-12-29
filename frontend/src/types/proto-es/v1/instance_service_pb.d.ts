@@ -845,8 +845,7 @@ export declare type InstanceImport = Message<"bytebase.v1.InstanceImport"> & {
   /**
    * The instance to register, with the same meaning as in CreateInstance.
    * The source determines engine, vendor, and data_sources, which must be
-   * unset. The workspace license determines activation, so a supplied value
-   * is ignored.
+   * unset.
    *
    * @generated from field: bytebase.v1.Instance instance = 2;
    */
@@ -1088,13 +1087,6 @@ export declare type Instance = Message<"bytebase.v1.Instance"> & {
    * @generated from field: optional string environment = 9;
    */
   environment?: string | undefined;
-
-  /**
-   * Whether the instance is activated for use.
-   *
-   * @generated from field: bool activation = 10;
-   */
-  activation: boolean;
 
   /**
    * Database roles available in this instance.
@@ -2053,13 +2045,6 @@ export declare type InstanceResource = Message<"bytebase.v1.InstanceResource"> &
    * @generated from field: repeated bytebase.v1.DataSource data_sources = 4;
    */
   dataSources: DataSource[];
-
-  /**
-   * Whether the instance is activated.
-   *
-   * @generated from field: bool activation = 5;
-   */
-  activation: boolean;
 
   /**
    * The name of the instance.

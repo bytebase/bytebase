@@ -70,7 +70,6 @@ export function NeonConfigureStep({
   drafts,
   shared,
   capacity,
-  activationLimited = false,
   schedule,
   actionBarContainer,
   onSharedChange,
@@ -83,7 +82,6 @@ export function NeonConfigureStep({
   drafts: readonly NeonImportDraft[];
   shared: NeonSharedSettings;
   capacity?: number;
-  activationLimited?: boolean;
   schedule: NeonScheduleMode;
   // Where the selection action bar is mounted so it clears the page footer.
   actionBarContainer?: HTMLElement | null;
@@ -264,11 +262,7 @@ export function NeonConfigureStep({
           )}
           <FormField
             layout="vertical"
-            title={
-              activationLimited
-                ? t("subscription.usage.activation-limit")
-                : t("instance.neon.configure.limit.title")
-            }
+            title={t("instance.neon.configure.limit.title")}
           >
             {capacity === undefined ? (
               <p className="flex min-h-8 items-center text-sm text-main">
@@ -296,8 +290,6 @@ export function NeonConfigureStep({
                     count: over,
                   }),
                 })}
-                {activationLimited &&
-                  ` ${t("subscription.usage.free-activations")}`}
               </p>
             )}
           </FormField>
@@ -390,7 +382,7 @@ export function NeonConfigureStep({
                   const key = branchKey(draft.branch);
                   const need = needs.get(key);
                   const resolved = resolveDraft(draft, shared);
-                  // Without activation the schedule is stated once, above.
+                  // Without scheduled sync the schedule is stated once, above.
                   const scheduleText =
                     schedule === "off"
                       ? ""

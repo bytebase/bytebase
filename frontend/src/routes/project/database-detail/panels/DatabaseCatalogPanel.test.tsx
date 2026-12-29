@@ -436,7 +436,7 @@ vi.mock("@/stores/app", () => {
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getSettingByName: mocks.getSettingByName,
     getProjectClassification: mocks.getProjectClassification,
-    hasInstanceFeature: () => mocks.featureToRef().value,
+    hasFeature: () => mocks.featureToRef().value,
   });
   return {
     useAppStore: Object.assign(

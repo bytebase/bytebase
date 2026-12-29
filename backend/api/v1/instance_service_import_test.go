@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -150,7 +149,7 @@ func TestImportParallelOrderingAndOutcomes(t *testing.T) {
 	}
 	done := make(chan []*v1pb.InstanceImportResult, 1)
 	go func() {
-		done <- runImport(context.Background(), neonImportRequest(entries...), true, operations)
+		done <- runImport(context.Background(), neonImportRequest(entries...), operations)
 	}()
 	for range importWorkerCount {
 		<-entered
@@ -171,29 +170,11 @@ func TestImportParallelOrderingAndOutcomes(t *testing.T) {
 func TestImportCanceledRequestDoesNotCreate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	results := runImport(ctx, neonImportRequest(neonImportEntry("one", "one")), true, importOperations{})
+	results := runImport(ctx, neonImportRequest(neonImportEntry("one", "one")), importOperations{})
 	failure := results[0].GetFailure()
 	require.Equal(t, v1pb.InstanceImportFailure_NOT_CREATED, failure.CreationOutcome)
 	require.Equal(t, int32(connect.CodeCanceled), failure.Status.Code)
 	require.Equal(t, reasonRequestCanceled, statusErrorInfo(t, failure.Status).Reason)
-}
-
-func TestImportActivationFollowsLicense(t *testing.T) {
-	for _, tc := range []struct {
-		name           string
-		unified        bool
-		activatedLimit int
-		want           bool
-	}{
-		{name: "unified license", unified: true, activatedLimit: 10, want: true},
-		{name: "split license with activated instances", activatedLimit: 5, want: true},
-		{name: "unlimited activated instances", activatedLimit: math.MaxInt, want: true},
-		{name: "no activated instances", activatedLimit: 0, want: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, importActivation(tc.unified, tc.activatedLimit))
-		})
-	}
 }
 
 func TestImportBuildsInstanceFromResolvedSource(t *testing.T) {
@@ -201,49 +182,42 @@ func TestImportBuildsInstanceFromResolvedSource(t *testing.T) {
 	entry.Instance.Environment = new("environments/prod")
 	entry.Instance.ExternalLink = "https://console.example.com"
 	entry.Instance.SyncInterval = durationpb.New(6 * time.Hour)
-	entry.Instance.Activation = true
-	for _, activation := range []bool{true, false} {
-		var created atomic.Int32
-		operations := importOperations{
-			resolve: func(context.Context, *v1pb.InstanceImport) (*importTarget, error) {
-				return &importTarget{engine: v1pb.Engine_POSTGRES, vendor: v1pb.Vendor_NEON, dataSource: &v1pb.DataSource{Id: "admin", Host: "ep.example.com", Username: "owner"}}, nil
-			},
-			create: func(_ context.Context, req *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
-				instance := req.Instance
-				require.Equal(t, v1pb.Engine_POSTGRES, instance.Engine)
-				require.Equal(t, v1pb.Vendor_NEON, instance.Vendor)
-				require.Equal(t, activation, instance.Activation)
-				if req.InstanceId == "one" {
-					require.Equal(t, "environments/prod", instance.GetEnvironment())
-					require.Equal(t, "https://console.example.com", instance.ExternalLink)
-					require.Equal(t, 6*time.Hour, instance.SyncInterval.AsDuration())
-				} else {
-					require.Nil(t, instance.SyncInterval)
-				}
-				require.Equal(t, "ep.example.com", instance.DataSources[0].Host)
-				if !req.ValidateOnly {
-					created.Add(1)
-				}
-				return &v1pb.Instance{Name: "instances/" + req.InstanceId, Activation: instance.Activation}, nil
-			},
-		}
-		results := runImport(context.Background(), neonImportRequest(entry, neonImportEntry("two", "two")), activation, operations)
-		require.Equal(t, int32(2), created.Load())
-		for _, result := range results {
-			require.Equal(t, activation, result.GetImported().Activation)
-		}
-		require.Equal(t, v1pb.Engine_ENGINE_UNSPECIFIED, entry.Instance.Engine, "the request entry is left as sent")
+	var created atomic.Int32
+	operations := importOperations{
+		resolve: func(context.Context, *v1pb.InstanceImport) (*importTarget, error) {
+			return &importTarget{engine: v1pb.Engine_POSTGRES, vendor: v1pb.Vendor_NEON, dataSource: &v1pb.DataSource{Id: "admin", Host: "ep.example.com", Username: "owner"}}, nil
+		},
+		create: func(_ context.Context, req *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
+			instance := req.Instance
+			require.Equal(t, v1pb.Engine_POSTGRES, instance.Engine)
+			require.Equal(t, v1pb.Vendor_NEON, instance.Vendor)
+			if req.InstanceId == "one" {
+				require.Equal(t, "environments/prod", instance.GetEnvironment())
+				require.Equal(t, "https://console.example.com", instance.ExternalLink)
+				require.Equal(t, 6*time.Hour, instance.SyncInterval.AsDuration())
+			} else {
+				require.Nil(t, instance.SyncInterval)
+			}
+			require.Equal(t, "ep.example.com", instance.DataSources[0].Host)
+			if !req.ValidateOnly {
+				created.Add(1)
+			}
+			return &v1pb.Instance{Name: "instances/" + req.InstanceId}, nil
+		},
 	}
+	results := runImport(context.Background(), neonImportRequest(entry, neonImportEntry("two", "two")), operations)
+	require.Equal(t, int32(2), created.Load())
+	require.Len(t, results, 2)
+	require.Equal(t, v1pb.Engine_ENGINE_UNSPECIFIED, entry.Instance.Engine, "the request entry is left as sent")
 }
 
 // An Instance field reaches CreateInstance through an import entry unless it
-// is classified here as decided by the source or the license. A new field
+// is classified here as decided by the source or ignored. A new field
 // fails this test until it is given a role.
 func TestImportInstanceFieldRoles(t *testing.T) {
 	const (
 		fromEntry   = "taken from the entry"
 		fromSource  = "decided by the source; rejected when set"
-		fromLicense = "decided by the license; overwritten"
 		serverOwned = "ignored by CreateInstance"
 	)
 	roles := map[string]string{
@@ -256,7 +230,6 @@ func TestImportInstanceFieldRoles(t *testing.T) {
 		"engine":         fromSource,
 		"vendor":         fromSource,
 		"data_sources":   fromSource,
-		"activation":     fromLicense,
 		"name":           serverOwned,
 		"state":          serverOwned,
 		"engine_version": serverOwned,
@@ -295,7 +268,6 @@ func TestImportEntryErrorModel(t *testing.T) {
 			metadata: map[string]string{"resource": "instances", "count": "10", "limit": "10", "increase": "1"},
 		},
 		{name: "instance ID taken", err: connect.NewError(connect.CodeAlreadyExists, "exists"), code: connect.CodeAlreadyExists, reason: reasonInstanceIDExists, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "activation limit", err: instanceWriteError(&store.CapacityError{Resource: store.CapacityActivatedInstances, Count: 3, Limit: 3, Increase: 1}), code: connect.CodeResourceExhausted, reason: reasonInstanceLimitExceeded, outcome: v1pb.InstanceImportFailure_NOT_CREATED, metadata: map[string]string{"resource": "activatedInstances", "count": "3", "limit": "3", "increase": "1"}},
 		{name: "policy unavailable before commit", err: instanceWriteError(enterprise.ErrPolicyUnavailable), code: connect.CodeUnavailable, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "insert failed", err: instanceWriteError(errors.New("owner")), code: connect.CodeInternal, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "canceled before commit", err: connect.NewError(connect.CodeCanceled, context.Canceled.Error()).WithCause(context.Canceled), code: connect.CodeCanceled, reason: reasonRequestCanceled, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
@@ -314,7 +286,7 @@ func TestImportEntryErrorModel(t *testing.T) {
 					return &v1pb.Instance{}, nil
 				},
 			}
-			failure := runImport(context.Background(), neonImportRequest(neonImportEntry("one", "one")), true, operations)[0].GetFailure()
+			failure := runImport(context.Background(), neonImportRequest(neonImportEntry("one", "one")), operations)[0].GetFailure()
 			require.Equal(t, tc.outcome, failure.CreationOutcome)
 			require.Equal(t, int32(tc.code), failure.Status.Code)
 			info := statusErrorInfo(t, failure.Status)
@@ -498,7 +470,7 @@ func TestCloudInstanceCapacity(t *testing.T) {
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: "cloud", ResourceID: new("instance-1"), Deleted: new(true)})
 	require.NoError(t, err)
-	results := runImport(ctx, neonImportRequest(neonImportEntry("one", "one"), neonImportEntry("two", "two")), true, importOperations{
+	results := runImport(ctx, neonImportRequest(neonImportEntry("one", "one"), neonImportEntry("two", "two")), importOperations{
 		resolve: func(context.Context, *v1pb.InstanceImport) (*importTarget, error) {
 			return &importTarget{engine: v1pb.Engine_POSTGRES, vendor: v1pb.Vendor_NEON, dataSource: &v1pb.DataSource{
 				Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "ep.neon.tech", UseSsl: true, VerifyTlsCertificate: true,
@@ -546,13 +518,12 @@ func TestInstanceGrowthPolicyUnavailable(t *testing.T) {
 	instance, err := convertToStoreInstance(request.InstanceId, request.Instance)
 	require.NoError(t, err)
 	instance.Workspace = "unknown"
-	instance.Metadata.Activation = true
 	_, err = stores.CreateInstance(ctx, instance)
 	require.NoError(t, err)
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
 	service := &InstanceService{store: stores, profile: &config.Profile{SaaS: true}, licenseService: licenses}
-	_, err = service.ImportInstances(ctx, neonImportRequest(neonImportEntry("one", "branch")))
+	_, err = service.ImportInstances(store.WithoutCommit(ctx), neonImportRequest(neonImportEntry("one", "branch")))
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	request.InstanceId = "another"
 	_, err = service.CreateInstance(ctx, request)
@@ -563,12 +534,6 @@ func TestInstanceGrowthPolicyUnavailable(t *testing.T) {
 	}
 	_, err = service.UpdateInstance(ctx, patch)
 	require.NoError(t, err)
-	patch.UpdateMask.Paths = []string{"activation"}
-	_, err = service.UpdateInstance(ctx, patch)
-	require.NoError(t, err)
-	patch.Instance.Activation = true
-	_, err = service.UpdateInstance(ctx, patch)
-	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: "unknown", ResourceID: new("test"), Deleted: new(true)})
 	require.NoError(t, err)
 	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: "instances/test"})

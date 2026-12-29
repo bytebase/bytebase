@@ -329,7 +329,7 @@ describe("masking overview", () => {
     }
   );
 
-  test("passes fresh instance activation evidence to catalog setup", async () => {
+  test("passes the freshly read database to catalog setup", async () => {
     const project = "projects/sample";
     const database = "instances/primary/databases/app";
     const observed = create(DatabaseSchema$, {
@@ -337,7 +337,6 @@ describe("masking overview", () => {
       project,
       instanceResource: create(InstanceResourceSchema, {
         name: "instances/primary",
-        activation: false,
       }),
     });
     mocks.getDatabase.mockResolvedValue(observed);

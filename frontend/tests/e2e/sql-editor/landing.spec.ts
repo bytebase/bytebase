@@ -1039,9 +1039,8 @@ for (const width of [320, 390, 1280]) {
       await page.getByRole("button", { name: "Select project", exact: true }).click();
       const picker = page.getByRole("dialog", { name: "Select project", exact: true });
       await expectHeaderProjectMenu(picker);
-      await expect(picker.getByRole("group", { name: "Recent" })).toBeVisible();
+      await expect(picker.getByRole("radiogroup")).toHaveCount(0);
       await expect(picker.getByRole("link")).toHaveCount(0);
-      await picker.locator("label").filter({hasText: /^All projects/}).click();
       await expect(picker.getByRole("group", {name:"Recent"})).toHaveCount(0);
       await expect(picker.getByRole("group", {name:"All projects"})).toBeVisible();
       expect(provider.requests).toEqual([]);
@@ -1179,8 +1178,7 @@ for (const { width, height, administrator } of [
         await expect(results.getByRole("button")).toHaveCount(shortViewportProjects.length);
       }
       const createProjectButton = picker.getByRole("button", { name: /^New project$/i });
-      if (administrator) await expect(createProjectButton).toBeVisible();
-      else await expect(createProjectButton).toHaveCount(0);
+      await expect(createProjectButton).toHaveCount(0);
       const pickerBox = (await picker.boundingBox())!;
       expect(pickerBox.x).toBeGreaterThanOrEqual(0);
       expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(width);

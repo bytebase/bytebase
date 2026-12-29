@@ -56,6 +56,7 @@ import {
   WORKSPACE_ROUTE_403,
   WORKSPACE_ROUTE_404,
   WORKSPACE_ROUTE_AUDIT_LOG,
+  WORKSPACE_ROUTE_CHOOSE_PROJECT,
   WORKSPACE_ROUTE_CUSTOM_APPROVAL,
   WORKSPACE_ROUTE_DATA_CLASSIFICATION,
   WORKSPACE_ROUTE_EXPORT_DESTINATIONS,
@@ -114,6 +115,14 @@ const workspaceLevelRoutes: RouteObject[] = [
         name: WORKSPACE_ROOT_MODULE,
         url: new URL(request.url),
       }),
+  },
+  {
+    path: "choose-project",
+    handle: { name: WORKSPACE_ROUTE_CHOOSE_PROJECT },
+    lazy: lazyPage(
+      () => import("@/routes/workspace/ChooseProjectPage"),
+      (m) => m.ChooseProjectPage
+    ),
   },
   {
     path: "landing",

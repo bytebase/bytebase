@@ -1,6 +1,16 @@
 import { createContext } from "react";
 
+export const SidebarVisitContext = createContext<string | undefined>(undefined);
 export const SidebarVisibilityContext = createContext(true);
+export const DashboardSwitchContext = createContext<{
+  requestSwitch: (workspace: string) => void;
+  requestCreate: () => void;
+} | null>(null);
+export const ReturnProjectContext = createContext<{
+  projectId?: string;
+  pending: boolean;
+  onProjectVisit?: (name: string) => void;
+}>({ pending: false });
 
 export type DashboardFrameShellTargets = {
   banner: HTMLDivElement | null;

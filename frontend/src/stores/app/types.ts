@@ -44,7 +44,6 @@ import type { IdentityProvider } from "@/types/proto-es/v1/idp_service_pb";
 import type {
   DataSource,
   Instance,
-  InstanceResource,
   ListInstanceDatabaseResponse,
   SyncInstanceResponse,
   UpdateInstanceRequest,
@@ -225,6 +224,10 @@ export type AuthSlice = {
   sendEmailLoginCode: (email: string, workspace?: string) => Promise<void>;
 };
 
+export type WorkspaceVerification = {
+  mfaTempToken: string;
+} & ({ otpCode: string } | { recoveryCode: string });
+
 export type WorkspaceSlice = {
   serverInfo?: ActuatorInfo;
   serverInfoRequest?: Promise<ActuatorInfo | undefined>;
@@ -243,12 +246,8 @@ export type WorkspaceSlice = {
   subscription?: Subscription;
   subscriptionRequest?: Promise<Subscription | undefined>;
   subscriptionReadFailed?: boolean;
-  // The first activation revision in this workspace. Earlier writes belong elsewhere.
+  // Counts workspace switches. A response to an earlier revision belongs elsewhere.
   workspaceRevision: number;
-  activationRevision: number;
-  // Mounted views watch this set for license changes. Workspace switches
-  // invalidate requests without triggering new reads for the old view.
-  staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
   loadServerInfo: () => Promise<ActuatorInfo | undefined>;
   refreshServerInfo: () => Promise<ActuatorInfo | undefined>;
@@ -263,9 +262,10 @@ export type WorkspaceSlice = {
   switchWorkspace: (
     workspaceName: string,
     // Use a resolved route for a custom destination, or false to switch in place.
-    redirect?: boolean | string,
-    recordVisit?: boolean
-  ) => Promise<void>;
+    redirect?: boolean | string | (() => void),
+    recordVisit?: boolean,
+    verification?: WorkspaceVerification
+  ) => Promise<string | undefined>;
   loadWorkspaceProfile: (
     force?: boolean,
     report?: ErrorReport
@@ -303,17 +303,9 @@ export type WorkspaceSlice = {
   expireAt: () => string;
   instanceCountLimit: () => number;
   userCountLimit: () => number;
-  instanceLicenseCount: () => number;
-  hasUnifiedInstanceLicense: () => boolean;
+  // Free does not sync instances on a schedule.
+  scheduledInstanceSync: () => boolean;
   hasFeature: (feature: PlanFeature) => boolean;
-  hasInstanceFeature: (
-    feature: PlanFeature,
-    instance?: Instance | InstanceResource
-  ) => boolean;
-  instanceMissingLicense: (
-    feature: PlanFeature,
-    instance?: Pick<Instance, "activation">
-  ) => boolean;
   getMinimumRequiredPlan: (...features: PlanFeature[]) => PlanType;
   isSaaSMode: () => boolean;
   workspaceResourceName: () => string;
@@ -321,7 +313,6 @@ export type WorkspaceSlice = {
   needConfigureExternalUrl: () => boolean;
   version: () => string;
   changelogURL: () => string;
-  activatedInstanceCount: () => number;
   totalInstanceCount: () => number;
   userCountInIam: () => number;
   activeVcsUserCount: () => number;
@@ -350,7 +341,6 @@ export type WorkspaceSlice = {
     orderedEnvironmentList: Environment[]
   ) => Promise<Environment[]>;
   setSubscription: (subscription: Subscription) => void;
-  hasSplitInstanceLicense: () => boolean;
   pollSubscriptionUntil: (
     predicate: (subscription: Subscription) => boolean,
     options?: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal }
@@ -957,7 +947,7 @@ export type PreferencesSlice = {
   introStateVersion: number;
   setRecentProject: (name: string) => void;
   recordRecentVisit: (path: string, workspaceName?: string) => void;
-  removeRecentVisit: (path: string) => void;
+  removeRecentVisit: (path: string, includeDescendants?: boolean) => void;
   resumeWorkspaceSetupGuide: () => void;
   getIntroStateByKey: (key: string) => boolean;
   saveIntroStateByKey: (params: { key: string; newState: boolean }) => void;

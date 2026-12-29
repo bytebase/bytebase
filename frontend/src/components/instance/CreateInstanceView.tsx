@@ -38,7 +38,7 @@ import {
 } from "./CreateDataSourceExample";
 import { NeonImportForm, NeonStepIndicator } from "./NeonImportForm";
 import { NeonWarning } from "./NeonWarning";
-import { neonImportCapacity, neonLimitWarning } from "./neon-import";
+import { neonLimitWarning, remainingInstanceCapacity } from "./neon-import";
 import { AttemptedFields } from "./ValidationField";
 
 const MIN_DOCKED_MAIN_WIDTH = 700;
@@ -171,13 +171,9 @@ function CreateInstanceFormInner({
   }, [showNeonImport]);
 
   const hideNeonEntryHeader = showNeonImport && neonStep > 0;
-  const neonCapacity = neonImportCapacity({
+  const neonCapacity = remainingInstanceCapacity({
     instanceCountLimit: useAppStore((state) => state.instanceCountLimit()),
     totalInstanceCount: useAppStore((state) => state.totalInstanceCount()),
-    instanceLicenseCount: useAppStore((state) => state.instanceLicenseCount()),
-    activatedInstanceCount: useAppStore((state) =>
-      state.activatedInstanceCount()
-    ),
   });
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -460,10 +456,8 @@ function CreateInstanceFormInner({
                         />
                       </RadioGroup>
                     </FormField>
-                    {neonCapacity.remaining === 0 && (
-                      <NeonWarning
-                        {...neonLimitWarning(t, neonCapacity.activationLimited)}
-                      />
+                    {neonCapacity === 0 && (
+                      <NeonWarning {...neonLimitWarning(t)} />
                     )}
                   </>
                 )}

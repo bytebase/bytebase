@@ -22,8 +22,7 @@ vi.mock("@/stores/app", () => {
     getRoleByName: () => mocks.role,
     upsertRole: mocks.upsertRole,
     deleteRole: vi.fn(),
-    hasInstanceFeature: () => true,
-    instanceMissingLicense: () => false,
+    hasFeature: () => true,
     getMinimumRequiredPlan: () => 0,
     workspaceRoleMapToUsers: () => new Map(),
   };

@@ -26,7 +26,7 @@ import {
   type SimpleExpr,
 } from "@/modules/cel/types";
 import { useAppStore } from "@/stores/app";
-import { featureDecision } from "@/types/plan";
+import { planHasFeature } from "@/types/plan";
 import { ExprSchema as ConditionSchema } from "@/types/proto-es/google/type/expr_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { GetInstanceRequestSchema } from "@/types/proto-es/v1/instance_service_pb";
@@ -229,7 +229,7 @@ function assertAccess(
     );
   if (
     requireFeature &&
-    !state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+    !state.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
   )
     throw new Error(
       "The approval workflow feature is unavailable or unverified."
@@ -562,10 +562,10 @@ export async function validateApprovalRuleDraft(
     ? timestampDate(subscription.expiresTime).getTime()
     : undefined;
   if (
-    featureDecision(
+    !planHasFeature(
       subscription.entitlements,
       PlanFeature.FEATURE_APPROVAL_WORKFLOW
-    ) !== "AVAILABLE" ||
+    ) ||
     (expiresAt !== undefined &&
       (!Number.isFinite(expiresAt) || expiresAt < Date.now()))
   )
