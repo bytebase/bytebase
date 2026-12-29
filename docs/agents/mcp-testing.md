@@ -9,7 +9,9 @@ refusals, and which methods a mode serves.
 ## What to try
 
 Ask in a user's words, with no tool, method or resource name: "add bob to the billing project", not
-"call SetIamPolicy". For each behavior the change adds or alters, cover the cells that apply:
+"call SetIamPolicy". This holds when you only want to open a form, too: do not tell the agent which
+tool to use, what to ask, or that you will confirm. If a user's words lead somewhere else, that is
+the result to check. For each behavior the change adds or alters, cover the cells that apply:
 
 | Case | What must be true |
 |---|---|
