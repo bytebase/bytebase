@@ -112,7 +112,7 @@ func (f *untracedFixture) masker() *queryMasker {
 			Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{Substitution: "BY-RULE"}}},
 		}}}
 		f.qm = newTestQueryMaskerIn(storepb.Engine_MSSQL, "app", "dbo", "users", "prod", policy, nil, []*storepb.ColumnCatalog{{Name: "id"}, {Name: "ssn"}})
-		f.qm.maskedInstances = map[string]bool{"inst-1": !f.unmasked}
+		f.qm.masksInstance = new(!f.unmasked)
 	}
 	return f.qm
 }

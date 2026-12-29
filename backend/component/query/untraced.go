@@ -217,8 +217,8 @@ func (m *queryMasker) maskExecutionError(ctx context.Context, instance *store.In
 // masksOnInstance reports whether a column of any database on the instance can
 // be masked. A statement that is untraced may read any of them.
 func (m *queryMasker) masksOnInstance(ctx context.Context, instance *store.InstanceMessage) (bool, error) {
-	if masks, ok := m.maskedInstances[instance.ResourceID]; ok {
-		return masks, nil
+	if m.masksInstance != nil {
+		return *m.masksInstance, nil
 	}
 	workspace := common.GetWorkspaceIDFromContext(ctx)
 	databases, err := m.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID})
@@ -238,6 +238,6 @@ func (m *queryMasker) masksOnInstance(ctx context.Context, instance *store.Insta
 			return m.eval.canMask(database, tags[database.DatabaseName])
 		})
 	}
-	m.maskedInstances[instance.ResourceID] = masks
+	m.masksInstance = &masks
 	return masks, nil
 }
