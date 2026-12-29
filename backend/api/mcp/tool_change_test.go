@@ -1280,6 +1280,16 @@ func TestRolloutsRunUnaskedInAClientWithoutForms(t *testing.T) {
 	}
 }
 
+func TestAdministerWorkspaceNamesNoReadOfTheTaskRunsWhereItIsOff(t *testing.T) {
+	_, _, session := connectToGatedServer(t, newRolloutAPI(), newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES), &asker{answer: confirmAnswer(confirmChoiceApply)})
+	result, text := callRolloutTool(t, session, "administer_workspace", map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": map[string]any{
+		"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []string{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"},
+	}})
+	require.False(t, result.IsError, text)
+	require.NotContains(t, text, "ListTaskRuns")
+	require.Contains(t, text, "The plan in the Bytebase console shows what started")
+}
+
 func TestAdministerWorkspaceRunsConfirmedTasks(t *testing.T) {
 	arguments := map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": map[string]any{
 		"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []string{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"},

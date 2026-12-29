@@ -68,7 +68,7 @@ const grantMaskingExemptionDescription = `Exempt one member from data masking in
 
 Where Bytebase cannot tell which columns a result comes from, as through an encrypted view, only an exemption without schema, table and columns applies, and every database the statement names needs one.
 
-An exemption is a standing policy change bypassing query and export masking on covered data; administer_workspace changes masking rules, and request_access_grant requests one-off access. Pass several columns together in columns so the user confirms once. Do not ask in chat first: the confirmation form is the question, and call_api refuses OrgPolicyService/UpdatePolicy.`
+An exemption is a standing policy change bypassing query and export masking on covered data; where the MCP access policy allows it, administer_workspace changes masking rules, and request_access_grant requests one-off access. Pass several columns together in columns so the user confirms once. Do not ask in chat first: the confirmation form is the question, and call_api refuses OrgPolicyService/UpdatePolicy.`
 
 const revokeMaskingExemptionDescription = `Remove one member's masking exemption in a Bytebase project after user confirmation.
 

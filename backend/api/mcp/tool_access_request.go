@@ -56,7 +56,7 @@ const requestAccessGrantDescription = `Request an access grant: time-boxed permi
 
 The project must allow just-in-time access. Check allowJustInTimeAccess with call_api(operationId="ProjectService/GetProject") first; a missing field means off. set_just_in_time_access turns it on where the MCP access policy allows managing policies for data access.
 
-Clients such as Claude Code ask the user to approve each call of this tool, so do not ask in chat first. Once the request is approved, rerun the statement unchanged with query_database, with the same schema and container; appliedAccessGrant in its result names the grant that applied. To use an export grant, pass the statement the same way to call_api(operationId="SQLService/Export"); query_database returns at most 1000 rows.`
+Clients such as Claude Code ask the user to approve each call of this tool, so do not ask in chat first. Once the request is approved, rerun the statement unchanged with query_database, with the same schema and container; appliedAccessGrant in its result names the grant that applied. To use an export grant, pass the statement the same way to call_api(operationId="SQLService/Export"); query_database returns at most 1000 rows. Where the MCP access policy does not allow running read-only queries, or exporting their results, the user does that in the SQL Editor.`
 
 func (s *Server) registerRequestAccessGrantTool() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -119,7 +119,9 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 		DurationHours: input.DurationHours,
 		Link:          link,
 	}
-	use := useGrant(input.Export, s.mayAdvise(ctx, storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS))
+	use := useGrant(input.Export,
+		s.mayAdvise(ctx, storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES),
+		s.mayAdvise(ctx, storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS))
 	if grant.Status == v1pb.AccessGrant_ACTIVE.String() {
 		output.Message = fmt.Sprintf(
 			"Granted %s: %s for %s. It applies now, since no approval rule sends it to a person.\nIssue: %s\n%s",
@@ -170,7 +172,15 @@ func wayAroundUnapprovableStep(unmask, mayExempt bool) string {
 
 // useGrant says how to run the statement once the grant applies. Only
 // SQLService/Export uses a grant's export, and query_database caps its rows.
-func useGrant(export, mayExport bool) string {
+// Both need the row for running queries.
+func useGrant(export, mayQuery, mayExport bool) string {
+	if !mayQuery {
+		where := "the user runs the statement in the SQL Editor, unchanged and with the same schema and container"
+		if export {
+			where += ", and can export the results there"
+		}
+		return where + ". This session may not run queries over MCP."
+	}
 	if export && !mayExport {
 		return fmt.Sprintf("pass the statement unchanged, with the same schema and container, to query_database to read up to %d rows. This workspace does not allow exporting over MCP: the user can export in the SQL Editor.", maxQueryLimit)
 	}

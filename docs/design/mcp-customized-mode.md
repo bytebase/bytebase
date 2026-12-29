@@ -98,10 +98,11 @@ workspace basics.
   allowed row,** and follows the policy when it changes.
 - **R6. A refusal names the row that is off and where an admin changes it.** When the connection's
   own Read only permission is the cause, it says that instead, as today.
-- **R7. No text sends an agent to an action whose row is off.** A tool's result checks the row before
-  it names the next call, and names the Bytebase console where the row is off. A tool's description is
-  the same for every session, so it says which capability the next call needs. The structured result
-  carries the reason too, since some clients show the model nothing else.
+- **R7. No text sends an agent to an action whose row is off.** A tool's result checks every row the
+  next call needs before it names that call, since exporting needs two, and names the Bytebase console
+  where one is off. A tool's description is the same for every session, so each line that names another
+  tool says that the policy has to allow it. The structured result carries the reason too, since some
+  clients show the model nothing else.
 
 ## Enforcement
 

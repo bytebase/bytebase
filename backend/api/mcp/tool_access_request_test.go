@@ -210,6 +210,30 @@ func TestRequestAccessGrantNamesOnlyWhatThePolicyAllows(t *testing.T) {
 	}
 }
 
+// TestRequestAccessGrantNamesNoCallThatRunsAQuery covers both kinds of grant,
+// since SQLService/Export needs the row for running queries too.
+func TestRequestAccessGrantNamesNoCallThatRunsAQuery(t *testing.T) {
+	for _, export := range []bool{true, false} {
+		for _, active := range []bool{true, false} {
+			t.Run(fmt.Sprintf("export %t/active %t", export, active), func(t *testing.T) {
+				mock := &accessGrantMock{project: "projects/hr", active: active}
+				s, _, session := connectToGatedServer(t, mock, newCustomizedStore(storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES), nil)
+				s.findUnapprovableStep = mock.findUnapprovableStep
+
+				res := callRequestAccessGrant(t, session, map[string]any{
+					"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1",
+					"export": export, "reason": "Review", "durationHours": 4,
+				})
+				text := resultText(t, res)
+				require.False(t, res.IsError, text)
+				require.NotContains(t, text, "query_database")
+				require.NotContains(t, text, "SQLService/Export")
+				require.Contains(t, text, "the user runs the statement in the SQL Editor")
+			})
+		}
+	}
+}
+
 func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 	for name, tt := range map[string]struct {
 		step   *review.UnapprovableStep

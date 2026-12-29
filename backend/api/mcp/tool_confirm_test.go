@@ -651,6 +651,29 @@ func TestApprovalRulesNameTheRowOfTheRulesThatChange(t *testing.T) {
 	}
 }
 
+// TestToolDescriptionsNameAnotherToolOnlyWhereThePolicyAllowsIt reads line by
+// line, leaving out the parameter tables, which name tools as sources of values.
+func TestToolDescriptionsNameAnotherToolOnlyWhereThePolicyAllowsIt(t *testing.T) {
+	_, _, session := connectToGatedServer(t, http.NotFoundHandler(), newCustomizedStore(), nil)
+	listed, err := session.ListTools(context.Background(), &mcp.ListToolsParams{})
+	require.NoError(t, err)
+	// These work with every row off, and refuse each request by its own row.
+	always := []string{"search_api", "call_api", "administer_workspace"}
+	for _, tool := range listed.Tools {
+		for line := range strings.Lines(tool.Description) {
+			if strings.HasPrefix(line, "|") {
+				continue
+			}
+			for _, other := range listed.Tools {
+				if other.Name == tool.Name || slices.Contains(always, other.Name) || !strings.Contains(line, other.Name) {
+					continue
+				}
+				require.Contains(t, line, "MCP access policy", "%s names %s", tool.Name, other.Name)
+			}
+		}
+	}
+}
+
 func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 	const off = `"Read plans, rollouts, issues and access grants", which this workspace's MCP access policy does not allow`
 	stores := newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES)

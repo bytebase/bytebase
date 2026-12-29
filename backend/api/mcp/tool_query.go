@@ -91,7 +91,7 @@ query_database(database="employee_db", statement="UPDATE employee SET active = f
 
 **Notes:**
 - Show the user the statement each answer came from, so they can check it read what they asked about.
-- When the user asks for an issue or a review of a change, call propose_database_change instead. It takes no schema, so when the request named one, qualify each name with it.
+- When the user asks for an issue or a review of a change, call propose_database_change instead where the MCP access policy allows proposing database changes; otherwise the user files it in the Bytebase console. The tool takes no schema, so when the request named one, qualify each name with it.
 - Masked data: masking replaces a value fully (by default "******"), partly (e.g. "**rn**"), or with a hash. maskedColumns in the result names each masked column and why (not reported for MongoDB, CosmosDB or Elasticsearch). A masked value is a placeholder, not a value anything holds, so never write it back and never filter on it. Any statement containing "******" is refused. When showing a partly masked value, wrap it in backticks: "**rn**" renders as bold Markdown.
 - Seeing masked values: the user can ask a project owner for a masking exemption, or, if the project allows just-in-time access, request an access grant with Unmask for this exact statement, schema and container. Where the MCP access policy allows requesting access, file the request with request_access_grant; otherwise the user requests it in the SQL Editor. Once it is approved, find the grant among the user's access grants, then rerun the granted statement unchanged with the grant's schema and container. appliedAccessGrant in the result names the grant that applied.
 `

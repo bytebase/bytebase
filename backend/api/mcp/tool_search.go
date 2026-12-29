@@ -182,7 +182,8 @@ const (
 
 	approvalRulesNote = "The approval rules (settings/WORKSPACE_APPROVAL) are replaced whole: read them first with SettingService/GetSetting, " +
 		"make the user's change, and send every other rule as stored, in its order, in setting.value.workspaceApproval.rules. " +
-		"Send a rule's source, condition.expression, template.title, template.description and template.flow.roles, and name each approver " +
+		"Send a rule's source, condition.expression, template.title, template.description and template.flow.roles, with any other field of its " +
+		"condition as stored, since leaving one out changes the rule, and name each approver " +
 		"by its role name, such as roles/workspaceDBA. A check tries the rules of the request's own source in order (CHANGE_DATABASE, " +
 		"CREATE_DATABASE, REQUEST_ROLE, REQUEST_ACCESS), and the first whose condition matches decides who approves. When none matches, " +
 		"the rules with no source, such as the Fallback Rule, decide, and a request that no rule matches needs no approval. "

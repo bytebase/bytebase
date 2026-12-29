@@ -14,6 +14,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -295,7 +296,12 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 	}
 	text := "Created the rollout."
 	if procedure == v1connect.RolloutServiceBatchRunTasksProcedure {
-		text = "Bytebase accepted the tasks to run now, or at the run time if one was set. A task that is done or already running does not run again. Read RolloutService/ListTaskRuns for what started."
+		text = "Bytebase accepted the tasks to run now, or at the run time if one was set. A task that is done or already running does not run again. "
+		if s.mayAdvise(ctx, storepb.MCPSetting_Customized_READ_CHANGES) {
+			text += "Read RolloutService/ListTaskRuns for what started."
+		} else {
+			text += "The plan in the Bytebase console shows what started."
+		}
 	}
 	text += "\nPlan: " + link
 	var response any

@@ -938,6 +938,26 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 		require.Contains(t, facts, "Before")
 	})
 
+	t.Run("an approval rule sent back with an empty condition for none", func(t *testing.T) {
+		for name, conditions := range map[string][2]*expr.Expr{"none stored": {nil, {}}, "an empty one stored": {{}, nil}} {
+			stored := &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
+				Condition: conditions[0], Template: &storepb.ApprovalTemplate{Title: "Fallback Rule", Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			}}}
+			_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: stored})
+			require.NoError(t, err)
+			request := rule(v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS)
+			rules := request.GetSetting().GetValue().GetWorkspaceApproval()
+			rules.Rules = append(rules.Rules, &v1pb.WorkspaceApprovalSetting_Rule{
+				Condition: conditions[1], Template: &v1pb.ApprovalTemplate{Title: "Fallback Rule", Flow: &v1pb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			})
+
+			_, err = confirm.confirm(withRows(dataRules), v1connect.SettingServiceUpdateSettingProcedure, request)
+			change := changeToConfirm(t, err)
+			require.Equal(t, []auth.MCPAction{auth.MCPActionManageDataPolicies}, change.Actions, name)
+			require.NotContains(t, fmt.Sprint(change.Facts), "Fallback Rule", name)
+		}
+	})
+
 	issues := newIssueServiceForTest(t, stores)
 	issues.licenseService = service.licenseService
 	grant, err := stores.CreateAccessGrant(context.Background(), &store.AccessGrantMessage{
