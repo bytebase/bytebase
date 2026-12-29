@@ -266,6 +266,8 @@ func TestRefusedProposalKeepsTheUserInCharge(t *testing.T) {
 	)
 	settings := customized(workspace)
 	require.Contains(t, RefuseMCPRows(settings, "", procedure, propose).Reason, unasked)
+	// The row also covers a comment and canceling checks, which change nothing.
+	require.Contains(t, RefuseMCPRows(settings, "", procedure, propose).Reason, "If this was to send a change for review,")
 	require.NotContains(t, RefuseMCPRows(settings, "", procedure, propose).Reason, MCPRowLabel(storepb.MCPSetting_Customized_RUN_DML_DDL))
 	require.NotContains(t, RefuseMCPRows(settings, "", procedure, rollOut).Reason, unasked)
 	require.NotContains(t, RefuseMCPRowChoice(settings, "", procedure, request, propose).Reason, unasked, "the request may not be a change")

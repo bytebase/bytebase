@@ -126,7 +126,7 @@ func refuseMCPRowsOff(procedure string, rows ...MCPRow) *MCPCeilingRefusal {
 		procedure, quoteMCPRows(rows), MCPCeilingLocation)
 	// Direct writes may still be on, and an agent would fall back to one.
 	if len(rows) == 1 && rows[0] == storepb.MCPSetting_Customized_PROPOSE_CHANGES {
-		reason += ". Tell the user that the change cannot be sent for review from here, and do not make the change another way unless the user chooses to"
+		reason += ". If this was to send a change for review, tell the user that it cannot be sent from here, and do not make the change another way unless the user chooses to"
 	}
 	return &MCPCeilingRefusal{Reason: reason}
 }

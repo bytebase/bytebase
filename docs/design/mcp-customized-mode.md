@@ -108,9 +108,10 @@ workspace basics.
   workload identity, so any other such request needs "Manage users, groups and role assignments".
 - **R8. A refusal to propose a change does not turn into a direct write.** With "Propose database
   changes" off and direct writes on, an agent that meant to file a change could run it instead. So
-  the refusal says that the change cannot be sent for review from here, and that the agent tells the
-  user and makes the change another way only if they choose to. It names no other way, since that row
-  may be off too (R7).
+  the refusal says that, if the request was to send a change for review, the agent tells the user that
+  it cannot be sent from here, and makes the change another way only if they choose to. The row also
+  covers a comment, where there is no change to make. It names no other way, since that row may be off
+  too (R7).
 
 ## Enforcement
 

@@ -2032,6 +2032,17 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 		require.NotContains(t, got.err.Error(), "request_access_grant")
 	})
 
+	t.Run("CreateIssue blames a Read only connection for its own limit", func(t *testing.T) {
+		readOnly := &common.AuthContext{MCPMethodClass: v1pb.MCPMethodClass_WRITE, DelegatedGrant: &common.DelegatedGrant{Scope: auth.MCPScopeReadOnly}}
+		got := invokeMCPGate(t, customizedCeiling(everyMCPRow()...), readOnly, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/p", Issue: &v1pb.Issue{Type: v1pb.Issue_ACCESS_GRANT}})
+		require.False(t, got.dispatched)
+		require.ErrorContains(t, got.err, "approved as Read only")
+		require.ErrorContains(t, got.err, auth.MCPGrantReadOnlyWayOut)
+		require.NotContains(t, got.err.Error(), "access policy does not allow")
+		require.NotContains(t, got.err.Error(), auth.MCPCeilingLocation)
+	})
+
 	t.Run("an issue type this build does not know is refused", func(t *testing.T) {
 		// The allow-list's whole point: a type added after this build shipped
 		// is refused rather than served, without anyone remembering to come
