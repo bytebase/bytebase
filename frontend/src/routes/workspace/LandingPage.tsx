@@ -677,7 +677,10 @@ export function LandingPage(_: Record<string, never> = {}) {
           <section className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-block-border pb-4 max-md:items-start">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-2 max-md:flex-1 max-md:flex-col">
-                <h2 className="text-base font-semibold text-main">
+                <h2
+                  id="workspace-home-quick-links"
+                  className="text-base font-semibold text-main"
+                >
                   {t("landing.quick-link.yours")}
                 </h2>
                 {lastProject && lastVisitProjectPath && (
@@ -699,7 +702,11 @@ export function LandingPage(_: Record<string, never> = {}) {
                 {t("project.home.customize")}
               </Button>
             </div>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div
+              role="group"
+              aria-labelledby="workspace-home-quick-links"
+              className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            >
               {quickLinkList.map((link) => {
                 if (link.route) {
                   return (

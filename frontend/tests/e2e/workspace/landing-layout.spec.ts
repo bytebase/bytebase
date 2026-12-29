@@ -344,9 +344,10 @@ for (const width of [390, 1440]) {
     const section = main.locator("section").filter({ has: page.getByRole("heading", { name: "Your quick links" }) });
     const last = main.getByRole("link", { name: `Last visit: ${projectTitle}` });
     await expect(last).toBeVisible();
-    const grid = section.locator(":scope > .grid");
-    await expect(grid).toHaveCSS("gap", "12px");
-    await expect(grid.locator(":scope > *").first()).toHaveCSS("border-top-width", "1px");
+    const shortcuts = section.getByRole("group", { name: "Your quick links" });
+    await expect(shortcuts).toHaveCSS("gap", "12px");
+    const tiles = shortcuts.getByRole("link").or(shortcuts.getByRole("button"));
+    await expect(tiles.first()).toHaveCSS("border-top-width", "1px");
     if (width < 768) {
       expect((await last.boundingBox())!.y).toBeGreaterThan((await title.boundingBox())!.y);
       await expectCompactTarget(configure, 28);
