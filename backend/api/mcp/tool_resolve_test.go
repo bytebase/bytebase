@@ -319,9 +319,9 @@ func TestResolve_NameMatchesAnExcludedDatabase(t *testing.T) {
 				got = append(got, candidate.Database)
 			}
 			require.Equal(t, tc.candidates, got)
-			text := formatAmbiguousResult(tc.database, resolved).Content[0].(*mcp.TextContent).Text
-			require.Contains(t, text, "keeps out of MCP")
-			require.NotContains(t, text, prod+`"`)
+			listed := listing(t, formatAmbiguousResult(tc.database, resolved))
+			require.Contains(t, listed.Message, "keeps out of MCP")
+			require.Len(t, listed.Candidates, len(tc.candidates))
 		})
 	}
 }

@@ -154,6 +154,18 @@ func TestDatabasePickNoLongerMatches(t *testing.T) {
 	}
 }
 
+func TestDatabasePickIsNotTakenForAnExcludedOneWithASimilarName(t *testing.T) {
+	const instance = "instances/prod-pg"
+	archived := makeDatabase(instance+"/databases/employee_db (old)", instance, "projects/hr", "POSTGRES", "ds-1")
+	endpoint, token, _ := lookupServer(t, lookupFinds(archived, ambiguousDatabases()[1]),
+		lookupKeepsOut(instance+"/databases/employee_db", auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]))
+	user := &asker{answer: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"database": instance + "/databases/employee_db (old) (prod-pg, POSTGRES)"}}}
+	session := connectLegacy(t, endpoint, token, &mcp.ClientOptions{ElicitationHandler: user.handle})
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "query_database", Arguments: map[string]any{"database": "employee", "statement": "SELECT 1"}})
+	require.NoError(t, err)
+	require.Contains(t, listing(t, res).Message, "no longer matches")
+}
+
 // A lookup that fails after a pick is not a pick that no longer matches.
 func TestDatabasePickWhenTheLookupFails(t *testing.T) {
 	endpoint, token, acted := lookupServer(t, lookupFinds(ambiguousDatabases()...),
@@ -248,6 +260,13 @@ func lookupKeepsOut(name string, cause auth.MCPProjectLimitCause, databases ...m
 
 // The form then asks whether to use a listed database instead of the one kept
 // out, so an answer without a pick agrees to none of them.
+func TestDatabaseQuestionWithoutAFormWhenAMatchIsKeptOut(t *testing.T) {
+	endpoint, token, _ := lookupServer(t, lookupKeepsOut("instances/prod-pg/databases/employee_db", auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]))
+	res, err := queryAmbiguous(t, connectLegacy(t, endpoint, token, nil))
+	require.NoError(t, err)
+	require.Contains(t, listing(t, res).Message, "Ask the user which one they mean. For one listed here, call again with its database and instance.")
+}
+
 func TestDatabaseQuestionWithoutAPickWhenAMatchIsKeptOut(t *testing.T) {
 	const notChosen = "Nothing was done: the user was asked which database \"employee_db\" means, and declined. Ask them which one they mean; do not choose for them." +
 		"\nMatches:\n- database \"employee_db\", instance \"staging-pg\""

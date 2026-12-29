@@ -41,7 +41,7 @@ This covers every tool that looks a database up by name, today `query_database`,
 | Picked, still matches | The tool goes on with it. For a statement that may write, `query_database` tells the agent to call again with that database, which shows the confirmation form |
 | Picked, no longer matches, whether or not others do | Nothing was done: the user's pick no longer matches. Ask which one they mean, do not choose |
 | Picked, but its project is kept out of MCP by then | The same, with "is not accessible from MCP" |
-| Picked, but the second lookup fails | The lookup's own error |
+| Picked, but the second lookup fails | The lookup's own error. When the call named a project that is kept out of MCP by then, that error is the refusal, which says so |
 | Declined | Nothing was done: the user declined. Ask which one they mean, do not choose |
 | Cancelled | The same, with "cancelled" |
 | An answer that reaches the tool but picks nothing | The same, with that reason |

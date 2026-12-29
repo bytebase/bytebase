@@ -38,7 +38,7 @@ type resolvedDatabase struct {
 	// excludedBy is what keeps that project out.
 	excludedBy auth.MCPProjectLimitCause
 	// excludedNames are the resource names of the databases excludedMatch is
-	// about. The agent is never told them.
+	// about. The agent is told one only when the user has picked it.
 	excludedNames []string
 	candidates    []Candidate
 	// Per-candidate lookups, filled for every match count. A unique match keeps
@@ -454,7 +454,8 @@ func formatNotChosenResult(database, notPicked string, resolved *resolvedDatabas
 // candidate is often all that is left, which is not the one they picked.
 func formatStaleChoiceResult(database, selected string, resolved *resolvedDatabase) *mcp.CallToolResult {
 	reason := "no longer matches"
-	if slices.ContainsFunc(resolved.excludedNames, func(name string) bool { return strings.HasPrefix(selected, name+" (") }) {
+	// A database name may hold " (" too, so only the last one ends the name.
+	if i := strings.LastIndex(selected, " ("); i >= 0 && slices.Contains(resolved.excludedNames, selected[:i]) {
 		reason = "is not accessible from MCP"
 	}
 	return formatListing("STALE_TARGET", fmt.Sprintf("The database the user chose for %q (%s) %s, so nothing was done. "+
@@ -567,7 +568,7 @@ func formatAmbiguousResult(database string, resolved *resolvedDatabase) *mcp.Cal
 	message := fmt.Sprintf("Multiple databases match %q. If the user has not said which one, ask them; do not choose one for them. Then call again with its database and instance.", database)
 	if resolved.excludedMatch {
 		message = fmt.Sprintf("%q also matches a database in a project %s. "+
-			"Ask the user which one they mean. For one listed here, specify its full name and instance. "+
+			"Ask the user which one they mean. For one listed here, call again with its database and instance. "+
 			"For the other: %s.", database, resolved.excludedBy.KeptOut(), resolved.excludedBy.WayOut())
 	}
 	return formatListing("AMBIGUOUS_TARGET", message, resolved.candidates)
