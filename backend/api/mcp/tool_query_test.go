@@ -197,6 +197,17 @@ func TestBuildDatabaseFilter(t *testing.T) {
 			instance: "projects/hr-system/instances/prod-pg",
 			expect:   `name.contains("employee_db") && instance == "projects/hr-system/instances/prod-pg"`,
 		},
+		{
+			name:     "full name",
+			database: "instances/prod-pg/databases/employee_db",
+			expect:   `name.contains("employee_db") && instance == "instances/prod-pg"`,
+		},
+		{
+			name:     "full name in a project instance",
+			database: "projects/hr-system/instances/prod-pg/databases/employee_db",
+			instance: "prod-pg",
+			expect:   `name.contains("employee_db") && instance == "projects/hr-system/instances/prod-pg"`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

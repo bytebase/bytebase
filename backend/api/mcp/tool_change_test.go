@@ -689,7 +689,7 @@ func TestChange_DatabaseNotFound(t *testing.T) {
 	require.Contains(t, text, "DATABASE_NOT_FOUND")
 }
 
-func TestChange_AmbiguousDatabase_ElicitationCancelled(t *testing.T) {
+func TestChange_AmbiguousDatabase_NoSession(t *testing.T) {
 	// Two databases with the same short name on different instances.
 	databases := []map[string]any{
 		makeDatabase("instances/prod-pg/databases/app", "instances/prod-pg", "projects/payments", "POSTGRES", "ds-1"),
