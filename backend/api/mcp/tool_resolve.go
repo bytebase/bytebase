@@ -171,7 +171,7 @@ func matchDatabases(databases []databaseEntry, database, instance, project strin
 			suggestion += ". Databases in archived projects, or in projects where you lack bb.databases.get, are not listed"
 		}
 		return nil, &toolError{
-			Code:       "DATABASE_NOT_FOUND",
+			Code:       databaseNotFoundCode,
 			Message:    fmt.Sprintf("no database matching %q", database),
 			Suggestion: suggestion,
 		}
@@ -204,6 +204,15 @@ func matchDatabases(databases []databaseEntry, database, instance, project strin
 	resolved.engine = db.InstanceResource.Engine
 	resolved.project = db.Project
 	return resolved, nil
+}
+
+const databaseNotFoundCode = "DATABASE_NOT_FOUND"
+
+// isDatabaseNotFound reports whether err is a lookup that worked and matched
+// nothing.
+func isDatabaseNotFound(err error) bool {
+	var te *toolError
+	return errors.As(err, &te) && te.Code == databaseNotFoundCode
 }
 
 // candidateView fills the candidate list and the per-candidate lookups for a
@@ -255,10 +264,16 @@ func (s *Server) resolveTarget(ctx context.Context, req *mcp.CallToolRequest, da
 	defer resolveCancel()
 
 	resolved, err := s.resolveDatabase(resolveCtx, database, instance, project)
+	response, answered := elicitedDatabaseChoice(req)
 	if err != nil {
-		return nil, formatToolError(err)
+		// An answer stands when nothing matches any more, and one without a pick
+		// also when the lookup fails.
+		if _, notPicked := databaseAnswer(response); !answered || notPicked == "" && !isDatabaseNotFound(err) {
+			return nil, formatToolError(err)
+		}
+		resolved = &resolvedDatabase{}
 	}
-	if _, answered := elicitedDatabaseChoice(req); !resolved.ambiguous && !answered {
+	if !resolved.ambiguous && !answered {
 		return resolved, nil
 	}
 	return s.elicitDatabaseChoice(req, resolved, database)
@@ -275,28 +290,27 @@ const (
 // elicitDatabaseChoice picks one database out of an ambiguous match.
 //
 // It returns either a resolved database or a result the caller must return
-// unchanged, never both: an input request, or the AMBIGUOUS_TARGET listing when
-// no one can be asked or the answer is unusable.
+// unchanged, never both: an input request, the AMBIGUOUS_TARGET listing when no
+// one can be asked, or what the user did instead of picking one of the matches.
 //
 // One shape serves both client generations (SEP-2322). A client on the
 // 2026-07-28 protocol answers the input request itself; for an older one the
 // SDK's middleware answers it by eliciting and re-invoking this handler.
 func (*Server) elicitDatabaseChoice(req *mcp.CallToolRequest, resolved *resolvedDatabase, database string) (*resolvedDatabase, *mcp.CallToolResult) {
-	fallback := formatAmbiguousResult(database, resolved)
 	if req == nil || req.Session == nil {
-		return nil, fallback
+		return nil, formatAmbiguousResult(database, resolved)
 	}
 	enumValues, resourceByLabel := candidateLabels(resolved.candidates)
 
 	// Read the answer before asking again: on the retry the SDK re-invokes this
 	// handler, which resolves a second time, so resourceByLabel holds whatever
-	// matches now. An answer naming something else finds no entry and falls back.
+	// matches now. An answer naming something else finds no entry and is stale.
 	// It is read even when this resolve is no longer ambiguous, because dropping
 	// it there would run the statement against a database nobody chose.
 	if response, answered := elicitedDatabaseChoice(req); answered {
-		selected, accepted := acceptedDatabaseLabel(response)
-		if !accepted {
-			return nil, fallback
+		selected, notPicked := databaseAnswer(response)
+		if notPicked != "" {
+			return nil, formatNotChosenResult(database, notPicked, resolved)
 		}
 		resourceName, current := resourceByLabel[selected]
 		if !current {
@@ -318,7 +332,7 @@ func (*Server) elicitDatabaseChoice(req *mcp.CallToolRequest, resolved *resolved
 	// that fails once under way still fails the call. Upgrade when the SDK lets
 	// a handler see that error.
 	if !clientSupportsElicitation(req.Session) {
-		return nil, fallback
+		return nil, formatAmbiguousResult(database, resolved)
 	}
 
 	message := "Multiple databases match. Which one do you want to query?"
@@ -369,15 +383,26 @@ func candidateLabels(candidates []Candidate) ([]any, map[string]string) {
 	return enumValues, resourceByLabel
 }
 
-// acceptedDatabaseLabel returns the label the client picked. It reports false
-// when the answer carries no pick: declined, cancelled, or malformed.
-func acceptedDatabaseLabel(response mcp.InputResponse) (string, bool) {
+// databaseAnswer returns the label the user picked, or, when the answer carries
+// no pick, what the user did instead.
+func databaseAnswer(response mcp.InputResponse) (selected, notPicked string) {
 	elicited, ok := response.(*mcp.ElicitResult)
-	if !ok || elicited.Action != "accept" {
-		return "", false
+	if !ok || elicited == nil {
+		return "", "gave no usable answer"
 	}
-	selected, ok := elicited.Content[databaseChoiceField].(string)
-	return selected, ok
+	switch elicited.Action {
+	case "accept":
+		if selected, ok := elicited.Content[databaseChoiceField].(string); ok {
+			return selected, ""
+		}
+		return "", "gave no usable answer"
+	case "decline":
+		return "", "declined"
+	case "cancel":
+		return "", "cancelled"
+	default:
+		return "", "gave no usable answer"
+	}
 }
 
 func clientSupportsElicitation(session *mcp.ServerSession) bool {
@@ -397,21 +422,58 @@ func declaresFormElicitation(params *mcp.InitializeParams) bool {
 	return elicitation.Form != nil || elicitation.URL == nil
 }
 
+// formatNotChosenResult answers a user who was asked which database to use and
+// picked none.
+func formatNotChosenResult(database, notPicked string, resolved *resolvedDatabase) *mcp.CallToolResult {
+	const askThem = "Ask them which one they mean; do not choose for them."
+	var sb strings.Builder
+	if resolved.excludedMatch {
+		fmt.Fprintf(&sb, "Nothing was done: %q also matches a database in a project %s. The user was asked whether to use one listed here instead, and %s. %s For the one kept out: %s.",
+			database, resolved.excludedBy.KeptOut(), notPicked, askThem, resolved.excludedBy.WayOut())
+	} else {
+		fmt.Fprintf(&sb, "Nothing was done: the user was asked which database %q means, and %s. %s", database, notPicked, askThem)
+	}
+	if len(resolved.candidates) > 0 {
+		sb.WriteString("\nMatches:")
+	}
+	for _, c := range withInstanceArguments(resolved.candidates) {
+		fmt.Fprintf(&sb, "\n- database %q, instance %q", extractDatabaseName(c.Database), c.Instance)
+	}
+	return textResult(sb.String())
+}
+
 // formatStaleChoiceResult answers a pick that no longer matches.
 //
-// It cannot reuse formatAmbiguousResult: that one says to narrow by instance,
-// and one candidate is often all that is left, so following it would re-issue
-// the call against the database the caller did not pick.
+// It cannot reuse formatAmbiguousResult: the user has named a database, and one
+// candidate is often all that is left, which is not the one they picked.
 func formatStaleChoiceResult(database, selected string, candidates []Candidate) *mcp.CallToolResult {
+	return formatListing("STALE_TARGET", fmt.Sprintf("The database the user chose for %q (%s) no longer matches, so nothing was done. "+
+		"Ask them which one they mean; do not choose for them.", database, selected), candidates)
+}
+
+// withInstanceArguments returns candidates with each instance as the tools take
+// it: a project instance only by its full name.
+func withInstanceArguments(candidates []Candidate) []Candidate {
+	named := make([]Candidate, 0, len(candidates))
+	for _, c := range candidates {
+		if project, instance, _, err := common.GetDatabaseResourceName(c.Database); err == nil && project != nil {
+			c.Instance = common.FormatProjectInstance(*project, instance)
+		}
+		named = append(named, c)
+	}
+	return named
+}
+
+// formatListing returns an error that lists candidates.
+func formatListing(code, message string, candidates []Candidate) *mcp.CallToolResult {
 	result := struct {
 		Code       string      `json:"code"`
 		Message    string      `json:"message"`
 		Candidates []Candidate `json:"candidates"`
 	}{
-		Code: "STALE_TARGET",
-		Message: fmt.Sprintf("The database chosen for %q (%s) no longer matches. "+
-			"Choose again from the candidates below, or name one explicitly.", database, selected),
-		Candidates: candidates,
+		Code:       code,
+		Message:    message,
+		Candidates: withInstanceArguments(candidates),
 	}
 
 	jsonBytes, _ := json.MarshalIndent(result, "", "  ")
@@ -490,25 +552,11 @@ func selectDataSource(dataSources []dataSource) string {
 
 // formatAmbiguousResult returns an MCP result for ambiguous database matches.
 func formatAmbiguousResult(database string, resolved *resolvedDatabase) *mcp.CallToolResult {
-	message := fmt.Sprintf("Multiple databases match %q. Specify instance or project to narrow.", database)
+	message := fmt.Sprintf("Multiple databases match %q. If the user has not said which one, ask them; do not choose one for them. Then call again with its instance.", database)
 	if resolved.excludedMatch {
 		message = fmt.Sprintf("%q also matches a database in a project %s. "+
 			"Ask the user which one they mean. For one listed here, specify its full name and instance. "+
 			"For the other: %s.", database, resolved.excludedBy.KeptOut(), resolved.excludedBy.WayOut())
 	}
-	result := struct {
-		Code       string      `json:"code"`
-		Message    string      `json:"message"`
-		Candidates []Candidate `json:"candidates"`
-	}{
-		Code:       "AMBIGUOUS_TARGET",
-		Message:    message,
-		Candidates: resolved.candidates,
-	}
-
-	jsonBytes, _ := json.MarshalIndent(result, "", "  ")
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{&mcp.TextContent{Text: string(jsonBytes)}},
-		IsError: true,
-	}
+	return formatListing("AMBIGUOUS_TARGET", message, resolved.candidates)
 }

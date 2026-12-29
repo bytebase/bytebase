@@ -399,7 +399,8 @@ response, for the tools and never for the agent:
   from the filtered list would settle on the allowed one, and take its writes. So the tool matches
   the name against both. When the best match is excluded, it is refused as an excluded resource is
   (D1). When both match equally well, the tool asks which one, lists the allowed ones, and says that
-  another is in a project kept out of MCP.
+  another is in a project kept out of MCP. What the agent is told when the user does not choose is in
+  [mcp-form-outcomes.md](mcp-form-outcomes.md).
 - **The approval rules form**, which names the user's open issues that a rule change rechecks. It
   says "and more" when some are in excluded projects.
 
