@@ -178,7 +178,11 @@ func TestCheckPredicatesAndColumnOnlyClassification(t *testing.T) {
 
 	refusal, err = prodQM.checkPredicates(ctx, []*omnianalysis.ResolvedSpan{{PredicateColumns: omnianalysis.ColumnSet{bioCol: true, secretCol: true, emailCol: true}}}, pg, nil)
 	require.NoError(t, err)
-	require.Equal(t, "Using sensitive columns in query conditions is not allowed: app.public.users.email, app.public.users.secret", refusal)
+	require.Equal(t, &maskingRefusal{
+		message: "Using sensitive columns in query conditions is not allowed: app.public.users.email, app.public.users.secret",
+		reason:  v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION,
+		objects: []string{"app.public.users.email", "app.public.users.secret"},
+	}, refusal)
 
 	var nilScope *dbMaskScope
 	meta, cat := nilScope.column(secretCol)
@@ -273,7 +277,11 @@ func TestCheckPredicatesFromQuerySpans(t *testing.T) {
 			qm, spans := resolveMaskedSpans(t, tc.engine, fullMask, tc.statement)
 			refusal, err := qm.checkPredicates(context.Background(), spans, instanceOn(tc.engine), nil)
 			require.NoError(t, err)
-			require.Equal(t, tc.refusal, refusal)
+			if tc.refusal == "" {
+				require.Nil(t, refusal)
+				return
+			}
+			require.Equal(t, tc.refusal, refusal.message)
 		})
 	}
 }

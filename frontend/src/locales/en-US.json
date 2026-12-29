@@ -2708,7 +2708,7 @@
       "expired-at": "Expired at",
       "export-results-to-file": "Export results to a file",
       "this-grant-allows": "This grant allows",
-      "unmask-data-in-results": "Unmask sensitive data in results"
+      "unmask-data-statement-reads": "Unmask all sensitive data this statement reads"
     },
     "advanced-search": {
       "filter": "Filter",
@@ -5091,6 +5091,13 @@
     "loading-data": "Loading Data...",
     "loading-databases": "Loading Databases...",
     "manage-connections": "Manage connections",
+    "masking-refusal": {
+      "contact-admin": "Access grants are not available in this project. Contact a project owner or workspace admin to access the unmasked data.",
+      "masked-columns": "Bytebase refused this query because its conditions use masked columns: {{columns}}.",
+      "masked-data": "Bytebase refused this query because its conditions use masked data.",
+      "untraced-objects": "Bytebase refused this query because it cannot trace the columns of {{objects}}, so the conditions may use masked data.",
+      "untraced-query": "Bytebase refused this query because it cannot trace the columns the query reads, so the conditions may use masked data."
+    },
     "next-row": "Next Row",
     "no-access-grants": "No access grants",
     "no-data-available": "No data available",

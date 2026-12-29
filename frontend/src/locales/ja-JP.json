@@ -2708,7 +2708,7 @@
       "expired-at": "有効期限",
       "export-results-to-file": "結果をファイルにエクスポート",
       "this-grant-allows": "このアクセス付与で許可される操作",
-      "unmask-data-in-results": "結果内の機密データのマスクを解除"
+      "unmask-data-statement-reads": "このステートメントが読み取るすべての機密データのマスクを解除"
     },
     "advanced-search": {
       "filter": "フィルター",
@@ -5091,6 +5091,13 @@
     "loading-data": "データのロード...",
     "loading-databases": "データベース情報をロードしています...",
     "manage-connections": "接続を管理する",
+    "masking-refusal": {
+      "contact-admin": "このプロジェクトではアクセス付与を利用できません。マスク解除データにアクセスするには、プロジェクトオーナーまたはワークスペース管理者に連絡してください。",
+      "masked-columns": "クエリの条件でマスク対象の列が使用されているため、Bytebase はこのクエリを拒否しました: {{columns}}。",
+      "masked-data": "クエリの条件でマスク対象のデータが使用されているため、Bytebase はこのクエリを拒否しました。",
+      "untraced-objects": "{{objects}} の列を追跡できず、クエリの条件でマスク対象のデータが使用されている可能性があるため、Bytebase はこのクエリを拒否しました。",
+      "untraced-query": "クエリが読み取る列を追跡できず、クエリの条件でマスク対象のデータが使用されている可能性があるため、Bytebase はこのクエリを拒否しました。"
+    },
     "next-row": "次の行",
     "no-access-grants": "アクセス付与はありません",
     "no-data-available": "データがありません",

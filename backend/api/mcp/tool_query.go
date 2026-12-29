@@ -268,6 +268,11 @@ type queryResult struct {
 		RequiredPermissions []permission.Permission `json:"requiredPermissions"`
 		Resources           []string                `json:"resources"`
 	} `json:"permissionDenied"`
+	// MaskingRefusal is set when masking refused the statement for its
+	// conditions.
+	MaskingRefusal *struct {
+		Databases []string `json:"databases"`
+	} `json:"maskingRefusal"`
 }
 
 // maskingReason holds the MaskingReason fields the tool reports.
@@ -456,6 +461,13 @@ func queryFailure(results []queryResult, failed int, database string) *queryErro
 	if denied != nil && grantLifts(denied.RequiredPermissions) && withinDatabase(denied.Resources, database) {
 		advice = append(advice, grantAdvice)
 	}
+	if refused := results[failed].MaskingRefusal; refused != nil {
+		if withinDatabase(refused.Databases, database) {
+			advice = append(advice, unmaskGrantAdvice)
+		} else {
+			advice = append(advice, unmaskGrantAcrossDatabasesAdvice)
+		}
+	}
 	qe.Suggestion = strings.Join(advice, "; ")
 	return qe
 }
@@ -594,3 +606,12 @@ func withinDatabase(resources []string, database string) bool {
 // to the exact read-only statement it names (hashAccessGrantQuery).
 const grantAdvice = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
 	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+
+// unmaskGrantAdvice advises on a refusal by masking.
+const unmaskGrantAdvice = "to run it as written, in a Read-write session, request an access grant with unmask for failedStatement, if it only reads, with request_access_grant and, " +
+	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests unmasked access in the SQL Editor"
+
+// unmaskGrantAcrossDatabasesAdvice is for a statement that names several
+// databases. request_access_grant names one, so its approver would not see that
+// the grant unmasks the others.
+const unmaskGrantAcrossDatabasesAdvice = "to run it as written, if it only reads, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"

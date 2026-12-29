@@ -20,6 +20,8 @@ interface ErrorViewProps {
   result?: QueryResult;
   resultSet?: SQLResultSetV1;
   recoveryAction?: ReactNode;
+  // Shown below the error where no action recovers from it.
+  hint?: string;
   onDiagnose?: () => void;
 }
 
@@ -29,6 +31,7 @@ export function ErrorView({
   result,
   resultSet,
   recoveryAction,
+  hint,
   onDiagnose,
 }: ErrorViewProps) {
   const { t } = useTranslation();
@@ -134,6 +137,7 @@ export function ErrorView({
       {detailedError?.case === "postgresError" && (
         <PostgresError error={detailedError.value} />
       )}
+      {hint && <div className="mt-1">{hint}</div>}
     </Alert>
   );
 }

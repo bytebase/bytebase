@@ -124,13 +124,13 @@ func numberRowValue(n json.Number) *v1pb.RowValue {
 	return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: text}}
 }
 
-func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb.Engine, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, string, error) {
+func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb.Engine, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, *maskingRefusal, error) {
 	if !engines.Supports(engine, engines.DocumentMasking) {
-		return nil, "", nil
+		return nil, nil, nil
 	}
 	docMasker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
-		return nil, "", connect.Errorf(connect.CodeInternal, "engine %v offers document masking but omni has no DocumentMasker for it", engine)
+		return nil, nil, connect.Errorf(connect.CodeInternal, "engine %v offers document masking but omni has no DocumentMasker for it", engine)
 	}
 	maskerSet := newDocumentMaskerSet()
 	req := omnianalysis.DocumentMaskingRequest{
@@ -144,16 +144,16 @@ func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb
 	}
 	dm, err := docMasker.DocumentMasking(req)
 	if err != nil {
-		return nil, "", connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if err := checkDocumentMasking(ctx, dm); err != nil {
 		var refusal *document.Refusal
 		if errors.As(err, &refusal) {
-			return nil, refusal.Message, nil
+			return nil, &maskingRefusal{message: refusal.Message, reason: v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION}, nil
 		}
-		return nil, "", err
+		return nil, nil, err
 	}
-	return &documentMaskingPlan{masking: dm, maskers: maskerSet}, "", nil
+	return &documentMaskingPlan{masking: dm, maskers: maskerSet}, nil, nil
 }
 
 type mappingReader struct{ document.MappingReader }

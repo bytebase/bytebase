@@ -128,6 +128,7 @@
     - [QueryResponse](#bytebase-v1-QueryResponse)
     - [QueryResult](#bytebase-v1-QueryResult)
     - [QueryResult.CommandError](#bytebase-v1-QueryResult-CommandError)
+    - [QueryResult.MaskingRefusal](#bytebase-v1-QueryResult-MaskingRefusal)
     - [QueryResult.Message](#bytebase-v1-QueryResult-Message)
     - [QueryResult.PostgresError](#bytebase-v1-QueryResult-PostgresError)
     - [QueryResult.QueryPlan](#bytebase-v1-QueryResult-QueryPlan)
@@ -142,6 +143,7 @@
     - [QueryOption.ExplainFormat](#bytebase-v1-QueryOption-ExplainFormat)
     - [QueryOption.RedisRunCommandsOn](#bytebase-v1-QueryOption-RedisRunCommandsOn)
     - [QueryResult.CommandError.Type](#bytebase-v1-QueryResult-CommandError-Type)
+    - [QueryResult.MaskingRefusal.Reason](#bytebase-v1-QueryResult-MaskingRefusal-Reason)
     - [QueryResult.Message.Level](#bytebase-v1-QueryResult-Message-Level)
   
     - [SQLService](#bytebase-v1-SQLService)
@@ -2758,6 +2760,7 @@ Leave it unspecified for the engine&#39;s own default, which is the only output 
 | syntax_error | [QueryResult.SyntaxError](#bytebase-v1-QueryResult-SyntaxError) |  |  |
 | permission_denied | [PermissionDeniedDetail](#bytebase-v1-PermissionDeniedDetail) |  |  |
 | command_error | [QueryResult.CommandError](#bytebase-v1-QueryResult-CommandError) |  |  |
+| masking_refusal | [QueryResult.MaskingRefusal](#bytebase-v1-QueryResult-MaskingRefusal) |  |  |
 | messages | [QueryResult.Message](#bytebase-v1-QueryResult-Message) | repeated | Informational or debug messages returned by the database engine during query execution. Examples include PostgreSQL&#39;s RAISE NOTICE, MSSQL&#39;s PRINT, or Oracle&#39;s DBMS_OUTPUT.PUT_LINE. |
 | masked | [MaskingReason](#bytebase-v1-MaskingReason) | repeated | Masking reasons for each column (empty for non-masked columns). |
 | query_plan | [QueryResult.QueryPlan](#bytebase-v1-QueryResult-QueryPlan) |  | Set when the result is a query plan. Unset for any other result. |
@@ -2777,6 +2780,24 @@ Either resources or command_type is available.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | command_type | [QueryResult.CommandError.Type](#bytebase-v1-QueryResult-CommandError-Type) |  | Disallowed command_type. |
+
+
+
+
+
+
+<a name="bytebase-v1-QueryResult-MaskingRefusal"></a>
+
+### QueryResult.MaskingRefusal
+Data masking refuses the statement, since the rows its conditions select
+would tell about masked values. An access grant that unmasks lifts it.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| reason | [QueryResult.MaskingRefusal.Reason](#bytebase-v1-QueryResult-MaskingRefusal-Reason) |  |  |
+| objects | [string](#string) | repeated | The masked columns the conditions use, or the tables and views whose columns cannot be traced. Empty when Bytebase cannot name them. |
+| databases | [string](#string) | repeated | The databases to request an access grant for: the one the statement runs on, then the others it names, among those of the same project. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
 
 
 
@@ -3007,6 +3028,19 @@ The output format of a query plan.
 | DDL | 1 |  |
 | DML | 2 |  |
 | NON_READ_ONLY | 3 |  |
+
+
+
+<a name="bytebase-v1-QueryResult-MaskingRefusal-Reason"></a>
+
+### QueryResult.MaskingRefusal.Reason
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REASON_UNSPECIFIED | 0 |  |
+| MASKED_CONDITION | 1 | The conditions use masked columns or fields. |
+| UNTRACED_COLUMNS | 2 | Bytebase cannot trace the columns the statement reads, so its conditions may use masked ones. |
 
 
 

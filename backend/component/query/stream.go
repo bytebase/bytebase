@@ -77,8 +77,8 @@ func (e Env) streamStatements(
 		}
 		return 0, err
 	}
-	if refusal != "" {
-		return 0, errors.Errorf("failed to exec the SQL with error: %v", refusal)
+	if refusal != nil {
+		return 0, errors.Errorf("failed to exec the SQL with error: %v", refusal.message)
 	}
 
 	var queryCtx context.Context
@@ -250,8 +250,8 @@ func (s *exportResultStream) withholdIfUntraced() error {
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())
 	}
-	if refusal != "" {
-		return errors.Errorf("failed to exec the SQL with error: %v", refusal)
+	if refusal != nil {
+		return errors.Errorf("failed to exec the SQL with error: %v", refusal.message)
 	}
 	s.columnMasking = masks
 	return nil
@@ -458,8 +458,8 @@ func (s *exportResultStream) syncSpanMetadataIfNeeded() error {
 		if err != nil {
 			return err
 		}
-		if refusal != "" {
-			return errors.Errorf("failed to exec the SQL with error: %v", refusal)
+		if refusal != nil {
+			return errors.Errorf("failed to exec the SQL with error: %v", refusal.message)
 		}
 		s.docPlan = docPlan
 	}

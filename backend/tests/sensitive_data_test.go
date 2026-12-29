@@ -289,6 +289,35 @@ func TestSensitiveData(t *testing.T) {
 		a.Empty(resp.Results[0].Rows, statement)
 	}
 
+	// The refusal carries what an access grant that lifts it needs.
+	const refusedStatement = "SELECT name FROM tech_book WHERE author = 'bber'"
+	refusedResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: refusedStatement})
+	a.NoError(err)
+	refusal := refusedResp.Results[0].GetMaskingRefusal()
+	a.Equal(v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION, refusal.GetReason())
+	a.Equal([]string{fmt.Sprintf("%s.public.%s.author", databaseName, tableName)}, refusal.GetObjects())
+	a.Equal([]string{database.Name}, refusal.GetDatabases())
+	_, err = ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
+		Project:    &v1pb.Project{Name: ctl.project.Name, AllowJustInTimeAccess: true, AllowSelfApproval: true},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_just_in_time_access", "allow_self_approval"}},
+	})
+	a.NoError(err)
+	grant, err := ctl.accessGrantServiceClient.CreateAccessGrant(ctx, &v1pb.CreateAccessGrantRequest{
+		Parent: ctl.project.Name,
+		AccessGrant: &v1pb.AccessGrant{
+			Targets: refusal.GetDatabases(), Query: refusedStatement, Reason: "the condition is on a masked column", Unmask: true,
+			Expiration: &v1pb.AccessGrant_Ttl{Ttl: durationpb.New(time.Hour)},
+		},
+	})
+	a.NoError(err)
+	_, err = ctl.issueServiceClient.ApproveIssue(ctx, &v1pb.ApproveIssueRequest{Name: grant.Issue})
+	a.NoError(err)
+	grantedResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: refusedStatement})
+	a.NoError(err)
+	a.Equal(grant.Name, grantedResp.AppliedAccessGrant)
+	a.Empty(grantedResp.Results[0].Error)
+	a.Len(grantedResp.Results[0].Rows, 1)
+
 	unmaskedPredicateResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 		Name:      database.Name,
 		Statement: "SELECT name FROM tech_book WHERE name = 'bytebase'",

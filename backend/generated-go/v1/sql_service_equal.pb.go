@@ -210,6 +210,35 @@ func (x *QueryResult_CommandError) Equal(y *QueryResult_CommandError) bool {
 	return true
 }
 
+func (x *QueryResult_MaskingRefusal) Equal(y *QueryResult_MaskingRefusal) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Reason != y.Reason {
+		return false
+	}
+	if len(x.Objects) != len(y.Objects) {
+		return false
+	}
+	for i := 0; i < len(x.Objects); i++ {
+		if x.Objects[i] != y.Objects[i] {
+			return false
+		}
+	}
+	if len(x.Databases) != len(y.Databases) {
+		return false
+	}
+	for i := 0; i < len(x.Databases); i++ {
+		if x.Databases[i] != y.Databases[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func (x *QueryResult_Message) Equal(y *QueryResult_Message) bool {
 	if x == y {
 		return true
@@ -298,6 +327,9 @@ func (x *QueryResult) Equal(y *QueryResult) bool {
 		return false
 	}
 	if !x.GetCommandError().Equal(y.GetCommandError()) {
+		return false
+	}
+	if !x.GetMaskingRefusal().Equal(y.GetMaskingRefusal()) {
 		return false
 	}
 	if len(x.Messages) != len(y.Messages) {

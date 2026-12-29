@@ -182,35 +182,35 @@ type resultMasking struct {
 
 // prepare checks the access of an execution's statements and readies the
 // masking of their results before they run, and sets on queryContext what the
-// driver must know of it. refusal is the reason masking does not let them run.
-func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, run execution, queryContext *db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) (masking *resultMasking, refusal string, err error) {
+// driver must know of it. With a refusal, masking does not let them run.
+func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, run execution, queryContext *db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) (masking *resultMasking, refusal *maskingRefusal, err error) {
 	// An explain request carries the bare statements the driver will wrap, so
 	// their access names the databases the plan describes.
 	known := lineage{run: run}
 	if err := known.resolveAccess(ctx, false); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	if optionalAccessCheck != nil {
 		// A smuggled write (EXPLAIN ANALYZE of a write) is refused earlier, in
 		// the Query handler, before it reaches execution.
 		if err := optionalAccessCheck(ctx, instance, database, user, known.accesses, queryContext.Explain, statements, queryContext.Schema, multiStatement); err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
 	masking = &resultMasking{}
 	if masking.columns, masking.documents, err = e.maskingModes(ctx, instance, *queryContext); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	if (masking.columns || masking.documents) && *qm == nil {
 		if *qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
-			return nil, "", connect.NewError(connect.CodeInternal, err.Error())
+			return nil, nil, connect.NewError(connect.CodeInternal, err.Error())
 		}
 	}
 	if masking.columns {
 		known.afterUntraced = (*qm).untraced
 		if err := known.resolveSpans(ctx, false); err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
 		// Columns a stale snapshot lacks can hide a condition from the predicate
 		// check, so sync before execution. The result is withheld if the
@@ -218,30 +218,33 @@ func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *sto
 		// until BYT-10074 adds throttling.
 		if unresolved := unresolvedColumnDatabases(known.spans, instance); len(unresolved) > 0 {
 			if err := e.syncDatabaseMetadata(ctx, instance, unresolved); err != nil {
-				return nil, "", err
+				return nil, nil, err
 			}
 			(*qm).invalidateSchemas(unresolved)
 			if err := known.resolveSpans(ctx, true); err != nil {
-				return nil, "", err
+				return nil, nil, err
 			}
 		}
 		if known.untraced {
-			if masking.columns, refusal, err = (*qm).withholdUntraced(ctx, instance, &known); err != nil || refusal != "" {
-				return nil, refusal, err
+			if masking.columns, refusal, err = (*qm).withholdUntraced(ctx, instance, &known); err != nil {
+				return nil, nil, err
 			}
 		}
 	}
 	masking.lineage = known
+	if refusal != nil {
+		return masking, refusal, nil
+	}
 	queryContext.MaskingEnabled = masking.columns
 	if masking.columns || masking.documents {
-		if masking.docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, known.spans, queryContext.Container, masking.columns, masking.documents); err != nil || refusal != "" {
-			return nil, refusal, err
+		if masking.docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, known.spans, queryContext.Container, masking.columns, masking.documents); err != nil || refusal != nil {
+			return masking, refusal, err
 		}
 	}
 	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, *queryContext, known.accesses); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
-	return masking, "", nil
+	return masking, nil, nil
 }
 
 func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, run execution, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, time.Duration, error) {
@@ -249,8 +252,9 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	if err != nil {
 		return nil, 0, err
 	}
-	if refusal != "" {
-		return refusedQueryResults(refusal, originalStatement), 0, nil
+	if refusal != nil {
+		results, err := e.refusedQueryResults(ctx, instance, database, masking.lineage.accesses, refusal, originalStatement)
+		return results, 0, err
 	}
 
 	slog.Debug("start execute with timeout", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName), slog.String("statement", originalStatement))
@@ -303,8 +307,9 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		if masking.columns, refusal, err = (*qm).withholdUntraced(ctx, instance, known); err != nil {
 			return nil, duration, err
 		}
-		if refusal != "" {
-			return refusedQueryResults(refusal, originalStatement), duration, nil
+		if refusal != nil {
+			refused, err := e.refusedQueryResults(ctx, instance, database, known.accesses, refusal, originalStatement)
+			return refused, duration, err
 		}
 	}
 	// A table the first span did not find may surface a condition the
@@ -313,8 +318,9 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		if masking.docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, known.spans, queryContext.Container, masking.columns, masking.documents); err != nil {
 			return nil, duration, err
 		}
-		if refusal != "" {
-			return refusedQueryResults(refusal, originalStatement), duration, nil
+		if refusal != nil {
+			refused, err := e.refusedQueryResults(ctx, instance, database, known.accesses, refusal, originalStatement)
+			return refused, duration, err
 		}
 	}
 
@@ -337,10 +343,67 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	return results, duration, nil
 }
 
+// maskingRefusal is why masking does not let statements run.
+type maskingRefusal struct {
+	message string
+	reason  v1pb.QueryResult_MaskingRefusal_Reason
+	objects []string
+}
+
 // refusedQueryResults reports a refusal as the statement's error rather than
 // the request's, so every engine shows the message without an RPC code prefix.
-func refusedQueryResults(refusal, statement string) []*v1pb.QueryResult {
-	return []*v1pb.QueryResult{{Error: refusal, Statement: statement}}
+func (e Env) refusedQueryResults(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, accesses []StatementAccess, refusal *maskingRefusal, statement string) ([]*v1pb.QueryResult, error) {
+	databases, err := e.grantableDatabases(ctx, instance, database, accesses)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return []*v1pb.QueryResult{{
+		Error:     refusal.message,
+		Statement: statement,
+		DetailedError: &v1pb.QueryResult_MaskingRefusal_{MaskingRefusal: &v1pb.QueryResult_MaskingRefusal{
+			Reason:    refusal.reason,
+			Objects:   refusal.objects,
+			Databases: databases,
+		}},
+	}}, nil
+}
+
+// grantableDatabases names the databases an access grant for the statements can
+// target: database, which the grant must name to apply, then the others they
+// name. A grant targets databases of one project only.
+func (e Env) grantableDatabases(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, accesses []StatementAccess) ([]string, error) {
+	var others []string
+	for _, access := range accesses {
+		for table := range access.Tables {
+			if table.Server == "" && table.Database != "" && table.Database != database.DatabaseName {
+				others = append(others, table.Database)
+			}
+		}
+	}
+	names := []string{database.DatabaseName}
+	if len(others) > 0 {
+		databases, err := e.Store.ListDatabases(ctx, &store.FindDatabaseMessage{
+			Workspace:     common.GetWorkspaceIDFromContext(ctx),
+			ProjectID:     &database.ProjectID,
+			InstanceID:    &instance.ResourceID,
+			DatabaseNames: others,
+		})
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to list the databases a refused statement reads")
+		}
+		slices.SortFunc(databases, func(a, b *store.DatabaseMessage) int { return strings.Compare(a.DatabaseName, b.DatabaseName) })
+		for _, other := range databases {
+			names = append(names, other.DatabaseName)
+		}
+	}
+	for i, name := range names {
+		if instance.ProjectID != nil {
+			names[i] = common.FormatProjectDatabase(*instance.ProjectID, instance.ResourceID, name)
+		} else {
+			names[i] = common.FormatDatabase(instance.ResourceID, name)
+		}
+	}
+	return names, nil
 }
 
 func getSchemaMetadata(engine storepb.Engine, dbMetadata *store.DatabaseMetadata) *omnianalysis.SchemaLookup {

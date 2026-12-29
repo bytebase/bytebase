@@ -175,9 +175,9 @@ func (m *queryMasker) preloadColumns(ctx context.Context, instance *store.Instan
 	return m.preload(ctx, instance.ResourceID, dbNames, user)
 }
 
-func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
+func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (*maskingRefusal, error) {
 	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
-		return "", nil
+		return nil, nil
 	}
 	allCols := make(omnianalysis.ColumnSet)
 	for _, span := range spans {
@@ -186,7 +186,7 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		}
 	}
 	if err := m.preloadColumns(ctx, instance, allCols, user); err != nil {
-		return "", connect.NewError(connect.CodeInternal, err.Error())
+		return nil, connect.NewError(connect.CodeInternal, err.Error())
 	}
 	for _, span := range spans {
 		if span == nil {
@@ -196,7 +196,7 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		for col := range span.PredicateColumns {
 			mk, _, err := m.columnMasker(instance, col)
 			if err != nil {
-				return "", connect.NewError(connect.CodeInternal, err.Error())
+				return nil, connect.NewError(connect.CodeInternal, err.Error())
 			}
 			if masker.MasksValues(mk) {
 				names = append(names, col.String())
@@ -204,22 +204,26 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		}
 		if len(names) > 0 {
 			slices.Sort(names)
-			return "Using sensitive columns in query conditions is not allowed: " + strings.Join(names, ", "), nil
+			return &maskingRefusal{
+				message: "Using sensitive columns in query conditions is not allowed: " + strings.Join(names, ", "),
+				reason:  v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION,
+				objects: names,
+			}, nil
 		}
 	}
-	return "", nil
+	return nil, nil
 }
 
 // check refuses spans whose conditions read masked columns or fields, and plans
 // the masking of document results when documents is set.
-func (m *queryMasker) check(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string, columns, documents bool) (*documentMaskingPlan, string, error) {
+func (m *queryMasker) check(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string, columns, documents bool) (*documentMaskingPlan, *maskingRefusal, error) {
 	if columns {
-		if refusal, err := m.checkPredicates(ctx, spans, instance, user); err != nil || refusal != "" {
+		if refusal, err := m.checkPredicates(ctx, spans, instance, user); err != nil || refusal != nil {
 			return nil, refusal, err
 		}
 	}
 	if !documents {
-		return nil, "", nil
+		return nil, nil, nil
 	}
 	return prepareDocumentMasking(ctx, m, instance.Metadata.GetEngine(), database, user, driver, spans, container)
 }
