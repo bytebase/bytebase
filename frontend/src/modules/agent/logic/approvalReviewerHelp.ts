@@ -30,7 +30,7 @@ export function canStartApprovalReviewerHelp(context: ApprovalRuleHelpContext) {
       app.currentUser.workspace === context.workspaceName &&
       email &&
       APPROVAL_REVIEWER_PERMISSIONS.every(app.hasWorkspacePermission) &&
-      app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
+      app.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
       app.serverInfo.aiEnabled === true &&
       (!initialized ||
         (agent.workspaceName === context.workspaceName &&

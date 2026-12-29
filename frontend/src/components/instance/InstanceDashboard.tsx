@@ -3,14 +3,12 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import {
   ChevronDown,
   ChevronUp,
-  GraduationCap,
   Plus,
   RefreshCw,
   SquareStack,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { router, useCurrentRoute } from "@/app/router";
 import { useListScrollRestorationLoadMore } from "@/app/router/NavigationScrollRestoration";
 import {
   AdvancedSearch,
@@ -19,7 +17,6 @@ import {
 } from "@/components/AdvancedSearch";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
-import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
 import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { loadedSelection } from "@/components/loadedSelection";
 import { PermissionGuard } from "@/components/PermissionGuard";
@@ -105,8 +102,6 @@ import {
 import { InstanceActionDropdown } from "./InstanceActionDropdown";
 import { hasInstancePermission } from "./permission";
 
-const ASSIGN_LICENSE_QUERY = "assignLicense";
-const ASSIGN_LICENSE_INSTANCES_QUERY = "instances";
 const parseInstanceSearch = createAdvancedSearchParser([
   "environment",
   "engine",
@@ -252,7 +247,6 @@ export function InstanceDashboard({
   onOpen,
 }: InstanceDashboardProps) {
   const { t } = useTranslation();
-  const route = useCurrentRoute();
 
   const {
     searchParams,
@@ -387,9 +381,6 @@ export function InstanceDashboard({
   );
   const instanceCountLimit = useAppStore((s) => s.instanceCountLimit());
   const totalInstanceCount = useAppStore((s) => s.totalInstanceCount());
-  const hasSplitInstanceLicense = useAppStore((s) =>
-    s.hasSplitInstanceLicense()
-  );
   const quotaExhausted =
     !subscriptionUnavailable && totalInstanceCount >= instanceCountLimit;
 
@@ -480,14 +471,10 @@ export function InstanceDashboard({
   // Batch operations — all mutation logic lives here in the parent
   const [syncing, setSyncing] = useState(false);
   const [showEditEnvDrawer, setShowEditEnvDrawer] = useState(false);
-  const [showAssignLicenseSheet, setShowAssignLicenseSheet] = useState(false);
-  const [assignLicenseNames, setAssignLicenseNames] = useState<string[]>([]);
 
   useEffect(() => {
     if (failure !== "denied") return;
     setShowEditEnvDrawer(false);
-    setShowAssignLicenseSheet(false);
-    setAssignLicenseNames([]);
   }, [failure]);
 
   const handleSync = useCallback(
@@ -562,43 +549,6 @@ export function InstanceDashboard({
         ),
     });
   };
-
-  const handleAssignLicense = useCallback(
-    (names: string[]) => {
-      if (!hasSplitInstanceLicense) {
-        return;
-      }
-      setAssignLicenseNames(names);
-      setShowAssignLicenseSheet(true);
-    },
-    [hasSplitInstanceLicense]
-  );
-
-  // Depend on the two primitive params, not `route.query` — the route object
-  // is rebuilt every render, which would re-run this effect each time.
-  const assignLicenseFlag = route.query[ASSIGN_LICENSE_QUERY];
-  const rawAssignLicenseInstances = route.query[ASSIGN_LICENSE_INSTANCES_QUERY];
-  useEffect(() => {
-    if (layout !== "workspace" || assignLicenseFlag !== "1") {
-      return;
-    }
-
-    const names =
-      typeof rawAssignLicenseInstances === "string"
-        ? rawAssignLicenseInstances.split(",").filter(Boolean)
-        : [];
-    handleAssignLicense(names);
-
-    const nextQuery = { ...router.currentRoute.value.query };
-    delete nextQuery[ASSIGN_LICENSE_QUERY];
-    delete nextQuery[ASSIGN_LICENSE_INSTANCES_QUERY];
-    router.replace({ query: nextQuery });
-  }, [
-    assignLicenseFlag,
-    rawAssignLicenseInstances,
-    handleAssignLicense,
-    layout,
-  ]);
 
   // Data source toggle
   const [expandedDataSources, setExpandedDataSources] = useState<Set<string>>(
@@ -756,12 +706,6 @@ export function InstanceDashboard({
       minWidth: 150,
       resizable: true,
       render: (instance) => <LabelsDisplay labels={instance.labels} />,
-    },
-    {
-      key: "license",
-      title: t("subscription.instance-assignment.license"),
-      defaultWidth: 100,
-      render: (instance) => (instance.activation ? "Y" : ""),
     },
     {
       key: "actions",
@@ -965,17 +909,6 @@ export function InstanceDashboard({
             onClick: () => setShowEditEnvDrawer(true),
             disabled: !canUpdate,
           },
-          {
-            key: "assign-license",
-            label: t("subscription.instance-assignment.assign-license"),
-            icon: GraduationCap,
-            onClick: () =>
-              handleAssignLicense(
-                selectedInstanceList.map((instance) => instance.name)
-              ),
-            disabled: !canUpdate,
-            hidden: layout === "project" || !hasSplitInstanceLicense,
-          },
         ];
         return (
           <SelectionActionBar
@@ -999,14 +932,6 @@ export function InstanceDashboard({
         onClose={() => setShowEditEnvDrawer(false)}
         onUpdate={handleEnvironmentUpdate}
       />
-      {layout === "workspace" && hasSplitInstanceLicense && (
-        <InstanceAssignmentSheet
-          open={showAssignLicenseSheet && failure !== "denied"}
-          selectedInstanceList={assignLicenseNames}
-          onOpenChange={setShowAssignLicenseSheet}
-          onUpdated={() => void refresh()}
-        />
-      )}
     </>
   );
 }

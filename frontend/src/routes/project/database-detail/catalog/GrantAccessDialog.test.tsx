@@ -265,14 +265,14 @@ vi.mock("@/stores/app", () => ({
       selector: (state: {
         settingsByName: Record<string, unknown>;
         getSettingByName: () => unknown;
-        hasInstanceFeature: () => boolean;
+        hasFeature: () => boolean;
         workspaceResourceName: () => string;
       }) => unknown
     ) =>
       selector({
         settingsByName: {},
         getSettingByName: () => undefined,
-        hasInstanceFeature: () => mocks.featureToRef().value,
+        hasFeature: () => mocks.featureToRef().value,
         workspaceResourceName: () => "workspaces/default",
       }),
     {
@@ -280,7 +280,7 @@ vi.mock("@/stores/app", () => ({
         getOrFetchPolicyByParentAndType: mocks.getOrFetchPolicyByParentAndType,
         upsertPolicy: mocks.upsertPolicy,
         classification: () => [],
-        hasInstanceFeature: () => mocks.featureToRef().value,
+        hasFeature: () => mocks.featureToRef().value,
       }),
     }
   ),

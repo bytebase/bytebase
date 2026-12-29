@@ -990,6 +990,7 @@ func TestAuditOfWhatTheUserIsAsked(t *testing.T) {
 	const webhookURL = "https://hooks.slack.com/services/T0/B0/secret"
 	in, captured := newRecordingAuditInterceptor()
 	setup, stores := newDatabaseBatchFixture(t)
+	// Instances stored before activation was removed keep its key.
 	_, err := stores.GetDB().ExecContext(setup, `
 		INSERT INTO principal (name, email, password_hash) VALUES ('Agent driver', 'agent-driver@example.com', 'unused');
 		UPDATE instance SET metadata = '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}' WHERE resource_id = 'prod';`)

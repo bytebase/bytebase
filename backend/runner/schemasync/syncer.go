@@ -162,9 +162,19 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 	}
 	now := time.Now()
 	intervals := map[string]time.Duration{}
+	// Read each workspace's license once a cycle, not once for each instance.
+	scheduled := map[string]bool{}
+	syncsOnSchedule := func(workspace string) bool {
+		enabled, ok := scheduled[workspace]
+		if !ok {
+			enabled = s.licenseService.ScheduledInstanceSync(ctx, workspace)
+			scheduled[workspace] = enabled
+		}
+		return enabled
+	}
 	for _, instance := range instances {
 		instance := instance
-		interval := s.getOrDefaultSyncInterval(ctx, instance)
+		interval := getOrDefaultSyncInterval(instance, syncsOnSchedule)
 		intervals[instance.ResourceID] = interval
 		if interval == defaultSyncInterval {
 			continue
@@ -692,18 +702,14 @@ func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.In
 	return backupDB != nil
 }
 
-func (s *Syncer) getOrDefaultSyncInterval(ctx context.Context, instance *store.InstanceMessage) time.Duration {
+func getOrDefaultSyncInterval(instance *store.InstanceMessage, syncsOnSchedule func(workspace string) bool) time.Duration {
 	if !instance.Metadata.GetSyncInterval().IsValid() {
 		return defaultSyncInterval
 	}
 	if instance.Metadata.GetSyncInterval().GetSeconds() == 0 && instance.Metadata.GetSyncInterval().GetNanos() == 0 {
 		return defaultSyncInterval
 	}
-	activated := instance.Metadata.GetActivation()
-	if s.licenseService != nil {
-		activated = s.licenseService.IsInstanceEffectivelyActivated(ctx, instance.Workspace, instance)
-	}
-	if !activated {
+	if !syncsOnSchedule(instance.Workspace) {
 		return defaultSyncInterval
 	}
 	return instance.Metadata.GetSyncInterval().AsDuration()

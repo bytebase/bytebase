@@ -688,7 +688,6 @@ func TestGitOpsRolloutGhostDirective(t *testing.T) {
 			Title:       "gitops-rollout-ghost",
 			Engine:      v1pb.Engine_MYSQL,
 			Environment: new("environments/test"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: mysqlContainer.GetHost(), Port: mysqlContainer.GetPort(), Username: "bytebase", Password: "bytebase", Id: "admin"}},
 		},
 	})

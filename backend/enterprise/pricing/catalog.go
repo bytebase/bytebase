@@ -19,10 +19,9 @@ var catalogYAML []byte
 var plans = mustLoadCatalog()
 
 type catalog struct {
-	profiles         map[v1pb.PlanType]profile
-	legacyTeam       profile
-	instanceFeatures []v1pb.PlanFeature
-	cloudOffer       *PlanLimitConfig
+	profiles   map[v1pb.PlanType]profile
+	legacyTeam profile
+	cloudOffer *PlanLimitConfig
 }
 
 type profile struct {
@@ -48,15 +47,13 @@ func loadCatalog(data []byte) (*catalog, error) {
 		return nil, err
 	}
 	conf := &v1pb.PlanConfig{}
-	//nolint:forbidigo // Reject unknown catalog fields instead of silently dropping them.
+	//lint:ignore forbidigo Reject unknown catalog fields instead of silently dropping them.
 	if err := protojson.Unmarshal(b, conf); err != nil {
 		return nil, err
 	}
 	c := &catalog{
-		profiles:         make(map[v1pb.PlanType]profile),
-		instanceFeatures: conf.InstanceFeatures,
+		profiles: make(map[v1pb.PlanType]profile),
 	}
-	available := make(map[v1pb.PlanFeature]bool)
 	for _, p := range conf.Plans {
 		if _, ok := v1pb.PlanType_name[int32(p.Type)]; !ok || p.Type == v1pb.PlanType_PLAN_TYPE_UNSPECIFIED || p.Type == v1pb.PlanType_TEAM || c.profiles[p.Type].config != nil {
 			return nil, errors.Errorf("invalid or duplicate plan %s", p.Type)
@@ -64,17 +61,11 @@ func loadCatalog(data []byte) (*catalog, error) {
 		if !validLimit(p.MaximumInstanceCount) || !validLimit(p.MaximumSeatCount) || p.AuditLogRetentionDays < -1 {
 			return nil, errors.Errorf("%s: invalid limit or retention", p.Type)
 		}
-		if p.ActivateAllInstances && p.RequiresInstanceActivation {
-			return nil, errors.Errorf("%s: conflicting instance activation policies", p.Type)
-		}
-		if p.Type == v1pb.PlanType_CLOUD && (p.GetOffer().GetFreeSeatCount() <= 0 || p.MaximumInstanceCount <= 0 || !p.ActivateAllInstances) {
-			return nil, errors.New("CLOUD requires included seats and a fixed number of active instances")
+		if p.Type == v1pb.PlanType_CLOUD && (p.GetOffer().GetFreeSeatCount() <= 0 || p.MaximumInstanceCount <= 0 || !p.ScheduledInstanceSync) {
+			return nil, errors.New("CLOUD requires included seats, a fixed number of instances and scheduled instance sync")
 		}
 		if err := expandFeatures(conf, p); err != nil {
 			return nil, err
-		}
-		for _, f := range p.Features {
-			available[f] = true
 		}
 		c.profiles[p.Type] = profile{config: p}
 		if p.Offer != nil {
@@ -90,11 +81,6 @@ func loadCatalog(data []byte) (*catalog, error) {
 	for _, t := range []v1pb.PlanType{v1pb.PlanType_FREE, v1pb.PlanType_ENTERPRISE, v1pb.PlanType_CLOUD} {
 		if c.profiles[t].config == nil {
 			return nil, errors.Errorf("missing plan %s", t)
-		}
-	}
-	for i, f := range c.instanceFeatures {
-		if !available[f] || slices.Contains(c.instanceFeatures[:i], f) {
-			return nil, errors.Errorf("invalid or duplicate instance feature %s", f)
 		}
 	}
 	// Targets can reference later profiles. Resolve them only after expanding all groups.
@@ -121,11 +107,11 @@ func loadCatalog(data []byte) (*catalog, error) {
 			v1pb.PlanFeature_FEATURE_DATABASE_GROUPS,
 			v1pb.PlanFeature_FEATURE_EMAIL_SUPPORT,
 		},
-		MaximumSeatCount:           -1,
-		MaximumInstanceCount:       10,
-		RequiresInstanceActivation: true,
-		AuditLogRetentionDays:      7,
-		UpgradeTargets:             []v1pb.PlanType{v1pb.PlanType_ENTERPRISE},
+		MaximumSeatCount:      -1,
+		MaximumInstanceCount:  10,
+		ScheduledInstanceSync: true,
+		AuditLogRetentionDays: 7,
+		UpgradeTargets:        []v1pb.PlanType{v1pb.PlanType_ENTERPRISE},
 	}
 	if err := expandFeatures(conf, legacy); err != nil {
 		return nil, err

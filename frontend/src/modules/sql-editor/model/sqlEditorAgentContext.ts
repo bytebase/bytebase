@@ -82,7 +82,6 @@ export function captureSqlEditorConnection(
     resource.database !== name ||
     resource.instance !== instance ||
     instanceResource?.name !== instance ||
-    !instanceResource.activation ||
     // Embedded instance data can be empty or stale after an instance edit.
     !instanceResource.dataSources.length ||
     (cachedInstance && cachedInstance.state !== State.ACTIVE) ||

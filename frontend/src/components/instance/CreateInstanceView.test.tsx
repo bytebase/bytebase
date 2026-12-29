@@ -25,8 +25,6 @@ const mocks = vi.hoisted(() => ({
   instanceCountLimit: 10,
   subscriptionUnavailable: false,
   loadSubscription: vi.fn(),
-  activatedInstanceCount: 0,
-  instanceLicenseCount: undefined as number | undefined,
   providerProps: undefined as Record<string, unknown> | undefined,
   instanceFormContext: {
     basicInfo: { engine: 0, vendor: 0 },
@@ -121,14 +119,11 @@ vi.mock("@/stores/app", () => ({
         subscriptionUnavailable: () => mocks.subscriptionUnavailable,
         loadSubscription: mocks.loadSubscription,
         instanceCountLimit: () => mocks.instanceCountLimit,
-        instanceLicenseCount: () => mocks.instanceLicenseCount ?? mocks.instanceCountLimit,
-        activatedInstanceCount: () => mocks.activatedInstanceCount,
         prepareSampleProjectInstance: mocks.prepareSampleProjectInstance,
       }),
     {
       getState: () => ({
         instanceCountLimit: () => mocks.instanceCountLimit,
-        activatedInstanceCount: () => mocks.activatedInstanceCount,
       }),
     }
   ),
@@ -237,8 +232,6 @@ beforeEach(async () => {
   mocks.totalInstanceCount = 0;
   mocks.instanceCountLimit = 10;
   mocks.subscriptionUnavailable = false;
-  mocks.activatedInstanceCount = 0;
-  mocks.instanceLicenseCount = undefined;
   mocks.prepareSampleProjectInstance.mockResolvedValue({
     name: "projects/demo/instances/sample",
   });
@@ -916,19 +909,6 @@ test("opens each wizard step at its top", () => {
   scroller.scrollTop = 480;
   fireEvent.click(view.getByText("mock back to connect"));
   expect(scroller.scrollTop).toBe(0);
-  cleanup();
-});
-
-test("explains exhausted activation licenses separately from total Neon capacity", () => {
-  neon();
-  mocks.instanceCountLimit = 50;
-  mocks.totalInstanceCount = 20;
-  mocks.instanceLicenseCount = 10;
-  mocks.activatedInstanceCount = 10;
-  const view = render(<CreateInstanceView {...props} />);
-  expect(view.getByText("subscription.usage.activation-limit")).toBeVisible();
-  expect(view.getByText("subscription.usage.free-activations")).toBeVisible();
-  expect(view.queryByText("instance.neon.limit-reached.body")).toBeNull();
   cleanup();
 });
 

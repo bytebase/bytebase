@@ -49,15 +49,21 @@ export const createPreferencesSlice: AppSliceCreator<PreferencesSlice> = (
     writeJson(key, next);
   },
 
-  removeRecentVisit: (path) => {
+  removeRecentVisit: (path, includeDescendants = false) => {
     const email = getCurrentUserEmail(get);
     if (!email) return;
     const key = storageKeyRecentVisit(getWorkspaceCacheScope(get), email);
     const previous = readJson<string[]>(key, []);
-    writeJson(
-      key,
-      previous.filter((item) => item !== path)
-    );
+    const base = path.replace(/[?#].*$/, "");
+    const remaining = previous.filter((item) => {
+      if (typeof item !== "string") return false;
+      const pathname = item.replace(/[?#].*$/, "");
+      return (
+        pathname !== base &&
+        !(includeDescendants && pathname.startsWith(base + "/"))
+      );
+    });
+    if (remaining.length !== previous.length) writeJson(key, remaining);
   },
 
   resumeWorkspaceSetupGuide: () => {

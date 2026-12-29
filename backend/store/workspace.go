@@ -84,7 +84,7 @@ type rowQuerier interface {
 
 func decodePricingVersion(data []byte) (storepb.WorkspacePayload_PricingVersion, error) {
 	var payload storepb.WorkspacePayload
-	//nolint:forbidigo // Unknown versions must not select a default policy.
+	//lint:ignore forbidigo Unknown versions must not select a default policy.
 	if err := protojson.Unmarshal(data, &payload); err != nil {
 		return 0, err
 	}

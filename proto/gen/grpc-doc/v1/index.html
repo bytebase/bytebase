@@ -15529,13 +15529,6 @@ Format: workspaces/{id} </p></td>
                 </tr>
               
                 <tr>
-                  <td>activated_instance_count</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>The number of activated database instances. </p></td>
-                </tr>
-              
-                <tr>
                   <td>total_instance_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
@@ -23187,13 +23180,6 @@ Format: environments/prod where prod is the environment resource ID. </p></td>
                 </tr>
               
                 <tr>
-                  <td>activation</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the instance is activated for use. </p></td>
-                </tr>
-              
-                <tr>
                   <td>roles</td>
                   <td><a href="#bytebase.v1.InstanceRole">InstanceRole</a></td>
                   <td>repeated</td>
@@ -23298,8 +23284,7 @@ For example, { &#34;org_group&#34;: &#34;infrastructure&#34;, &#34;environment&#
                   <td></td>
                   <td><p>The instance to register, with the same meaning as in CreateInstance.
 The source determines engine, vendor, and data_sources, which must be
-unset. The workspace license determines activation, so a supplied value
-is ignored. </p></td>
+unset. </p></td>
                 </tr>
               
                 <tr>
@@ -23436,13 +23421,6 @@ derives the host and port from the source. </p></td>
                   <td><a href="#bytebase.v1.DataSource">DataSource</a></td>
                   <td>repeated</td>
                   <td><p>Data source configurations for the instance. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>activation</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the instance is activated. </p></td>
                 </tr>
               
                 <tr>
@@ -39466,13 +39444,6 @@ Seats can remain active during grace, but the term no longer accepts edits. </p>
                 </tr>
               
                 <tr>
-                  <td>instance_features</td>
-                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
-                  <td>repeated</td>
-                  <td><p>Features that can require activation of the target instance. </p></td>
-                </tr>
-              
-                <tr>
                   <td>feature_groups</td>
                   <td><a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</a></td>
                   <td>repeated</td>
@@ -39572,14 +39543,6 @@ referenced groups and the plan-specific features. </p></td>
                 </tr>
               
                 <tr>
-                  <td>requires_instance_activation</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether instance features require assignment when activation capacity
-is lower than registration capacity. </p></td>
-                </tr>
-              
-                <tr>
                   <td>offer</td>
                   <td><a href="#bytebase.v1.PlanOffer">PlanOffer</a></td>
                   <td></td>
@@ -39595,10 +39558,10 @@ the plan without enabling self-service purchase. </p></td>
                 </tr>
               
                 <tr>
-                  <td>activate_all_instances</td>
+                  <td>scheduled_instance_sync</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Every registration is active, regardless of the stored activation bit. </p></td>
+                  <td><p>Whether Bytebase syncs instances on a schedule. </p></td>
                 </tr>
               
             </tbody>
@@ -39883,8 +39846,8 @@ the plan default. </p></td>
                   <td>active_instances</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Licensed activation limit, not the number of instances currently activated.
-Zero means no activation slots; a negative value means unlimited. </p></td>
+                  <td><p>Licensed instance count written in the license. It limits nothing: the
+console shows it until a license that sold it separately is renewed. </p></td>
                 </tr>
               
                 <tr>
@@ -39945,15 +39908,7 @@ field. A present but empty policy grants no features. </p></td>
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
-                  <td><p>Features included in the subscription, before any per-instance checks. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>instance_features</td>
-                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
-                  <td>repeated</td>
-                  <td><p>Catalog-wide list of features subject to instance activation. Membership
-here does not grant access: the feature must also appear in features. </p></td>
+                  <td><p>Features included in the subscription, for every registered instance. </p></td>
                 </tr>
               
                 <tr>
@@ -39968,14 +39923,6 @@ here does not grant access: the feature must also appear in features. </p></td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>Maximum number of instances the workspace can register. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>maximum_active_instance_count</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>Maximum number of activated instances. This can be lower than the
-registration limit when licenses are assigned to individual instances. </p></td>
                 </tr>
               
                 <tr>
@@ -39994,11 +39941,10 @@ entry means there is no upgrade to suggest, not that access was granted. </p></t
                 </tr>
               
                 <tr>
-                  <td>requires_instance_activation</td>
+                  <td>scheduled_instance_sync</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>When true, an included instance feature also requires an activated target.
-False means the plan skips this check or every registrable instance is covered. </p></td>
+                  <td><p>Whether Bytebase syncs instances on a schedule. </p></td>
                 </tr>
               
             </tbody>

@@ -21,7 +21,7 @@ const { state } = vi.hoisted(() => ({
       },
     ],
     getOrFetchSettingByName: vi.fn(async () => undefined),
-    hasInstanceFeature: vi.fn(() => true),
+    hasFeature: vi.fn(() => true),
     settingsByName: {},
     upsertSetting: vi.fn(async () => undefined),
   },
@@ -69,7 +69,7 @@ import { DataClassificationPage } from "./DataClassificationPage";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.hasInstanceFeature.mockReturnValue(true);
+  state.hasFeature.mockReturnValue(true);
 });
 
 afterEach(cleanup);
@@ -147,7 +147,7 @@ describe("DataClassificationPage", () => {
   });
 
   it("keeps Clear disabled when data classification is unavailable", async () => {
-    state.hasInstanceFeature.mockReturnValue(false);
+    state.hasFeature.mockReturnValue(false);
     render(<DataClassificationPage />);
     const trigger = await screen.findByRole("button", { name: "common.clear" });
 

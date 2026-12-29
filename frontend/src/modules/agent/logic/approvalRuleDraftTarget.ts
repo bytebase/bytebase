@@ -98,7 +98,7 @@ function assertContext(context: ApprovalRuleDraftContext): void {
   ) {
     throw new Error("Approval configuration permission is unavailable.");
   }
-  if (!state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)) {
+  if (!state.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)) {
     throw new Error("The approval workflow feature is unavailable.");
   }
 }

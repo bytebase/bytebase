@@ -13,49 +13,25 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
-const (
-	mcpNotMaskedWarning = "Data on an instance that is not activated is not masked."
-	mcpStaysInProject   = "Its databases can never move to another project."
-)
+const mcpStaysInProject = "Its databases can never move to another project."
 
-// activationDecides reports whether the license has a feature for activated
-// instances alone.
-func (b *mcpFormBuilder) activationDecides(ctx context.Context, feature v1pb.PlanFeature) bool {
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	return b.licenseService.IsFeatureEnabled(ctx, workspaceID, feature) == nil &&
-		b.licenseService.IsFeatureEnabledForInstance(ctx, workspaceID, feature, &store.InstanceMessage{Metadata: &storepb.Instance{}}) != nil
-}
-
-func (b *mcpFormBuilder) warnNotMasked(ctx context.Context, activated bool) {
-	if !activated && b.activationDecides(ctx, v1pb.PlanFeature_FEATURE_DATA_MASKING) {
-		b.lead(mcpNotMaskedWarning)
-	}
-}
-
-func warnNewInstance(ctx context.Context, b *mcpFormBuilder, r *v1pb.CreateInstanceRequest) error {
+func warnNewInstance(_ context.Context, b *mcpFormBuilder, r *v1pb.CreateInstanceRequest) error {
 	if r.GetParent() != "" {
 		b.lead(mcpStaysInProject)
 	}
-	b.warnNotMasked(ctx, r.GetInstance().GetActivation())
 	return nil
 }
 
-func warnImportedInstances(ctx context.Context, b *mcpFormBuilder, r *v1pb.ImportInstancesRequest) error {
+func warnImportedInstances(_ context.Context, b *mcpFormBuilder, r *v1pb.ImportInstancesRequest) error {
 	if r.GetParent() != "" {
 		b.lead("Their databases can never move to another project.")
 	}
-	policy, err := b.licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
-	if err != nil {
-		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
-	}
-	b.warnNotMasked(ctx, importActivation(policy.Unified(), policy.ActivatedInstanceLimit))
 	return nil
 }
 
@@ -79,7 +55,7 @@ func warnInstanceBatchUpdate(ctx context.Context, b *mcpFormBuilder, r *v1pb.Bat
 // warnInstanceUpdates says each effect once for all the instances.
 func (b *mcpFormBuilder) warnInstanceUpdates(ctx context.Context, requests []*v1pb.UpdateInstanceRequest) error {
 	var moves []databaseMove
-	created, deactivated, readOnlyFails, secretsStop, leaving := false, false, false, false, 0
+	created, leaving := false, 0
 	for _, r := range requests {
 		instance, err := getInstanceMessage(ctx, b.store, r.GetInstance().GetName())
 		if connect.CodeOf(err) == connect.CodeNotFound {
@@ -88,20 +64,12 @@ func (b *mcpFormBuilder) warnInstanceUpdates(ctx context.Context, requests []*v1
 				return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
 			created = created || projectID != nil
-			deactivated = deactivated || !r.GetInstance().GetActivation()
 			continue
 		}
 		if err != nil {
 			return err
 		}
 		paths := r.GetUpdateMask().GetPaths()
-		if slices.Contains(paths, "activation") && !r.GetInstance().GetActivation() && instance.Metadata.GetActivation() {
-			deactivated = true
-			for _, ds := range instance.Metadata.GetDataSources() {
-				readOnlyFails = readOnlyFails || ds.GetType() == storepb.DataSourceType_READ_ONLY
-				secretsStop = secretsStop || ds.GetExternalSecret() != nil
-			}
-		}
 		syncs, moved := slices.Contains(paths, "sync_databases") && r.GetInstance().GetSyncDatabases() != nil, slices.Contains(paths, "environment")
 		if !syncs && !moved {
 			continue
@@ -124,18 +92,6 @@ func (b *mcpFormBuilder) warnInstanceUpdates(ctx context.Context, requests []*v1
 	}
 	if created {
 		b.lead(mcpStaysInProject)
-	}
-	b.warnNotMasked(ctx, !deactivated)
-	readOnlyFails = readOnlyFails && b.activationDecides(ctx, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION)
-	secretsStop = secretsStop && b.activationDecides(ctx, v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER)
-	switch {
-	case readOnlyFails && secretsStop:
-		b.lead("Read-only data sources and the secret manager stop working.")
-	case readOnlyFails:
-		b.lead("Queries through a read-only data source fail without activation.")
-	case secretsStop:
-		b.lead("Connections stop using the secret manager without activation.")
-	default:
 	}
 	if leaving > 0 {
 		b.lead("Removes %s from Bytebase at the next sync.", countOf(leaving, "database"))
@@ -196,15 +152,6 @@ func warnInstanceDeletion(ctx context.Context, b *mcpFormBuilder, r *v1pb.Delete
 	if len(databases) > 0 {
 		b.lead("Moves %s to the default project. Restoring won't undo that.", countOf(len(databases), "database"))
 	}
-	return nil
-}
-
-func warnRestoredInstance(ctx context.Context, b *mcpFormBuilder, r *v1pb.UndeleteInstanceRequest) error {
-	instance, err := getInstanceMessageForLifecycle(ctx, b.store, r.GetName())
-	if err != nil {
-		return err
-	}
-	b.warnNotMasked(ctx, instance.Metadata.GetActivation())
 	return nil
 }
 

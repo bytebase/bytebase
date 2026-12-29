@@ -7,8 +7,8 @@ import {
   useNavigate,
 } from "@/app/router";
 import { ProjectPicker } from "@/components/ProjectPicker";
-import { IconButton } from "@/components/ui/icon-button";
-import { useRecentVisit, useWorkspacePermission } from "@/hooks/useAppState";
+import { Button } from "@/components/ui/button";
+import { useWorkspacePermission } from "@/hooks/useAppState";
 import { getProjectName, projectNamePrefix } from "@/lib/resourceName";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 
@@ -31,7 +31,6 @@ export function ProjectSwitchPanel({
   onSelectProject,
 }: ProjectSwitchPanelProps) {
   const { t } = useTranslation();
-  const { record } = useRecentVisit();
   const navigate = useNavigate();
   const route = useCurrentRoute();
   const projectId = route.params.projectId as string | undefined;
@@ -54,11 +53,10 @@ export function ProjectSwitchPanel({
       });
       const openInNewTab = event.ctrlKey || event.metaKey;
       if (openInNewTab && !window.open(route.fullPath, "_blank")) return;
-      record(route.fullPath);
       if (!openInNewTab) void navigate.push(route);
       onClose();
     },
-    [navigate, onClose, onSelectProject, record]
+    [navigate, onClose, onSelectProject]
   );
 
   return (
@@ -69,14 +67,17 @@ export function ProjectSwitchPanel({
         excludeDefaultProject={excludeDefaultProject}
         onSelectProject={handleProjectSelect}
         toolbarActions={
-          allowToCreateProject ? (
-            <IconButton
-              icon={Plus}
-              tooltip
-              className="max-md:min-h-11 max-md:min-w-11"
-              aria-label={t("quick-action.new-project")}
-              onClick={onRequestCreate}
-            />
+          allowToCreateProject && !onSelectProject ? (
+            <div className="shrink-0 border-t border-block-border p-1">
+              <Button
+                appearance="secondary"
+                className="w-full justify-start gap-2 px-2 text-sm font-normal max-md:min-h-11"
+                onClick={onRequestCreate}
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                {t("quick-action.new-project")}
+              </Button>
+            </div>
           ) : undefined
         }
       />

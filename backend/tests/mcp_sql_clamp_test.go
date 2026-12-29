@@ -95,7 +95,6 @@ func setupMCPClampFixture(ctx context.Context, t *testing.T, ctl *controller) *m
 			Title:         "MCP clamp",
 			Engine:        v1pb.Engine_POSTGRES,
 			Environment:   new("environments/prod"),
-			Activation:    true,
 			DataSources:   []*v1pb.DataSource{container.adminDataSource()},
 		},
 	})

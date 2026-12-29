@@ -24,7 +24,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -36,21 +35,19 @@ import (
 // DatabaseService implements the database service.
 type DatabaseService struct {
 	v1connect.UnimplementedDatabaseServiceHandler
-	store          *store.Store
-	schemaSyncer   *schemasync.Syncer
-	profile        *config.Profile
-	iamManager     *iam.Manager
-	licenseService *enterprise.LicenseService
+	store        *store.Store
+	schemaSyncer *schemasync.Syncer
+	profile      *config.Profile
+	iamManager   *iam.Manager
 }
 
 // NewDatabaseService creates a new DatabaseService.
-func NewDatabaseService(store *store.Store, schemaSyncer *schemasync.Syncer, profile *config.Profile, iamManager *iam.Manager, licenseService *enterprise.LicenseService) *DatabaseService {
+func NewDatabaseService(store *store.Store, schemaSyncer *schemasync.Syncer, profile *config.Profile, iamManager *iam.Manager) *DatabaseService {
 	return &DatabaseService{
-		store:          store,
-		schemaSyncer:   schemaSyncer,
-		profile:        profile,
-		iamManager:     iamManager,
-		licenseService: licenseService,
+		store:        store,
+		schemaSyncer: schemaSyncer,
+		profile:      profile,
+		iamManager:   iamManager,
 	}
 }
 
@@ -201,8 +198,7 @@ func (s *DatabaseService) GetDatabase(ctx context.Context, req *v1pb.GetDatabase
 	if databaseMessage == nil {
 		return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", req.Name)
 	}
-	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
-	return convertToDatabase(databaseMessage, instance, activated), nil
+	return convertToDatabase(databaseMessage, instance), nil
 }
 
 type databaseParent struct {
@@ -277,7 +273,6 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *v1pb.Batch
 		return nil, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 	}
 	activeProjects := map[string]bool{}
-	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, name := range req.Names {
 		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
 		if err != nil {
@@ -300,7 +295,7 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *v1pb.Batch
 			common.SetPermissionDenied(ctx)
 			return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", name)
 		}
-		databases = append(databases, convertToDatabase(databaseMessage, instances[instanceID], activated))
+		databases = append(databases, convertToDatabase(databaseMessage, instances[instanceID]))
 	}
 	return &v1pb.BatchGetDatabasesResponse{Databases: databases}, nil
 }
@@ -508,9 +503,8 @@ func (s *DatabaseService) listDatabasePage(ctx context.Context, find *store.Find
 		return nil, "", connect.Errorf(connect.CodeInternal, "failed to convert database: %v", err).WithCause(err)
 	}
 	var databases []*v1pb.Database
-	activated := s.licenseService.InstanceActivation(ctx, find.Workspace)
 	for _, databaseMessage := range databaseMessages {
-		databases = append(databases, convertToDatabase(databaseMessage, instances[databaseMessage.InstanceID], activated))
+		databases = append(databases, convertToDatabase(databaseMessage, instances[databaseMessage.InstanceID]))
 	}
 	return databases, nextPageToken, nil
 }
@@ -581,7 +575,7 @@ func (s *DatabaseService) UpdateDatabase(ctx context.Context, req *v1pb.UpdateDa
 	}
 
 	patch.ValidateReplaced = updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.DatabaseMessage) proto.Message {
-		return convertToDatabase(previous, instance, func(*store.InstanceMessage) bool { return false })
+		return convertToDatabase(previous, instance)
 	})
 	if err := endOfChecks(ctx); err != nil {
 		return nil, err
@@ -591,8 +585,7 @@ func (s *DatabaseService) UpdateDatabase(ctx context.Context, req *v1pb.UpdateDa
 		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 
-	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
-	return convertToDatabase(updatedDatabase, instance, activated), nil
+	return convertToDatabase(updatedDatabase, instance), nil
 }
 
 // getTransferProject gets the project that a database moves to.
@@ -751,10 +744,9 @@ func (s *DatabaseService) transferDatabases(ctx context.Context, databases []*st
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	response := &v1pb.BatchUpdateDatabasesResponse{}
-	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, database := range databases {
 		database.ProjectID = project.ResourceID
-		response.Databases = append(response.Databases, convertToDatabase(database, instances[database.InstanceID], activated))
+		response.Databases = append(response.Databases, convertToDatabase(database, instances[database.InstanceID]))
 	}
 	return response, nil
 }
@@ -1201,7 +1193,7 @@ func (s *DatabaseService) getDiffSchemaInstance(ctx context.Context, request *v1
 	return instance, nil
 }
 
-func convertToDatabase(database *store.DatabaseMessage, instance *store.InstanceMessage, activated func(*store.InstanceMessage) bool) *v1pb.Database {
+func convertToDatabase(database *store.DatabaseMessage, instance *store.InstanceMessage) *v1pb.Database {
 	return &v1pb.Database{
 		Name:                 formatDatabaseResourceName(instance, database),
 		State:                convertDeletedToState(database.Deleted),
@@ -1211,7 +1203,7 @@ func convertToDatabase(database *store.DatabaseMessage, instance *store.Instance
 		EffectiveEnvironment: buildEnvironmentName(database.EffectiveEnvironmentID),
 		Release:              database.Metadata.GetRelease(),
 		Labels:               database.Metadata.Labels,
-		InstanceResource:     convertToV1InstanceResource(instance, activated(instance)),
+		InstanceResource:     convertToV1InstanceResource(instance),
 		BackupAvailable:      database.Metadata.GetBackupAvailable(),
 		SyncStatus:           convertSyncStatus(database.Metadata.GetSyncStatus()),
 		SyncError:            database.Metadata.GetSyncError(),

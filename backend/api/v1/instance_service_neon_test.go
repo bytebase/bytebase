@@ -25,11 +25,11 @@ func TestNeonVendorConversion(t *testing.T) {
 	stored, err := convertToStoreInstance("neon", instance)
 	require.NoError(t, err)
 	require.Equal(t, storepb.Vendor_NEON, stored.Metadata.Vendor)
-	require.Equal(t, v1pb.Vendor_NEON, convertToV1Instance(stored, false).Vendor)
+	require.Equal(t, v1pb.Vendor_NEON, convertToV1Instance(stored).Vendor)
 	instance.DataSources[0].VerifyTlsCertificate = false
 	stored, err = convertToStoreInstance("neon", instance)
 	require.NoError(t, err)
-	require.False(t, convertToV1Instance(stored, false).DataSources[0].VerifyTlsCertificate)
+	require.False(t, convertToV1Instance(stored).DataSources[0].VerifyTlsCertificate)
 	instance.DataSources[0].UseSsl = false
 	_, err = convertToStoreInstance("neon", instance)
 	require.ErrorContains(t, err, "Neon requires TLS")

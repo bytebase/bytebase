@@ -3,9 +3,11 @@ import { type Duration, DurationSchema } from "@bufbuild/protobuf/wkt";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { type Instance, InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
+import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { ScanIntervalInput } from "./ScanIntervalInput";
+
+const mocks = vi.hoisted(() => ({ intervalFeature: true }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -14,22 +16,23 @@ vi.mock("@/components/FeatureBadge", () => ({ FeatureBadge: () => null }));
 vi.mock("@/stores/app", () => ({
   useAppStore: (selector: (state: unknown) => unknown) =>
     selector({
-      hasInstanceFeature: (feature: PlanFeature, instance: Instance) =>
+      hasFeature: (feature: PlanFeature) =>
         feature === PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME &&
-        instance.activation,
+        mocks.intervalFeature,
     }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mocks.intervalFeature = true;
+});
 
 let latest: Duration | undefined;
 function Harness({
   seconds,
-  activation = true,
   allowEdit = true,
 }: {
   seconds: number;
-  activation?: boolean;
   allowEdit?: boolean;
 }) {
   const [interval, setInterval] = useState<Duration | undefined>(
@@ -38,7 +41,7 @@ function Harness({
   latest = interval;
   return (
     <ScanIntervalInput
-      instance={create(InstanceSchema, { activation })}
+      instance={create(InstanceSchema)}
       allowEdit={allowEdit}
       scanInterval={interval}
       onScanIntervalChange={setInterval}
@@ -49,12 +52,14 @@ function Harness({
 const toggle = () =>
   screen.getByRole("switch", { name: "instance.scan-interval.self" });
 
-test("requires both instance entitlement and edit permission to change the interval", () => {
-  const view = render(<Harness seconds={3600} activation={false} />);
+test("requires both the plan feature and edit permission to change the interval", () => {
+  mocks.intervalFeature = false;
+  const view = render(<Harness seconds={3600} />);
   expect(toggle()).toHaveAttribute("data-disabled");
   expect(screen.getByRole("spinbutton")).toBeDisabled();
   expect(screen.getByRole("spinbutton")).toHaveValue(60);
 
+  mocks.intervalFeature = true;
   view.rerender(<Harness seconds={3600} allowEdit={false} />);
   expect(toggle()).toHaveAttribute("data-disabled");
   expect(screen.getByRole("spinbutton")).toBeDisabled();

@@ -44,7 +44,6 @@ vi.mock("@/utils", async (importOriginal) => ({
 
 const createStore = () => {
   const state: Record<string, unknown> = {
-    activationRevision: 0,
     workspaceRevision: 0,
     refreshServerInfo: mocks.refreshServerInfo,
   };
@@ -61,7 +60,6 @@ const createStore = () => {
     createInstanceSlice(set as never, get as never, {} as never)
   );
   return state as ReturnType<typeof createInstanceSlice> & {
-    activationRevision: number;
     workspaceRevision: number;
   };
 };
@@ -93,17 +91,17 @@ describe("instance store project parent", () => {
   });
 
   test.each(["success", "failure"])(
-    "a stale %s cannot replace a pending instance read after an activation change",
+    "a stale %s cannot replace a pending instance read after a workspace switch",
     async (outcome) => {
       const store = createStore();
       const name = "instances/prod";
-      const stale = create(InstanceSchema, { name, activation: true });
-      const current = create(InstanceSchema, { name, activation: false });
+      const stale = create(InstanceSchema, { name, title: "Old" });
+      const current = create(InstanceSchema, { name, title: "New" });
       const pending = Promise.withResolvers<typeof current>();
       if (outcome === "success") mocks.getInstance.mockResolvedValueOnce(stale);
       else mocks.getInstance.mockRejectedValueOnce(new Error("stale"));
       const previous = store.fetchInstance(name);
-      store.activationRevision++;
+      store.workspaceRevision++;
       store.resetInstances();
       mocks.getInstance.mockReturnValueOnce(pending.promise);
       const next = store.fetchInstance(name);
@@ -113,29 +111,11 @@ describe("instance store project parent", () => {
       expect(store.instancesByName[name]).toBeUndefined();
       pending.resolve(current);
       expect(await next).toBe(current);
-      expect(await previous).toBe(outcome === "success" ? current : undefined);
+      expect(await previous).toBeUndefined();
       expect(mocks.getInstance).toHaveBeenCalledTimes(2);
       expect(store.instancesByName[name]).toBe(current);
     }
   );
-
-  test("a retried direct instance lookup keeps its silent and rejection behavior", async () => {
-    const store = createStore();
-    const name = "instances/prod";
-    const missing = new ConnectError("missing", Code.NotFound);
-    mocks.getInstance
-      .mockResolvedValueOnce(create(InstanceSchema, { name, activation: true }))
-      .mockRejectedValueOnce(missing);
-    const read = store.getOrFetchInstanceByName(name, true);
-    store.activationRevision++;
-    store.resetInstances();
-    await expect(read).rejects.toBe(missing);
-    expect(mocks.getInstance).toHaveBeenCalledTimes(2);
-    expect(
-      mocks.getInstance.mock.calls[1][1].contextValues.get(silentContextKey)
-    ).toBe(true);
-    expect(store.instancesByName).toEqual({});
-  });
 
   test("does not retry an instance read after a plain cache reset", async () => {
     const store = createStore();
@@ -148,35 +128,10 @@ describe("instance store project parent", () => {
     expect(store.instancesByName).toEqual({});
   });
 
-  test("retries the same instance page after activation changes", async () => {
-    const store = createStore();
-    const name = "projects/app/instances/prod";
-    const fresh = create(InstanceSchema, { name, activation: false });
-    mocks.listInstances
-      .mockResolvedValueOnce({
-        instances: [create(InstanceSchema, { name, activation: true })],
-        nextPageToken: "old",
-      })
-      .mockResolvedValue({ instances: [fresh], nextPageToken: "next" });
-    const list = store.fetchInstanceList({
-      parent: "projects/app",
-      pageToken: "page-2",
-      pageSize: 10,
-      filter: { query: "prod" },
-    });
-    store.activationRevision++;
-    expect(await list).toEqual({ instances: [fresh], nextPageToken: "next" });
-    expect(store.instancesByName[name]).toBe(fresh);
-    expect(mocks.listInstances).toHaveBeenCalledTimes(2);
-    expect(mocks.listInstances.mock.calls[1][0]).toEqual(
-      mocks.listInstances.mock.calls[0][0]
-    );
-  });
-
   test("a late lookup, list or mutation cannot follow a workspace switch", async () => {
     const store = createStore();
     const name = "instances/prod";
-    const instance = create(InstanceSchema, { name, activation: true });
+    const instance = create(InstanceSchema, { name });
     mocks.getInstance.mockResolvedValueOnce(instance);
     mocks.listInstances.mockResolvedValueOnce({
       instances: [instance],
@@ -188,8 +143,7 @@ describe("instance store project parent", () => {
     const list = store.fetchInstanceList({});
     const write = store.batchUpdateInstances([]);
     const creation = store.createInstance(instance);
-    store.activationRevision++;
-    store.workspaceRevision = store.activationRevision;
+    store.workspaceRevision++;
     store.resetInstances();
     expect(await lookup).not.toBe(instance);
     expect(await list).toEqual({ instances: [], nextPageToken: "" });

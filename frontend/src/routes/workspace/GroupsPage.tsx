@@ -17,7 +17,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { NavigationHistoryAction } from "@/app/router";
+import type { BeforeEachGuardOptions } from "@/app/router";
 import { router } from "@/app/router";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
@@ -485,11 +485,8 @@ interface CreateGroupSheetProps {
   onRemoved: (group: Group) => void;
 }
 
-type PendingLeaveTarget = {
+type PendingLeaveTarget = BeforeEachGuardOptions & {
   fullPath: string;
-  historyAction: NavigationHistoryAction;
-  reset?: () => void;
-  retry?: () => void;
 };
 
 function CreateGroupSheet(props: CreateGroupSheetProps) {
@@ -560,6 +557,11 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   const discardChanges = useCallback(() => {
     if (requestingRef.current) return;
     const target = pendingLeaveTarget;
+    if (target?.onWorkspaceLeave) {
+      clearPendingLeave();
+      target.onWorkspaceLeave();
+      return;
+    }
     closeWithoutConfirm();
     if (target) {
       if (target.historyAction === "POP" && target.retry) {
@@ -569,9 +571,9 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
       bypassLeaveGuardRef.current = true;
       const navigate =
         target.historyAction === "REPLACE" ? router.replace : router.push;
-      void navigate(target.fullPath);
+      void navigate(target.fullPath, { state: target.state });
     }
-  }, [closeWithoutConfirm, pendingLeaveTarget]);
+  }, [clearPendingLeave, closeWithoutConfirm, pendingLeaveTarget]);
 
   useEffect(() => {
     if (!open) {
@@ -605,12 +607,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
         next();
         return;
       }
-      setPendingLeaveTarget({
-        fullPath: to.fullPath,
-        historyAction: options?.historyAction ?? "PUSH",
-        reset: options?.reset,
-        retry: options?.retry,
-      });
+      setPendingLeaveTarget({ ...options, fullPath: to.fullPath });
       setPendingLeaveConfirm(true);
       next(false);
     });
@@ -1169,11 +1166,11 @@ export function GroupsPage() {
   const fetchGroup = useAppStore((state) => state.fetchGroup);
 
   const hasUserGroupFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_USER_GROUPS)
+    s.hasFeature(PlanFeature.FEATURE_USER_GROUPS)
   );
   const workspaceDomains = useAppStore((s) => s.getWorkspaceProfile().domains);
   const hasDirectorySyncFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
+    s.hasFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
   );
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const canAccessSettings = hasWorkspacePermissionV2("bb.settings.get");

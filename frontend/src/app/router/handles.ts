@@ -3,6 +3,7 @@
 // --- Workspace ---
 export const WORKSPACE_ROOT_MODULE = "workspace.root";
 export const WORKSPACE_ROUTE_LANDING = "workspace.landing";
+export const WORKSPACE_ROUTE_CHOOSE_PROJECT = "workspace.choose-project";
 export const WORKSPACE_ROUTE_MY_ISSUES = "workspace.my-issues";
 export const DATABASE_ROUTE_DASHBOARD = "workspace.database";
 export const INSTANCE_ROUTE_DASHBOARD = "workspace.instance";

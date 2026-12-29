@@ -61,12 +61,6 @@ type Server struct {
 	// concrete store, so NewServer binds it and tests replace it.
 	roleDataChanges func(ctx context.Context, workspace, role, condition string) (string, error)
 
-	// maskingSkipsUnactivated reports whether the plan has masking but
-	// LicenseService.IsFeatureEnabledForInstance would refuse it to an instance
-	// that is not activated. It needs the license service, which
-	// newServerWithStore does not take, so NewServer binds it and tests replace it.
-	maskingSkipsUnactivated func(ctx context.Context, workspace string) bool
-
 	// checkFeature is LicenseService.IsFeatureEnabled, the check the handlers
 	// make, so a tool refuses an unlicensed write with the handler's sentence.
 	// NewServer binds it and tests replace it.
@@ -138,23 +132,9 @@ func NewServer(stores *store.Store, profile *config.Profile, secret string, inte
 	s.roleDataChanges = func(ctx context.Context, workspace, role, condition string) (string, error) {
 		return roles.DataChangeWarning(ctx, workspace, &iam.RoleGrant{Role: role, Condition: condition})
 	}
-	s.maskingSkipsUnactivated = maskingSkipsUnactivatedUnder(licenses)
 	s.checkFeature = licenses.IsFeatureEnabled
 	s.checkProjectLimit = checkProjectLimit
 	return s, nil
-}
-
-// instanceLicense is what the instance entry reads of a workspace's license.
-type instanceLicense interface {
-	IsFeatureEnabled(ctx context.Context, workspaceID string, f v1pb.PlanFeature) error
-	IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool
-}
-
-func maskingSkipsUnactivatedUnder(licenses instanceLicense) func(ctx context.Context, workspace string) bool {
-	return func(ctx context.Context, workspace string) bool {
-		return licenses.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING) == nil &&
-			!licenses.IsUnifiedInstanceLicense(ctx, workspace)
-	}
 }
 
 // sessionTimeouts are how long a session may sit idle and how long a tool call
@@ -190,10 +170,7 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 		openAPIIndex:    openAPIIndex,
 		internalClient:  newInternalAPIClient(internalAPI),
 		roleDataChanges: func(context.Context, string, string, string) (string, error) { return "", nil },
-		// Until NewServer binds the license, the form warns whenever an
-		// instance is not activated.
-		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
-		// Until then the handlers alone check the license.
+		// Until NewServer binds the license, the handlers alone check the license.
 		checkFeature: func(context.Context, string, v1pb.PlanFeature) error { return nil },
 		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, []string, string, proto.Message) error {
 			return nil

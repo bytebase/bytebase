@@ -23,7 +23,8 @@ func (s *Store) CountWorkspaces(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-// CountActiveInstances counts the number of instances.
+// CountActiveInstances counts the instances that are not deleted, which is what
+// the instance limit counts.
 func (s *Store) CountActiveInstances(ctx context.Context, workspaceID string) (int, error) {
 	q := qb.Q().Space("SELECT count(1) FROM instance WHERE instance.workspace = ?", workspaceID).And("instance.deleted = ?", false)
 

@@ -7,6 +7,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BeforeEachGuardOptions } from "@/app/router";
 import { nativeChange } from "@/test-utils/nativeChange";
 
 (
@@ -17,11 +18,7 @@ type CapturedBeforeEachGuard = (
   to: { fullPath: string },
   from: { fullPath: string },
   next: (target?: boolean) => void,
-  options?: {
-    historyAction?: "POP" | "PUSH" | "REPLACE";
-    reset?: () => void;
-    retry?: () => void;
-  }
+  options?: BeforeEachGuardOptions
 ) => void;
 
 const mocks = vi.hoisted(() => ({
@@ -258,7 +255,7 @@ vi.mock("@/stores/app", () => {
     fetchGroup: vi.fn(),
     getOrFetchUserByIdentifier: vi.fn(),
     getWorkspaceProfile: () => ({ domains: mocks.domains }),
-    hasInstanceFeature: () => true,
+    hasFeature: () => true,
     isSaaSMode: () => mocks.isSaaSMode,
     listGroups: vi.fn(async () => ({ groups: [], nextPageToken: "" })),
     updateGroup: vi.fn(),
@@ -480,7 +477,7 @@ describe("GroupsPage create group sheet", () => {
     expect(container.querySelector("[data-testid='sheet']")).toBeNull();
   });
 
-  it("replays blocked push navigation as push after discarding changes", async () => {
+  it("replays a blocked sidebar push with its visit state after discarding changes", async () => {
     await renderPage();
 
     const createButton = [...container.querySelectorAll("button")].find(
@@ -506,7 +503,7 @@ describe("GroupsPage create group sheet", () => {
         (target?: boolean) => {
           blocked = target === false;
         },
-        { historyAction: "PUSH" }
+        { historyAction: "PUSH", state: { sidebarPath: "/settings/users" } }
       );
       await Promise.resolve();
     });
@@ -524,7 +521,9 @@ describe("GroupsPage create group sheet", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.routerPush).toHaveBeenCalledWith("/settings/users");
+    expect(mocks.routerPush).toHaveBeenCalledWith("/settings/users", {
+      state: { sidebarPath: "/settings/users" },
+    });
     expect(mocks.routerReplace).not.toHaveBeenCalled();
   });
 

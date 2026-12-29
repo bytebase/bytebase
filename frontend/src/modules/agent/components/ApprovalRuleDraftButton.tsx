@@ -52,7 +52,7 @@ export function ApprovalRuleDraftButton({
     (state) =>
       state.hasWorkspacePermission("bb.settings.get") &&
       state.hasWorkspacePermission("bb.settings.set") &&
-      state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+      state.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
   );
   const ownsSelectedChat = useAgentStore(
     (state) =>

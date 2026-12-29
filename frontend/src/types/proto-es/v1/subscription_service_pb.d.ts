@@ -596,8 +596,8 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   instances: number;
 
   /**
-   * Licensed activation limit, not the number of instances currently activated.
-   * Zero means no activation slots; a negative value means unlimited.
+   * Licensed instance count written in the license. It limits nothing: the
+   * console shows it until a license that sold it separately is renewed.
    *
    * @generated from field: int32 active_instances = 4;
    */
@@ -651,19 +651,11 @@ export declare const SubscriptionSchema: GenMessage<Subscription>;
  */
 export declare type SubscriptionEntitlements = Message<"bytebase.v1.SubscriptionEntitlements"> & {
   /**
-   * Features included in the subscription, before any per-instance checks.
+   * Features included in the subscription, for every registered instance.
    *
    * @generated from field: repeated bytebase.v1.PlanFeature features = 1;
    */
   features: PlanFeature[];
-
-  /**
-   * Catalog-wide list of features subject to instance activation. Membership
-   * here does not grant access: the feature must also appear in features.
-   *
-   * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
-   */
-  instanceFeatures: PlanFeature[];
 
   /**
    * Maximum number of seat-occupying users in the workspace.
@@ -678,14 +670,6 @@ export declare type SubscriptionEntitlements = Message<"bytebase.v1.Subscription
    * @generated from field: int32 maximum_instance_count = 4;
    */
   maximumInstanceCount: number;
-
-  /**
-   * Maximum number of activated instances. This can be lower than the
-   * registration limit when licenses are assigned to individual instances.
-   *
-   * @generated from field: int32 maximum_active_instance_count = 5;
-   */
-  maximumActiveInstanceCount: number;
 
   /**
    * How far back audit logs are visible: 0 for no access, -1 for all history.
@@ -703,12 +687,11 @@ export declare type SubscriptionEntitlements = Message<"bytebase.v1.Subscription
   requirements: FeatureRequirement[];
 
   /**
-   * When true, an included instance feature also requires an activated target.
-   * False means the plan skips this check or every registrable instance is covered.
+   * Whether Bytebase syncs instances on a schedule.
    *
-   * @generated from field: bool requires_instance_activation = 8;
+   * @generated from field: bool scheduled_instance_sync = 9;
    */
-  requiresInstanceActivation: boolean;
+  scheduledInstanceSync: boolean;
 };
 
 /**
@@ -755,13 +738,6 @@ export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
    * @generated from field: repeated bytebase.v1.PlanLimitConfig plans = 1;
    */
   plans: PlanLimitConfig[];
-
-  /**
-   * Features that can require activation of the target instance.
-   *
-   * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
-   */
-  instanceFeatures: PlanFeature[];
 
   /**
    * Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
@@ -844,14 +820,6 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   auditLogRetentionDays: number;
 
   /**
-   * Whether instance features require assignment when activation capacity
-   * is lower than registration capacity.
-   *
-   * @generated from field: bool requires_instance_activation = 7;
-   */
-  requiresInstanceActivation: boolean;
-
-  /**
    * Omit to exclude the plan from the purchase catalog. An empty offer lists
    * the plan without enabling self-service purchase.
    *
@@ -867,11 +835,11 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   upgradeTargets: PlanType[];
 
   /**
-   * Every registration is active, regardless of the stored activation bit.
+   * Whether Bytebase syncs instances on a schedule.
    *
-   * @generated from field: bool activate_all_instances = 11;
+   * @generated from field: bool scheduled_instance_sync = 12;
    */
-  activateAllInstances: boolean;
+  scheduledInstanceSync: boolean;
 };
 
 /**

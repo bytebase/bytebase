@@ -26,7 +26,7 @@ function ownsWorkspace(context: ApprovalRuleHelpContext, state: AgentState) {
     state.userEmail === app.currentUser.email &&
     app.hasWorkspacePermission("bb.settings.get") &&
     app.hasWorkspacePermission("bb.settings.set") &&
-    app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
+    app.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
     app.serverInfo.aiEnabled !== false
   );
 }

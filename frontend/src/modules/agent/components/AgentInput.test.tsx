@@ -233,7 +233,7 @@ vi.mock("@/stores/app", () => {
       if (permission === "bb.projects.get") return true;
       return false;
     },
-    hasInstanceFeature: () => mocks.approvalReviewerReadEnabled,
+    hasFeature: () => mocks.approvalReviewerReadEnabled,
     hasProjectPermission: (project: { name: string }, permission: string) =>
       permission === "bb.databases.list" &&
       mocks.canListProjectDatabases &&
