@@ -55,9 +55,9 @@ const administerWorkspaceDescription = `Make an administration change, or roll o
 | operationId | Yes      | The operation, e.g. "SettingService/UpdateSetting" |
 | body        | Yes      | The operation's request body |
 
-Use it for changes to instances, databases, projects, users, groups, roles, service accounts, sign-in, settings and policies, to request a project role that needs no approval with IssueService/CreateIssue, and to run a rollout with RolloutService/BatchRunTasks. call_api refuses an operation the user has to confirm and names this tool; send the same operation and body here.
+Use it, where the MCP access policy allows the change, for changes to instances, databases, projects, users, groups, roles, service accounts, sign-in, settings and policies, to request a project role that needs no approval with IssueService/CreateIssue, and to run a rollout with RolloutService/BatchRunTasks. call_api refuses an operation the user has to confirm and names this tool; send the same operation and body here.
 
-Before the change, read what is stored with call_api, and read the operation's note with search_api: some requests replace a whole list, so send every entry back with the user's change made. Name the changed fields in updateMask.
+Before the change, read what is stored with call_api where the MCP access policy allows it, and read the operation's note with search_api: some requests replace a whole list, so send every entry back with the user's change made. Name the changed fields in updateMask.
 
 The tool shows the user what changes and asks them in a form. It makes the change only when they accept; declining or cancelling changes nothing. Do not ask in chat first: the form is the question. A change that needs no confirmation runs at once. The form holds a few lines, so when a change is refused as too long, send it in parts and tell the user that it comes in parts.
 

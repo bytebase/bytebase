@@ -91,11 +91,14 @@ var stepNeeds = map[string][]auth.MCPRow{
 	"RolloutService/CreateRollout": {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
 	"SettingService/GetSetting":    {storepb.MCPSetting_Customized_READ_POLICIES},
 	"OrgPolicyService/GetPolicy":   {storepb.MCPSetting_Customized_READ_POLICIES},
+	"ProjectService/SetIamPolicy":  {storepb.MCPSetting_Customized_MANAGE_USERS},
 	"get_gitops_workflow":          {storepb.MCPSetting_Customized_READ_POLICIES},
 	"propose_database_change":      {storepb.MCPSetting_Customized_PROPOSE_CHANGES},
 	nextActionCreateRollout:        {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
 	nextActionMonitorRollout:       {storepb.MCPSetting_Customized_READ_CHANGES},
 	nextActionWaitPlanCheck:        {storepb.MCPSetting_Customized_READ_CHANGES},
+	// Named only to say that call_api refuses it.
+	"IssueService/ApproveIssue": nil,
 	// These work with every row off, and refuse a request by its own row.
 	"administer_workspace": nil, "call_api": nil, "search_api": nil, "reauthorize": nil,
 	"DatabaseService/ListDatabases": nil, "DatabaseService/SearchDatabases": nil, "DatabaseGroupService/ListDatabaseGroups": nil,
@@ -105,6 +108,9 @@ var stepNeeds = map[string][]auth.MCPRow{
 var (
 	stepWord         = regexp.MustCompile(`\b[A-Z][A-Za-z]+Service/[A-Z][A-Za-z]+\b|\b[a-z]+(?:_[a-z]+)+\b|\b[A-Z]+(?:_[A-Z]+)+\b`)
 	refusedProcedure = regexp.MustCompile(`/bytebase\.v1\.[A-Za-z]+/[A-Za-z]+`)
+	// unnamedRead is advice to read what is stored, whichever call does so.
+	unnamedRead = regexp.MustCompile(`\bread (?:(?:it|them) (?:again|first)|what is stored)\b`)
+	jsonEscape  = regexp.MustCompile(`\\+(?:u[0-9a-f]{4}|.)`)
 )
 
 func rowsThatCloseAStep() []auth.MCPRow {
@@ -118,8 +124,13 @@ func rowsThatCloseAStep() []auth.MCPRow {
 
 // closedSteps returns the steps text names that a connection may not take, and
 // the operations it names that stepNeeds does not list.
+// Text is JSON, where an escaped line break would join the word after it.
 func closedSteps(text string, settings *storepb.MCPSetting, scope string) []string {
 	var closed []string
+	text = jsonEscape.ReplaceAllString(text, " ")
+	if advice := unnamedRead.FindString(text); advice != "" && !strings.Contains(text, "MCP access policy") {
+		closed = append(closed, fmt.Sprintf("%q, and not the MCP access policy", advice))
+	}
 	for _, word := range stepWord.FindAllString(refusedProcedure.ReplaceAllString(text, ""), -1) {
 		needs, known := stepNeeds[word]
 		if !known && strings.Contains(word, "Service/") {
@@ -132,6 +143,23 @@ func closedSteps(text string, settings *storepb.MCPSetting, scope string) []stri
 		}
 	}
 	return closed
+}
+
+func TestClosedStepsReadsEveryLine(t *testing.T) {
+	settings := newCustomizedStore(storepb.MCPSetting_Customized_READ_SCHEMAS, storepb.MCPSetting_Customized_READ_CHANGES).settings()
+	for text, closed := range map[string]int{
+		"Done.\nget_schema shows the tables":            1,
+		"Done.\nRolloutService/ListTaskRuns shows them": 1,
+		"Done.\nSomeService/Unlisted shows them":        1,
+		"it may have saved some, so read them again":    1,
+		"query_database shows the rows":                 0,
+	} {
+		encoded, err := json.Marshal(map[string]string{"text": text})
+		require.NoError(t, err)
+		nested, err := json.Marshal(string(encoded))
+		require.NoError(t, err)
+		require.Len(t, closedSteps(string(nested), settings, ""), closed, text)
+	}
 }
 
 // namesOnlyOpenSteps fails the test on a tool result that sends the agent to a
@@ -765,11 +793,15 @@ func TestNoRefusalNamesAStepTheSessionMayNotTake(t *testing.T) {
 func requireNamesThePolicy(t *testing.T, source, text, self string) {
 	t.Helper()
 	for line := range strings.Lines(text) {
-		if strings.HasPrefix(line, "|") || strings.Contains(line, "MCP access policy") {
+		// A table row or an example call says how to write the tool's own call.
+		if strings.HasPrefix(line, "|") || strings.HasPrefix(line, self+"(") || strings.Contains(line, "MCP access policy") {
 			continue
 		}
+		require.NotRegexp(t, unnamedRead, line, "%s advises a read and does not name the MCP access policy", source)
 		for _, word := range stepWord.FindAllString(line, -1) {
-			require.True(t, word == self || len(stepNeeds[word]) == 0, "%s names %s and not the MCP access policy: %s", source, word, line)
+			needs, known := stepNeeds[word]
+			require.True(t, word == self || known || !strings.Contains(word, "Service/"), "%s names %s, which stepNeeds does not list", source, word)
+			require.True(t, word == self || len(needs) == 0, "%s names %s and not the MCP access policy: %s", source, word, line)
 		}
 	}
 }

@@ -529,12 +529,12 @@ func TestAdministerWorkspaceSaysABatchMayHaveChangedInPart(t *testing.T) {
 	require.NoError(t, w.db.QueryRowContext(context.Background(), `SELECT environment FROM db WHERE instance = 'pg' AND name = 'a'`).Scan(&environment))
 	require.Equal(t, "test", environment)
 
-	require.Contains(t, refusal.Message, "may have saved more", "the server failed on the second")
+	require.Contains(t, refusal.Message, "may have saved more, "+checkSaved, "the server failed on the second")
 
 	res = w.administer(t, user, "bytebase.v1.DatabaseService.BatchUpdateDatabases", map[string]any{"parent": "-", "requests": []any{update("a"), update("a")}})
 	require.Contains(t, resultToolError(t, res).Message, "nothing changed", "a refusal saves nothing")
 	res = w.administer(t, user, "DatabaseService/UpdateDatabase", update("b"))
-	require.Contains(t, resultToolError(t, res).Message, "the server failed and may have saved some of this")
+	require.Contains(t, resultToolError(t, res).Message, "the server failed and may have saved some of this, "+checkSaved)
 	require.NotContains(t, resultToolError(t, res).Message, "nothing changed")
 	res, _, err := administered(AdministerWorkspaceInput{}, &apiResponse{Status: http.StatusInternalServerError}, nil, true)
 	require.NoError(t, err)

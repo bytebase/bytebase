@@ -159,6 +159,9 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 	return resp, asked, nil, nil
 }
 
+// checkSaved holds for every session, since only some may read what was saved.
+const checkSaved = "so read it again where the MCP access policy allows it, or have the user check it in the Bytebase console, before you retry"
+
 // administered reports a request the server answered. validated is set for one
 // that only checked the change.
 func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth.MCPChange, validated bool) (*mcp.CallToolResult, any, error) {
@@ -171,12 +174,12 @@ func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth
 		// A failure, unlike a refusal, can follow a write that was saved.
 		failed := resp.Status >= http.StatusInternalServerError && !validated
 		if failed {
-			outcome = "the server failed and may have saved some of this, so read it again before you retry"
+			outcome = "the server failed and may have saved some of this, " + checkSaved
 		}
 		if done := resp.Headers.Get(auth.MCPPartlyDoneHeader); done != "" {
 			outcome = "the batch did not finish, but " + done
 			if failed {
-				outcome += ", and may have saved more, so read them again before you retry"
+				outcome += ", and may have saved more, " + checkSaved
 			}
 		}
 		return formatToolError(&toolError{Code: code, Message: fmt.Sprintf("%s: HTTP %d: %s", outcome, resp.Status, parseError(resp.Body))}), nil, nil
