@@ -94,10 +94,12 @@ question only after every check that comes before it, and the skip is decided th
 
 The names come from whoever asks: the tool for its own form (`askedWrite.actions`), the server for
 the general form (`MCPChange.Actions`), `roll_out_changes` for a rollout, and `run_dml_ddl` for a
-query. A tool that refuses early in a client without forms (`refuseWithoutForm`) does not when the
-names are skipped, so an agent in such a client can decide an issue. A `query_database` form can also
-offer to create an issue. A skip runs the statement; an agent that wants a review calls
-`propose_database_change`.
+query. So skipping `manage_service_accounts` covers the project role that a new workload identity is
+created with, and no other change of a project's members, which asks under `manage_users`. A tool
+that refuses early in a client without forms (`refuseWithoutForm`) does not when the names are
+skipped, so an agent in such a client can decide an issue. A `query_database` form can also offer to
+create an issue. A skip runs the statement; an agent that wants a review calls
+`propose_database_change`, where the policy allows it.
 
 **A rollout that would bypass a required approval always asks.** When a project requires approval and
 the plan has no issue to approve, the confirmation stands in for that approval, so skipping
@@ -105,8 +107,8 @@ the plan has no issue to approve, the confirmation stands in for that approval, 
 (`refuseUnconfirmedMCPRollout` in `backend/api/v1/mcp_rollout.go`). This is a recommendation.
 
 `call_api` never asks. Where it is refused today for lacking a confirmation, it still is, and the
-refusal names the tool to use. In a client without forms it runs rollouts, under the same rule as the
-tools, the "reconnect" refusal below included.
+refusal names the tool to use, or the row that keeps that tool from working. In a client without
+forms it runs rollouts, under the same rule as the tools, the "reconnect" refusal below included.
 
 ### What the agent reads
 
@@ -116,6 +118,9 @@ tools, the "reconnect" refusal below included.
   connection skips it".
 - **When the address names a skip that the admin allows but the approval lacks,** the form or the
   refusal adds that signing in again lets the connection skip it.
+- **These texts keep Customized's rules R7 and R8.** None names a tool or an action whose row is off.
+  With "Propose database changes" off, the refusal to propose still tells the agent not to write
+  directly unless the user chooses to, whether or not `run_dml_ddl` is skipped.
 - **A client without forms is told at connect to ask in chat** before a write query or a rollout
   (`askInChatInstructions`). The instruction leaves out what the connection skips, and the session
   keeps which names it left out. If one of them stops being skipped while the session is open, the
@@ -166,16 +171,22 @@ repeated Customized.Row skippable_confirmations = 5;
 The access policy gains a third fold, **Confirmations**, after "What this policy allows" and
 "Projects", with the same heading, count and switches.
 
-- **Folded,** it says "None can be skipped" or "2 of 15 can be skipped".
+- **Folded,** it says "None can be skipped" or "2 of 15 can be skipped". It starts folded each time
+  the editor opens, since the capability switches are what most admins come for.
 - **Open, it starts with one sentence:** "AI tools ask the person before these actions. Turn one on
   to let people skip its confirmation in their own connection."
-- **A switch for each action,** in the three category bands, all off by default. A switch because
-  each is a state that lasts. An action has a line under its label for the risk that skipping it opens
-  (Risk, below). The line is always shown, so no switch moves the list.
+- **A switch for each action,** in the three category bands, all off by default, with the switches
+  in one column at the right, as Customized's are. A switch because each is a state that lasts. An
+  action has a line under its label for the risk that skipping it opens (Risk, below). The line is
+  always shown, so no switch moves the list.
 - **Only actions the policy allows are listed.** Under Customized the list follows the switches of
   "What this policy allows", and a choice for a row now off is kept and comes back with it. The fold
   is absent when no action that asks is allowed, as in Disabled and Read-only.
-- **A last line** says that "Manage policies for data access" always asks, when that row is allowed.
+- **A last band, "Always asks",** names "Manage policies for data access" with no switch, when that row
+  is allowed, as "Never allowed over MCP" ends the list of capabilities.
+- **The switches start from the stored list,** which Edit reads again. If that read fails, the fold asks
+  for a reload in place of the switches, and a save leaves the list as it is. The server's report of
+  what is in force cannot stand in for it, since it leaves out the choices kept for rows that are off.
 - **The saved policy** shows the same fold to everyone who can see the page, listing the labels
   that can be skipped.
 
@@ -267,6 +278,8 @@ One fold joins "Projects" and "Capabilities", above them:
 - **It shows the result only:** the names this connection will skip. One the admin does not allow is
   left out, with no note. It is absent when there is none, and under Read only, and follows the
   permission as the person changes it.
+- **No skip goes unnamed.** Every skip is an allowed row, and the page offers no Allow access when the
+  policy allows a row it cannot name.
 - **The page cannot change them.** The person edits the address and signs in again.
 - **The caution above the buttons does not change.** It is about AI tools that can't ask.
 
@@ -342,6 +355,9 @@ Each action still needs the user's own permission. What bounds the rest:
 - **The admin's list takes effect at once,** for every connection.
 - **A person who wants to take a skip away for good** signs in again with a narrower address. The
   earlier approval keeps its skips until its refresh token expires or is revoked.
+- **Proposing off, direct writes skippable.** An agent that cannot file a change is told to ask the
+  person before it writes directly, and today the form makes sure of it in AI tools that show forms.
+  With `run_dml_ddl` skipped, only the text is left.
 - **Instructions hidden in data.** An agent reads issue text and query results that others wrote. For
   a skipped action, no person sees what such text made it do.
 - **Approving your own change.** The review workflow refuses an approval by the issue's creator
@@ -460,9 +476,9 @@ Not in this pull request:
 | Option parser, `backend/api/oauth2` | Names, duplicates, no option, no value, an unknown name or option, and an option given twice: refused at sign-in, no skips on a call |
 | Setting, `backend/api/v1` and `backend/store` | Round trip, refusals, and that saving another field, changing the mode or purging a project keeps the list. Actuator info returns the ones in force. MCP can neither read nor write it through settings |
 | Sign-in, `backend/api/oauth2` and `backend/api/mcp` | The 401 and the metadata repeat the query exactly. The grant stores what the page showed and nothing wider. The names reach the refresh token, every refresh and the access token. The audience stays plain |
-| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with any one set lacking it, it asks or is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A rollout that bypasses a required approval asks, and `call_api` refuses it. A header the client sends is replaced, and a later request without the option skips nothing |
-| Agent text, `backend/api/mcp` | The instruction for a client without forms, for each combination of the two actions, and the refusal after a skip is removed |
+| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with any one set lacking it, it asks or is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A rollout that bypasses a required approval asks, and `call_api` refuses it. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks. A header the client sends is replaced, and a later request without the option skips nothing |
+| Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, for each combination of the two actions, and the refusal after a skip is removed |
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value on the write's row only, in the API, the stdout stream and the filter |
 | End to end, `backend/tests` | Two users: one proposes, the other's connection approves and rolls out with no form, in a client without forms. Removing a name from the admin's list, or from the address, makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
-| Components, `frontend` | The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view. The Connect step's address in every tab. The consent fold as the permission changes, and the names it posts |
+| Components, `frontend` | The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view, and that a failed read of the list shows no switches and saves nothing over it. The Connect step's address in every tab. The consent fold as the permission changes, and the names it posts |
 | AI tools, by hand | Each tool the Connect section lists signs in with the option, and the consent page shows the fold. Then the changed forms, results and refusals are read on screen in a real AI tool ([mcp-testing.md](../agents/mcp-testing.md)) |
