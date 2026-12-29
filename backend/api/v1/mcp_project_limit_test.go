@@ -1086,7 +1086,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true): true,
 			without: false,
 		} {
-			err := service.refuseStatementOutsideMCPProjects(mcpCtx(setting), instance("shared"), nil, []*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema}})
+			err := service.refuseStatementOutsideMCPProjects(mcpCtx(setting), instance("shared"), nil, query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema}}))
 			require.ErrorContains(t, err, "Read a table with a plain SELECT")
 			require.Equal(t, named, strings.Contains(err.Error(), "get_schema"), err)
 		}
@@ -1118,6 +1118,13 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(noTable))
 		require.ErrorContains(t, err, cannotPlace)
 		require.ErrorContains(t, err, `If it reads a new table, sync database "orders" and try again.`)
+		// A session that may not sync is sent to the console.
+		without := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, []string{"allowed"}, true)
+		without.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowDatabases)}
+		for _, missing := range [][]*omnianalysis.ResolvedSpan{noTable, spans} {
+			require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(mcpCtx(without), instance("shared"), synced, query.SpanAccesses(missing)),
+				`in the Bytebase console and try again`)
+		}
 		// A sync would not let these through.
 		write := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("msdb")}}
 		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, query.SpanAccesses(write)), cannotPlace)

@@ -206,7 +206,7 @@ func endpointNote(ep *EndpointInfo) string {
 			"and deleting an environment clears it from its databases and instances. Other settings change the fields in updateMask, " +
 			"written as \"value.workspace_profile.announcement\"."
 	case v1connect.OrgPolicyServiceUpdatePolicyProcedure:
-		return asksFirst + "For masking exemptions, prefer grant_masking_exemption and revoke_masking_exemption. " + maskingRulesNote
+		return asksFirst + "For masking exemptions, use grant_masking_exemption and revoke_masking_exemption where the MCP access policy allows managing data access. " + maskingRulesNote
 	case v1connect.InstanceServiceCreateInstanceProcedure:
 		return asksFirst + "Send parent \"projects/{project}\" for an instance that belongs to one project, for good, or leave parent out for one whose " +
 			"databases are assigned to projects later; the default project cannot own one. Send instanceId, and instance with title, engine, environment " +
@@ -222,7 +222,7 @@ func endpointNote(ep *EndpointInfo) string {
 			"The pattern admits every job in the repository, which the GitOps workflows need: their checks run on pull requests and their deploys in " +
 			"environments, and the workflow's triggers decide which branch deploys; say so when the user asked for one branch. " +
 			"A workflow signs in with the identity's email. An identity for another pattern or provider is created without a role; " +
-			"grant it one with ProjectService/SetIamPolicy."
+			"grant it one with ProjectService/SetIamPolicy where the MCP access policy allows managing users and role assignments, otherwise in the Bytebase console."
 	case v1connect.ProjectServiceSetIamPolicyProcedure, v1connect.WorkspaceServiceSetIamPolicyProcedure:
 		return asksFirst + "It replaces the whole policy, so read it first with GetIamPolicy and send every binding back, with its condition, " +
 			"after the user's change. Send the etag you read."

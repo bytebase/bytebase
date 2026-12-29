@@ -17,6 +17,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
 func TestSearchAPIListServices(t *testing.T) {
@@ -505,6 +506,24 @@ func TestSearchAPIDurationExamplesAreAccepted(t *testing.T) {
 	require.NotEmpty(t, examples)
 	for _, example := range examples {
 		require.NoError(t, common.ProtojsonUnmarshaler.Unmarshal([]byte(example), &durationpb.Duration{}), example)
+	}
+}
+
+// TestEndpointNotesNameAnotherRowsCallOnlyWhereThePolicyAllowsIt covers the
+// notes, which are the same for every session.
+func TestEndpointNotesNameAnotherRowsCallOnlyWhereThePolicyAllowsIt(t *testing.T) {
+	for procedure, named := range map[string]string{
+		v1connect.OrgPolicyServiceUpdatePolicyProcedure:                  "grant_masking_exemption",
+		v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure: "ProjectService/SetIamPolicy",
+	} {
+		found := false
+		for sentence := range strings.SplitSeq(endpointNote(&EndpointInfo{Path: procedure}), ". ") {
+			if strings.Contains(sentence, named) {
+				found = true
+				require.Contains(t, sentence, "MCP access policy allows")
+			}
+		}
+		require.True(t, found, named)
 	}
 }
 
