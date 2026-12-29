@@ -227,6 +227,7 @@ beforeEach(() => {
     isCreating: true,
     allowEdit: true,
     allowCreate: true,
+    specs: { showSSH: true, showSSL: true },
     hasPermission: () => true,
     resourceIdFieldRef: { current: null },
     basicInfo: create(InstanceSchema, {
@@ -287,7 +288,7 @@ describe("InstanceFormButtons", () => {
     try {
       await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
       const testButton = within(container).getByText("instance.test-connection");
-      const createButton = within(container).getByText("common.create");
+      const createButton = within(container).getByText("common.add-instance");
       for (const button of [testButton, createButton]) {
         expect(button).toBeEnabled();
         expect(button).not.toHaveAttribute("aria-disabled", "true");
@@ -315,10 +316,10 @@ describe("InstanceFormButtons", () => {
     try {
       await act(async () => root.render(<InstanceFormButtons />));
       expect(within(container).getByText("instance.test-connection")).toBeDisabled();
-      expect(within(container).getByText("common.create")).toBeDisabled();
+      expect(within(container).getByText("common.add-instance")).toBeDisabled();
       await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
       expect(within(container).getByText("instance.test-connection")).toBeEnabled();
-      expect(within(container).getByText("common.create")).toBeDisabled();
+      expect(within(container).getByText("common.add-instance")).toBeDisabled();
       mocks.context = {
         ...mocks.context,
         hasPermission: () => true,
@@ -326,7 +327,34 @@ describe("InstanceFormButtons", () => {
       };
       await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
       expect(within(container).getByText("instance.testing-connection")).toBeDisabled();
-      expect(within(container).getByText("common.create")).toBeDisabled();
+      expect(within(container).getByText("common.add-instance")).toBeDisabled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test.each([
+    ["unknown host", true],
+    ["getaddrinfo ENOTFOUND db.example.com", true],
+    ["could not translate host", true],
+    ["name or service not known", true],
+    ["ECONNREFUSED", false],
+    ["network unreachable", false],
+  ] as const)("identifies direct DNS failures: %s", async (message, missing) => {
+    mocks.context = {
+      ...mocks.context,
+      testConnection: vi.fn().mockResolvedValue({
+        success: false, failureCategory: "network_unreachable", message,
+      }),
+    };
+    const onHostNotFound = vi.fn();
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons onHostNotFound={onHostNotFound} />));
+      await act(async () => within(container).getByText("instance.test-connection").click());
+      expect(onHostNotFound).toHaveBeenLastCalledWith(missing);
+      expect(within(container).queryAllByText("instance.host-not-found")).toHaveLength(missing ? 1 : 0);
     } finally {
       await act(async () => root.unmount());
     }
@@ -370,8 +398,8 @@ describe("InstanceFormButtons", () => {
   test.each([
     ["instance.test-connection", true],
     ["instance.test-connection", false],
-    ["common.create", true],
-    ["common.create", false],
+    ["common.add-instance", true],
+    ["common.add-instance", false],
   ] as const)("ignores a late %s response (success: %s) after edits", async (action, success) => {
     let finish!: () => void;
     const testConnection = vi.fn(() => new Promise(resolve => {
@@ -407,7 +435,7 @@ describe("InstanceFormButtons", () => {
         act(async () => root.render(<InstanceFormButtons onCreated={mocks.onCreated} />));
       try {
         await render();
-        await act(async () => within(container).getByText("common.create").click());
+        await act(async () => within(container).getByText("common.add-instance").click());
         expect(mocks.createInstance).toHaveBeenCalledOnce();
         mocks.context = {
           ...mocks.context,
@@ -445,7 +473,7 @@ describe("InstanceFormButtons", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     await act(async () => root.render(<InstanceFormButtons onCreated={mocks.onCreated} />));
-    await act(async () => within(container).getByText("common.create").click());
+    await act(async () => within(container).getByText("common.add-instance").click());
     expect(mocks.createInstance).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
     await act(async () => result.resolve(create(InstanceSchema, { name: "instances/example" })));
@@ -493,7 +521,7 @@ describe("InstanceFormButtons", () => {
     const root = createRoot(container);
     try {
       await act(async () => root.render(<InstanceFormButtons />));
-      await act(async () => within(container).getByText("common.create").click());
+      await act(async () => within(container).getByText("common.add-instance").click());
       expect(within(container).getByRole("alert")).toHaveTextContent("permission denied");
       expect(within(container).queryByText("common.continue-anyway")).toBeNull();
       expect(mocks.createInstance).not.toHaveBeenCalled();
@@ -510,7 +538,7 @@ describe("InstanceFormButtons", () => {
     const root = createRoot(container);
     try {
       await act(async () => root.render(<InstanceFormButtons />));
-      await act(async () => within(container).getByText("common.create").click());
+      await act(async () => within(container).getByText("common.add-instance").click());
       expect(field.addValidationError).toHaveBeenCalledExactlyOnceWith("resource-id.validation.duplicated", {focus:true});
       expect(within(container).queryByRole("alert")).toBeNull();
       expect(mocks.createInstance).toHaveBeenCalledExactlyOnceWith(expect.anything(),false,{report:{byCaller:true}});
@@ -529,7 +557,7 @@ describe("InstanceFormButtons", () => {
     const root = createRoot(container);
     try {
       await act(async () => root.render(<InstanceFormButtons />));
-      const start = () => within(container).getByText("common.create").click();
+      const start = () => within(container).getByText("common.add-instance").click();
       await act(async () => start());
       const dialog = () => within(within(container).getByTestId("dialog-content"));
       await act(async () => dialog().getByText("common.cancel").click());
@@ -688,7 +716,7 @@ describe("InstanceFormButtons", () => {
     });
   });
 
-  test("uses project-aware create action text when creating from a project", async () => {
+  test("uses Add instance for the project creation action", async () => {
     mocks.context = { ...mocks.context, parent: "projects/demo" };
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -698,9 +726,9 @@ describe("InstanceFormButtons", () => {
     });
 
     expect(container.textContent).toContain(
-      "instance.connect-database-to-project"
+      "common.add-instance"
     );
-    expect(container.textContent).not.toContain("common.create");
+    expect(container.textContent).not.toContain("instance.connect-database-to-project");
 
     await act(async () => {
       root.unmount();
@@ -726,7 +754,7 @@ describe("InstanceFormButtons", () => {
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
       (button) =>
-        button.textContent?.includes("instance.connect-database-to-project")
+        button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -841,7 +869,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -871,7 +899,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -991,7 +1019,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     );
     await act(async () => {
       createButton?.click();
@@ -1058,7 +1086,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -1102,7 +1130,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -1124,7 +1152,7 @@ describe("InstanceFormButtons", () => {
     const root = createRoot(container);
     try {
       await act(async () => root.render(<InstanceFormButtons />));
-      const createButton = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("common.create"));
+      const createButton = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("common.add-instance"));
       await act(async () => {
         createButton?.click();
         await flushPromises();
@@ -1158,7 +1186,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     );
     await act(async () => {
       createButton?.click();

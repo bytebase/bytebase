@@ -24,11 +24,13 @@ import {
 } from "@/modules/agent/logic/instanceConnectionHelp";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import type {
   DataSource,
   Instance,
 } from "@/types/proto-es/v1/instance_service_pb";
 import {
+  DataSource_AuthenticationType,
   DataSourceType,
   InstanceSchema,
 } from "@/types/proto-es/v1/instance_service_pb";
@@ -64,6 +66,8 @@ import {
 import { useInstanceFormContext } from "./InstanceFormContext";
 
 interface InstanceFormButtonsProps {
+  onHostNotFound?: (notFound: boolean) => void;
+  onReviewField?: (field: "host" | "authentication" | "tls" | "ssh") => void;
   onInvalid?: (fields: ReadonlySet<string>) => void;
   feedbackContainer?: HTMLDivElement | null;
   allowCancel?: boolean;
@@ -106,6 +110,8 @@ const getSafeConnectFailureCode = (error: unknown) => {
 
 export function InstanceFormButtons({
   feedbackContainer,
+  onHostNotFound,
+  onReviewField,
   onInvalid,
   allowCancel = true,
   onCreated,
@@ -691,6 +697,39 @@ export function InstanceFormButtons({
     }
   };
 
+  const category = isCreating
+    ? testConnectionFailure?.failureCategory
+    : undefined;
+  const networkFailure =
+    (category === "network_unreachable" || category === "timeout") &&
+    basicInfo.engine !== Engine.SPANNER &&
+    basicInfo.engine !== Engine.BIGQUERY &&
+    !!editingDataSource?.host &&
+    !(editingDataSource.sshEnabled ?? !!editingDataSource.sshHost) &&
+    !editingDataSource.srv;
+  const hostNotFound =
+    networkFailure &&
+    category === "network_unreachable" &&
+    /no such host|unknown host|enotfound|name or service not known|could not translate host/i.test(
+      testConnectionFailure?.message ?? ""
+    );
+  const passwordAuth =
+    editingDataSource?.authenticationType ===
+    DataSource_AuthenticationType.PASSWORD;
+  const canSetUpTunnel =
+    networkFailure &&
+    passwordAuth &&
+    context.specs.showSSH &&
+    !context.hideAdvancedFeatures &&
+    basicInfo.engine !== Engine.DYNAMODB;
+  const canReviewTls =
+    category === "ssl_tls_failed" &&
+    context.specs.showSSL &&
+    (passwordAuth || editingDataSource?.useSsl);
+  useLayoutEffect(() => {
+    onHostNotFound?.(hostNotFound);
+  }, [hostNotFound, onHostNotFound]);
+
   const testConnectionFeedback = testConnectionFailure && (
     <div
       className={cn(
@@ -698,14 +737,23 @@ export function InstanceFormButtons({
         !isCreating && "border-t border-block-border"
       )}
     >
-      <div className={cn("px-(--page-inset)", contentClassName)}>
+      <div
+        className={
+          feedbackContainer
+            ? undefined
+            : cn("px-(--page-inset)", contentClassName)
+        }
+      >
         <ConnectionRecovery
           category={testConnectionFailure.failureCategory}
           compact={isCreating}
+          hostNotFound={hostNotFound}
           refused={
             isCreating &&
             testConnectionFailure.failureCategory === "network_unreachable" &&
-            /connection refused/i.test(testConnectionFailure.message)
+            /connection refused|econnrefused/i.test(
+              testConnectionFailure.message
+            )
           }
           className="max-w-3xl"
           evidence={
@@ -717,21 +765,59 @@ export function InstanceFormButtons({
             </p>
           }
           actions={
-            onAskAgent ? (
-              <AgentHelpButton
-                size="md"
-                onClick={() =>
-                  askAgentAboutFailure(
-                    "connection test",
-                    testConnectionFailure.failureCategory,
-                    undefined,
-                    testConnectionFailure.message
-                  )
-                }
-              >
-                {t("instance.ask-agent-about-error")}
-              </AgentHelpButton>
-            ) : undefined
+            <>
+              {networkFailure && onReviewField && (
+                <Button
+                  size="sm"
+                  appearance="outline"
+                  onClick={() => onReviewField("host")}
+                >
+                  {t("instance.review-host")}
+                </Button>
+              )}
+              {canSetUpTunnel && onReviewField && (
+                <Button
+                  size="sm"
+                  appearance="outline"
+                  onClick={() => onReviewField("ssh")}
+                >
+                  {t("instance.set-up-ssh-tunnel")}
+                </Button>
+              )}
+              {category === "auth_failed" && onReviewField && (
+                <Button
+                  size="sm"
+                  appearance="outline"
+                  onClick={() => onReviewField("authentication")}
+                >
+                  {t("instance.review-authentication")}
+                </Button>
+              )}
+              {canReviewTls && onReviewField && (
+                <Button
+                  size="sm"
+                  appearance="outline"
+                  onClick={() => onReviewField("tls")}
+                >
+                  {t("instance.review-tls")}
+                </Button>
+              )}
+              {onAskAgent && (
+                <AgentHelpButton
+                  size="md"
+                  onClick={() =>
+                    askAgentAboutFailure(
+                      "connection test",
+                      testConnectionFailure.failureCategory,
+                      undefined,
+                      testConnectionFailure.message
+                    )
+                  }
+                >
+                  {t("instance.ask-agent-about-error")}
+                </AgentHelpButton>
+              )}
+            </>
           }
         />
       </div>
@@ -739,7 +825,7 @@ export function InstanceFormButtons({
   );
 
   const createFailureFeedback = createFailure && (
-    <div className={cn("px-(--page-inset) py-3", contentClassName)}>
+    <div className="py-3">
       <Alert
         variant="error"
         title={createFailure.title ?? t("instance.create-failed")}
@@ -856,7 +942,7 @@ export function InstanceFormButtons({
       createFailureFeedback) && (
       <div ref={feedbackRef}>
         {connected && (
-          <div className={cn("px-(--page-inset) py-3", contentClassName)}>
+          <div className="py-3">
             <Alert
               role="status"
               title={t("instance.successfully-connected-instance")}
@@ -918,9 +1004,7 @@ export function InstanceFormButtons({
                   ? parent
                     ? t("instance.connecting-database-to-project")
                     : t("common.creating")
-                  : parent
-                    ? t("instance.connect-database-to-project")
-                    : t("common.create")}
+                  : t("common.add-instance")}
               </Button>
             </>
           }

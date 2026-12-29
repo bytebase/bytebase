@@ -1157,6 +1157,29 @@ editors and the [Agent composer](#compact-composer) on their own sizing rules.
 
 See the [field mockups](../design/product-ui-redesign.md#input-and-textarea).
 
+### Add Instance
+
+- Follow the [Add instance design](../design/product-ui-redesign.md#f7-add-instance)
+  for manual creation in both scopes. Start with the selected engine and expand
+  the full grid on request. Use at most three columns, even without a setup
+  guide, and one at 390px. Keep PostgreSQL hosting choices visible.
+- Use one desktop frame with labels above the fields. Pair name and environment,
+  authentication and TLS, and simple credentials when the form has room.
+  Leave 16px between columns. Stack complex fields. Keep supported TLS modes
+  outside **More options**.
+- Put the engine-specific setup example beside the form when space permits.
+  Use a disclosure below the form on narrow screens. Keep Copy above a
+  bounded, keyboard-scrollable SQL preview and copy the full statement.
+- Summarize supported options using sync scope, connection database, SSH
+  state and counts, not parameter values or credentials. Preserve collapsed
+  drafts. Open the options before focusing an invalid field.
+- Show the Test Connection result once in the form. Offer a direct way back
+  to the host for network errors. Associate the host with the single diagnosis
+  before **More options** only for a direct host lookup failure. Offer SSH
+  setup when supported. Recovery actions focus the relevant control (host,
+  SSH, authentication or TLS) without changing it. Preserve confirmation
+  before creating an instance after a failed connection check.
+
 ### Dense Horizontal Forms
 
 Multi-option connection forms MAY use horizontal fields through shared form

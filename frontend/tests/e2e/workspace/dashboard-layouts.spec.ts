@@ -266,26 +266,24 @@ for (const width of [390, 1440]) {
       page,
     }) => {
       await page.goto(loadTestEnv().baseURL + "/instances/new");
+      await page.getByRole("button", { name: /^Engine:/ }).click();
       const engines = page.getByRole("radiogroup", { name: "Engine" });
       const body = page.locator("#bb-layout-main .overflow-auto > div").filter({
         has: engines,
       });
-      const actions = page.locator(
-        '[data-slot="sticky-action-footer-content"]'
-      );
+      const actions = page.locator('[data-slot="sticky-action-footer-content"]');
       await expect(actions).toBeInViewport({ ratio: 1 });
       const longLabel = engines.getByText("OceanBase (MySQL)", { exact: true });
       await expect(longLabel).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      const firstRow = await engines
-        .getByRole("radio")
-        .evaluateAll((radios) => {
+      const firstRow = () =>
+        engines.getByRole("radio").evaluateAll((radios) => {
           const top = radios[0].getBoundingClientRect().top;
-          return radios.filter(
-            (radio) => radio.getBoundingClientRect().top === top
-          ).length;
+          return radios.filter((radio) => radio.getBoundingClientRect().top === top)
+            .length;
         });
-      expect(firstRow).toBe(width === 390 ? 1 : 3);
+      const columns = width === 390 ? 1 : 3;
+      expect(await firstRow()).toBe(columns);
       expect(
         await longLabel.evaluate((el) => {
           const range = document.createRange();
@@ -297,6 +295,45 @@ for (const width of [390, 1440]) {
       expect(form.width).toBe(width === 390 ? 358 : 976);
       if (width === 390) expect(form.left).toBe(16);
       await expect.poll(() => edges(actions)).toEqual(form);
+      for (const engine of ["BigQuery", "DynamoDB", "Hive", "Spanner"]) {
+        await engines.getByText(engine, { exact: true }).click();
+        await page.getByRole("button", { name: `Engine: ${engine}` }).click();
+        await expect(engines).toBeVisible();
+        expect(await firstRow()).toBe(columns);
+      }
+    });
+
+    test("Snowflake setup SQL scrolls independently below Copy", async ({
+      page,
+    }) => {
+      await page.goto(loadTestEnv().baseURL + "/instances/new");
+      await page.getByRole("button", { name: /^Engine:/ }).click();
+      await page
+        .getByRole("radiogroup", { name: "Engine" })
+        .getByText("Snowflake", { exact: true })
+        .click();
+      if (width === 390) {
+        await page
+          .locator("summary")
+          .filter({ hasText: "Before you connect" })
+          .click();
+      }
+      const preview = page.locator("pre").filter({ hasText: "ACCOUNTADMIN" });
+      const copy = page.getByRole("button", { name: "Copy SQL", exact: true });
+      await expect(preview).toBeVisible();
+      await copy.scrollIntoViewIfNeeded();
+      const top = (await copy.boundingBox())!.y;
+      expect(top).toBeLessThan((await preview.boundingBox())!.y);
+      expect(await preview.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(
+        384
+      );
+      await preview.focus();
+      await expect(preview).toBeFocused();
+      await preview.press("PageDown");
+      await expect
+        .poll(() => preview.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(0);
+      await expect(copy).toBeInViewport();
     });
 
     test("a save failure leaves the draft, scroll position and actions accessible", async ({

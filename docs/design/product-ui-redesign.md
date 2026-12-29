@@ -1101,17 +1101,28 @@ before removing it.
 **Files:** `components/instance/`, mainly `InstanceFormBody.tsx`, `DataSourceForm.tsx`,
 `InstanceFormButtons.tsx`, `ConnectionRecovery.tsx`, `CreateDataSourceExample.tsx`.
 
-- Labels above fields, two fields to a row, in one framed form.
+- Start with the selected engine. Expand the three-column engine grid on request;
+  keep the same grid with or without a guide and stack it on phones. Keep
+  both hosting choices visible for PostgreSQL. Put labels above fields and
+  pair simple fields in one desktop frame. Stack fields when space is limited.
 - Rare options (SSH tunnel, parameters, labels, databases to sync) fold into one line that shows their
   current values. TLS stays visible, because it's a security choice.
-- The SQL that creates the database user sits beside the form.
+- Put the engine-specific user setup example beside the form when available.
+  Keep Copy above the independently scrolling SQL preview. On narrow
+  screens, offer it below the form in **Before you connect**.
 - The button says **Add instance**.
-- A failed connection shows one message inside the form, in plain words, with the field at fault in
-  red and the fix as a button. No pop-up as well. For an error we don't recognize, show the raw text.
+- A failed test shows one actionable message after the connection fields,
+  before **More options**. A direct DNS failure marks the host and links it
+  to that message. Offer **Review host** for network failures and **Set up
+  SSH tunnel** where available. Open the options and focus the switch, without
+  enabling SSH. Authentication and TLS failures point back to their respective
+  controls. Keep technical details redacted and available on demand.
+  Do not add a second notification. Creating
+  after a failed preflight still requires explicit confirmation.
 
 **Keep:** the order of engine, name, connection; all engines; Neon import; pasting a connection URL;
-secret managers; Ask Agent. The contract's "Dense Horizontal Forms" section describes today's layout,
-so update it here.
+secret managers; Ask Agent. Follow the [creation guidelines](../agents/frontend-ux.md#add-instance)
+without changing the edit workflow or Neon import.
 
 ### F8. Audit logs
 

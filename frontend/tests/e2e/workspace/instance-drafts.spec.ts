@@ -40,6 +40,7 @@ for (const scope of ["workspace", "project"]) {
 test("Neon import protects the hidden manual connection with one warning", async ({ page }) => {
   const env = loadTestEnv();
   await page.goto(env.baseURL + "/instances/new");
+  await page.getByRole("button", { name: /^Engine:/ }).click();
   await page.getByRole("radiogroup", { name: "Engine", exact: true })
     .getByText("PostgreSQL", { exact: true }).click();
   await page.getByRole("radiogroup", { name: "Hosted on" })

@@ -91,6 +91,7 @@ interface DataSourceFormProps {
   hideAuthentication?: boolean;
   hideOptions?: boolean;
   optionsOnly?: boolean;
+  tlsWithAuth?: boolean;
   onDataSourceChange: (ds: EditDataSource) => void;
   onOpenInfoPanel?: (section: InfoSection) => void;
 }
@@ -186,6 +187,7 @@ export function DataSourceForm({
   hideAuthentication = false,
   hideOptions = false,
   optionsOnly = false,
+  tlsWithAuth = false,
   onDataSourceChange,
   onOpenInfoPanel,
 }: Readonly<DataSourceFormProps>) {
@@ -782,7 +784,17 @@ export function DataSourceForm({
   const authenticationTypeControl = (showMainFields ||
     basicInfo.engine === Engine.SPANNER ||
     basicInfo.engine === Engine.BIGQUERY) && (
-    <FormField title={t("instance.authentication")}>
+    <FormField
+      title={
+        isCreating ? (
+          <span className="flex min-h-6 items-center">
+            {t("instance.authentication")}
+          </span>
+        ) : (
+          t("instance.authentication")
+        )
+      }
+    >
       <Select
         value={authenticationValue}
         onValueChange={(value) => {
@@ -835,8 +847,9 @@ export function DataSourceForm({
         disabled={!allowEdit}
       >
         <SelectTrigger
+          data-connection-auth
           aria-label={t("instance.authentication")}
-          className="w-full sm:w-80"
+          className={isCreating ? "w-full" : "w-full max-w-full sm:w-80"}
         >
           <SelectValue>
             {
@@ -857,9 +870,31 @@ export function DataSourceForm({
     </FormField>
   );
 
+  const showTls = showSSL && (isPasswordAuth || dataSource.useSsl);
+  const pairFields =
+    isCreating &&
+    ((authOnly &&
+      tlsWithAuth &&
+      authenticationTypeControl &&
+      showTls &&
+      !dataSource.useSsl) ||
+      (hideAuthentication &&
+        showMainFields &&
+        isPasswordAuth &&
+        dataSource.saslConfig?.mechanism?.case !== "krbConfig" &&
+        passwordType ===
+          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED));
+
   return (
     <ValidationProvider errors={ctx.getDataSourceErrors(dataSource)}>
-      <FormFieldGroup density="compact" className="empty:hidden">
+      <FormFieldGroup
+        density="compact"
+        className={cn(
+          "empty:hidden",
+          pairFields &&
+            "@min-[540px]:grid! @min-[540px]:grid-cols-2 @min-[540px]:gap-x-4! @min-[540px]:items-start"
+        )}
+      >
         {authOnly
           ? authenticationTypeControl
           : !optionsOnly && (
@@ -1133,7 +1168,7 @@ export function DataSourceForm({
                       !isAzureIAM && (
                         <FormField
                           title={
-                            <span className="flex items-center gap-x-1">
+                            <span className="flex min-h-6 items-center gap-x-1">
                               {t("common.username")}
                               {onOpenInfoPanel && hasAuthenticationInfo && (
                                 <Button
@@ -1217,9 +1252,19 @@ export function DataSourceForm({
                           {passwordType ===
                             DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED && (
                             <FormField
-                              title={<>{t("common.password")}</>}
+                              title={
+                                <span
+                                  className={
+                                    isCreating
+                                      ? "flex min-h-6 items-center"
+                                      : undefined
+                                  }
+                                >
+                                  {t("common.password")}
+                                </span>
+                              }
                               description={
-                                !hideAdvancedFeatures
+                                !isCreating && !hideAdvancedFeatures
                                   ? t(
                                       "instance.password-source.stored-in-bytebase"
                                     )
@@ -1253,6 +1298,13 @@ export function DataSourceForm({
                                   }
                                 />
                               </div>
+                              {isCreating && !hideAdvancedFeatures && (
+                                <p className="text-xs text-control-light">
+                                  {t(
+                                    "instance.password-source.stored-in-bytebase"
+                                  )}
+                                </p>
+                              )}
                             </FormField>
                           )}
 
@@ -1443,7 +1495,7 @@ export function DataSourceForm({
                                                       }}
                                                       disabled={!allowEdit}
                                                     >
-                                                      <SelectTrigger className="my-1 w-full sm:w-80">
+                                                      <SelectTrigger className="my-1 w-full max-w-full sm:w-80">
                                                         <SelectValue>
                                                           {tokenType ===
                                                           DataSourceExternalSecret_TokenType.ENVIRONMENT
@@ -2101,159 +2153,156 @@ export function DataSourceForm({
                     />
                   </FormField>
                 )}
-
-                {/* Database field */}
-                {showDatabase && (
-                  <FormField title={<>{t("instance.connection-database")}</>}>
-                    <Input
-                      value={dataSource.database ?? ""}
-                      className="w-full"
-                      disabled={!allowEdit}
-                      placeholder={t("common.database")}
-                      onChange={(e) => update({ database: e.target.value })}
-                    />
-                  </FormField>
-                )}
               </>
             )}
+        {showDatabase &&
+          !authOnly &&
+          (isCreating ? optionsOnly : !optionsOnly) && (
+            <FormField title={<>{t("instance.connection-database")}</>}>
+              <Input
+                value={dataSource.database ?? ""}
+                className="w-full"
+                disabled={!allowEdit}
+                placeholder={t("common.database")}
+                onChange={(e) => update({ database: e.target.value })}
+              />
+            </FormField>
+          )}
 
         {/* Connection options (SSL, SSH, Extra params) */}
+        {showTls && (tlsWithAuth ? authOnly : !authOnly && !hideOptions) && (
+          <FormField
+            title={
+              <span className="flex min-h-6 items-center justify-start gap-x-1">
+                {t("data-source.ssl.connection-security")}
+                {onOpenInfoPanel && hasSslInfo && (
+                  <Button
+                    type="button"
+                    appearance="link"
+                    size="xs"
+                    className="-ml-1 w-6 shrink-0 p-0"
+                    aria-label={t("data-source.ssl.connection-security")}
+                    onClick={() => onOpenInfoPanel("ssl")}
+                  >
+                    <Info className="size-3.5" />
+                  </Button>
+                )}
+              </span>
+            }
+          >
+            <SslCertificateForm
+              useSsl={dataSource.useSsl}
+              onUseSslChange={(useSsl) => {
+                if (useSsl) {
+                  update({
+                    useSsl: true,
+                    updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                      useSsl: true,
+                    }),
+                  });
+                  return;
+                }
+                setLocalTlsCaSource("SYSTEM_TRUST");
+                setLocalTlsClientCertSource("NONE");
+                update({ ...disableLocalTls(dataSource), updateSsl: true });
+              }}
+              posture={localTlsPosture}
+              onPostureChange={onLocalTlsPostureChange}
+              isSaaSMode={isSaaSMode}
+              caSource={localTlsCaSource}
+              onCaSourceChange={(source) => {
+                setLocalTlsCaSource(source);
+                update({
+                  ...applyLocalTlsCaSource(dataSource, source),
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    ca: true,
+                  }),
+                });
+              }}
+              clientCertSource={localTlsClientCertSource}
+              onClientCertSourceChange={(source) => {
+                setLocalTlsClientCertSource(source);
+                update({
+                  ...applyLocalTlsClientCertSource(dataSource, source),
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    clientCert: true,
+                  }),
+                });
+              }}
+              verify={dataSource.verifyTlsCertificate}
+              onVerifyChange={(val) => update({ verifyTlsCertificate: val })}
+              ca={dataSource.sslCa}
+              onCaChange={(val) =>
+                update({
+                  sslCa: val,
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    ca: true,
+                  }),
+                })
+              }
+              caPath={dataSource.sslCaPath}
+              hasCa={dataSource.sslCaSet}
+              hasCaPath={dataSource.sslCaPathSet}
+              onCaPathChange={(val) =>
+                update({
+                  sslCaPath: val,
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    ca: true,
+                  }),
+                })
+              }
+              cert={dataSource.sslCert}
+              hasCert={dataSource.sslCertSet}
+              onCertChange={(val) =>
+                update({
+                  sslCert: val,
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    clientCert: true,
+                  }),
+                })
+              }
+              certPath={dataSource.sslCertPath}
+              hasCertPath={dataSource.sslCertPathSet}
+              onCertPathChange={(val) =>
+                update({
+                  sslCertPath: val,
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    clientCert: true,
+                  }),
+                })
+              }
+              sslKey={dataSource.sslKey}
+              hasKey={dataSource.sslKeySet}
+              onKeyChange={(val) =>
+                update({
+                  sslKey: val,
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    clientCert: true,
+                  }),
+                })
+              }
+              keyPath={dataSource.sslKeyPath}
+              hasKeyPath={dataSource.sslKeyPathSet}
+              onKeyPathChange={(val) =>
+                update({
+                  sslKeyPath: val,
+                  updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
+                    clientCert: true,
+                  }),
+                })
+              }
+              engineType={basicInfo.engine}
+              requireTls={isNeon}
+              disabled={!allowEdit}
+            />
+          </FormField>
+        )}
+
         {!authOnly && !hideOptions && (
           <>
-            {/* SSL */}
-            {showSSL && (isPasswordAuth || dataSource.useSsl) && (
-              <FormField
-                title={
-                  <span className="flex items-center justify-start gap-x-1">
-                    {t("data-source.ssl.connection-security")}
-                    {onOpenInfoPanel && hasSslInfo && (
-                      <Button
-                        type="button"
-                        appearance="link"
-                        size="xs"
-                        className="-ml-1 w-6 shrink-0 p-0"
-                        aria-label={t("data-source.ssl.connection-security")}
-                        onClick={() => onOpenInfoPanel("ssl")}
-                      >
-                        <Info className="size-3.5" />
-                      </Button>
-                    )}
-                  </span>
-                }
-              >
-                <SslCertificateForm
-                  useSsl={dataSource.useSsl}
-                  onUseSslChange={(useSsl) => {
-                    if (useSsl) {
-                      update({
-                        useSsl: true,
-                        updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                          useSsl: true,
-                        }),
-                      });
-                      return;
-                    }
-                    setLocalTlsCaSource("SYSTEM_TRUST");
-                    setLocalTlsClientCertSource("NONE");
-                    update({ ...disableLocalTls(dataSource), updateSsl: true });
-                  }}
-                  posture={localTlsPosture}
-                  onPostureChange={onLocalTlsPostureChange}
-                  isSaaSMode={isSaaSMode}
-                  caSource={localTlsCaSource}
-                  onCaSourceChange={(source) => {
-                    setLocalTlsCaSource(source);
-                    update({
-                      ...applyLocalTlsCaSource(dataSource, source),
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        ca: true,
-                      }),
-                    });
-                  }}
-                  clientCertSource={localTlsClientCertSource}
-                  onClientCertSourceChange={(source) => {
-                    setLocalTlsClientCertSource(source);
-                    update({
-                      ...applyLocalTlsClientCertSource(dataSource, source),
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        clientCert: true,
-                      }),
-                    });
-                  }}
-                  verify={dataSource.verifyTlsCertificate}
-                  onVerifyChange={(val) =>
-                    update({ verifyTlsCertificate: val })
-                  }
-                  ca={dataSource.sslCa}
-                  onCaChange={(val) =>
-                    update({
-                      sslCa: val,
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        ca: true,
-                      }),
-                    })
-                  }
-                  caPath={dataSource.sslCaPath}
-                  hasCa={dataSource.sslCaSet}
-                  hasCaPath={dataSource.sslCaPathSet}
-                  onCaPathChange={(val) =>
-                    update({
-                      sslCaPath: val,
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        ca: true,
-                      }),
-                    })
-                  }
-                  cert={dataSource.sslCert}
-                  hasCert={dataSource.sslCertSet}
-                  onCertChange={(val) =>
-                    update({
-                      sslCert: val,
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        clientCert: true,
-                      }),
-                    })
-                  }
-                  certPath={dataSource.sslCertPath}
-                  hasCertPath={dataSource.sslCertPathSet}
-                  onCertPathChange={(val) =>
-                    update({
-                      sslCertPath: val,
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        clientCert: true,
-                      }),
-                    })
-                  }
-                  sslKey={dataSource.sslKey}
-                  hasKey={dataSource.sslKeySet}
-                  onKeyChange={(val) =>
-                    update({
-                      sslKey: val,
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        clientCert: true,
-                      }),
-                    })
-                  }
-                  keyPath={dataSource.sslKeyPath}
-                  hasKeyPath={dataSource.sslKeyPathSet}
-                  onKeyPathChange={(val) =>
-                    update({
-                      sslKeyPath: val,
-                      updateSsl: mergeTlsUpdateState(dataSource.updateSsl, {
-                        clientCert: true,
-                      }),
-                    })
-                  }
-                  engineType={basicInfo.engine}
-                  requireTls={isNeon}
-                  disabled={!allowEdit}
-                />
-              </FormField>
-            )}
-
             {/* SSH */}
             {!hideAdvancedFeatures && showSSH && isPasswordAuth && (
-              <div>
+              <div data-connection-ssh>
                 <SshConnectionForm
                   key={dataSource.id}
                   title={

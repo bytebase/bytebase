@@ -103,6 +103,7 @@ export function CollapsibleTilePicker({
       <div
         id={panelId}
         ref={panelRef}
+        className="@container"
         hidden={isCollapsed}
         inert={isCollapsed ? true : undefined}
       >
@@ -118,7 +119,7 @@ export function CollapsibleTilePicker({
               collapse();
             }
           }}
-          className="grid w-full grid-cols-1 items-stretch gap-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]"
+          className="grid w-full grid-cols-1 items-stretch gap-2 @min-[368px]:grid-cols-2 @min-[556px]:grid-cols-3"
         >
           {children}
         </RadioGroup>

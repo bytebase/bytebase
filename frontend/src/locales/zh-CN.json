@@ -1794,6 +1794,7 @@
     "ask-agent-about-error": "向 Agent 咨询此错误",
     "authentication": "身份验证",
     "authentication-database": "认证数据库",
+    "before-connect": "连接前准备",
     "cloud-sql-ip-type": {
       "description": "当实例没有公共 IP 且 Bytebase 运行在同一 VPC 内时，请使用私有 IP。",
       "label": "Cloud SQL IP 类型",
@@ -1801,7 +1802,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "公共 IP"
     },
-    "connect-database-to-project": "连接数据库到项目",
     "connect-instance": "连接实例",
     "connect-using": "连接方式",
     "connecting-database-to-project": "正在连接数据库...",
@@ -1995,6 +1995,7 @@
     "gcp-endpoint-tip": "可选。覆盖默认的 Google API 端点，例如 Private Service Connect 端点 {{example}}。",
     "gcp-endpoint-toggle": "设置自定义 API 端点",
     "grants": "权限",
+    "host-not-found": "找不到主机",
     "hostname": "主机名",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2525,6 +2526,10 @@
     "no-extra-params-configured": "没有配置的额外连接参数",
     "no-params-yet-add-above": "尚未配置参数。\n使用上面的形式添加参数。",
     "open-data-source": "打开该数据源，查看还需要什么。",
+    "options": {
+      "off": "关闭",
+      "title": "更多选项"
+    },
     "parameter-name-placeholder": "参数名称",
     "parameter-value-placeholder": "参数值",
     "password-source": {
@@ -2544,11 +2549,15 @@
       "password": "密码"
     },
     "port": "端口",
+    "postgres-setup": "此示例仅适用于自托管 PostgreSQL。对于托管数据库，请在云服务商的管理控制台授予所需角色，而不是 SUPERUSER 权限。",
     "prepare-sample-instance-failed": "准备示例项目实例失败。",
     "preparing-sample-instance": "正在准备示例项目实例…",
     "project-bound-description": "此实例已绑定到该项目。其所有数据库都会自动转移到该项目，且无法转移或取消分配。",
     "project-bound-title": "项目绑定实例",
     "project-id": "项目 ID",
+    "review-authentication": "检查身份验证",
+    "review-host": "检查主机",
+    "review-tls": "检查 TLS",
     "role-arn": "角色 ARN",
     "role-arn-description": "用于跨账户访问的 IAM 角色。同账户访问请留空。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2627,6 +2636,7 @@
     },
     "service-name": "服务名",
     "service-name-placeholder": "例如 sales.example.com",
+    "set-up-ssh-tunnel": "设置 SSH 隧道",
     "show-how-to-create": "如何创建",
     "sid": "SID",
     "sid-placeholder": "例如 ORCL",

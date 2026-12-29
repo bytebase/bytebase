@@ -167,7 +167,7 @@ function CaSourceSelector({
     >
       <SelectTrigger
         aria-label={t("data-source.ssl.ca-source.self")}
-        className="w-full sm:w-80"
+        className="w-full max-w-full sm:w-80"
       >
         <SelectValue>
           {options.find((option) => option.value === value)?.label}
@@ -258,7 +258,7 @@ function ClientCertSourceSelector({
     >
       <SelectTrigger
         aria-label={t("data-source.ssl.client-cert-source.self")}
-        className="w-full sm:w-80"
+        className="w-full max-w-full sm:w-80"
       >
         <SelectValue>
           {options.find((option) => option.value === value)?.label}
@@ -478,8 +478,9 @@ export function SslCertificateForm({
           disabled={disabled}
         >
           <SelectTrigger
+            data-connection-tls
             aria-label={t("data-source.ssl.posture.self")}
-            className="w-full sm:w-80"
+            className="w-full sm:max-w-80"
           >
             <SelectValue>
               {
