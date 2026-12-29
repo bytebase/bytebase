@@ -8,6 +8,10 @@ import {
   useMCPProjectPages,
 } from "@/components/mcp/MCPProjectPicker";
 import { MCPProjectTags } from "@/components/mcp/MCPProjectTags";
+import type {
+  MCPCapabilityRow,
+  MCPCapabilityRowId,
+} from "@/components/mcp/mcpCapabilityRows";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
@@ -34,10 +38,24 @@ const MAX_PICKED = 50;
 interface Props {
   readonly value: ConsentProjects;
   readonly onChange: (value: ConsentProjects) => void;
+  /** What the connection may do, which decides what no project limits. */
+  readonly allowed: readonly MCPCapabilityRow[];
 }
 
+// Rows that reach workspace settings, users or roles, which no project limits.
+const WORKSPACE_ROWS: readonly MCPCapabilityRowId[] = [
+  "read-policies",
+  "workspace-settings",
+  "connected-services",
+  "users",
+  "custom-roles",
+  "sign-in",
+  "change-policies",
+  "data-policies",
+];
+
 /** The projects the connection may reach (D18). */
-export function MCPConsentProjects({ value, onChange }: Props) {
+export function MCPConsentProjects({ value, onChange, allowed }: Props) {
   const { t } = useTranslation();
   const { all, picked } = value;
   let shown = t("settings.mcp.policy.projects.some", { count: picked.length });
@@ -60,16 +78,19 @@ export function MCPConsentProjects({ value, onChange }: Props) {
         </span>
       }
     >
-      <ProjectChoice value={value} onChange={onChange} />
+      <ProjectChoice value={value} onChange={onChange} allowed={allowed} />
     </MCPConsentFold>
   );
 }
 
-function ProjectChoice({ value, onChange }: Props) {
+function ProjectChoice({ value, onChange, allowed }: Props) {
   const { t } = useTranslation();
   const helpId = useId();
   const { all, picked } = value;
   const names = picked.map(({ name }) => name);
+  const switchOff = allowed.some(({ id }) => WORKSPACE_ROWS.includes(id))
+    ? t("oauth2.consent.mcp.projects.switch-off")
+    : t("oauth2.consent.mcp.projects.switch-off-projects");
   const remove = (removed: string) =>
     onChange({ all, picked: picked.filter(({ name }) => name !== removed) });
 
@@ -88,9 +109,7 @@ function ProjectChoice({ value, onChange }: Props) {
           </span>
           <span id={helpId} className="text-xs text-control-light">
             <MCPWords>
-              {all
-                ? t("oauth2.consent.mcp.projects.switch-on")
-                : t("oauth2.consent.mcp.projects.switch-off")}
+              {all ? t("oauth2.consent.mcp.projects.switch-on") : switchOff}
             </MCPWords>
           </span>
         </span>

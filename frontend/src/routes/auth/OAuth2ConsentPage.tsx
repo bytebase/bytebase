@@ -502,7 +502,11 @@ export function OAuth2ConsentPage() {
         onChange={setPermission}
       />
       <MCPConsentFolds>
-        <MCPConsentProjects value={projects} onChange={setProjects} />
+        <MCPConsentProjects
+          value={projects}
+          onChange={setProjects}
+          allowed={allowed}
+        />
         <MCPConsentFullList allowed={allowed} />
       </MCPConsentFolds>
     </MCPConsentCard>

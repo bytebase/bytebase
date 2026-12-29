@@ -3083,6 +3083,7 @@
           "none-picked": "Elige al menos uno",
           "switch": "Todos los proyectos disponibles",
           "switch-off": "Solo los proyectos que elijas. La configuración del espacio de trabajo, los usuarios y los roles no se limitan.",
+          "switch-off-projects": "Solo los proyectos que elijas.",
           "switch-on": "Incluye los proyectos a los que puedas acceder más adelante."
         },
         "undisclosed": {

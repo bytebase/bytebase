@@ -3083,6 +3083,7 @@
           "none-picked": "至少选择一个",
           "switch": "所有可用项目",
           "switch-off": "仅限你选择的项目。工作空间设置、用户和角色不受限制。",
+          "switch-off-projects": "仅限你选择的项目。",
           "switch-on": "包括你之后可以访问的项目。"
         },
         "undisclosed": {

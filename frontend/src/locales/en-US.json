@@ -3083,6 +3083,7 @@
           "none-picked": "Pick at least one",
           "switch": "All available projects",
           "switch-off": "Only the projects you pick. Workspace settings, users and roles are not limited.",
+          "switch-off-projects": "Only the projects you pick.",
           "switch-on": "Includes projects you can access later."
         },
         "undisclosed": {

@@ -920,6 +920,20 @@ describe("OAuth2ConsentPage", () => {
     const allowOf = (container: HTMLElement) =>
       within(container).getByRole("button", { name: "oauth2.consent.allow-access" });
 
+    test.each([
+      { row: "READ_POLICIES", line: "switch-off" },
+      { row: "MANAGE_USERS", line: "switch-off" },
+      { row: "PROPOSE_CHANGES", line: "switch-off-projects" },
+    ] as const)("under Customized, says a project limit leaves settings open only where they are allowed: $row", async ({ row, line }) => {
+      listOf(project("a"));
+      const { READ_WORKSPACE, [row]: on } = MCPSetting_Customized_Row;
+      const { container, unmount } = await renderConsent(6, {}, { allowedRows: [READ_WORKSPACE, on] });
+      await open(container);
+      await click(allSwitch(container));
+      expect(allSwitch(container)).toHaveAccessibleDescription(`${P}.${line}`);
+      unmount();
+    });
+
     test("is closed on load, says all available, posts no project and reads none", async () => {
       const { container, unmount } = await renderConsent(4);
       expect(toggleOf(container)).toHaveAttribute("aria-expanded", "false");
