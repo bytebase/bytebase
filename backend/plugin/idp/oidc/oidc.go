@@ -106,13 +106,14 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	verifier := p.provider.Verifier(&oidc.Config{ClientID: p.config.ClientId})
 	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "verify raw ID Token")
+		return nil, nil, errors.Wrap(idTokenError(err), "verify raw ID Token")
 	}
 
 	// Parse ID token claims - these are authoritative and verified
 	var idTokenClaims map[string]any
 	if err := idToken.Claims(&idTokenClaims); err != nil {
-		return nil, nil, errors.Wrap(err, "parse ID token claims")
+		// The decoder can quote a claim, so its error is left out.
+		return nil, nil, errors.New("failed to parse ID token claims")
 	}
 
 	// NOTE: Skip checking nonce if the expected nonce is empty. It is OK because
@@ -143,6 +144,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 		var userInfoClaims map[string]any
 		err = rawUserInfo.Claims(&userInfoClaims)
 		if err != nil {
+			err = recorder.Error("user info endpoint", err)
 			slog.Warn("Failed to parse UserInfo claims, using ID token claims only",
 				slog.String("error", err.Error()))
 		} else {
@@ -199,6 +201,28 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 		}
 	}
 	return userInfo, claims, nil
+}
+
+// loggableIDTokenErrors are the prefixes of the verifier errors that do not
+// quote the user's claims. The library returns plain text, not typed errors.
+var loggableIDTokenErrors = []string{
+	"failed to verify signature",
+	"oidc: current time",
+	"oidc: expected audience",
+	"oidc: id token issued by a different provider",
+	"oidc: id token signed with unsupported algorithm",
+	"oidc: token is expired",
+}
+
+// idTokenError returns err, a failure to verify an ID token, in a form that is
+// safe to log.
+func idTokenError(err error) error {
+	for _, prefix := range loggableIDTokenErrors {
+		if strings.HasPrefix(err.Error(), prefix) {
+			return err
+		}
+	}
+	return errors.New("malformed ID token")
 }
 
 // The common OIDC configuration response.

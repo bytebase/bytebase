@@ -105,6 +105,7 @@ func (p *IdentityProvider) UserInfo(token string) (*storepb.IdentityProviderUser
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
+		err = recorder.Error("user info endpoint", err)
 		slog.Error("Failed to read response body", log.BBError(err))
 		return nil, nil, errors.Wrap(err, "failed to read response body")
 	}

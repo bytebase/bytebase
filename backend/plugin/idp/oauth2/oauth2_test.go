@@ -390,8 +390,22 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 				w.Header().Set("Content-Length", "1000")
 				_, _ = io.WriteString(w, "secret-body "+userEmail)
 			},
-			wantErr: "unexpected EOF",
-			wantLog: "unexpected EOF",
+			wantErr: "unusable response with status 200",
+			wantLog: "status 200",
+		},
+		{
+			name:  "user info body ends in a malformed trailer",
+			token: tokenOK,
+			userInfo: func(w http.ResponseWriter, _ *http.Request) {
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					panic(err)
+				}
+				_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\nsecret-trailer "+userEmail+"\r\n\r\n")
+				_ = conn.Close()
+			},
+			wantErr: "unusable response with status 200",
+			wantLog: "status 200",
 		},
 		{
 			name:     "user info status is not OK",

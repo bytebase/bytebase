@@ -29,7 +29,8 @@ var loggableErrorCodes = map[string]bool{
 
 // ResponseRecorder is a transport that notes how far a provider's response got.
 // Until a response begins, an error describes the connection and is safe to log.
-// After that, the HTTP, OAuth2 and OIDC libraries can quote the response in it.
+// After that, the HTTP, OAuth2, OIDC and JSON libraries can quote the response in
+// it, so errors from reading or decoding the body must go through Error too.
 type ResponseRecorder struct {
 	transport http.RoundTripper
 	began     atomic.Bool

@@ -21,6 +21,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
@@ -484,6 +485,7 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 		{"user info request gets no response", "", "", 0, []string{"no response"}},
 		{"user info is not JSON", "application/json", "<html>secret-body " + userEmail, http.StatusOK, []string{"status 200"}},
 		{"user info has a claim of the wrong type", "application/json", `{"sub":"123456789","email_verified":"` + userEmail + `"}`, http.StatusOK, []string{"status 200"}},
+		{"user info has a number that cannot be parsed", "application/json", `{"sub":"123456789","phone":5550001234e999}`, http.StatusOK, []string{"Failed to parse UserInfo claims"}},
 		{"signed user info is malformed", "application/jwt", base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"key","jwk":{"kty":"secret-type"}}`)) + ".e30.c2ln", http.StatusOK, []string{"status 200"}},
 		{"sign-in succeeds", "application/json", `{"sub":"123456789","email":"` + userEmail + `","groups":["secret-group"]}`, http.StatusOK, []string{`"email"`, `"count":1`}},
 	} {
@@ -504,9 +506,57 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			}
 			idToken, ok := token.Extra("id_token").(string)
 			require.True(t, ok)
-			for _, private := range []string{"secret-", "test-access-token", "test-refresh-token", idToken, userEmail, "123456789"} {
+			for _, private := range []string{"secret-", "test-access-token", "test-refresh-token", idToken, userEmail, "123456789", "5550001234"} {
 				require.NotContains(t, logs.String(), private)
 			}
+		})
+	}
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	require.NoError(t, err)
+	sign := func(claims string) func(*testing.T, string) string {
+		return func(t *testing.T, issuer string) string {
+			signed, err := signer.Sign([]byte(fmt.Sprintf(claims, issuer)))
+			require.NoError(t, err)
+			token, err := signed.CompactSerialize()
+			require.NoError(t, err)
+			return token
+		}
+	}
+	for _, test := range []struct {
+		name    string
+		idToken func(t *testing.T, issuer string) string
+		wantErr string
+	}{
+		{"ID token has a number that cannot be parsed", sign(`{"iss":%q,"aud":"test-client-id","exp":32503680000,"sub":"secret-sub","phone":5550001234e999}`), "parse ID token claims"},
+		{"ID token has an expiry that cannot be parsed", sign(`{"iss":%q,"aud":"test-client-id","exp":5550001234e999,"sub":"secret-sub"}`), "malformed ID token"},
+		{"ID token has a malformed header", func(*testing.T, string) string {
+			return base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"key","jwk":{"kty":"secret-type"}}`)) + ".e30.c2ln"
+		}, "malformed ID token"},
+		{"ID token is for another client", sign(`{"iss":%q,"aud":"other-client-id","exp":32503680000,"sub":"secret-sub"}`), `expected audience "test-client-id" got ["other-client-id"]`},
+		{"ID token is expired", sign(`{"iss":%q,"aud":"test-client-id","exp":1,"sub":"secret-sub"}`), "token is expired"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			mux := http.NewServeMux()
+			s := httptest.NewServer(mux)
+			defer s.Close()
+			mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"issuer": s.URL, "jwks_uri": s.URL + "/keys"})
+			})
+			mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}})
+			})
+			p, err := NewIdentityProvider(t.Context(), config(s.URL))
+			require.NoError(t, err)
+			token := (&oauth2.Token{AccessToken: "secret-access"}).WithExtra(map[string]any{"id_token": test.idToken(t, s.URL)})
+			_, _, err = p.UserInfo(t.Context(), token, "")
+			require.ErrorContains(t, err, test.wantErr)
+			text := fmt.Sprintf("%+v", err) + logs.String()
+			require.NotContains(t, text, "secret-")
+			require.NotContains(t, text, "5550001234")
 		})
 	}
 }
