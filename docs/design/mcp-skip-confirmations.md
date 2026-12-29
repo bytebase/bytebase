@@ -118,7 +118,7 @@ question when all of these hold:**
   rollout on its own idea still stops for the person.
 - **It bypasses no required approval.** In a project that requires approval, the server refuses a
   rollout whose issue waits for it, as today, and a rollout of a plan with no issue always asks, or is
-  refused in a client without forms. In a project that does not require approval, a rollout runs even
+  refused in a client without forms: the server takes no skipped decision for it. In a project that does not require approval, a rollout runs even
   while its issue waits for one, as in the console.
 
 Only the server knows what a rollout's question would say. So when the connection skips it and the
@@ -228,7 +228,7 @@ it** (Peter Zhu).
   for a reload in place of the tags, and a save leaves the list as it is. The server's report of what
   is in force cannot stand in for it, since it leaves out the choices kept for rows that are off.
 - **The saved policy** shows the same fold and tags, without the controls, to everyone who can see the
-  page.
+  page. These are the actions in force, from actuator info, since not everyone may read the setting.
 
 **Why no switch.** A switch is there when it says something the list cannot. "Allow all projects" does:
 it covers later projects too, and an empty project list cannot be saved. Here an empty list is a valid
@@ -293,9 +293,9 @@ repeated MCPSetting.Customized.Row skip_confirmations;
     in the entry's `mcpDelegation` JSON (`MCPDelegation`, field 5). In the stdout stream, as
     `mcp_confirmation`, beside `mcp_scope`.
   - **Finding them.** The filter `mcp_confirmation` lists, for example, every skipped call.
-  - **How it is set.** It is unset on every other entry, such as a read. A tool attaches a decision only
-    after it knows that the write asks, in clients without forms too, so the decision a request carries
-    is what the entry records.
+  - **How it is set.** The entry records the decision that the write's own check used, not one that the
+    request only carried. So it is unset on a read, and on a rollout that turned out to need no
+    confirmation.
   - **Why all three values.** Claude Code and Codex log for each tool call whether a person or a setting
     decided it ([Claude Code](https://code.claude.com/docs/en/monitoring-usage#tool-decision-event),
     [Codex](https://developers.openai.com/codex/agent-approvals-security)), so an unasked call is a
@@ -366,7 +366,8 @@ a change through alone. Each user signs in once; the refresh token keeps the con
 **An issue that changes between the agent's review and its approval.** An edit to the SQL drops the
 approvals and starts the approval flow again, over MCP as in the console (`Workflow.UpdatePlan`). An
 approval sent after the new flow is ready counts toward it, even if the approver read the old SQL. The
-form closes that gap, and a skipped decision has it, as the console does. It is tracked for both in
+form narrows that gap, since it shows the person the change as it stands then. A skipped decision has
+the whole gap, as the console does. It is tracked for both in
 [BYT-10869](https://linear.app/bytebase/issue/BYT-10869), and this pull request does not change it.
 
 ## Existing connections and rolling upgrades
@@ -378,6 +379,9 @@ form closes that gap, and a skipped decision has it, as the console does. It is 
 | An older replica serves the consent page's POST, the code exchange or a refresh | The new tokens carry no skips. The connection asks until the person signs in again |
 | Downgrade | Every action asks |
 | An older server saves the policy, or purges an allowed project | The list is dropped, and every action asks until an admin saves it again |
+
+"Asks" here is what each release does without a skip: in a client without forms, DML, DDL and rollouts
+still run, and the agent is only told to ask in chat.
 
 An older replica never skips. While both serve, the same call can skip on one replica and ask on
 another, so finish the upgrade before relying on skips.
@@ -455,7 +459,7 @@ Not in this pull request:
 | Rule, `backend/api/auth` | The skipped names over the three sets. The one that always asks never. A question under two names, with one or both skipped |
 | Setting, `backend/api/v1` and `backend/store` | Round trip, refusals, and that saving another field, changing the mode or purging a project keeps the list. Actuator info returns the ones in force. MCP can neither read nor write it through settings |
 | Sign-in, `backend/api/oauth2` | The grant stores the posted names that the list and the permission's rows allow, and nothing else: none under Read only, none the admin removed, and an unknown name is refused. The names reach the refresh token, every refresh and the access token |
-| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with any one set lacking it, it asks or is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A skipped rollout runs with `userAskedToRollOut` and is recorded as skipped, with and without forms. Without the flag it asks, or in a client without forms runs as not asked. When it would bypass a required approval, it asks or is refused either way. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
+| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with any one set lacking it, it asks, and in a client without forms does what it does today. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A skipped rollout runs with `userAskedToRollOut` and is recorded as skipped, with and without forms. Without the flag it asks, or in a client without forms runs as not asked. When it would bypass a required approval, it asks or is refused either way. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
 | Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip is removed. The tools without Claude Code's mark only where their action is skipped |
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value on the write's row only, in the API, the stdout stream and the filter |
 | End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out on the user's instruction. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |

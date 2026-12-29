@@ -1197,11 +1197,11 @@ third column for section titles.
   all or selected databases.
 - Empty optional collections MAY start as an add action. Existing entries and
   validation errors MUST remain discoverable.
-- For a setting that lists what it allows, count the choices. When an empty list
-  is a valid setting, there is one: show the list with its add action, and no
-  switch. When the person first chooses between everything and a list, as with
-  "Allow all projects", there are two: put a `Switch` for the first above the
-  list, and show the list only while it applies.
+- For a setting that lists what it allows, count the choices. When the person
+  first chooses between everything and a list, as with "Allow all projects",
+  there are two: put a `Switch` for the first above the list, and show the list
+  only while it applies. When there is no such "everything" choice and an empty
+  list means none, there is one: show the list with its add action, and no switch.
 - A connection-creation footer MAY place Test Connection beside Create, with
   Cancel on the left. Show one result in the scrollable form above the
   actions. Keep the diagnosis short, with redacted technical details on
