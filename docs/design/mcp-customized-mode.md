@@ -102,7 +102,8 @@ workspace basics.
   next call needs before it names that call, since exporting needs two, and names the Bytebase console
   where one is off. A tool's description is the same for every session, so each line that names another
   tool says that the policy has to allow it. The structured result carries the reason too, since some
-  clients show the model nothing else. The server's own refusals follow the rule as well. A project's
+  clients show the model nothing else. The server's own refusals and the notes of
+  search_api follow the rule as well. A project's
   members change under "Manage service accounts and workload identities" only as part of creating a
   workload identity, so any other such request needs "Manage users, groups and role assignments".
 - **R8. A refusal to propose a change does not turn into a direct write.** With "Propose database
@@ -225,11 +226,13 @@ modes, and the saved policy in every mode, show the rows as a list, the allowed 
   a reload, so leaving the page asks nothing and the footer promises no change.
 - **The switches start unfolded each time the editor opens.**
 - **The keyboard focus follows the editor.** Edit policy moves it to the chosen mode, and Cancel or Save
-  brings it back to Edit policy. Focus that a person moved elsewhere in the meantime stays there.
+  brings it back to Edit policy. After a save that fails it is on Save policy. Focus that a person moved
+  elsewhere in the meantime stays there.
 - **A button that is working looks different from one that is not available.** Edit policy and Save
-  policy show a spinner in place of their label and keep their width.
-- **On a touch screen, each control answers to a finger 44px high,** or as high as the control next to
-  it allows. What is drawn keeps its size.
+  policy show a spinner in place of their label and keep their width, and a screen reader hears it.
+- **On a touch screen, the small controls answer to a finger 44px high:** the fold lines, the capability
+  switches, the info icons, "Show N not allowed" and "Show all". The × of a tag grows as far as the
+  tags beside it allow. What is drawn keeps its size, and buttons keep the console's sizes.
 - **Switching away keeps the list** (Peter Zhu). Coming back shows it again, as Disabled keeps the
   allowed projects. An admin who turns MCP off for an hour does not have to rebuild the policy.
 - **A switch changes its own row only.** An info icon names the rows a row works with.

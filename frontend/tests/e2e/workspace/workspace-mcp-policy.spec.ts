@@ -421,6 +421,23 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     await expect(chip(page, "Read-only")).toBeVisible();
   });
 
+  test("a save that fails leaves the keyboard on Save policy", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page
+      .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode["read-write"].title}`) })
+      .click();
+    await page.route(/SettingService\/UpdateSetting/, (route) => route.abort());
+    const save = page.getByRole("button", { name: COPY.policy.save });
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await expect(save).toBeEnabled();
+    await expect(save).toBeFocused();
+    expect(await readCapability()).toBe("READ_ONLY");
+  });
+
   test("picking projects moves neither the button nor its panel", async ({ page }) => {
     await setCapability("READ_ONLY");
     await gotoMCPPage(page);
@@ -466,9 +483,15 @@ test.describe("The policy editor on a phone (X5)", () => {
       return to - from + 1;
     });
 
-  test("a finger reaches every control, and learns why one is locked", async ({ page }) => {
+  test("a finger reaches the small controls, and learns why one is locked", async ({ page }) => {
     await setCapability("READ_ONLY");
     await gotoMCPPage(page);
+    await openLadder(page);
+    const refused = page.getByRole("switch", {
+      name: new RegExp(COPY.ladder["show-refused"].replace("{{refused}}", "\\d+")),
+    });
+    // Its label carries the area.
+    await expect.poll(() => reach(refused.locator("xpath=ancestor::label"))).toBeGreaterThanOrEqual(43);
     await page.getByRole("button", { name: COPY.policy.edit }).tap();
     await page
       .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode.customized.title}`) })

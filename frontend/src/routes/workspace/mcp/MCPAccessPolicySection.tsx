@@ -125,22 +125,29 @@ export function MCPAccessPolicySection() {
     void loadServerInfo().then(() => setReadSettled(true));
   }, [loadServerInfo]);
 
-  // The button that had the focus goes with the view or the editor. Focus the
-  // person moved elsewhere in the meantime stays there.
+  // The button that had the focus goes with the view or the editor, and loses it
+  // while it is disabled. Focus the person moved elsewhere stays there.
   const modes = useRef<HTMLDivElement>(null);
-  const edit = useRef<HTMLButtonElement>(null);
-  const wasEditing = useRef(editing);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const before = useRef({ editing, saving });
   useEffect(() => {
-    if (wasEditing.current === editing) return;
-    wasEditing.current = editing;
-    if (document.activeElement !== document.body) return;
-    const target = editing
-      ? (modes.current?.querySelector<HTMLElement>(
-          '[role="radio"][aria-checked="true"]'
-        ) ?? modes.current?.querySelector<HTMLElement>('[role="radio"]'))
-      : edit.current;
-    target?.focus();
-  }, [editing]);
+    const { editing: wasEditing, saving: wasSaving } = before.current;
+    before.current = { editing, saving };
+    const target = () => {
+      if (wasEditing && !editing) return editButtonRef.current;
+      if (!editing) return undefined;
+      if (!wasEditing) {
+        return (
+          modes.current?.querySelector<HTMLElement>(
+            '[role="radio"][aria-checked="true"]'
+          ) ?? modes.current?.querySelector<HTMLElement>('[role="radio"]')
+        );
+      }
+      return wasSaving && !saving ? saveButtonRef.current : undefined;
+    };
+    if (document.activeElement === document.body) target()?.focus();
+  }, [editing, saving]);
 
   // Focus scrolls a control clear of the footer, which wraps on a phone.
   const footer = useRef<HTMLDivElement>(null);
@@ -437,7 +444,7 @@ export function MCPAccessPolicySection() {
       <PermissionGuard permissions={["bb.settings.set"]}>
         {({ disabled }) => (
           <Button
-            ref={edit}
+            ref={editButtonRef}
             appearance="outline"
             size="sm"
             aria-busy={opening}
@@ -581,6 +588,7 @@ export function MCPAccessPolicySection() {
                   {t("common.cancel")}
                 </Button>
                 <Button
+                  ref={saveButtonRef}
                   aria-busy={saving}
                   disabled={!canSave || saving}
                   onClick={save}
@@ -605,6 +613,10 @@ export function MCPAccessPolicySection() {
         audit: t("settings.mcp.policy.audit"),
       })}
     >
+      <span role="status" className="sr-only">
+        {opening && t("settings.mcp.policy.loading")}
+        {saving && t("common.updating")}
+      </span>
       <MCPEdgeContext.Provider value={footer}>
         {policyBody()}
       </MCPEdgeContext.Provider>

@@ -528,6 +528,29 @@ describe("MCPAccessPolicySection", () => {
       elsewhere.remove();
     });
 
+    test("a save that fails gives the focus back to Save", async () => {
+      const sent = Promise.withResolvers<undefined>();
+      mocks.upsertSetting.mockReturnValue(sent.promise);
+      const { container, unmount } = await renderInPage();
+      await press(container, EDIT);
+      selectCapability(container, MCPSetting_Capability.READ_WRITE);
+      await flush();
+      await press(container, SAVE);
+      // A browser takes the focus from a button that is disabled; jsdom does not.
+      const elsewhere = document.createElement("input");
+      document.body.append(elsewhere);
+      act(() => {
+        elsewhere.focus();
+        elsewhere.remove();
+      });
+      expect(document.body).toHaveFocus();
+      act(() => sent.reject(new Error("save failed")));
+      await flush();
+      expect(button(container, SAVE)).toBeEnabled();
+      expect(button(container, SAVE)).toHaveFocus();
+      unmount();
+    });
+
     test("a button at work is told from one that is not available", async () => {
       const read = Promise.withResolvers<undefined>();
       mocks.fetchSettingByName.mockReturnValue(read.promise);
@@ -535,11 +558,15 @@ describe("MCPAccessPolicySection", () => {
       mocks.upsertSetting.mockReturnValue(sent.promise);
       const { container, unmount } = await renderInPage();
       const edit = button(container, EDIT);
+      const status = within(container)
+        .getAllByRole("status")
+        .find((element) => element.textContent === "");
       expect(edit).not.toHaveAttribute("aria-busy", "true");
       await press(container, EDIT);
       expect(edit).toBeDisabled();
       expect(edit).toHaveAttribute("aria-busy", "true");
       expect(edit.querySelector("svg")).not.toBeNull();
+      expect(status).toHaveTextContent("settings.mcp.policy.loading");
       act(() => read.resolve(undefined));
       await flush();
 
@@ -547,12 +574,14 @@ describe("MCPAccessPolicySection", () => {
       expect(saveChange).toBeDisabled();
       expect(saveChange).not.toHaveAttribute("aria-busy", "true");
       expect(saveChange.querySelector("svg")).toBeNull();
+      expect(status).toBeEmptyDOMElement();
       selectCapability(container, MCPSetting_Capability.READ_WRITE);
       await flush();
       await press(container, SAVE);
       expect(saveChange).toHaveAttribute("aria-busy", "true");
       expect(saveChange.querySelector("svg")).not.toBeNull();
       expect(saveChange).toHaveAccessibleName(SAVE);
+      expect(status).toHaveTextContent("common.updating");
       act(() => sent.resolve(undefined));
       await flush();
       unmount();
@@ -1450,13 +1479,11 @@ describe("MCPAccessPolicySection", () => {
 
       expect(container).not.toHaveTextContent("Catalog");
       expect(projectsLine(container)).not.toHaveTextContent("some(1)");
-      expect(container.querySelector('[role="status"]')).toHaveTextContent(
-        "common.loading"
-      );
+      expect(within(container).getByText("common.loading")).toHaveRole("status");
       await act(async () => answer());
       await flush();
       expect(projectTags(container)).toEqual(["Catalog", "Billing"]);
-      expect(container.querySelector('[role="status"]')).toBeNull();
+      expect(within(container).queryByText("common.loading")).toBeNull();
       unmount();
     });
 
