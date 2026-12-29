@@ -93,7 +93,7 @@ function TwoLines({
         <Button
           appearance="link"
           size="sm"
-          className="h-auto px-0"
+          className="relative h-auto px-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-2 pointer-coarse:before:-inset-y-3.5"
           onClick={() => setAll(!all)}
         >
           {all

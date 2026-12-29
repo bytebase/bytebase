@@ -10,6 +10,7 @@ import {
   type MCPSetting,
   MCPSetting_Capability,
 } from "@/types/proto-es/v1/setting_service_pb";
+import { MCP_CAPABILITY_ROWS } from "./mcpCapabilityRows";
 
 export type MCPMode =
   | MCPSetting_Capability.DISABLED
@@ -115,7 +116,7 @@ export type ConsentCeiling =
   | { kind: "mode"; mode: MCPMode }
   /** Actuator info did not provide a policy. The policy is not known to be anything. */
   | { kind: "unknown" }
-  /** A stored ceiling this build has no wording for, whatever wrote it. */
+  /** A policy this build cannot name in full, whatever wrote it. */
   | { kind: "undisclosable" };
 
 /**
@@ -124,7 +125,8 @@ export type ConsentCeiling =
  * The check is local and total: a capability this bundle can name is one it has
  * copy for. That covers a value nothing resolved (CAPABILITY_UNSPECIFIED), the
  * reserved 2, and a tier a newer release wrote, without asking the server which
- * of the three it is.
+ * of the three it is. The server lists the rows in force under every mode, so a
+ * row a newer release added is caught the same way.
  */
 export const readConsentCeiling = (
   setting: MCPSetting | undefined
@@ -133,6 +135,14 @@ export const readConsentCeiling = (
     return { kind: "unknown" };
   }
   if (!isMCPMode(setting.capability)) {
+    return { kind: "undisclosable" };
+  }
+  const rows = setting.customized?.allowedRows ?? [];
+  if (
+    (setting.capability === MCPSetting_Capability.CUSTOMIZED &&
+      rows.length === 0) ||
+    rows.some((row) => !MCP_CAPABILITY_ROWS.some(({ value }) => value === row))
+  ) {
     return { kind: "undisclosable" };
   }
   return { kind: "mode", mode: setting.capability };

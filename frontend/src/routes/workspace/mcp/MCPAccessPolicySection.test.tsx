@@ -472,6 +472,93 @@ describe("MCPAccessPolicySection", () => {
     unmount();
   });
 
+  describe("focus and progress", () => {
+    const renderInPage = async () => {
+      const handle = renderIntoContainer(<MCPAccessPolicySection />);
+      document.body.append(handle.container);
+      handle.render();
+      await flush();
+      return {
+        ...handle,
+        unmount: () => {
+          handle.unmount();
+          handle.container.remove();
+        },
+      };
+    };
+    const button = (container: HTMLElement, name: string) =>
+      within(container).getByRole("button", { name });
+    const press = async (container: HTMLElement, name: string) => {
+      const target = button(container, name);
+      act(() => {
+        target.focus();
+        target.click();
+      });
+      await flush();
+    };
+    const EDIT = "settings.mcp.policy.edit";
+    const SAVE = "settings.mcp.policy.save";
+
+    test.each(["common.cancel", SAVE])("Edit moves the focus to the mode, and %s brings it back", async (leave) => {
+      const { container, unmount } = await renderInPage();
+      await press(container, EDIT);
+      expect(document.activeElement).toBe(
+        within(container).getByRole("radio", { checked: true })
+      );
+      selectCapability(container, MCPSetting_Capability.READ_WRITE);
+      await flush();
+      await press(container, leave);
+      expect(button(container, EDIT)).toHaveFocus();
+      unmount();
+    });
+
+    test("the editor takes no focus from where the person went meanwhile", async () => {
+      const elsewhere = document.createElement("input");
+      document.body.append(elsewhere);
+      const read = Promise.withResolvers<undefined>();
+      mocks.fetchSettingByName.mockReturnValue(read.promise);
+      const { container, unmount } = await renderInPage();
+      await press(container, EDIT);
+      act(() => elsewhere.focus());
+      act(() => read.resolve(undefined));
+      await flush();
+      expect(within(container).getAllByRole("radio")).toHaveLength(4);
+      expect(elsewhere).toHaveFocus();
+      unmount();
+      elsewhere.remove();
+    });
+
+    test("a button at work is told from one that is not available", async () => {
+      const read = Promise.withResolvers<undefined>();
+      mocks.fetchSettingByName.mockReturnValue(read.promise);
+      const sent = Promise.withResolvers<undefined>();
+      mocks.upsertSetting.mockReturnValue(sent.promise);
+      const { container, unmount } = await renderInPage();
+      const edit = button(container, EDIT);
+      expect(edit).not.toHaveAttribute("aria-busy", "true");
+      await press(container, EDIT);
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAttribute("aria-busy", "true");
+      expect(edit.querySelector("svg")).not.toBeNull();
+      act(() => read.resolve(undefined));
+      await flush();
+
+      const saveChange = button(container, SAVE);
+      expect(saveChange).toBeDisabled();
+      expect(saveChange).not.toHaveAttribute("aria-busy", "true");
+      expect(saveChange.querySelector("svg")).toBeNull();
+      selectCapability(container, MCPSetting_Capability.READ_WRITE);
+      await flush();
+      await press(container, SAVE);
+      expect(saveChange).toHaveAttribute("aria-busy", "true");
+      expect(saveChange.querySelector("svg")).not.toBeNull();
+      expect(saveChange).toHaveAccessibleName(SAVE);
+      act(() => sent.resolve(undefined));
+      await flush();
+      unmount();
+    });
+  });
+
   // The chip is the subject of the view: it carries the mode's own glyph, so
   // the identity picked in the selector is the identity shown in force and, on
   // the consent page, the identity the person approving sees.
@@ -834,6 +921,22 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
+    test("the switches are unfolded again when the editor is reopened", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      clickText(container, "settings.mcp.ladder.total(1,25)");
+      await flush();
+      expect(
+        within(container).queryByRole("switch", { name: title("propose") })
+      ).toBeNull();
+      clickText(container, "common.cancel");
+      await flush();
+      await openEditor(container);
+      expect(switchesOn(container)).toEqual(["read-workspace"]);
+      unmount();
+    });
+
     test("a switch changes its own row only, and nothing appears or goes", async () => {
       storePolicy(CUSTOMIZED, undefined, [
         "read-schemas",
@@ -1073,9 +1176,13 @@ describe("MCPAccessPolicySection", () => {
       );
       expect(within(container).queryAllByRole("switch")).toHaveLength(0);
       expect(saveButton(container)).toHaveProperty("disabled", true);
+      // The alert asks for a reload, and nothing here can be saved.
+      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+      expect(container.textContent).not.toContain("tightening-change");
 
       selectCapability(container, READ_WRITE);
       await flush();
+      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
       expect((await save(container)).paths).toEqual(["value.mcp.capability"]);
       unmount();
     });
@@ -1186,6 +1293,13 @@ describe("MCPAccessPolicySection", () => {
       expect(container.textContent).not.toContain(
         `settings.mcp.policy.projects.${sentence}`
       );
+      unmount();
+    });
+
+    test("Disabled does not read a list it never shows", async () => {
+      storePolicy(MCPSetting_Capability.DISABLED, ["projects/catalog"]);
+      const { unmount } = await render();
+      expect(mocks.getOrFetchSettingByName).not.toHaveBeenCalled();
       unmount();
     });
 

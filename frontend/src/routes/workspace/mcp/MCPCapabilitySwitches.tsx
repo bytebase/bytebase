@@ -108,6 +108,7 @@ function CapabilitySwitch({
           {about.length > 0 && (
             <HelpPopover
               icon={Info}
+              className="relative pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5"
               label={t("settings.mcp.policy.capabilities.about", {
                 row: label,
               })}

@@ -61,7 +61,7 @@ export function MCPCapabilityList({
     <div className="flex flex-col gap-y-3">
       {/* Above the rows, so it stays under the pointer when they appear. */}
       {refused > 0 && (
-        <div className="flex min-h-9 items-center text-sm text-control">
+        <div className="flex text-sm text-control [&>label]:py-2 pointer-coarse:[&>label]:py-3">
           <Switch
             size="sm"
             checked={showRefused}

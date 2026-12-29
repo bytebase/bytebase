@@ -4547,7 +4547,7 @@
             "title": "Gestionar los ajustes del workspace"
           }
         },
-        "show-refused": "Mostrar {{refused}} no permitidas",
+        "show-refused": "Mostrar las no permitidas: {{refused}}",
         "tier": {
           "read": "lectura",
           "write": "escritura"

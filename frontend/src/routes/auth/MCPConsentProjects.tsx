@@ -43,10 +43,12 @@ interface Props {
 }
 
 // Rows that reach workspace settings, users or roles, which no project limits.
+// A service account is a user, and can belong to the workspace.
 const WORKSPACE_ROWS: readonly MCPCapabilityRowId[] = [
   "read-policies",
   "workspace-settings",
   "connected-services",
+  "accounts",
   "users",
   "custom-roles",
   "sign-in",

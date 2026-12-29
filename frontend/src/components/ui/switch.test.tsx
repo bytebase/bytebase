@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { Switch } from "./switch";
+import { SwitchField, SwitchList } from "./switch-field";
 
 test("a visible setting label names and toggles the switch exactly once", () => {
   const change = vi.fn();
@@ -60,4 +61,41 @@ test("uses disabled state selectors for a locked checked switch", () => {
   expect(control).toHaveAttribute("data-disabled");
   expect(control).toHaveClass("data-disabled:cursor-not-allowed");
   expect(control).toHaveClass("data-disabled:data-[checked]:bg-choice/50");
+});
+
+test("the switch follows what is on its left in a list, and leads on its own", () => {
+  const field = (
+    <SwitchField
+      label="Allow downloads"
+      extra={<button type="button">About</button>}
+      checked={false}
+      onCheckedChange={() => undefined}
+    />
+  );
+  const switchComesFirst = () =>
+    Boolean(
+      screen
+        .getByRole("switch")
+        .compareDocumentPosition(screen.getByRole("button")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    );
+  const { unmount } = render(field);
+  expect(switchComesFirst()).toBe(true);
+  unmount();
+  render(<SwitchList>{field}</SwitchList>);
+  expect(switchComesFirst()).toBe(false);
+});
+
+test("an empty reason does not lock a switch", () => {
+  const change = vi.fn();
+  render(
+    <SwitchField
+      label="Allow downloads"
+      lockedReason=""
+      checked={false}
+      onCheckedChange={change}
+    />
+  );
+  fireEvent.click(screen.getByRole("switch"));
+  expect(change).toHaveBeenCalledTimes(1);
 });

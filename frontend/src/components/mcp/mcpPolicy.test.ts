@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, test } from "vitest";
 import {
   MCPSetting_Capability,
+  MCPSetting_Customized_Row,
   MCPSettingSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 import {
@@ -89,6 +90,39 @@ describe("readConsentCeiling", () => {
     expect(readConsentCeiling(settingWith(capability))).toEqual({
       kind: "undisclosable",
     });
+  });
+});
+
+describe("readConsentCeiling with a list of rows", () => {
+  const { READ_ONLY, READ_WRITE, CUSTOMIZED } = MCPSetting_Capability;
+  const { READ_WORKSPACE, PROPOSE_CHANGES } = MCPSetting_Customized_Row;
+  const newer = 999 as MCPSetting_Customized_Row;
+  const withRows = (
+    capability: MCPSetting_Capability,
+    allowedRows?: MCPSetting_Customized_Row[]
+  ) =>
+    readConsentCeiling(
+      create(MCPSettingSchema, {
+        capability,
+        customized: allowedRows && { allowedRows },
+      })
+    );
+
+  test("rows this page can name are disclosed", () => {
+    expect(withRows(CUSTOMIZED, [READ_WORKSPACE, PROPOSE_CHANGES])).toEqual({
+      kind: "mode",
+      mode: CUSTOMIZED,
+    });
+  });
+
+  test.each([
+    ["Customized with no list", CUSTOMIZED, undefined],
+    ["Customized with an empty list", CUSTOMIZED, []],
+    ["Customized with a newer row", CUSTOMIZED, [READ_WORKSPACE, newer]],
+    ["Read-only with a newer row", READ_ONLY, [READ_WORKSPACE, newer]],
+    ["Read-write with a newer row", READ_WRITE, [READ_WORKSPACE, newer]],
+  ])("%s is undisclosable", (_label, capability, rows) => {
+    expect(withRows(capability, rows)).toEqual({ kind: "undisclosable" });
   });
 });
 

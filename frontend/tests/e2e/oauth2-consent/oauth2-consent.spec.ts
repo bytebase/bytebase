@@ -1302,7 +1302,11 @@ test.describe("OAuth2 consent, motion", () => {
     const button = await more.elementHandle();
     await words.evaluate(
       (el, button) =>
-        el.addEventListener("click", () => (button as HTMLElement).click()),
+        el.addEventListener("click", (event) => {
+          // The words are part of the switch's label.
+          event.preventDefault();
+          (button as HTMLElement).click();
+        }),
       button
     );
     const move = await framesOf(page, words, projects, more);

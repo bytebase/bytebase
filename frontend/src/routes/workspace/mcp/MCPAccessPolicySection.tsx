@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
+import { Loader2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
@@ -25,6 +26,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { settingNamePrefix } from "@/lib/resourceName";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -123,6 +125,23 @@ export function MCPAccessPolicySection() {
     void loadServerInfo().then(() => setReadSettled(true));
   }, [loadServerInfo]);
 
+  // The button that had the focus goes with the view or the editor. Focus the
+  // person moved elsewhere in the meantime stays there.
+  const modes = useRef<HTMLDivElement>(null);
+  const edit = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current === editing) return;
+    wasEditing.current = editing;
+    if (document.activeElement !== document.body) return;
+    const target = editing
+      ? (modes.current?.querySelector<HTMLElement>(
+          '[role="radio"][aria-checked="true"]'
+        ) ?? modes.current?.querySelector<HTMLElement>('[role="radio"]'))
+      : edit.current;
+    target?.focus();
+  }, [editing]);
+
   // Focus scrolls a control clear of the footer, which wraps on a phone.
   const footer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -147,8 +166,9 @@ export function MCPAccessPolicySection() {
   const unreadable =
     storedCapability === MCPSetting_Capability.CAPABILITY_UNSPECIFIED;
   const selectedProjects =
+    isServingMode(storedMode) &&
     serverInfo?.mcpSetting?.projectScope ===
-    MCPSetting_ProjectScope.SELECTED_PROJECTS;
+      MCPSetting_ProjectScope.SELECTED_PROJECTS;
   // A save replaces the cached setting, so the view follows it.
   const cachedSetting = useAppStore(
     (state) => state.settingsByName[`${settingNamePrefix}MCP`]
@@ -227,6 +247,7 @@ export function MCPAccessPolicySection() {
     setPickedUnread(read.status === "rejected" && kept === undefined);
     setOpenedMode(mode);
     setPick(mode);
+    setSwitchesOpen(true);
     setEditing(true);
     setOpening(false);
   };
@@ -247,7 +268,10 @@ export function MCPAccessPolicySection() {
   // Entering Customized sends the list too, so what is saved is what is shown.
   const savesPicked =
     pickedDirty || (modeDirty && pick === MCPSetting_Capability.CUSTOMIZED);
-  const isDirty = editing && (modeDirty || scopeDirty || pickedDirty);
+  // The list on screen asks for a reload, which the guard would stop.
+  const listMissing = savesPicked && pickedUnread;
+  const isDirty =
+    editing && !listMissing && (modeDirty || scopeDirty || pickedDirty);
   useUnsavedChangesGuard(isDirty);
   // Blocks only a save that sends the list. The stored one can be empty, once
   // its projects are purged, and a save of the mode alone keeps it.
@@ -255,11 +279,7 @@ export function MCPAccessPolicySection() {
     scopeDirty && !scope.allProjects && scope.projects.length === 0;
   // A row nobody can read is repaired only by naming a capability, so Save
   // waits for a pick.
-  const canSave =
-    isDirty &&
-    pick !== undefined &&
-    !savesEmptyList &&
-    !(savesPicked && pickedUnread);
+  const canSave = isDirty && pick !== undefined && !savesEmptyList;
 
   const modeLabel = (capability: MCPMode): string =>
     t(mcpModeKey(capability, "title"));
@@ -385,7 +405,7 @@ export function MCPAccessPolicySection() {
     to.push(countOf(scope));
   }
   const footerSentence =
-    from.length > 0
+    isDirty && from.length > 0
       ? t("settings.mcp.policy.tightening-change", {
           from: from.join(", "),
           to: to.join(", "),
@@ -417,8 +437,10 @@ export function MCPAccessPolicySection() {
       <PermissionGuard permissions={["bb.settings.set"]}>
         {({ disabled }) => (
           <Button
+            ref={edit}
             appearance="outline"
             size="sm"
+            aria-busy={opening}
             className={
               storedMode === undefined
                 ? "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
@@ -427,7 +449,7 @@ export function MCPAccessPolicySection() {
             disabled={disabled || opening}
             onClick={() => void startEditing()}
           >
-            {t("settings.mcp.policy.edit")}
+            <Progress shown={opening}>{t("settings.mcp.policy.edit")}</Progress>
           </Button>
         )}
       </PermissionGuard>
@@ -474,6 +496,7 @@ export function MCPAccessPolicySection() {
                 this draft, so a later edit would change what is on screen and
                 nothing else, then vanish when the editor closes. */}
               <RadioGroup
+                ref={modes}
                 aria-label={t("settings.mcp.policy.title")}
                 className="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-2 lg:grid-cols-4"
                 disabled={saving}
@@ -557,8 +580,14 @@ export function MCPAccessPolicySection() {
                 >
                   {t("common.cancel")}
                 </Button>
-                <Button disabled={!canSave || saving} onClick={save}>
-                  {t("settings.mcp.policy.save")}
+                <Button
+                  aria-busy={saving}
+                  disabled={!canSave || saving}
+                  onClick={save}
+                >
+                  <Progress shown={saving}>
+                    {t("settings.mcp.policy.save")}
+                  </Progress>
                 </Button>
               </>
             }
@@ -580,5 +609,30 @@ export function MCPAccessPolicySection() {
         {policyBody()}
       </MCPEdgeContext.Provider>
     </FormSection>
+  );
+}
+
+/**
+ * A button's label, under a spinner while the button works. The label keeps its
+ * place, so the button keeps its width, and a short wait shows no spinner.
+ */
+function Progress({
+  shown,
+  children,
+}: {
+  readonly shown: boolean;
+  readonly children: string;
+}) {
+  return (
+    <span className="relative">
+      <span className={cn(shown && "opacity-0 transition-opacity delay-200")}>
+        {children}
+      </span>
+      {shown && (
+        <span className="absolute inset-0 flex items-center justify-center transition-opacity delay-200 starting:opacity-0">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        </span>
+      )}
+    </span>
   );
 }

@@ -8,7 +8,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   MCP_CAPABILITY_GROUPS,
   MCP_CAPABILITY_ROWS,
@@ -444,6 +444,59 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     }
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  });
+});
+
+test.describe("The policy editor on a phone (X5)", () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });
+
+  // How far up and down from its middle a control still answers.
+  const reach = (control: Locator) =>
+    control.evaluate((el) => {
+      el.scrollIntoView({ block: "center" });
+      const { left, width, top, height } = el.getBoundingClientRect();
+      const answers = (y: number) => {
+        const hit = document.elementFromPoint(left + width / 2, y);
+        return !!hit && el.contains(hit);
+      };
+      let from = Math.round(top + height / 2);
+      let to = from;
+      while (answers(from - 1)) from--;
+      while (answers(to + 1)) to++;
+      return to - from + 1;
+    });
+
+  test("a finger reaches every control, and learns why one is locked", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).tap();
+    await page
+      .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode.customized.title}`) })
+      .tap();
+
+    const switches = page.getByRole("switch", { name: rowTitle("run-queries") });
+    await expect(switches).toBeVisible();
+    for (const control of [
+      switches,
+      page.getByRole("button", {
+        name: COPY.policy.capabilities.about.replace("{{row}}", rowTitle("run-queries")),
+      }),
+      page.getByRole("button", { name: new RegExp(`^${COPY.policy.projects.title}`) }),
+    ]) {
+      // Not while the list still grows open.
+      await expect.poll(() => reach(control)).toBeGreaterThanOrEqual(43);
+    }
+    // A reason for screen readers alone is 1px high.
+    const reason = await page
+      .getByText(COPY.policy.capabilities["always-on"])
+      .boundingBox();
+    expect(reason!.height).toBeGreaterThan(10);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    ).toBeLessThanOrEqual(0);
+
+    await page.getByRole("button", { name: "Cancel", exact: true }).tap();
+    await expect(page.getByRole("button", { name: COPY.policy.edit })).toBeFocused();
   });
 });
 

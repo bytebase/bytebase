@@ -28,7 +28,7 @@ export function MCPFold({
       <h3>
         {/* A count that does not fit goes under the title, and the arrow stays
             on the title's line. */}
-        <CollapsibleTrigger className="w-fit max-w-full items-start rounded-xs py-2 text-sm">
+        <CollapsibleTrigger className="w-fit max-w-full items-start rounded-xs py-2 text-sm pointer-coarse:py-3">
           <span className="flex h-lh shrink-0 items-center">
             <ChevronRight
               aria-hidden="true"

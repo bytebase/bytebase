@@ -818,6 +818,16 @@ describe("OAuth2ConsentPage", () => {
       unmount();
     });
 
+    test.each([
+      ["no row", []],
+      ["a row this page does not know", [READ_WORKSPACE, 999 as MCPSetting_Customized_Row]],
+    ])("with %s, offers no grant", async (_name, rows) => {
+      const { container, unmount } = await renderCustomized(rows);
+      expect(within(container).queryByRole("button", { name: "oauth2.consent.allow-access" })).toBeNull();
+      expect(postedScope(container)).toBeUndefined();
+      unmount();
+    });
+
     test("never says the mode is Customized", async () => {
       const { text, unmount } = await renderCustomized([READ_WORKSPACE, PROPOSE_CHANGES]);
       expect(text()).not.toContain("customized");
@@ -923,6 +933,7 @@ describe("OAuth2ConsentPage", () => {
     test.each([
       { row: "READ_POLICIES", line: "switch-off" },
       { row: "MANAGE_USERS", line: "switch-off" },
+      { row: "MANAGE_SERVICE_ACCOUNTS", line: "switch-off" },
       { row: "PROPOSE_CHANGES", line: "switch-off-projects" },
     ] as const)("under Customized, says a project limit leaves settings open only where they are allowed: $row", async ({ row, line }) => {
       listOf(project("a"));

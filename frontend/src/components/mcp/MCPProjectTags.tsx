@@ -93,6 +93,9 @@ export function MCPProjectTags({
                   <IconButton
                     type="button"
                     icon={X}
+                    tooltip
+                    // As large to a finger as the gaps to the next tags allow.
+                    className="relative hover:bg-control-bg-hover hover:text-main pointer-coarse:before:absolute pointer-coarse:before:-inset-y-0.75 pointer-coarse:before:-left-1.5 pointer-coarse:before:right-0"
                     disabled={disabled}
                     aria-label={t("settings.mcp.policy.projects.remove", {
                       project: text,

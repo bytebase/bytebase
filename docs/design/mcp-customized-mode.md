@@ -102,7 +102,9 @@ workspace basics.
   next call needs before it names that call, since exporting needs two, and names the Bytebase console
   where one is off. A tool's description is the same for every session, so each line that names another
   tool says that the policy has to allow it. The structured result carries the reason too, since some
-  clients show the model nothing else.
+  clients show the model nothing else. The server's own refusals follow the rule as well. A project's
+  members change under "Manage service accounts and workload identities" only as part of creating a
+  workload identity, so any other such request needs "Manage users, groups and role assignments".
 - **R8. A refusal to propose a change does not turn into a direct write.** With "Propose database
   changes" off and direct writes on, an agent that meant to file a change could run it instead. So
   the refusal says that the change cannot be sent for review from here, and that the agent tells the
@@ -219,11 +221,21 @@ modes, and the saved policy in every mode, show the rows as a list, the allowed 
   one read. A workspace that never saved one starts from the mode it is on, with all projects. When
   the read fails, Edit uses only what the server reports as in force at that moment. Without a list
   from either, Customized cannot be saved, since the save would replace a list nobody saw.
+- **What cannot be saved is not unsaved work.** While that read is missing, picking Customized asks for
+  a reload, so leaving the page asks nothing and the footer promises no change.
+- **The switches start unfolded each time the editor opens.**
+- **The keyboard focus follows the editor.** Edit policy moves it to the chosen mode, and Cancel or Save
+  brings it back to Edit policy. Focus that a person moved elsewhere in the meantime stays there.
+- **A button that is working looks different from one that is not available.** Edit policy and Save
+  policy show a spinner in place of their label and keep their width.
+- **On a touch screen, each control answers to a finger 44px high,** or as high as the control next to
+  it allows. What is drawn keeps its size.
 - **Switching away keeps the list** (Peter Zhu). Coming back shows it again, as Disabled keeps the
   allowed projects. An admin who turns MCP off for an hour does not have to rebuild the policy.
 - **A switch changes its own row only.** An info icon names the rows a row works with.
 - **"Read workspace basics: projects, instances and databases" is on and locked.** Hovering over its
-  switch, or reaching it with the keyboard, shows why: an AI tool needs it to find anything.
+  switch, or reaching it with the keyboard, shows why: an AI tool needs it to find anything. A touch
+  screen has no hover, so there the reason is under the name.
 - **The info icon beside "Propose database changes" also says what the row does not stop:** Bytebase
   itself can still roll out an approved change, in an environment set to roll out on its own. The row
   limits what an agent may call, not the project's rollout policy.
@@ -244,10 +256,12 @@ wider Read-write.
 | Read rows only, some or all | "Permission: Read only", with no choice. The connection stores Read only | "3 of 25" |
 
 - **A tool that asked for read-only** gets "Permission: Read only" with no choice, as today.
+- **What the page cannot name, nobody approves here.** If the policy allows a row this page does not
+  know, or is Customized with no row, the page offers no Allow access, as for a mode it does not know.
 - **A page sentence names only what is allowed.** Under Projects, "Workspace settings, users and roles
-  are not limited" shows only when a row for one of them is allowed. The caution above the buttons
-  shows when Read and write is selected. It mentions users, roles and sign-in only when one of those
-  rows is allowed, and write queries and rollouts only when theirs are.
+  are not limited" shows only when a row for one of them is allowed. Service accounts count as users.
+  The caution above the buttons shows when Read and write is selected. It mentions users, roles and
+  sign-in only when one of those rows is allowed, and write queries and rollouts only when theirs are.
 - **Projects do not change.** The person picks among the projects the policy allows. The rows and the
   projects are separate limits, and a call must pass both.
 
