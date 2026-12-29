@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { router } from "@/app/router";
+import { type BeforeEachGuardOptions, router } from "@/app/router";
 import {
   type AgentPageHandoffContext,
   minimizeAgentAfterPageHandoff,
@@ -26,15 +26,15 @@ export function useLeaveGuard() {
     (s) => s.setPendingLeaveConfirm
   );
 
-  const workspaceLeave = useRef<(() => void) | undefined>(undefined);
+  const pendingOptions = useRef<BeforeEachGuardOptions | undefined>(undefined);
   const isEditing = Object.keys(editingScopes).length > 0;
 
   const resolveLeaveConfirm = useCallback(
     (confirmed: boolean) => {
       const state = storeApi.getState();
       const target = confirmed ? state.pendingLeaveTarget : null;
-      const switchWorkspace = workspaceLeave.current;
-      workspaceLeave.current = undefined;
+      const options = pendingOptions.current;
+      pendingOptions.current = undefined;
       const handoff = pendingAgentHandoff.current;
       pendingAgentHandoff.current = undefined;
       setPendingLeaveTarget(null);
@@ -44,8 +44,8 @@ export function useLeaveGuard() {
       if (!confirmed && state.threadFocus) {
         state.clearThreadFocus(state.threadFocus.nonce);
       }
-      if (target && switchWorkspace) {
-        switchWorkspace();
+      if (target && options?.onWorkspaceLeave) {
+        options.onWorkspaceLeave();
         return;
       }
       if (target) {
@@ -55,7 +55,7 @@ export function useLeaveGuard() {
         // correctly whether the original navigation was push, replace, or
         // browser back/forward.
         void router
-          .replace(target)
+          .replace(target, { state: options?.state })
           .then(() => {
             if (handoff && router.currentRoute.value.fullPath === target)
               minimizeAgentAfterPageHandoff(handoff);
@@ -96,7 +96,7 @@ export function useLeaveGuard() {
       // Cancel the navigation synchronously and remember the target so we
       // can re-issue it from resolveLeaveConfirm after the user confirms.
       // Always overwrite the pending target — the latest navigation wins.
-      workspaceLeave.current = options?.onWorkspaceLeave;
+      pendingOptions.current = options;
       setPendingLeaveTarget(decision.pendingTarget);
       const handoff = takeAgentPageNavigation(to.fullPath);
       pendingAgentHandoff.current = handoff;

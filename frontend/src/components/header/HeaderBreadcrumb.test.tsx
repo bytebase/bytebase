@@ -284,14 +284,17 @@ describe("HeaderBreadcrumb", () => {
 
   test.each(["ctrlKey","metaKey"] as const)("routes SQL Editor home through the editor callback with %s", modifier=>{
     const onSelectProject=vi.fn();
-    const view=renderIntoContainer(<HeaderBreadcrumb onSelectProject={onSelectProject} onSelectWorkspace={mocks.onSelectWorkspace}/>);
+    const onOpenChange = vi.fn();
+    const view=renderIntoContainer(<HeaderBreadcrumb onOpenChange={onOpenChange} onSelectProject={onSelectProject} onSelectWorkspace={mocks.onSelectWorkspace}/>);
     view.render();
     act(()=>view.container.querySelector("button")!.click());
     expect(view.container.querySelector("a")).toBeNull();
     expect(mocks.projectSwitchPanelProps).toMatchObject({onSelectProject});
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
     const all=Array.from(view.container.querySelectorAll("button")).find(b=>b.textContent==="project.picker.editor-home")!;
     act(()=>{all.dispatchEvent(new window.MouseEvent("click",{bubbles:true,[modifier]:true}))});
     expect(mocks.onSelectWorkspace).toHaveBeenCalledWith("workspaces/default",expect.objectContaining({[modifier]:true}));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
     expect(view.container.querySelector('[data-testid="breadcrumb-popover"]')).toBeNull();
     view.unmount();
   });

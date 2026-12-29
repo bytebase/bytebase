@@ -27,13 +27,14 @@ import { useSQLEditorTheme } from "./theme/SQLEditorThemeScope";
 
 export function SQLEditorHeader() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  useSqlEditorAgentOverlay(profileMenuOpen);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const { start: switchWorkspace, dialog } = useWorkspaceSwitch();
+  useSqlEditorAgentOverlay(profileMenuOpen || projectPickerOpen || !!dialog);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const route = useCurrentRoute();
   const { record } = useRecentVisit();
   const workspace = useWorkspace();
-  const { start: switchWorkspace, dialog } = useWorkspaceSwitch();
   const theme = useSQLEditorTheme();
   const projectName = useSQLEditorEditorState((s) => s.project);
   const visibleProjectName = isSqlEditorWorkspaceLandingRoute(route)
@@ -143,6 +144,7 @@ export function SQLEditorHeader() {
           className="h-9 max-w-28 sm:max-w-44 md:h-10"
         />
         <HeaderBreadcrumb
+          onOpenChange={setProjectPickerOpen}
           projectId={projectId}
           currentProjectName={visibleProjectName}
           projectSwitchExcludeDefaultProject={!allowAccessDefaultProject}

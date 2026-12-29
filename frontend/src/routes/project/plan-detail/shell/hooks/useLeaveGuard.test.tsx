@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
+import type { BeforeEachGuardOptions } from "@/app/router";
 import { PlanDetailStoreProvider } from "../../shared/stores/PlanDetailStoreProvider";
 import { usePlanDetailStoreApi } from "../../shared/stores/usePlanDetailStore";
 import { useLeaveGuard } from "./useLeaveGuard";
@@ -10,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   takeNavigation: vi.fn(),
   minimize: vi.fn(),
   path: "",
-  beforeEach: undefined as ((to: { fullPath: string }, from: unknown, next: (allowed?: boolean) => void) => void) | undefined,
+  beforeEach: undefined as ((to: { fullPath: string }, from: unknown, next: (allowed?: boolean) => void, options?: BeforeEachGuardOptions) => void) | undefined,
 }));
 
 vi.mock("@/app/router", () => ({
@@ -81,7 +82,8 @@ test("confirming the leave keeps the thread focus for the destination", () => {
 
   expect(result.current.store.getState().threadFocus?.specId).toBe("spec-2");
   expect(mocks.replace).toHaveBeenCalledWith(
-    "/projects/p/plans/1/specs/spec-2"
+    "/projects/p/plans/1/specs/spec-2",
+    { state: undefined }
   );
 });
 
@@ -95,6 +97,18 @@ const intercept = (store: ReturnType<typeof usePlanDetailStoreApi>, context: typ
   act(() => mocks.beforeEach?.({ fullPath: destination }, {}, next));
   expect(next).toHaveBeenCalledWith(false);
 };
+
+test("replays the sidebar visit only for the confirmed destination", async () => {
+  const { result } = renderGuard();
+  act(() => result.current.store.getState().setEditing("statement:spec-1", true));
+  const path = "/projects/p/issues";
+  const state = { sidebarPath: path };
+  const next = vi.fn();
+  act(() => mocks.beforeEach?.({ fullPath: path }, {}, next, { state }));
+  expect(next).toHaveBeenCalledWith(false);
+  await act(async () => result.current.guard.resolveLeaveConfirm(true));
+  expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(path, { state });
+});
 
 test("keeps an Agent-requested leave confirmation in the Agent layer until canceled", () => {
   const { result } = renderGuard();

@@ -2,6 +2,7 @@ import { Check, ChevronDown, ChevronsUpDown, LayoutGrid } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -35,6 +36,7 @@ import {
 import { useWorkspaceSwitch } from "./useWorkspaceSwitch";
 
 export type HeaderBreadcrumbProps = {
+  onOpenChange?: (open: boolean) => void;
   inline?: boolean;
   projectId?: string;
   currentProjectName?: string;
@@ -47,6 +49,7 @@ export type HeaderBreadcrumbProps = {
 };
 
 export function HeaderBreadcrumb({
+  onOpenChange,
   inline = false,
   projectId: override,
   currentProjectName,
@@ -64,14 +67,21 @@ export function HeaderBreadcrumb({
   const title = projectName
     ? project?.title || projectId || projectName
     : t("project.select");
-  const [open, setOpen] = useState(false);
+  const [open, setPickerOpen] = useState(false);
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setPickerOpen(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange]
+  );
   const visible = useContext(SidebarVisibilityContext);
   const dashboard = useContext(DashboardSwitchContext);
   const popup = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   useEffect(() => {
     setOpen(false);
-  }, [route.fullPath, visible]);
+  }, [route.fullPath, visible, setOpen]);
 
   return (
     <>

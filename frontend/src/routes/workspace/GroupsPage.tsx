@@ -17,7 +17,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { NavigationHistoryAction } from "@/app/router";
+import type { BeforeEachGuardOptions } from "@/app/router";
 import { router } from "@/app/router";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
@@ -485,12 +485,8 @@ interface CreateGroupSheetProps {
   onRemoved: (group: Group) => void;
 }
 
-type PendingLeaveTarget = {
+type PendingLeaveTarget = BeforeEachGuardOptions & {
   fullPath: string;
-  historyAction: NavigationHistoryAction;
-  onWorkspaceLeave?: () => void;
-  reset?: () => void;
-  retry?: () => void;
 };
 
 function CreateGroupSheet(props: CreateGroupSheetProps) {
@@ -575,7 +571,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
       bypassLeaveGuardRef.current = true;
       const navigate =
         target.historyAction === "REPLACE" ? router.replace : router.push;
-      void navigate(target.fullPath);
+      void navigate(target.fullPath, { state: target.state });
     }
   }, [clearPendingLeave, closeWithoutConfirm, pendingLeaveTarget]);
 
@@ -611,13 +607,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
         next();
         return;
       }
-      setPendingLeaveTarget({
-        fullPath: to.fullPath,
-        historyAction: options?.historyAction ?? "PUSH",
-        onWorkspaceLeave: options?.onWorkspaceLeave,
-        reset: options?.reset,
-        retry: options?.retry,
-      });
+      setPendingLeaveTarget({ ...options, fullPath: to.fullPath });
       setPendingLeaveConfirm(true);
       next(false);
     });
