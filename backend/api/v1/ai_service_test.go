@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,10 +17,62 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/ai"
+	"github.com/bytebase/bytebase/backend/store"
 )
+
+func TestChatAcceptsOnlyEndUsers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default')`)
+	require.NoError(t, err)
+
+	var providerRequests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		providerRequests.Add(1)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hello"},"finish_reason":"stop"}]}`))
+	}))
+	defer provider.Close()
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
+		Workspace: "default",
+		Name:      storepb.SettingName_AI,
+		Value:     &storepb.AISetting{Enabled: true, Provider: storepb.AISetting_OPEN_AI, Endpoint: provider.URL, ApiKey: "key", Model: "model"},
+	})
+	require.NoError(t, err)
+	service := NewAIService(stores)
+
+	for _, test := range []struct {
+		name    string
+		caller  *store.UserMessage
+		refusal connect.Code
+	}{
+		{name: "end user", caller: &store.UserMessage{Type: storepb.PrincipalType_END_USER}},
+		{name: "service account", caller: &store.UserMessage{Type: storepb.PrincipalType_SERVICE_ACCOUNT}, refusal: connect.CodePermissionDenied},
+		{name: "workload identity", caller: &store.UserMessage{Type: storepb.PrincipalType_WORKLOAD_IDENTITY}, refusal: connect.CodePermissionDenied},
+		{name: "no caller", refusal: connect.CodeUnauthenticated},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			providerRequests.Store(0)
+			callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+			callerCtx = context.WithValue(callerCtx, common.UserContextKey, test.caller)
+			response, err := service.Chat(callerCtx, &v1pb.AIChatRequest{})
+			if test.refusal != 0 {
+				require.Equal(t, test.refusal, connect.CodeOf(err))
+				require.Zero(t, providerRequests.Load())
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "hello", response.GetContent())
+			require.EqualValues(t, 1, providerRequests.Load())
+		})
+	}
+}
 
 func TestAIProviderError(t *testing.T) {
 	for _, test := range []struct {

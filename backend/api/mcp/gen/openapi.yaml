@@ -12,6 +12,8 @@ paths:
       description: |-
         Chat sends a conversation with tool definitions to the configured AI provider
          and returns the AI response.
+         Permissions required: None (caller must be an end user, not a service
+         account or workload identity)
       operationId: bytebase.v1.AIService.Chat
       parameters:
         - name: Connect-Protocol-Version

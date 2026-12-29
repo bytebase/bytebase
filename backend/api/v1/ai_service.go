@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/ai"
@@ -30,6 +31,14 @@ func NewAIService(store *store.Store) *AIService {
 
 // Chat sends a conversation with tool definitions to the configured AI provider and returns the response.
 func (s *AIService) Chat(ctx context.Context, req *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
+	user, ok := GetUserFromContext(ctx)
+	if !ok || user == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user not found")
+	}
+	if user.Type != storepb.PrincipalType_END_USER {
+		return nil, connect.NewError(connect.CodePermissionDenied, "only end users can use AI chat")
+	}
+
 	aiSetting, err := s.store.GetAISetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
 		return nil, err
