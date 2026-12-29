@@ -2,7 +2,6 @@ package tests
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,14 +19,14 @@ func TestMCPDatabaseQuestionWithoutAPick(t *testing.T) {
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 
 	name := uniqueDB("payroll")
-	databaseWith := func(suffix, rows string) (*v1pb.Database, string) {
+	databaseWith := func(suffix, rows string) *v1pb.Database {
 		instance := createPgInstance(ctx, t, ctl, suffix)
 		database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, name+"_"+suffix)
 		ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE employee (id INT); INSERT INTO employee VALUES "+rows+";")
-		return database, strings.TrimPrefix(instance.Name, "instances/")
+		return database
 	}
-	prod, prodInstance := databaseWith("prod", "(1), (2), (3)")
-	test, testInstance := databaseWith("test", "(1)")
+	prod := databaseWith("prod", "(1), (2), (3)")
+	test := databaseWith("test", "(1)")
 
 	rowsIn := func(database *v1pb.Database) int64 {
 		resp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: "SELECT count(*) FROM employee"})
@@ -53,17 +52,18 @@ func TestMCPDatabaseQuestionWithoutAPick(t *testing.T) {
 		session := openMCPSessionWithOptions(ctx, t, ctl, token, &mcp.ClientOptions{ElicitationHandler: user.handle})
 		t.Cleanup(func() { session.Close() })
 		for tool, arguments := range calls {
-			_, text := callToolOnSession(ctx, t, session, tool, arguments)
+			isError, text := callToolOnSession(ctx, t, session, tool, arguments)
+			a.False(isError, tool)
 			a.Contains(text, "Nothing was done: the user was asked which database", tool)
 			a.Contains(text, "and "+did+". Ask them which one they mean; do not choose for them.", tool)
-			a.Contains(text, `instance "`+prodInstance+`"`, tool)
-			a.Contains(text, `instance "`+testInstance+`"`, tool)
+			a.Contains(text, `- database "`+prod.Name+`"`, tool)
+			a.Contains(text, `- database "`+test.Name+`"`, tool)
 		}
 		a.Len(user.asked(), len(calls), "one question per call")
 
 		// The user then names one in the chat, and the agent passes it on.
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "query_database", Arguments: map[string]any{
-			"database": name + "_test", "instance": testInstance, "statement": "SELECT id FROM employee",
+			"database": test.Name, "statement": "SELECT id FROM employee",
 		}})
 		a.NoError(err)
 		a.False(result.IsError)
@@ -78,8 +78,8 @@ func TestMCPDatabaseQuestionWithoutAPick(t *testing.T) {
 		a.True(isError, tool)
 		a.Contains(text, "AMBIGUOUS_TARGET", tool)
 		a.Contains(text, "If the user has not said which one, ask them; do not choose one for them.", tool)
-		a.Contains(text, `"database": "`+name+`_prod"`, tool)
-		a.Contains(text, `"database": "`+name+`_test"`, tool)
+		a.Contains(text, `"database": "`+prod.Name+`"`, tool)
+		a.Contains(text, `"database": "`+test.Name+`"`, tool)
 	}
 
 	a.EqualValues(3, rowsIn(prod))

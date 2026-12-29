@@ -387,13 +387,13 @@ func TestQueryDatabaseAsksOnceACall(t *testing.T) {
 		name      string
 		databases []map[string]any
 		label     string
-		instance  string
+		database  string
 	}{
-		{name: "a workspace instance", databases: ambiguousDatabases(), label: prodLabel, instance: "prod-pg"},
+		{name: "a workspace instance", databases: ambiguousDatabases(), label: prodLabel, database: "instances/prod-pg/databases/employee_db"},
 		{name: "a project instance", databases: []map[string]any{
 			makeDatabase(projectDatabase, "projects/hr/instances/prod-pg", "projects/hr", "POSTGRES", "ds-1"),
 			makeDatabase("instances/staging-pg/databases/employee_db", "instances/staging-pg", "projects/hr", "POSTGRES", "ds-2"),
-		}, label: projectDatabase + " (prod-pg, POSTGRES)", instance: "projects/hr/instances/prod-pg"},
+		}, label: projectDatabase + " (prod-pg, POSTGRES)", database: projectDatabase},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			mock := newConfirmingQueryMock(row.databases)
@@ -405,13 +405,13 @@ func TestQueryDatabaseAsksOnceACall(t *testing.T) {
 			res := callQuery(t, session, queryParams(insert))
 			require.False(t, res.IsError)
 			require.Equal(t, "Not run: this statement may write, so the user confirms it in a form, and this call already asked which database to use. "+
-				fmt.Sprintf("Call query_database again with database \"employee_db\" and instance %q to ask the user.", row.instance), resultText(t, res))
+				fmt.Sprintf("Call query_database again with database %q to ask the user.", row.database), resultText(t, res))
 			require.EqualValues(t, 1, user.asked.Load())
 			require.Equal(t, []queryCall{{Statement: insert}}, mock.calls())
 
 			user.answer = runAnswer(runChoiceChange)
 			again := callQuery(t, session, &mcp.CallToolParams{Name: "query_database", Arguments: map[string]any{
-				"database": "employee_db", "instance": row.instance, "statement": insert,
+				"database": row.database, "statement": insert,
 			}})
 			require.Contains(t, resultText(t, again), "the user wants to change this request")
 			require.EqualValues(t, 2, user.asked.Load())

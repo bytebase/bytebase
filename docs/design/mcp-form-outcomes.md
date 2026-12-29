@@ -26,10 +26,14 @@ choose. The confirmation forms already tell them apart.
    The tool looks the name up again when the answer arrives. If that lookup fails, or now finds a
    single match, the answer still stands.
 4. **A result that leaves the database open tells the agent to ask the user.** It never says to
-   choose, narrow or retry. It lists the matches, if the second lookup found any, each with the database
-   and instance names the tools accept, so that the agent can ask a useful question and then name the
-   user's choice. Only after a pick does a lookup that fails keep its own error; a lookup that finds
-   nothing has not failed.
+   choose, narrow or retry. It lists the matches, if the second lookup found any, so that the agent can
+   ask a useful question. If there are none after a pick, it says so. Only after a pick does a lookup
+   that fails keep its own error; a lookup that finds nothing has not failed.
+5. **A result gives a database by its full name, and the tools take a full name as that database only.**
+   A plain name can fall back to a similar one, so if the user's choice is gone by the time the agent
+   calls again, a plain name could run on another database. With a full name the call fails,
+   and tells the agent not to use another database in its place. It also fails when the call names
+   another instance as well.
 
 ## Choosing a database
 
@@ -39,8 +43,8 @@ This covers every tool that looks a database up by name, today `query_database`,
 | Outcome | What the agent is told |
 |---|---|
 | Picked, still matches | The tool goes on with it. For a statement that may write, `query_database` tells the agent to call again with that database, which shows the confirmation form |
-| Picked, no longer matches, whether or not others do | Nothing was done: the user's pick no longer matches. Ask which one they mean, do not choose |
-| Picked, but its project is kept out of MCP by then | The same, with "is not accessible from MCP" |
+| Picked, no longer matches | Nothing was done: the user's pick no longer matches. Ask which one they mean, do not choose. If no other database matches, ask what to do |
+| Picked, but its project is kept out of MCP by then | The same, with what keeps the project out as the reason |
 | Picked, but the second lookup fails | The lookup's own error. When the call named a project that is kept out of MCP by then, that error is the refusal, which says so |
 | Declined | Nothing was done: the user declined. Ask which one they mean, do not choose |
 | Cancelled | The same, with "cancelled" |
@@ -51,8 +55,8 @@ This covers every tool that looks a database up by name, today `query_database`,
 **When another match is in a project kept out of MCP**
 ([mcp-allowed-projects.md](mcp-allowed-projects.md)), the form asks whether to use one of the listed
 databases instead. A user who declines or cancels has not agreed to any of them. The result is the
-same, and its list ends with a line that says another match is not accessible and why. It never names
-that database.
+same, and also says that another match is not accessible and why. It does not name that database, or
+say how to open the project: the refusal the agent gets when it names the database says that.
 
 A result describes the matches as the second lookup found them, and never which form the user saw:
 the matches, or the projects MCP may reach, can change while the form is open.

@@ -80,13 +80,30 @@ type dataSource struct {
 }
 
 // buildDatabaseFilter builds a CEL filter expression for the database lookup.
+// The full name of a database also names its instance.
 func buildDatabaseFilter(database, instance string) string {
+	if parent, name, ok := splitDatabaseName(database); ok {
+		database, instance = name, parent
+	}
 	// name.contains does substring matching server-side.
 	filter := fmt.Sprintf("name.contains(%q)", database)
 	if instance != "" {
 		filter += fmt.Sprintf(" && instance == %q", formatInstanceFilter(instance))
 	}
 	return filter
+}
+
+// splitDatabaseName splits the full name of a database into its instance's full
+// name and its own plain one. It reports false for a plain name.
+func splitDatabaseName(database string) (instance, name string, ok bool) {
+	project, instanceID, name, err := common.GetDatabaseResourceName(database)
+	if err != nil {
+		return "", "", false
+	}
+	if project != nil {
+		return common.FormatProjectInstance(*project, instanceID), name, true
+	}
+	return common.FormatInstance(instanceID), name, true
 }
 
 // formatInstanceFilter preserves a canonical instance resource name. A bare ID
@@ -154,20 +171,32 @@ func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]d
 }
 
 // matchDatabases applies tiered matching (exact > case-insensitive > substring) and
-// returns the resolved result, an ambiguous result, or a not-found error.
+// returns the resolved result, an ambiguous result, or a not-found error. A full
+// name matches that database only, so a call that repeats one from a listing
+// never falls back to a similar name.
 func matchDatabases(databases []databaseEntry, database, instance, project string) (*resolvedDatabase, error) {
-	matches := matchExact(databases, database)
-	if len(matches) == 0 {
-		matches = matchCaseInsensitive(databases, database)
-	}
-	if len(matches) == 0 {
-		matches = matchSubstring(databases, database)
+	var matches []databaseEntry
+	parent, _, fullName := splitDatabaseName(database)
+	if fullName {
+		sameInstance := instance == "" || instance == parent || instance == extractShortName(parent)
+		matches = slices.DeleteFunc(slices.Clone(databases), func(db databaseEntry) bool { return db.Name != database || !sameInstance })
+	} else {
+		matches = matchExact(databases, database)
+		if len(matches) == 0 {
+			matches = matchCaseInsensitive(databases, database)
+		}
+		if len(matches) == 0 {
+			matches = matchSubstring(databases, database)
+		}
 	}
 
 	if len(matches) == 0 {
 		suggestion := "check the database name or use search_api to list available databases"
 		if instance != "" || project != "" {
 			suggestion = "try without instance/project filters, or use search_api to list available databases"
+		}
+		if fullName {
+			suggestion = "tell the user, and do not use another database in its place"
 		}
 		// Only the search skips projects silently; ListDatabases refuses a named project the caller cannot list.
 		if project == "" {
@@ -401,7 +430,7 @@ func databaseAnswer(response mcp.InputResponse) (selected, notPicked string) {
 	}
 	switch elicited.Action {
 	case "accept":
-		if selected, ok := elicited.Content[databaseChoiceField].(string); ok {
+		if selected, ok := elicited.Content[databaseChoiceField].(string); ok && selected != "" {
 			return selected, ""
 		}
 		return "", "gave no usable answer"
@@ -439,8 +468,8 @@ func formatNotChosenResult(database, notPicked string, resolved *resolvedDatabas
 	if len(resolved.candidates) > 0 || resolved.excludedMatch {
 		sb.WriteString("\nMatches:")
 	}
-	for _, c := range asToolArguments(resolved.candidates) {
-		fmt.Fprintf(&sb, "\n- database %q, instance %q", c.Database, c.Instance)
+	for _, c := range resolved.candidates {
+		fmt.Fprintf(&sb, "\n- database %q", c.Database)
 	}
 	if resolved.excludedMatch {
 		fmt.Fprintf(&sb, "\n- another one, not accessible: it is in a project %s", resolved.excludedBy.KeptOut())
@@ -453,28 +482,27 @@ func formatNotChosenResult(database, notPicked string, resolved *resolvedDatabas
 // It cannot reuse formatAmbiguousResult: the user has named a database, and one
 // candidate is often all that is left, which is not the one they picked.
 func formatStaleChoiceResult(database, selected string, resolved *resolvedDatabase) *mcp.CallToolResult {
-	reason := "no longer matches"
 	// A database name may hold " (" too, so only the last one ends the name.
-	if i := strings.LastIndex(selected, " ("); i >= 0 && slices.Contains(resolved.excludedNames, selected[:i]) {
-		reason = "is not accessible from MCP"
+	picked := selected
+	if i := strings.LastIndex(selected, " ("); i >= 0 {
+		picked = selected[:i]
 	}
-	return formatListing("STALE_TARGET", fmt.Sprintf("The database the user chose for %q (%s) %s, so nothing was done. "+
-		"Ask them which one they mean; do not choose for them.", database, selected, reason), resolved.candidates)
-}
+	reason := "no longer matches"
+	otherExcluded := resolved.excludedMatch
+	if slices.Contains(resolved.excludedNames, picked) {
+		reason = "is in a project " + resolved.excludedBy.KeptOut()
+		otherExcluded = len(resolved.excludedNames) > 1
+	}
 
-// asToolArguments returns candidates with the database and instance as the
-// tools take them: a database by its bare name, a project instance only by its
-// full name.
-func asToolArguments(candidates []Candidate) []Candidate {
-	named := make([]Candidate, 0, len(candidates))
-	for _, c := range candidates {
-		if project, instance, _, err := common.GetDatabaseResourceName(c.Database); err == nil && project != nil {
-			c.Instance = common.FormatProjectInstance(*project, instance)
-		}
-		c.Database = extractDatabaseName(c.Database)
-		named = append(named, c)
+	next := "Ask them which one they mean; do not choose for them."
+	if len(resolved.candidates) == 0 && !otherExcluded {
+		next = "No other database matches. Ask them what to do."
 	}
-	return named
+	if otherExcluded {
+		next += fmt.Sprintf(" Another match is not accessible: it is in a project %s.", resolved.excludedBy.KeptOut())
+	}
+	return formatListing("STALE_TARGET", fmt.Sprintf("The database the user chose for %q (%s) %s, so nothing was done. %s",
+		database, selected, reason, next), resolved.candidates)
 }
 
 // formatListing returns an error that lists candidates.
@@ -486,7 +514,7 @@ func formatListing(code, message string, candidates []Candidate) *mcp.CallToolRe
 	}{
 		Code:       code,
 		Message:    message,
-		Candidates: asToolArguments(candidates),
+		Candidates: append([]Candidate{}, candidates...),
 	}
 
 	jsonBytes, _ := json.MarshalIndent(result, "", "  ")
@@ -565,10 +593,10 @@ func selectDataSource(dataSources []dataSource) string {
 
 // formatAmbiguousResult returns an MCP result for ambiguous database matches.
 func formatAmbiguousResult(database string, resolved *resolvedDatabase) *mcp.CallToolResult {
-	message := fmt.Sprintf("Multiple databases match %q. If the user has not said which one, ask them; do not choose one for them. Then call again with its database and instance.", database)
+	message := fmt.Sprintf("Multiple databases match %q. If the user has not said which one, ask them; do not choose one for them. Then call again with its database.", database)
 	if resolved.excludedMatch {
 		message = fmt.Sprintf("%q also matches a database in a project %s. "+
-			"Ask the user which one they mean. For one listed here, call again with its database and instance. "+
+			"Ask the user which one they mean. For one listed here, call again with its database. "+
 			"For the other: %s.", database, resolved.excludedBy.KeptOut(), resolved.excludedBy.WayOut())
 	}
 	return formatListing("AMBIGUOUS_TARGET", message, resolved.candidates)

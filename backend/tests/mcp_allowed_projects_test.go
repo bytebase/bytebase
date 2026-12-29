@@ -115,7 +115,7 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	// "ed" is part of both databases' names.
 	result = queryDatabaseOnSession(ctx, t, session, "ed", "SELECT * FROM t")
 	a.True(result.isError, result.text)
-	a.Contains(result.text, allowedName)
+	a.Contains(result.text, allowedDB.Name)
 	a.Contains(result.text, "keeps out of MCP")
 	a.NotContains(result.text, excludedName)
 

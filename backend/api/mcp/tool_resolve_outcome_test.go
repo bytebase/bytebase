@@ -58,7 +58,7 @@ func lookupFinds(databases ...map[string]any) http.HandlerFunc {
 }
 
 func TestDatabaseQuestionWithoutAPick(t *testing.T) {
-	const matches = "\nMatches:\n- database \"employee_db\", instance \"prod-pg\"\n- database \"employee_db\", instance \"staging-pg\""
+	const matches = "\nMatches:\n- database \"instances/prod-pg/databases/employee_db\"\n- database \"instances/staging-pg/databases/employee_db\""
 	for name, tc := range map[string]struct {
 		answer *mcp.ElicitResult
 		want   string
@@ -98,7 +98,7 @@ func TestDatabaseQuestionWithoutAPickAfterTheMatchesChanged(t *testing.T) {
 	}{
 		"one match is left": {
 			lookupFinds(ambiguousDatabases()[1]),
-			notChosen + "\nMatches:\n- database \"employee_db\", instance \"staging-pg\"",
+			notChosen + "\nMatches:\n- database \"instances/staging-pg/databases/employee_db\"",
 		},
 		"none is left": {lookupFinds(), notChosen},
 		"the one left is kept out of MCP": {
@@ -122,21 +122,33 @@ func TestDatabaseQuestionWithoutAPickAfterTheMatchesChanged(t *testing.T) {
 }
 
 func TestDatabasePickNoLongerMatches(t *testing.T) {
-	const prod = "instances/prod-pg/databases/employee_db"
-	staging := Candidate{Database: "employee_db", Instance: "staging-pg", Project: "hr", Engine: "POSTGRES"}
+	const (
+		prod        = "instances/prod-pg/databases/employee_db"
+		ask         = "Ask them which one they mean; do not choose for them."
+		askWhatToDo = "No other database matches. Ask them what to do."
+	)
+	staging := Candidate{Database: "instances/staging-pg/databases/employee_db", Instance: "staging-pg", Project: "hr", Engine: "POSTGRES"}
 	for name, tc := range map[string]struct {
 		second     http.HandlerFunc
 		reason     string
+		next       string
 		candidates []Candidate
 	}{
-		"another match is left": {lookupFinds(ambiguousDatabases()[1]), "no longer matches", []Candidate{staging}},
-		"none is left":          {lookupFinds(), "no longer matches", []Candidate{}},
+		"another match is left": {lookupFinds(ambiguousDatabases()[1]), "no longer matches", ask, []Candidate{staging}},
+		"none is left":          {lookupFinds(), "no longer matches", askWhatToDo, []Candidate{}},
 		"kept out of MCP, another match is left": {
-			lookupKeepsOut(prod, auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]), "is not accessible from MCP", []Candidate{staging},
+			lookupKeepsOut(prod, auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]), "is in a project this workspace keeps out of MCP", ask, []Candidate{staging},
 		},
-		"kept out of MCP, none is left": {lookupKeepsOut(prod, auth.MCPProjectsLimitedByWorkspace), "is not accessible from MCP", []Candidate{}},
+		"kept out of the connection, none is left": {
+			lookupKeepsOut(prod, auth.MCPProjectsLimitedByGrant), "is in a project this connection was not approved for", askWhatToDo, []Candidate{},
+		},
 		"gone, another match is kept out of MCP": {
-			lookupKeepsOut("instances/dev-pg/databases/employee_db", auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]), "no longer matches", []Candidate{staging},
+			lookupKeepsOut("instances/dev-pg/databases/employee_db", auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]), "no longer matches",
+			ask + " Another match is not accessible: it is in a project this workspace keeps out of MCP.", []Candidate{staging},
+		},
+		"gone, the only match is kept out of MCP": {
+			lookupKeepsOut("instances/dev-pg/databases/employee_db", auth.MCPProjectsLimitedByWorkspace), "no longer matches",
+			ask + " Another match is not accessible: it is in a project this workspace keeps out of MCP.", []Candidate{},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -147,7 +159,7 @@ func TestDatabasePickNoLongerMatches(t *testing.T) {
 			require.True(t, res.IsError)
 			result := listing(t, res)
 			require.Equal(t, "STALE_TARGET", result.Code)
-			require.Equal(t, "The database the user chose for \"employee_db\" ("+prodLabel+") "+tc.reason+", so nothing was done. Ask them which one they mean; do not choose for them.", result.Message)
+			require.Equal(t, "The database the user chose for \"employee_db\" ("+prodLabel+") "+tc.reason+", so nothing was done. "+tc.next, result.Message)
 			require.Equal(t, tc.candidates, result.Candidates)
 			require.Zero(t, acted.Load())
 		})
@@ -217,35 +229,85 @@ func TestDatabaseQuestionWithoutAForm(t *testing.T) {
 	require.True(t, res.IsError)
 	result := listing(t, res)
 	require.Equal(t, "AMBIGUOUS_TARGET", result.Code)
-	require.Equal(t, `Multiple databases match "employee_db". If the user has not said which one, ask them; do not choose one for them. Then call again with its database and instance.`, result.Message)
+	require.Equal(t, `Multiple databases match "employee_db". If the user has not said which one, ask them; do not choose one for them. Then call again with its database.`, result.Message)
 	require.Len(t, result.Candidates, 2)
 	require.Zero(t, acted.Load())
 }
 
-func TestDatabaseMatchesNameWhatTheToolsAccept(t *testing.T) {
-	const instance = "projects/hr/instances/prod-pg"
-	endpoint, token, _ := lookupServer(t, lookupFinds(
-		makeDatabase(instance+"/databases/employee_db_east", instance, "projects/hr", "POSTGRES", "ds-1"),
-		makeDatabase(instance+"/databases/employee_db_west", instance, "projects/hr", "POSTGRES", "ds-1"),
-	))
+// A plain name would fall back to employee_db_archive.
+func TestListedDatabaseIsMatchedExactly(t *testing.T) {
+	for name, instance := range map[string]string{"a workspace instance": "instances/staging-pg", "a project instance": "projects/hr/instances/staging-pg"} {
+		t.Run(name, func(t *testing.T) {
+			chosen := makeDatabase(instance+"/databases/employee_db", instance, "projects/hr", "POSTGRES", "ds-1")
+			archive := makeDatabase(instance+"/databases/employee_db_archive", instance, "projects/hr", "POSTGRES", "ds-1")
+			prod := ambiguousDatabases()[0]
+			before, after := mockListDatabases([]map[string]any{prod, chosen, archive}), mockListDatabases([]map[string]any{prod, archive})
+			endpoint, token, acted := lookupServer(t, before.ServeHTTP, before.ServeHTTP, after.ServeHTTP)
+			session := connectLegacy(t, endpoint, token, nil)
 
-	user := &asker{answer: &mcp.ElicitResult{Action: "cancel"}}
-	res, err := queryAmbiguous(t, connectLegacy(t, endpoint, token, &mcp.ClientOptions{ElicitationHandler: user.handle}))
-	require.NoError(t, err)
-	require.Contains(t, resultText(t, res), `- database "employee_db_east", instance "projects/hr/instances/prod-pg"`)
-	require.Contains(t, resultText(t, res), `- database "employee_db_west", instance "projects/hr/instances/prod-pg"`)
+			res, err := queryAmbiguous(t, session)
+			require.NoError(t, err)
+			listed := listing(t, res).Candidates[1].Database
+			require.Equal(t, instance+"/databases/employee_db", listed)
+			call := func(tool string, arguments map[string]any) *mcp.CallToolResult {
+				arguments["database"] = listed
+				res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: arguments})
+				require.NoError(t, err)
+				return res
+			}
+			res = call("query_database", map[string]any{"statement": "SELECT 1"})
+			require.False(t, res.IsError, resultText(t, res))
+			require.Contains(t, resultText(t, res), listed)
+			ran := acted.Load()
 
-	session := connectLegacy(t, endpoint, token, nil)
-	res, err = queryAmbiguous(t, session)
-	require.NoError(t, err)
-	west := listing(t, res).Candidates[1]
-	require.Equal(t, Candidate{Database: "employee_db_west", Instance: instance, Project: "hr", Engine: "POSTGRES"}, west)
+			for tool, arguments := range map[string]map[string]any{
+				"query_database":          {"statement": "SELECT 1"},
+				"get_schema":              {},
+				"propose_database_change": {"sql": "CREATE TABLE note (id INT)", "title": "Add a note table"},
+			} {
+				res := call(tool, arguments)
+				require.True(t, res.IsError, tool)
+				require.Contains(t, resultText(t, res), "DATABASE_NOT_FOUND", tool)
+				require.Contains(t, resultText(t, res), "tell the user, and do not use another database in its place", tool)
+				require.NotContains(t, resultText(t, res), "check the database name", tool)
+			}
+			require.Equal(t, ran, acted.Load(), "nothing ran in another database")
+		})
+	}
+}
 
-	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "query_database", Arguments: map[string]any{
-		"database": west.Database, "instance": west.Instance, "statement": "SELECT 1",
+func TestFullNameWithAnInstance(t *testing.T) {
+	const parent = "projects/hr/instances/prod-pg"
+	databases := []databaseEntry{{Name: parent + "/databases/employee_db"}}
+	for instance, found := range map[string]bool{"": true, "prod-pg": true, parent: true, "staging-pg": false, "instances/prod-pg": false} {
+		_, err := matchDatabases(databases, databases[0].Name, instance, "")
+		require.Equal(t, found, err == nil, "instance %q", instance)
+	}
+}
+
+func TestFullNameOfADatabaseKeptOutOfMCPIsRefused(t *testing.T) {
+	const prod = "instances/prod-pg/databases/employee_db"
+	endpoint, token, acted := lookupServer(t, lookupKeepsOut(prod, auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]))
+	res, err := connectLegacy(t, endpoint, token, nil).CallTool(t.Context(), &mcp.CallToolParams{Name: "query_database", Arguments: map[string]any{
+		"database": prod, "statement": "SELECT 1",
 	}})
 	require.NoError(t, err)
-	require.False(t, res.IsError, resultText(t, res))
+	require.Contains(t, resultText(t, res), "PERMISSION_DENIED")
+	require.Contains(t, resultText(t, res), "A workspace admin chooses the projects MCP may reach")
+	require.Zero(t, acted.Load())
+}
+
+// A client on the 2026-07-28 protocol answers without the SDK checking the
+// answer against the form.
+func TestDatabaseQuestionAnsweredWithAnEmptyName(t *testing.T) {
+	s, _, token := newAmbiguousServer(t, ambiguousDatabases())
+	session := connectMRTR(t, mrtrEndpoint(t, s), token)
+	first := callMRTR(t, session, nil, "")
+	require.True(t, first.NeedsInput())
+	second := callMRTR(t, session, mcp.InputResponseMap{
+		databaseChoiceRequestID: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"database": ""}},
+	}, first.RequestState)
+	require.Contains(t, resultText(t, second), "and gave no usable answer. Ask them which one they mean")
 }
 
 // lookupKeepsOut finds databases, and says that a database of a project MCP may
@@ -262,14 +324,14 @@ func TestDatabaseQuestionWithoutAFormWhenAMatchIsKeptOut(t *testing.T) {
 	endpoint, token, _ := lookupServer(t, lookupKeepsOut("instances/prod-pg/databases/employee_db", auth.MCPProjectsLimitedByWorkspace, ambiguousDatabases()[1]))
 	res, err := queryAmbiguous(t, connectLegacy(t, endpoint, token, nil))
 	require.NoError(t, err)
-	require.Contains(t, listing(t, res).Message, "Ask the user which one they mean. For one listed here, call again with its database and instance.")
+	require.Contains(t, listing(t, res).Message, "Ask the user which one they mean. For one listed here, call again with its database.")
 }
 
 // The form then asks whether to use a listed database instead of the one kept
 // out, so an answer without a pick agrees to none of them.
 func TestDatabaseQuestionWithoutAPickWhenAMatchIsKeptOut(t *testing.T) {
 	const notChosen = "Nothing was done: the user was asked which database \"employee_db\" means, and declined. Ask them which one they mean; do not choose for them." +
-		"\nMatches:\n- database \"employee_db\", instance \"staging-pg\""
+		"\nMatches:\n- database \"instances/staging-pg/databases/employee_db\""
 	for name, tc := range map[string]struct {
 		cause auth.MCPProjectLimitCause
 		want  string
