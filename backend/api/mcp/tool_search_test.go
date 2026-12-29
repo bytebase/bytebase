@@ -512,7 +512,7 @@ func TestSearchAPIDurationExamplesAreAccepted(t *testing.T) {
 // TestEndpointNotesNameAnotherRowsCallOnlyWhereThePolicyAllowsIt covers the
 // notes, which are the same for every session.
 func TestEndpointNotesNameAnotherRowsCallOnlyWhereThePolicyAllowsIt(t *testing.T) {
-	index, err := NewOpenAPIIndex()
+	index, err := embeddedOpenAPIIndex()
 	require.NoError(t, err)
 	named := 0
 	for _, service := range append(index.Services(), index.UnavailableServices()...) {

@@ -717,7 +717,7 @@ func TestServerInstructionsFitClientLimit(t *testing.T) {
 
 func TestToolGuidanceNamesOnlyServedToolsAndOperations(t *testing.T) {
 	tools := listToolsOverRoute(t)
-	idx, err := NewOpenAPIIndex()
+	idx, err := embeddedOpenAPIIndex()
 	require.NoError(t, err)
 
 	registered := make(map[string]bool, len(tools))

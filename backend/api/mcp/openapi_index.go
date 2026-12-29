@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/pb33f/libopenapi"
 	v3base "github.com/pb33f/libopenapi/datamodel/high/base"
@@ -88,6 +89,10 @@ type OpenAPIIndex struct {
 	services             []string
 	serviceDescriptions  map[string]string
 }
+
+// embeddedOpenAPIIndex returns the one index of the embedded spec. Loading it
+// takes about 150 MB, and nothing changes it afterward, so every server shares it.
+var embeddedOpenAPIIndex = sync.OnceValues(NewOpenAPIIndex)
 
 // NewOpenAPIIndex creates a new OpenAPI index from the embedded spec.
 func NewOpenAPIIndex() (*OpenAPIIndex, error) {

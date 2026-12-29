@@ -22,7 +22,7 @@ func TestCallAPIPassesTheNoteOn(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"projects":[{"name":"projects/billing"}]}`)
 		}))
-		index, err := NewOpenAPIIndex()
+		index, err := embeddedOpenAPIIndex()
 		require.NoError(t, err)
 		s.openAPIIndex = index
 
@@ -49,7 +49,7 @@ func TestCallAPISendsMasksInTheCaseJSONNeeds(t *testing.T) {
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
 		fmt.Fprint(w, `{}`)
 	}))
-	index, err := NewOpenAPIIndex()
+	index, err := embeddedOpenAPIIndex()
 	require.NoError(t, err)
 	s.openAPIIndex = index
 	_, _, err = s.handleCallAPI(context.Background(), nil, CallInput{OperationID: "IssueService/UpdateIssue", Body: map[string]any{"updateMask": "title,risk_level"}})

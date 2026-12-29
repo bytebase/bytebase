@@ -157,7 +157,7 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 	}, &mcp.ServerOptions{Instructions: serverInstructions})
 
 	// Load OpenAPI index for API discovery and execution (embedded)
-	openAPIIndex, err := NewOpenAPIIndex()
+	openAPIIndex, err := embeddedOpenAPIIndex()
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to load OpenAPI spec")
 	}

@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -152,9 +151,13 @@ func namesOnlyOpenSteps(t *testing.T, settings func() *storepb.MCPSetting, scope
 				t.Errorf("cannot read the result of %s: %v", called.Name, encodeErr)
 			}
 			// A result repeats what was called, which is no next step.
-			arguments, _ := called.Arguments.(map[string]any)
-			sent, _ := arguments["operationId"].(string)
-			others := strings.NewReplacer(called.Name, "", cmp.Or(sent, called.Name), "").Replace(string(text))
+			self := []string{called.Name, ""}
+			if arguments, ok := called.Arguments.(map[string]any); ok {
+				if sent, ok := arguments["operationId"].(string); ok && sent != "" {
+					self = append(self, sent, "")
+				}
+			}
+			others := strings.NewReplacer(self...).Replace(string(text))
 			if closed := closedSteps(others, settings(), scope); len(closed) > 0 {
 				t.Errorf("%s sends the agent to a step its session may not take: %v\n%s", called.Name, closed, text)
 			}
@@ -648,8 +651,8 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 	}
 }
 
-func (c confirmedTool) accept() *mcp.ElicitResult {
-	if c.row == storepb.MCPSetting_Customized_RUN_DML_DDL {
+func (tool confirmedTool) accept() *mcp.ElicitResult {
+	if tool.row == storepb.MCPSetting_Customized_RUN_DML_DDL {
 		return runAnswer(runChoiceRun)
 	}
 	return confirmAnswer(confirmChoiceApply)
@@ -683,6 +686,7 @@ func everyTool(t *testing.T) []confirmedTool {
 // A result names a next step only where the session may take it, whichever row is
 // off and however the user answers. namesOnlyOpenSteps checks each call.
 func TestNoResultNamesAStepTheSessionMayNotTake(t *testing.T) {
+	t.Parallel()
 	decline := &mcp.ElicitResult{Action: "decline"}
 	extra := func(name string, row auth.MCPRow, api http.Handler, arguments map[string]any) confirmedTool {
 		return confirmedTool{name: name, row: row, api: api, call: &mcp.CallToolParams{Name: name, Arguments: arguments}}
@@ -713,7 +717,7 @@ func TestNoResultNamesAStepTheSessionMayNotTake(t *testing.T) {
 						user = &asker{answer: answerOf(tool)}
 					}
 					s, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(off), user)
-					if tool.call.Arguments.(map[string]any)["export"] == true && answer == "declines" {
+					if arguments, ok := tool.call.Arguments.(map[string]any); ok && arguments["export"] != nil && answer == "declines" {
 						s.findUnapprovableStep = func(context.Context, string, string) (*review.UnapprovableStep, error) {
 							return &review.UnapprovableStep{Position: 1, Role: "roles/projectOwner"}, nil
 						}
@@ -727,7 +731,8 @@ func TestNoResultNamesAStepTheSessionMayNotTake(t *testing.T) {
 
 // Every operation is sent as call_api sends it, without a confirmation.
 func TestNoRefusalNamesAStepTheSessionMayNotTake(t *testing.T) {
-	index, err := NewOpenAPIIndex()
+	t.Parallel()
+	index, err := embeddedOpenAPIIndex()
 	require.NoError(t, err)
 	bodies := map[string][]map[string]any{
 		"SettingService/UpdateSetting": {{"setting": map[string]any{"name": "settings/WORKSPACE_APPROVAL"}}},
