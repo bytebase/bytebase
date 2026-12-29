@@ -498,6 +498,8 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 		storepb.MCPSetting_Customized_MANAGE_INSTANCES:        nil,
 		storepb.MCPSetting_Customized_PROPOSE_CHANGES:         {changes},
 		storepb.MCPSetting_Customized_REQUEST_ACCESS:          {changes},
+		storepb.MCPSetting_Customized_RUN_DML_DDL:             {queries},
+		storepb.MCPSetting_Customized_ROLL_OUT_CHANGES:        {changes},
 		queries: {schemas},
 		schemas: nil,
 	}
@@ -507,6 +509,7 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 		"query_database":          schemas,
 		"set_just_in_time_access": policies,
 		"grant_masking_exemption": changes, "revoke_masking_exemption": changes,
+		"administer_workspace rollout": changes,
 	}
 	tools := append(confirmedTools(t),
 		confirmedTool{
@@ -518,6 +521,11 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 			call: &mcp.CallToolParams{Name: "request_access_grant", Arguments: map[string]any{"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "report", "durationHours": 1}},
 		},
 		confirmedTool{name: "query_database", row: queries, api: newConfirmingQueryMock(employeeDatabase()), call: queryParams("SELECT 1")},
+		confirmedTool{name: "query_database write", row: storepb.MCPSetting_Customized_RUN_DML_DDL, api: newConfirmingQueryMock(employeeDatabase()), call: queryParams("INSERT INTO employee VALUES (1)")},
+		confirmedTool{
+			name: "administer_workspace rollout", row: storepb.MCPSetting_Customized_ROLL_OUT_CHANGES, api: newRolloutAPI(),
+			call: &mcp.CallToolParams{Name: "administer_workspace", Arguments: map[string]any{"operationId": "RolloutService/CreateRollout", "body": map[string]any{"parent": "projects/hr-system/plans/2002"}}},
+		},
 		confirmedTool{
 			name: "get_schema", row: schemas, api: newMetadataMock(employeeDatabase(), makeMetadataResponse()).handler(),
 			call: &mcp.CallToolParams{Name: "get_schema", Arguments: map[string]any{"database": "employee_db"}},
@@ -530,7 +538,11 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 			t.Helper()
 			stores := newCustomizedStore()
 			stores.rows = rows
-			_, _, session := connectToGatedServer(t, tool.api, stores, &asker{answer: confirmAnswer(confirmChoiceApply)})
+			answer := confirmAnswer(confirmChoiceApply)
+			if tool.row == storepb.MCPSetting_Customized_RUN_DML_DDL {
+				answer = runAnswer(runChoiceRun)
+			}
+			_, _, session := connectToGatedServer(t, tool.api, stores, &asker{answer: answer})
 			return callConfirmedTool(t, session, tool.call)
 		}
 		for _, off := range worksWith[tool.row] {
@@ -546,6 +558,48 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 		t.Run(tool.name, func(t *testing.T) {
 			res := call(t, rows)
 			require.False(t, res.IsError, resultText(t, res))
+		})
+	}
+}
+
+// TestAdministerWorkspaceRunsWithItsRowOnly is TestToolsRunWithTheirRowsOnly for
+// the capabilities that only the general form serves, on the real services.
+func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
+	const policies = storepb.MCPSetting_Customized_READ_POLICIES
+	w := newAdministration(t)
+	setting := func(name, mask string, value map[string]any) map[string]any {
+		return map[string]any{"setting": map[string]any{"name": "settings/" + name, "value": value}, "updateMask": mask, "allowMissing": true}
+	}
+	for _, tc := range []struct {
+		rows      []auth.MCPRow
+		operation string
+		body      map[string]any
+	}{
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_PROJECTS}, "ProjectService/CreateProject", map[string]any{"projectId": "new-project", "project": map[string]any{"title": "New"}}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_DATABASES}, "DatabaseGroupService/CreateDatabaseGroup", map[string]any{
+			"parent": "projects/hr", "databaseGroupId": "all", "databaseGroup": map[string]any{"title": "All", "databaseExpr": map[string]any{"expression": "true"}},
+		}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_USERS, policies}, "GroupService/CreateGroup", map[string]any{
+			"groupEmail": "dba@example.com", "group": map[string]any{"title": "DBAs", "members": []any{map[string]any{"member": "users/bob@example.com", "role": "OWNER"}}},
+		}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES, policies}, "RoleService/CreateRole", map[string]any{
+			"roleId": "auditor", "role": map[string]any{"title": "Auditor", "permissions": []any{"bb.projects.get"}},
+		}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SIGN_IN, policies}, "IdentityProviderService/CreateIdentityProvider", map[string]any{
+			"identityProviderId": "directory", "identityProvider": map[string]any{"title": "Directory", "domain": "example.com", "type": "LDAP", "config": map[string]any{"ldapConfig": map[string]any{
+				"host": "ldap.example.com", "port": 389, "bindDn": "cn=x", "bindPassword": "p", "securityProtocol": "START_TLS", "baseDn": "dc=x", "userFilter": "(uid=%s)", "fieldMapping": map[string]any{"identifier": "mail"},
+			}}},
+		}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_WORKSPACE_SETTINGS, policies}, "SettingService/UpdateSetting", setting("WORKSPACE_PROFILE", "value.workspace_profile.announcement", map[string]any{"workspaceProfile": map[string]any{"announcement": map[string]any{"text": "Maintenance tonight", "level": "INFO"}}})},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CONNECTED_SERVICES, policies}, "SettingService/UpdateSetting", setting("AI", "value.ai.enabled,value.ai.provider,value.ai.endpoint,value.ai.api_key,value.ai.model", map[string]any{"ai": map[string]any{
+			"enabled": true, "provider": "OPEN_AI", "endpoint": "https://ai.example.com", "apiKey": "k", "model": "m1",
+		}})},
+	} {
+		t.Run(auth.MCPRowLabel(tc.rows[0]), func(t *testing.T) {
+			w.allow(t, append(tc.rows, storepb.MCPSetting_Customized_READ_WORKSPACE)...)
+			res := w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, tc.operation, tc.body)
+			require.False(t, res.IsError, resultText(t, res))
+			require.NotContains(t, resultText(t, res), "Not changed")
 		})
 	}
 }
@@ -710,18 +764,32 @@ func TestQueryFormOffersAnIssueOnlyWhereOneCanBeFiled(t *testing.T) {
 }
 
 func TestAProposedChangeStaysFiledWhereItCannotBeRolledOut(t *testing.T) {
-	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-	changes := newChangeMock(employeeDatabase())
-	_, _, session := connectToGatedServer(t, changes.handler(), newCustomizedStore(storepb.MCPSetting_Customized_ROLL_OUT_CHANGES), user)
+	const off = `"Roll out database changes", which this workspace's MCP access policy does not allow`
+	for _, createRollout := range []bool{true, false} {
+		for _, approval := range []string{"APPROVED", "SKIPPED", "PENDING"} {
+			t.Run(fmt.Sprintf("%s/createRollout %t", approval, createRollout), func(t *testing.T) {
+				user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+				changes := newChangeMock(employeeDatabase())
+				changes.issueResponse = defaultIssueResponse(approval)
+				_, _, session := connectToGatedServer(t, changes.handler(), newCustomizedStore(storepb.MCPSetting_Customized_ROLL_OUT_CHANGES), user)
 
-	res := callConfirmedTool(t, session, &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{
-		"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c", "createRollout": true,
-	}})
-	require.False(t, res.IsError, resultText(t, res))
-	require.NotNil(t, changes.capturedIssue, "the change is filed")
-	require.Nil(t, changes.capturedRollout)
-	require.Contains(t, resultText(t, res), `"Roll out database changes", which this workspace's MCP access policy does not allow`)
-	require.Zero(t, user.asked.Load())
+				res := callConfirmedTool(t, session, &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{
+					"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c", "createRollout": createRollout,
+				}})
+				text := resultText(t, res)
+				require.False(t, res.IsError, text)
+				require.NotNil(t, changes.capturedIssue, "the change is filed")
+				require.Nil(t, changes.capturedRollout)
+				require.Zero(t, user.asked.Load())
+				if approval == "PENDING" {
+					require.Contains(t, text, "Next action: AWAIT_HUMAN_APPROVAL")
+					return
+				}
+				require.Equal(t, 1, strings.Count(text, off), text)
+				require.Contains(t, text, "Next action: AWAIT_USER_REQUEST")
+			})
+		}
+	}
 }
 
 func TestConfirmedToolsUnderAReadWriteCeiling(t *testing.T) {
