@@ -19,6 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -29,8 +30,8 @@ import (
 func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
-	db, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := db.ExecContext(ctx, `
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
     INSERT INTO workspace (resource_id) VALUES ('default');
     INSERT INTO principal (name, email, password_hash) VALUES ('view-reader', 'view-reader@example.com', 'unused');
     INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'A');`)
@@ -98,7 +99,7 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 				accesses, err := query.BuildAccesses(ctx, stores, stores.GetDBSchema, instance, reporting, statements, "")
 				require.NoError(t, err)
 				require.Len(t, accesses, 1)
-				return accesses[0], service.accessCheckWithGrant(nil, false)(ctx, instance, reporting, user, accesses, false, statements, "", false)
+				return accesses[0], service.accessCheckWithGrant(user, instance, reporting, db.QueryContext{}, nil, false)(ctx, accesses, statements, false)
 			}
 
 			access, err := check("SELECT * FROM order_view")
@@ -125,8 +126,8 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 func TestViewOverDatabaseLink(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
-	db, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := db.ExecContext(ctx, `
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
     INSERT INTO workspace (resource_id) VALUES ('default');
     INSERT INTO principal (name, email, password_hash) VALUES ('reader', 'reader@example.com', 'unused');
     INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'A'), ('project-b', 'default', 'B');`)
@@ -154,8 +155,8 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	service := &SQLService{store: stores, iamManager: iamManager}
 	check := func(span *omnianalysis.ResolvedSpan) error {
 		span.Type = omnianalysis.Select
-		return service.accessCheckWithGrant(nil, false)(ctx, instance, app, &store.UserMessage{Email: "reader@example.com"},
-			query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), false, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, "", false)
+		return service.accessCheckWithGrant(&store.UserMessage{Email: "reader@example.com"}, instance, app, db.QueryContext{}, nil, false)(ctx,
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, false)
 	}
 	view := omnianalysis.ColumnResource{Database: "APP", Table: "LV"}
 	otherProject := omnianalysis.ColumnResource{Instance: instance.ResourceID, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}

@@ -225,8 +225,7 @@ func (s *InstanceService) GetInstance(ctx context.Context, req *v1pb.GetInstance
 	if err != nil {
 		return nil, err
 	}
-	result := convertToV1Instance(instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // ListInstances lists all instances.
@@ -286,8 +285,7 @@ func (s *InstanceService) ListInstances(ctx context.Context, req *v1pb.ListInsta
 		NextPageToken: nextPageToken,
 	}
 	for _, instance := range instances {
-		ins := convertToV1Instance(instance)
-		response.Instances = append(response.Instances, ins)
+		response.Instances = append(response.Instances, convertToV1Instance(instance))
 	}
 	return response, nil
 }
@@ -449,8 +447,7 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *v1pb.
 			}
 		}
 
-		result := convertToV1Instance(instanceMessage)
-		return result, nil
+		return convertToV1Instance(instanceMessage), nil
 	}
 
 	instance, err := s.store.CreateInstance(ctx, instanceMessage)
@@ -484,8 +481,7 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *v1pb.
 		}
 	}
 
-	result := convertToV1Instance(instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // PrepareSampleProjectInstance provisions a Sample Project Instance for the
@@ -1003,8 +999,7 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 	if err != nil {
 		return nil, instanceWriteError(err)
 	}
-	result := convertToV1Instance(ins)
-	return result, nil
+	return convertToV1Instance(ins), nil
 }
 
 // DeleteInstance deletes an instance.
@@ -1094,8 +1089,7 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *v1pb.Undele
 	}
 	// Idempotent: if already active, return the instance
 	if !instance.Deleted {
-		result := convertToV1Instance(instance)
-		return result, nil
+		return convertToV1Instance(instance), nil
 	}
 	if s.sampleManager != nil {
 		if err := s.sampleManager.ValidateInstanceRestore(ctx, instance.Workspace, instance.ResourceID); err != nil {
@@ -1129,8 +1123,7 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *v1pb.Undele
 		}
 	}
 
-	result := convertToV1Instance(ins)
-	return result, nil
+	return convertToV1Instance(ins), nil
 }
 
 // SyncInstance syncs the instance.
@@ -1296,8 +1289,7 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *v1pb.AddDataSo
 		if err := s.checkAndLogInstanceConnection(ctx, v1connect.InstanceServiceAddDataSourceProcedure, instance, dataSource); err != nil {
 			return nil, err
 		}
-		result := convertToV1Instance(instanceWithMetadata(instance, metadata))
-		return result, nil
+		return convertToV1Instance(instanceWithMetadata(instance, metadata)), nil
 	}
 
 	if dataSource.GetType() != storepb.DataSourceType_READ_ONLY {
@@ -1316,8 +1308,7 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *v1pb.AddDataSo
 		return nil, instanceWriteError(err)
 	}
 
-	result := convertToV1Instance(instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // UpdateDataSource updates a data source of an instance.
@@ -1414,8 +1405,7 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 		if err := s.checkAndLogInstanceConnection(ctx, v1connect.InstanceServiceUpdateDataSourceProcedure, instance, dataSource); err != nil {
 			return nil, err
 		}
-		result := convertToV1Instance(instanceWithMetadata(instance, metadata))
-		return result, nil
+		return convertToV1Instance(instanceWithMetadata(instance, metadata)), nil
 	}
 
 	if err := endOfChecks(ctx); err != nil {
@@ -1430,8 +1420,7 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 	if err != nil {
 		return nil, instanceWriteError(err)
 	}
-	result := convertToV1Instance(instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // storedDataSourceIn returns a data source of an instance by ID, or nil.
@@ -1666,8 +1655,7 @@ func (s *InstanceService) RemoveDataSource(ctx context.Context, req *v1pb.Remove
 		return nil, instanceWriteError(err)
 	}
 
-	result := convertToV1Instance(instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 func getInstanceMessage(ctx context.Context, stores *store.Store, name string) (*store.InstanceMessage, error) {

@@ -377,9 +377,9 @@ func TestCloudSeatsAfterBillingOnlyWrite(t *testing.T) {
 		sub, err := s.GetSubscription(ctx, &v1pb.GetSubscriptionRequest{})
 		require.NoError(t, err)
 		require.EqualValues(t, want, sub.Entitlements.MaximumSeatCount)
-		limit, err := s.licenseService.GetUserLimitUncached(ctx, workspace)
+		state, err := s.licenseService.GetVerifiedStateUncached(ctx, workspace)
 		require.NoError(t, err)
-		require.Equal(t, want, limit)
+		require.Equal(t, want, state.UserLimit)
 		requireSeatGuardLimit(ctx, t, s, want)
 	}
 	check(20)
@@ -470,7 +470,7 @@ func TestUnknownPricingVersion(t *testing.T) {
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		_, err = s.ListPurchasePlans(ctx, &v1pb.ListPurchasePlansRequest{})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		_, err = getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, true /* saas */, 0, "project")
+		_, err = (&SQLService{store: s.store, licenseService: s.licenseService, profile: &config.Profile{SaaS: true}}).getQueryRestriction(ctx, 0, "project")
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		_, err = s.store.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
 			Workspace: "unknown", Member: "users/new@example.com", Roles: []string{common.FormatRole(store.WorkspaceMemberRole)},

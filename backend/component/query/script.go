@@ -48,6 +48,11 @@ type statementResolver[T any] func(ctx context.Context, fresh bool) ([]T, error)
 // execution resolves what the statements of one execution access and where
 // their result columns come from.
 type execution struct {
+	statements []omnianalysis.QuerySpanStatement
+	// multiStatement marks statements of a script of several. One can change the
+	// session schema for those after it (e.g. SET search_path), which the access
+	// check cannot track, so it checks DML and DDL at the database level. SUP-222.
+	multiStatement bool
 	// accesses is nil on an engine that states a statement's access on its
 	// span alone.
 	accesses statementResolver[StatementAccess]
@@ -81,7 +86,8 @@ func (e Env) newScript(instance *store.InstanceMessage, database *store.Database
 
 // execution is the execution that runs the statements from i up to j.
 func (s script) execution(i, j int) execution {
-	run := execution{spans: s.spans.between(i, j)}
+	statements := s.spans.statements
+	run := execution{statements: statements[i:j], multiStatement: len(statements) > 1, spans: s.spans.between(i, j)}
 	if s.accesses != nil {
 		run.accesses = s.accesses.between(i, j)
 	}

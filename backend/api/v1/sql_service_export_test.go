@@ -352,8 +352,8 @@ func TestSharePointExportUploadsToCapturedTarget(t *testing.T) {
 	}
 	user := &store.UserMessage{Email: "alice@example.com"}
 	database := &store.DatabaseMessage{InstanceID: "prod", DatabaseName: "hr"}
-	exportTime := time.Date(2026, 10, 22, 1, 5, 7, 0, time.UTC)
-	resp, err := sendExport(ctx, target, user, database, files, exportTime)
+	target.exportTime = time.Date(2026, 10, 22, 1, 5, 7, 0, time.UTC)
+	resp, err := sendExport(ctx, target, user, database, files)
 	require.NoError(t, err)
 	require.Empty(t, resp.Content)
 	require.Equal(t, "https://contoso.sharepoint.com/sites/data/Exports/"+client.uploadedFolder, resp.Uri)

@@ -229,7 +229,7 @@ describe("SubscriptionPage", () => {
     vi.unstubAllGlobals();
   });
 
-  test("displays unified instance usage as current count over limit", () => {
+  test("displays instance usage as current count over limit", () => {
     act(() => {
       root.render(<SubscriptionPage />);
     });

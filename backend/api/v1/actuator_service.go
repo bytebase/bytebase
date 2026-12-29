@@ -192,11 +192,11 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 		}
 		serverInfo.ExternalUrl = externalURL
 
-		activeInstanceCount, err := s.store.CountActiveInstances(ctx, workspaceID)
+		instanceCount, err := s.store.CountActiveInstances(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to count total instance: %v", err).WithCause(err)
 		}
-		serverInfo.TotalInstanceCount = int32(activeInstanceCount)
+		serverInfo.TotalInstanceCount = int32(instanceCount)
 	}
 
 	return &serverInfo, nil

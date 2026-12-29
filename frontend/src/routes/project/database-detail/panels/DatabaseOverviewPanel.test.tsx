@@ -43,7 +43,6 @@ const mocks = vi.hoisted(() => {
     getSettingByName: vi.fn(() => undefined),
     getProjectClassification: vi.fn(() => undefined),
     hasFeature: vi.fn(() => true),
-    featureToRef: vi.fn(() => ({ value: true })),
     getDatabaseProject: vi.fn((database: { project: string }) => ({
       name: database.project,
       dataClassificationConfigId: "classification-config",
@@ -111,7 +110,6 @@ vi.mock("@/stores/app", () => {
     getSettingByName: mocks.getSettingByName,
     getProjectClassification: mocks.getProjectClassification,
     hasFeature: mocks.hasFeature,
-    hasInstanceFeature: () => mocks.featureToRef().value,
     ...((mocks.dbSchemaStore() ?? {}) as Record<string, unknown>),
   });
   return {
@@ -126,10 +124,6 @@ vi.mock("@/stores/app", () => {
 vi.mock("@/hooks/useAppDatabaseMetadata", () => ({
   useAppDatabaseMetadata: (name: string) =>
     mocks.dbSchemaStore().getDatabaseMetadata?.(name) ?? { schemas: [] },
-}));
-
-vi.mock("@/stores", () => ({
-  featureToRef: mocks.featureToRef,
 }));
 
 vi.mock("@/hooks/useDatabaseCatalog", () => ({
@@ -435,10 +429,6 @@ beforeEach(async () => {
   mocks.getProjectClassification.mockReturnValue(undefined);
   mocks.hasFeature.mockReset();
   mocks.hasFeature.mockReturnValue(true);
-  mocks.featureToRef.mockReset();
-  mocks.featureToRef.mockReturnValue({
-    value: true,
-  });
   mocks.hasIndexSizeProperty.mockReset();
   mocks.hasIndexSizeProperty.mockReturnValue(true);
   mocks.hasTableEngineProperty.mockReset();

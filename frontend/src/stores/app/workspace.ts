@@ -626,8 +626,8 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       );
       if (workspaceRevision !== get().workspaceRevision) return subscription;
 
-      // A license can change which instances count as activated. Publish its
-      // limits and counts together without treating a failed read as a failed upload.
+      // The server info lists the features in use that the license does not cover.
+      // Publish both together, without treating a failed read as a failed upload.
       const serverInfoRequest = actuatorServiceClientConnect
         .getActuatorInfo({}, callOptions({ byCaller: true }))
         .catch(() => undefined);
