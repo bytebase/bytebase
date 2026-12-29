@@ -186,14 +186,8 @@ type resultMasking struct {
 func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, run execution, queryContext *db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) (masking *resultMasking, refusal string, err error) {
 	// An explain request carries the bare statements the driver will wrap, so
 	// their access names the databases the plan describes.
-	var known lineage
-	if run.accesses != nil {
-		known.accesses, err = run.accesses(ctx, false)
-	} else {
-		known.spans, err = run.spans(ctx, false)
-		known.accesses = SpanAccesses(known.spans)
-	}
-	if err != nil {
+	known := lineage{run: run}
+	if err := known.resolveAccess(ctx, false); err != nil {
 		return nil, "", err
 	}
 	if optionalAccessCheck != nil {
@@ -214,10 +208,9 @@ func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *sto
 		}
 	}
 	if masking.columns {
-		if run.accesses != nil {
-			if err := (*qm).resolveLineage(ctx, run, false, &known); err != nil {
-				return nil, "", err
-			}
+		known.afterUntraced = (*qm).untraced
+		if err := known.resolveSpans(ctx, false); err != nil {
+			return nil, "", err
 		}
 		// Columns a stale snapshot lacks can hide a condition from the predicate
 		// check, so sync before execution. The result is withheld if the
@@ -228,7 +221,7 @@ func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *sto
 				return nil, "", err
 			}
 			(*qm).invalidateSchemas(unresolved)
-			if err := (*qm).resolveLineage(ctx, run, true, &known); err != nil {
+			if err := known.resolveSpans(ctx, true); err != nil {
 				return nil, "", err
 			}
 		}
@@ -269,7 +262,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	)
 	if queryErr != nil {
 		if masking.columns {
-			queryErr = (*qm).maskExecutionError(ctx, instance, user, run, &masking.lineage, queryErr)
+			queryErr = (*qm).maskExecutionError(ctx, instance, user, &masking.lineage, queryErr)
 		}
 		return nil, duration, queryErr
 	}
@@ -302,11 +295,11 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		}
 		(*qm).invalidateSchemas(pending)
 		slog.Debug("retry query after sync metadata", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		if err := (*qm).resolveLineage(ctx, run, true, known); err != nil {
+		if err := known.resolveSpans(ctx, true); err != nil {
 			return nil, duration, err
 		}
 	}
-	if masking.columns && run.accesses != nil && known.cutUntraced(instance.Metadata.GetEngine()) {
+	if masking.columns && known.cutUntraced(instance.Metadata.GetEngine()) {
 		if masking.columns, refusal, err = (*qm).withholdUntraced(ctx, instance, known); err != nil {
 			return nil, duration, err
 		}

@@ -104,7 +104,6 @@ func (e Env) streamStatements(
 		database:        database,
 		driver:          driver,
 		queryContext:    queryContext,
-		run:             run,
 		lineage:         masking.lineage,
 		qm:              qm,
 		docPlan:         masking.docPlan,
@@ -137,7 +136,6 @@ type exportResultStream struct {
 	database        *store.DatabaseMessage
 	driver          db.Driver
 	queryContext    db.QueryContext
-	run             execution
 	lineage         lineage
 	qm              *queryMasker
 	docPlan         *documentMaskingPlan
@@ -194,7 +192,7 @@ func (s *exportResultStream) resolveError(queryErr error) error {
 			return interruptedQueryError(context.Canceled, s.timeout)
 		}
 		if s.columnMasking {
-			return s.qm.maskExecutionError(s.ctx, s.instance, s.user, s.run, &s.lineage, queryErr)
+			return s.qm.maskExecutionError(s.ctx, s.instance, s.user, &s.lineage, queryErr)
 		}
 		return queryErr
 	}
@@ -234,7 +232,7 @@ func (s *exportResultStream) currentUntraced() bool {
 // withholdIfUntraced settles the masking of the current statement when its
 // span did not resolve, for good after the metadata syncs.
 func (s *exportResultStream) withholdIfUntraced() error {
-	if !s.columnMasking || s.run.accesses == nil {
+	if !s.columnMasking {
 		return nil
 	}
 	engine := s.instance.Metadata.GetEngine()
@@ -245,7 +243,9 @@ func (s *exportResultStream) withholdIfUntraced() error {
 	if !traced && !s.lineage.untraced {
 		return nil
 	}
-	s.lineage.cutUntraced(engine)
+	if !s.lineage.cutUntraced(engine) {
+		return nil
+	}
 	masks, refusal, err := s.qm.withholdUntraced(s.ctx, s.instance, &s.lineage)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())
@@ -448,7 +448,7 @@ func (s *exportResultStream) syncSpanMetadataIfNeeded() error {
 			newlySynced[name] = true
 		}
 		slog.Debug("retry span resolution after sync metadata", slog.String("instance", s.instance.ResourceID), slog.String("database", s.database.DatabaseName))
-		if err := s.qm.resolveLineage(s.ctx, s.run, true, &s.lineage); err != nil {
+		if err := s.lineage.resolveSpans(s.ctx, true); err != nil {
 			return err
 		}
 	}

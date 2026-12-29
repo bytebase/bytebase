@@ -141,23 +141,18 @@ type CatalogTags struct {
 // named like one.
 func (s *Store) ListCatalogTags(ctx context.Context, workspace, instanceID string) (map[string]CatalogTags, error) {
 	rows, err := s.GetDB().QueryContext(ctx, `
-		SELECT db_name, semantic_type, classification
-		FROM (
-			SELECT
-				db_name,
-				config LIKE '%"semanticType"%' AS semantic_type,
-				config LIKE '%"classification"%' AS classification
-			FROM (
-				SELECT db_schema.db_name, db_schema.config::text AS config
-				FROM db_schema
-				JOIN instance ON instance.resource_id = db_schema.instance
-				WHERE db_schema.instance = $1 AND instance.workspace = $2 AND db_schema.config <> '{}'::jsonb
-				-- OFFSET 0 keeps the planner from writing a catalog as text once for each use.
-				OFFSET 0
-			) catalogs
-			OFFSET 0
-		) tagged
-		WHERE semantic_type OR classification`, instanceID, workspace)
+		-- MATERIALIZED writes each catalog as text once rather than once for each use.
+		WITH catalogs AS MATERIALIZED (
+			SELECT db_schema.db_name, db_schema.config::text AS config
+			FROM db_schema
+			JOIN instance ON instance.resource_id = db_schema.instance
+			WHERE db_schema.instance = $1 AND instance.workspace = $2 AND db_schema.config <> '{}'::jsonb
+		)
+		SELECT
+			db_name,
+			config LIKE '%"semanticType"%' AS semantic_type,
+			config LIKE '%"classification"%' AS classification
+		FROM catalogs`, instanceID, workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +164,9 @@ func (s *Store) ListCatalogTags(ctx context.Context, workspace, instanceID strin
 		if err := rows.Scan(&name, &tag.SemanticType, &tag.Classification); err != nil {
 			return nil, err
 		}
-		tags[name] = tag
+		if tag.SemanticType || tag.Classification {
+			tags[name] = tag
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

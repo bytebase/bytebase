@@ -184,7 +184,7 @@ func (f *untracedFixture) export(ctx context.Context, results ...*v1pb.QueryResu
 		return nil, errors.New(refusal)
 	}
 	stream := &exportResultStream{
-		ctx: ctx, instance: instance, database: database, driver: driver, queryContext: queryContext, run: f.execution(),
+		ctx: ctx, instance: instance, database: database, driver: driver, queryContext: queryContext,
 		lineage: masking.lineage, qm: qm, columnMasking: masking.columns, sink: sink, syncDBs: func(context.Context, map[string]bool) error { return nil },
 	}
 	err = driver.QueryStream(ctx, "script", queryContext, stream)
@@ -508,15 +508,6 @@ func TestFailureToReadASchemaIsNotTheStatements(t *testing.T) {
 		require.ErrorAs(t, err, &catalog, engine)
 		require.ErrorIs(t, err, failing, engine)
 	}
-}
-
-func TestLineageIsResolvedWithoutAMasker(t *testing.T) {
-	t.Parallel()
-	f := untracedFixture{accesses: []StatementAccess{usersAccess}, spans: []*omnianalysis.ResolvedSpan{usersSpan()}}
-	var known lineage
-	var none *queryMasker
-	require.NoError(t, none.resolveLineage(context.Background(), f.execution(), true, &known))
-	require.Equal(t, f.spans, known.spans)
 }
 
 func TestUntracedSourceNamesWhatTheStatementNames(t *testing.T) {

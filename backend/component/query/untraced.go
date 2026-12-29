@@ -23,7 +23,11 @@ import (
 // lineage is what Bytebase knows of an execution's statements: what each
 // accesses, and where the columns of its result come from.
 type lineage struct {
-	accesses []StatementAccess
+	run execution
+	// afterUntraced is set when an untraced statement of the script ran before
+	// this execution, which leaves these untraced too.
+	afterUntraced bool
+	accesses      []StatementAccess
 	// spans holds the span of each statement or, when untraced is set, of each
 	// before the first whose result columns Bytebase cannot trace. The rest
 	// count as untraced too: they run on the same session, where that one may
@@ -32,30 +36,42 @@ type lineage struct {
 	untraced bool
 }
 
-// resolveLineage resolves known for the masking of run's results, and its
-// accesses too when fresh is set. On an engine that resolves access apart from
-// lineage, a statement whose columns cannot be traced is no error.
-func (m *queryMasker) resolveLineage(ctx context.Context, run execution, fresh bool, known *lineage) error {
-	if run.accesses == nil {
-		spans, err := run.spans(ctx, fresh)
+// resolveAccess resolves what the statements access. An engine that states
+// that on their spans alone has the spans resolved with it.
+func (l *lineage) resolveAccess(ctx context.Context, fresh bool) error {
+	if l.run.accesses != nil {
+		accesses, err := l.run.accesses(ctx, fresh)
 		if err != nil {
 			return err
 		}
-		known.accesses, known.spans = SpanAccesses(spans), spans
+		l.accesses = accesses
 		return nil
 	}
+	spans, err := l.run.spans(ctx, fresh)
+	if err != nil {
+		return err
+	}
+	l.accesses, l.spans = SpanAccesses(spans), spans
+	return nil
+}
+
+// resolveSpans resolves where the columns of the results come from, and the
+// accesses again when fresh is set. On an engine that resolves access apart
+// from lineage, a statement whose columns cannot be traced is no error.
+func (l *lineage) resolveSpans(ctx context.Context, fresh bool) error {
 	if fresh {
-		accesses, err := run.accesses(ctx, true)
-		if err != nil {
+		if err := l.resolveAccess(ctx, true); err != nil {
 			return err
 		}
-		known.accesses = accesses
 	}
-	if m != nil && m.untraced {
-		known.spans, known.untraced = nil, true
+	if l.run.accesses == nil {
 		return nil
 	}
-	spans, err := run.spans(ctx, fresh)
+	if l.afterUntraced {
+		l.spans, l.untraced = nil, true
+		return nil
+	}
+	spans, err := l.run.spans(ctx, fresh)
 	if err != nil {
 		var unsynced *unsyncedDatabaseError
 		var catalog *catalogError
@@ -64,13 +80,17 @@ func (m *queryMasker) resolveLineage(ctx context.Context, run execution, fresh b
 		}
 		slog.Warn("cannot trace the columns a statement reads", log.BBError(err))
 	}
-	known.spans, known.untraced = spans, err != nil
+	l.spans, l.untraced = spans, err != nil
 	return nil
 }
 
 // cutUntraced marks the lineage untraced from the first span that did not
-// resolve, and reports whether any of it is untraced.
+// resolve, and reports whether any of it is untraced. Nothing is on an engine
+// that states access on the span alone.
 func (l *lineage) cutUntraced(engine storepb.Engine) bool {
+	if l.run.accesses == nil {
+		return false
+	}
 	if i := slices.IndexFunc(l.spans, func(span *omnianalysis.ResolvedSpan) bool { return unresolved(engine, span) }); i >= 0 {
 		l.spans, l.untraced = l.spans[:i], true
 	}
@@ -96,24 +116,31 @@ func (l *lineage) untracedAccesses() []StatementAccess {
 // Where nothing can be masked, masks is false and nothing is withheld.
 func (m *queryMasker) withholdUntraced(ctx context.Context, instance *store.InstanceMessage, known *lineage) (masks bool, refusal string, err error) {
 	untraced := known.untracedAccesses()
-	if !slices.ContainsFunc(untraced, readsAnotherServer) {
-		if masks, err = m.masksOnInstance(ctx, instance); err != nil {
-			return false, "", err
-		}
-		if !masks {
-			known.spans, known.untraced = nil, false
-			return false, "", nil
-		}
+	if masks, err = m.masksUntraced(ctx, instance, untraced); err != nil {
+		return false, "", err
+	}
+	if !masks {
+		known.spans, known.untraced = nil, false
+		return false, "", nil
 	}
 	if !slices.ContainsFunc(untraced, func(access StatementAccess) bool { return access.HasConditions }) {
 		return true, "", nil
 	}
-	if m.untraced {
+	if known.afterUntraced {
 		return true, "Bytebase cannot trace the columns that an earlier statement of this script reads, so it cannot check whether the conditions of this one use masked data. " +
 			"Run this statement by itself, or request access to the unmasked data.", nil
 	}
 	return true, fmt.Sprintf("Bytebase cannot trace the columns %s, so it cannot check whether the conditions use masked data. "+
 		"Check the names and sync the database if its schema has changed, remove the conditions to see the result fully masked, or request access to the unmasked data.", untracedSource(untraced)), nil
+}
+
+// masksUntraced reports whether a column that untraced statements read may be
+// masked.
+func (m *queryMasker) masksUntraced(ctx context.Context, instance *store.InstanceMessage, untraced []StatementAccess) (bool, error) {
+	if slices.ContainsFunc(untraced, readsAnotherServer) {
+		return true, nil
+	}
+	return m.masksOnInstance(ctx, instance)
 }
 
 // readsAnotherServer reports a statement that reads a table of another server,
@@ -184,20 +211,21 @@ func untracedErrorMessage(accesses []StatementAccess) string {
 // hides it when it may quote a masked value. A statement that runs alone
 // reports its failure in its result, but SQL Server fails a batch of several as
 // a whole and does not say which failed, so any of them may be quoted.
-func (m *queryMasker) maskExecutionError(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, run execution, known *lineage, err error) error {
+func (m *queryMasker) maskExecutionError(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, known *lineage, err error) error {
 	var timedOut *queryTimeoutError
 	if len(known.accesses) < 2 || errors.As(err, &timedOut) || connect.CodeOf(err) == connect.CodeCanceled {
 		return err
 	}
 	engine := instance.Metadata.GetEngine()
-	if run.accesses != nil && known.cutUntraced(engine) {
-		masks, _, checkErr := m.withholdUntraced(ctx, instance, known)
+	if known.cutUntraced(engine) {
+		masks, checkErr := m.masksUntraced(ctx, instance, known.untracedAccesses())
 		if checkErr != nil {
 			return connect.NewError(connect.CodeInternal, checkErr.Error())
 		}
-		if masks {
-			return errors.New(untracedErrorMessage(known.untracedAccesses()))
+		if !masks {
+			return err
 		}
+		return errors.New(untracedErrorMessage(known.untracedAccesses()))
 	}
 	for _, span := range known.spans {
 		if span == nil {
@@ -235,7 +263,8 @@ func (m *queryMasker) masksOnInstance(ctx context.Context, instance *store.Insta
 			return false, errors.Wrap(err, "failed to list the databases with tagged columns")
 		}
 		masks = slices.ContainsFunc(databases, func(database *store.DatabaseMessage) bool {
-			return m.eval.canMask(database, tags[database.DatabaseName])
+			tag, tagged := tags[database.DatabaseName]
+			return tagged && m.eval.canMask(database, tag)
 		})
 	}
 	m.masksInstance = &masks

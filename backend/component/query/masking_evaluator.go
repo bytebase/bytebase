@@ -179,6 +179,12 @@ func (m *maskingEvaluator) canMask(database *store.DatabaseMessage, tags store.C
 	if tags.SemanticType {
 		return true
 	}
+	if m.reaches == nil {
+		m.reaches = m.ruleReaches()
+	}
+	if len(m.reaches) == 0 {
+		return false
+	}
 	attributes := map[string]any{
 		common.CELAttributeResourceEnvironmentID: "",
 		common.CELAttributeResourceProjectID:     database.ProjectID,
@@ -191,9 +197,6 @@ func (m *maskingEvaluator) canMask(database *store.DatabaseMessage, tags store.C
 	}
 	if !tags.Classification {
 		attributes[common.CELAttributeResourceClassificationLevel] = int64(0)
-	}
-	if m.reaches == nil {
-		m.reaches = m.ruleReaches()
 	}
 	return slices.ContainsFunc(m.reaches, func(reach *common.PartialCondition) bool {
 		can, err := reach.CanHold(attributes)
