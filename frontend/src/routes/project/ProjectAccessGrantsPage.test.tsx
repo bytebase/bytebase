@@ -55,7 +55,7 @@ describe("ProjectAccessGrantsPage refresh", () => {
       loadWorkspacePermissionState: async () => {},
       loadProjectIamPolicy: async () => undefined,
       hasProjectPermission: () => true,
-      hasInstanceFeature: () => true,
+      hasFeature: () => true,
     });
   });
 

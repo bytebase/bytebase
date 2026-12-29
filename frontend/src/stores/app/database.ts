@@ -29,12 +29,7 @@ import { unknownInstanceResource } from "@/types/v1/instance";
 import { celStringList } from "@/utils/v1/celLiteral";
 import { createUnknownDatabase, setDatabaseAccess } from "./databaseAccess";
 import type { AppSliceCreator, DatabaseSlice } from "./types";
-import {
-  activationChangedInWorkspace,
-  buildDatabaseFilter,
-  listCallOptions,
-  toError,
-} from "./utils";
+import { buildDatabaseFilter, listCallOptions, toError } from "./utils";
 
 // How many full names one search filter holds. The server refuses a filter over
 // 100,000 characters, which 200 names of the longest kind stay under.
@@ -99,25 +94,20 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     return databases;
   };
 
-  // A database write survives a license change, but not a workspace switch.
-  // Both can happen during the RPC or while resolving projects.
+  // Returns undefined after a workspace switch, which can happen during the
+  // RPC or while resolving projects.
   const upsertDatabases = async (
     revision: number,
     databases: Database[],
     {
       silent,
-      mutation,
       replaceInstance,
     }: {
       silent?: boolean;
-      mutation?: boolean;
       replaceInstance?: string;
     } = {}
   ): Promise<Database[] | undefined> => {
-    const superseded = () =>
-      mutation
-        ? revision < get().workspaceRevision
-        : revision !== get().activationRevision;
+    const superseded = () => revision !== get().workspaceRevision;
     if (superseded()) return undefined;
     const composed = await composeDatabases(databases, silent);
     if (superseded()) return undefined;
@@ -125,17 +115,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     set((state) => {
       const next = { ...state.databasesByName };
       for (const db of composed) {
-        if (revision === state.activationRevision) {
-          next[db.name] = db;
-          continue;
-        }
-        const current = next[db.name];
-        if (!current) continue;
-        const updated = { ...db, instanceResource: current.instanceResource };
-        if (state.staleActivation?.has(current)) {
-          state.staleActivation.add(updated);
-        }
-        next[db.name] = updated;
+        next[db.name] = db;
       }
       return { databasesByName: next };
     });
@@ -148,23 +128,18 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   ): Promise<Database | undefined> => {
     if (!isValidDatabaseName(name)) return undefined;
     const existing = get().databasesByName[name];
-    if (existing && !get().staleActivation?.has(existing)) return existing;
+    if (existing) return existing;
     const pending = get().databaseRequests[name];
     if (pending) return pending;
 
-    const revision = get().activationRevision;
-    const retry = () =>
-      activationChangedInWorkspace(get(), revision)
-        ? fetchByName(name, silent)
-        : undefined;
     const request = databaseServiceClientConnect
       .getDatabase(createProto(GetDatabaseRequestSchema, { name }), {
         contextValues: createContextValues().set(silentContextKey, silent),
       })
       .then(async (database: Database) => {
-        if (get().databaseRequests[name] !== request) return retry();
+        if (get().databaseRequests[name] !== request) return undefined;
         const [composed] = await composeDatabases([database], silent);
-        if (get().databaseRequests[name] !== request) return retry();
+        if (get().databaseRequests[name] !== request) return undefined;
         set((state) => {
           const { [name]: _, ...databaseRequests } = state.databaseRequests;
           return {
@@ -219,11 +194,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     batchFetchDatabases: async (names, silent = false) => {
       const validNames = uniq(names).filter(isValidDatabaseName);
       if (!validNames.length) return [];
-      const revision = get().activationRevision;
-      const retry = () =>
-        revision < get().workspaceRevision
-          ? []
-          : get().batchFetchDatabases(validNames, silent);
+      const revision = get().workspaceRevision;
       try {
         // Search, not BatchGetDatabases: callers hold names that go stale, and
         // one database the caller cannot read fails that whole call.
@@ -243,7 +214,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             )
           )
         );
-        if (get().activationRevision !== revision) return retry();
+        if (get().workspaceRevision !== revision) return [];
         const found = responses.flatMap((response) => response.databases);
         const foundNames = new Set(found.map((database) => database.name));
         set((state) => ({
@@ -263,9 +234,9 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           },
         }));
         if (!found.length) return [];
-        return (await upsertDatabases(revision, found, { silent })) ?? retry();
+        return (await upsertDatabases(revision, found, { silent })) ?? [];
       } catch (error) {
-        if (get().activationRevision !== revision) return retry();
+        if (get().workspaceRevision !== revision) return [];
         throw error;
       }
     },
@@ -275,11 +246,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       const validNames = uniq(names).filter(isValidDatabaseName);
       const pending = validNames.filter((name) => {
         const cached = get().databasesByName[name];
-        return (
-          !cached ||
-          !isValidDatabaseName(cached.name) ||
-          get().staleActivation?.has(cached)
-        );
+        return !cached || !isValidDatabaseName(cached.name);
       });
       await get().batchFetchDatabases(pending, silent);
       if (get().workspaceRevision !== workspaceRevision) return [];
@@ -304,7 +271,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             : "";
       const showDeleted =
         typeof filter === "object" ? filter?.showDeleted : undefined;
-      const revision = get().activationRevision;
+      const revision = get().workspaceRevision;
       const response = await databaseServiceClientConnect.listDatabases(
         createProto(ListDatabasesRequestSchema, {
           parent,
@@ -329,28 +296,20 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             ? parent
             : undefined,
       });
-      if (!composed) {
-        // Consumers treat an empty page as the end of the list. Retry the
-        // original page after a license change, never in another workspace.
-        if (revision < get().workspaceRevision) {
-          return { databases: [], nextPageToken: "" };
-        }
-        return get().fetchDatabases(params);
-      }
+      if (!composed) return { databases: [], nextPageToken: "" };
       return { databases: composed, nextPageToken: response.nextPageToken };
     },
 
     syncDatabase: async (name, refresh = false) => {
-      const { workspaceRevision } = get();
+      const revision = get().workspaceRevision;
       await databaseServiceClientConnect.syncDatabase(
         createProto(SyncDatabaseRequestSchema, { name })
       );
-      if (refresh && workspaceRevision === get().workspaceRevision) {
-        const revision = get().activationRevision;
+      if (refresh && revision === get().workspaceRevision) {
         const database = await databaseServiceClientConnect.getDatabase(
           createProto(GetDatabaseRequestSchema, { name })
         );
-        await upsertDatabases(revision, [database], { mutation: true });
+        await upsertDatabases(revision, [database]);
       }
     },
 
@@ -364,7 +323,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     },
 
     batchUpdateDatabases: async (params, options) => {
-      const revision = get().activationRevision;
+      const revision = get().workspaceRevision;
       const response = await databaseServiceClientConnect.batchUpdateDatabases(
         createProto(BatchUpdateDatabasesRequestSchema, {
           parent: params.parent,
@@ -381,9 +340,8 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
         }
       );
       return (
-        (await upsertDatabases(revision, response.databases, {
-          mutation: true,
-        })) ?? response.databases
+        (await upsertDatabases(revision, response.databases)) ??
+        response.databases
       );
     },
 
@@ -391,16 +349,14 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       if (!params.database) {
         throw new Error("Database is required for update");
       }
-      const revision = get().activationRevision;
+      const revision = get().workspaceRevision;
       const updated = await databaseServiceClientConnect.updateDatabase(
         createProto(UpdateDatabaseRequestSchema, {
           database: params.database,
           updateMask: params.updateMask,
         })
       );
-      const composed = await upsertDatabases(revision, [updated], {
-        mutation: true,
-      });
+      const composed = await upsertDatabases(revision, [updated]);
       return composed?.[0] ?? updated;
     },
 
@@ -436,7 +392,6 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
               title: instance.title,
               engine: instance.engine,
               environment: instance.environment,
-              activation: instance.activation,
               dataSources: [],
             }),
           };

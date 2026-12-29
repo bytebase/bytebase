@@ -379,21 +379,10 @@ func (x *SubscriptionEntitlements) Equal(y *SubscriptionEntitlements) bool {
 			return false
 		}
 	}
-	if len(x.InstanceFeatures) != len(y.InstanceFeatures) {
-		return false
-	}
-	for i := 0; i < len(x.InstanceFeatures); i++ {
-		if x.InstanceFeatures[i] != y.InstanceFeatures[i] {
-			return false
-		}
-	}
 	if x.MaximumSeatCount != y.MaximumSeatCount {
 		return false
 	}
 	if x.MaximumInstanceCount != y.MaximumInstanceCount {
-		return false
-	}
-	if x.MaximumActiveInstanceCount != y.MaximumActiveInstanceCount {
 		return false
 	}
 	if x.AuditLogRetentionDays != y.AuditLogRetentionDays {
@@ -407,7 +396,7 @@ func (x *SubscriptionEntitlements) Equal(y *SubscriptionEntitlements) bool {
 			return false
 		}
 	}
-	if x.RequiresInstanceActivation != y.RequiresInstanceActivation {
+	if x.ScheduledInstanceSync != y.ScheduledInstanceSync {
 		return false
 	}
 	return true
@@ -441,14 +430,6 @@ func (x *PlanConfig) Equal(y *PlanConfig) bool {
 	}
 	for i := 0; i < len(x.Plans); i++ {
 		if !x.Plans[i].Equal(y.Plans[i]) {
-			return false
-		}
-	}
-	if len(x.InstanceFeatures) != len(y.InstanceFeatures) {
-		return false
-	}
-	for i := 0; i < len(x.InstanceFeatures); i++ {
-		if x.InstanceFeatures[i] != y.InstanceFeatures[i] {
 			return false
 		}
 	}
@@ -520,9 +501,6 @@ func (x *PlanLimitConfig) Equal(y *PlanLimitConfig) bool {
 	if x.AuditLogRetentionDays != y.AuditLogRetentionDays {
 		return false
 	}
-	if x.RequiresInstanceActivation != y.RequiresInstanceActivation {
-		return false
-	}
 	if !x.Offer.Equal(y.Offer) {
 		return false
 	}
@@ -534,7 +512,7 @@ func (x *PlanLimitConfig) Equal(y *PlanLimitConfig) bool {
 			return false
 		}
 	}
-	if x.ActivateAllInstances != y.ActivateAllInstances {
+	if x.ScheduledInstanceSync != y.ScheduledInstanceSync {
 		return false
 	}
 	return true

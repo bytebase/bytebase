@@ -12,11 +12,10 @@ import (
 // Entitlements is the effective policy for a verified subscription. The catalog
 // stays immutable; per-workspace overrides are applied only to the limit values.
 type Entitlements struct {
-	profile                *v1pb.PlanLimitConfig
-	requirements           []*v1pb.FeatureRequirement
-	UserLimit              int
-	InstanceLimit          int
-	ActivatedInstanceLimit int
+	profile       *v1pb.PlanLimitConfig
+	requirements  []*v1pb.FeatureRequirement
+	UserLimit     int
+	InstanceLimit int
 }
 
 // Resolve uses the profile's default upgrade targets after license expiry and fallback.
@@ -41,16 +40,11 @@ func resolveProfile(sub *v1pb.Subscription, p *v1pb.PlanLimitConfig, requirement
 			instances = sub.Instances
 		}
 	}
-	active := sub.GetActiveInstances()
-	if p.GetActivateAllInstances() {
-		active = instances
-	}
 	return Entitlements{
-		profile:                p,
-		requirements:           requirements,
-		UserLimit:              limit(seats),
-		InstanceLimit:          limit(instances),
-		ActivatedInstanceLimit: limit(active),
+		profile:       p,
+		requirements:  requirements,
+		UserLimit:     limit(seats),
+		InstanceLimit: limit(instances),
 	}
 }
 
@@ -83,14 +77,9 @@ func (e Entitlements) MinimumPlan(f v1pb.PlanFeature) v1pb.PlanType {
 	return v1pb.PlanType_PLAN_TYPE_UNSPECIFIED
 }
 
-// ChecksActivation reports whether instance features require a licensed instance.
-func (e Entitlements) ChecksActivation() bool {
-	return e.profile.GetRequiresInstanceActivation()
-}
-
-// Unified reports whether every registrable instance is effectively activated.
-func (e Entitlements) Unified() bool {
-	return e.InstanceLimit <= e.ActivatedInstanceLimit
+// ScheduledInstanceSync reports whether Bytebase syncs instances on a schedule.
+func (e Entitlements) ScheduledInstanceSync() bool {
+	return e.profile.GetScheduledInstanceSync()
 }
 
 // AuditLogRetentionDays is zero for no access and -1 for unlimited access.
@@ -101,13 +90,11 @@ func (e Entitlements) AuditLogRetentionDays() int {
 // Proto returns an independent response; callers must not mutate the shared catalog.
 func (e Entitlements) Proto() *v1pb.SubscriptionEntitlements {
 	return proto.CloneOf(&v1pb.SubscriptionEntitlements{
-		Features:                   e.profile.GetFeatures(),
-		InstanceFeatures:           plans.instanceFeatures,
-		MaximumSeatCount:           apiLimit(e.UserLimit),
-		MaximumInstanceCount:       apiLimit(e.InstanceLimit),
-		MaximumActiveInstanceCount: apiLimit(e.ActivatedInstanceLimit),
-		AuditLogRetentionDays:      e.profile.GetAuditLogRetentionDays(),
-		Requirements:               e.requirements,
-		RequiresInstanceActivation: e.ChecksActivation() && !e.Unified(),
+		Features:              e.profile.GetFeatures(),
+		MaximumSeatCount:      apiLimit(e.UserLimit),
+		MaximumInstanceCount:  apiLimit(e.InstanceLimit),
+		ScheduledInstanceSync: e.ScheduledInstanceSync(),
+		AuditLogRetentionDays: e.profile.GetAuditLogRetentionDays(),
+		Requirements:          e.requirements,
 	})
 }

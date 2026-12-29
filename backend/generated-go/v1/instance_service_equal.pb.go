@@ -681,9 +681,6 @@ func (x *Instance) Equal(y *Instance) bool {
 	if p, q := x.Environment, y.Environment; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
 		return false
 	}
-	if x.Activation != y.Activation {
-		return false
-	}
 	if len(x.Roles) != len(y.Roles) {
 		return false
 	}
@@ -1063,9 +1060,6 @@ func (x *InstanceResource) Equal(y *InstanceResource) bool {
 		if !x.DataSources[i].Equal(y.DataSources[i]) {
 			return false
 		}
-	}
-	if x.Activation != y.Activation {
-		return false
 	}
 	if x.Name != y.Name {
 		return false

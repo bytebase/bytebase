@@ -200,26 +200,6 @@ describe("Agent API recovery", () => {
     });
   });
 
-  it("keeps instance activation separate from plan entitlement", () => {
-    const activation =
-      'feature "FEATURE_INSTANCE_READ_ONLY_CONNECTION" requires an activated instance under the current license: ';
-    for (const instance of ["primary", "projects/sample/instances/primary"]) {
-      expect(
-        getAgentApiRecovery(queryArgs, permissionError(activation + instance))
-      ).toEqual({
-        kind: "instance-activation-required",
-        feature: "FEATURE_INSTANCE_READ_ONLY_CONNECTION",
-        instance,
-      });
-    }
-    expect(
-      getAgentApiRecovery(
-        queryArgs,
-        permissionError(activation + "instances/-")
-      )
-    ).toEqual({ kind: "api-error", code: Code.PermissionDenied });
-  });
-
   it("reports the explicit SharePoint feature without guessing a minimum plan", () => {
     expect(
       getAgentApiRecovery(

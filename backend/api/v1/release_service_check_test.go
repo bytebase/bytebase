@@ -348,8 +348,7 @@ func TestCheckReleaseResultFacts(t *testing.T) {
 			ResourceID: instanceID,
 			Workspace:  "default",
 			Metadata: &storepb.Instance{
-				Engine:     engine,
-				Activation: true,
+				Engine: engine,
 				DataSources: []*storepb.DataSource{{
 					Id:       "admin",
 					Type:     storepb.DataSourceType_ADMIN,

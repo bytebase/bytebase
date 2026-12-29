@@ -34,28 +34,15 @@ export function minimumPlan(
   );
 }
 
-export function featureDecision(
+export function planHasFeature(
   policy: SubscriptionEntitlements | undefined,
-  feature: PlanFeature,
-  activated = true
+  feature: PlanFeature
 ) {
-  if (!policy?.features.includes(feature)) {
-    return "UNAVAILABLE";
-  }
-  if (
-    feature === PlanFeature.FEATURE_AUDIT_LOG &&
-    policy.auditLogRetentionDays === 0
-  ) {
-    return "UNAVAILABLE";
-  }
-  if (
-    !activated &&
-    policy.requiresInstanceActivation &&
-    policy.instanceFeatures.includes(feature)
-  ) {
-    return "ACTIVATION_REQUIRED";
-  }
-  return "AVAILABLE";
+  return (
+    !!policy?.features.includes(feature) &&
+    (feature !== PlanFeature.FEATURE_AUDIT_LOG ||
+      policy.auditLogRetentionDays !== 0)
+  );
 }
 
 export function effectiveLimit(count: number | undefined) {

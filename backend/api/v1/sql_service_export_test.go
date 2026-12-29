@@ -616,8 +616,7 @@ func newPGExportFixture(t *testing.T) *pgExportFixture {
 		ResourceID: "pg-export",
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
-			Engine:     storepb.Engine_POSTGRES,
-			Activation: true,
+			Engine: storepb.Engine_POSTGRES,
 			DataSources: []*storepb.DataSource{{
 				Id:       "admin",
 				Type:     storepb.DataSourceType_ADMIN,

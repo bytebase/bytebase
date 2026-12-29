@@ -134,7 +134,7 @@ export function DataClassificationPage() {
   const { t } = useTranslation();
 
   const hasClassificationFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_CLASSIFICATION)
+    s.hasFeature(PlanFeature.FEATURE_DATA_CLASSIFICATION)
   );
   const allowEdit = hasWorkspacePermissionV2("bb.settings.set");
 

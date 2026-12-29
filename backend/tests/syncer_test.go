@@ -202,7 +202,6 @@ func TestSyncerForPostgreSQL(t *testing.T) {
 			Title:       "pgInstance",
 			Engine:      v1pb.Engine_POSTGRES,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "bytebase", Password: "bytebase", Id: "admin"}},
 		},
 	})

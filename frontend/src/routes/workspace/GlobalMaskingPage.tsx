@@ -420,7 +420,7 @@ export function collectReferencedLegacySemanticTypeIds(
 export function GlobalMaskingPage() {
   const { t } = useTranslation();
   const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
   const hasPermission = hasWorkspacePermissionV2(
     "bb.policies.updateMaskingRulePolicy"
@@ -546,7 +546,7 @@ export function GlobalMaskingPage() {
       chat.archived ||
       chat.workspaceName !== owner.workspaceName ||
       !hasWorkspacePermissionV2("bb.policies.updateMaskingRulePolicy") ||
-      !app.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+      !app.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
     )
       throw new Error("The masking rule draft queue is no longer current.");
     return owner;

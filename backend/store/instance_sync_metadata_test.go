@@ -23,7 +23,7 @@ func TestInstanceSyncPreservesConcurrentConfiguration(t *testing.T) {
 	require.NoError(t, err)
 	staleSync := proto.CloneOf(instance.Metadata)
 	changed := proto.CloneOf(instance.Metadata)
-	changed.Activation = true
+	changed.ExternalLink = "https://console.example.com"
 	changed.Vendor = storepb.Vendor_NEON
 	changed.DataSources[0].Password = "new-password"
 	_, err = s.UpdateInstance(ctx, &store.UpdateInstanceMessage{ResourceID: &id, Workspace: "default", Metadata: changed})
@@ -38,7 +38,7 @@ func TestInstanceSyncPreservesConcurrentConfiguration(t *testing.T) {
 	staleSync.Roles = []*storepb.InstanceRole{{Name: "app"}}
 	updated, err := s.UpdateInstance(ctx, &store.UpdateInstanceMessage{ResourceID: &id, Workspace: "default", SyncMetadata: staleSync})
 	require.NoError(t, err)
-	require.True(t, updated.Metadata.Activation)
+	require.Equal(t, "https://console.example.com", updated.Metadata.ExternalLink)
 	require.Equal(t, storepb.Vendor_NEON, updated.Metadata.Vendor)
 	require.Equal(t, "new-password", updated.Metadata.DataSources[0].Password)
 	require.Equal(t, "17.1", updated.Metadata.Version)
@@ -59,7 +59,7 @@ func TestInstanceSyncPreservesConcurrentConfiguration(t *testing.T) {
 	require.False(t, updated.Metadata.CaseSensitiveDatabaseNames)
 	require.Nil(t, updated.Metadata.MysqlForeignKeyChecks)
 	require.Empty(t, updated.Metadata.Roles)
-	require.True(t, updated.Metadata.Activation)
+	require.Equal(t, "https://console.example.com", updated.Metadata.ExternalLink)
 	require.Equal(t, storepb.Vendor_NEON, updated.Metadata.Vendor)
 	require.Equal(t, "new-password", updated.Metadata.DataSources[0].Password)
 }

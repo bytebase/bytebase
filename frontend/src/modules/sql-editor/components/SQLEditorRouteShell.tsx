@@ -777,7 +777,7 @@ export function SQLEditorRouteShell() {
           initialRole: getDefaultQueryRole(
             app.roleList,
             draft.requiredPermissions,
-            app.hasInstanceFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
+            app.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
           ),
           initialDatabaseResources: resources as NonNullable<
             (typeof resources)[number]

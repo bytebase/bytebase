@@ -63,7 +63,7 @@ func newMCPForms(stores *store.Store, licenseService *enterprise.LicenseService,
 		profile:        profile,
 		projects:       &ProjectService{store: stores, profile: profile, iamManager: iamManager, licenseService: licenseService},
 		instances:      &InstanceService{store: stores, profile: profile, licenseService: licenseService, sampleManager: sampleManager},
-		databases:      &DatabaseService{store: stores, profile: profile, iamManager: iamManager, licenseService: licenseService},
+		databases:      &DatabaseService{store: stores, profile: profile, iamManager: iamManager},
 		groups:         &DatabaseGroupService{store: stores, licenseService: licenseService},
 		userGroups:     &GroupService{store: stores, iamManager: iamManager, licenseService: licenseService},
 		roles:          &RoleService{store: stores, licenseService: licenseService},
@@ -535,7 +535,7 @@ func storedArchivedInstance(ctx context.Context, f *mcpForms, name string) (prot
 	if err != nil {
 		return orMissing[*v1pb.Instance](nil, err)
 	}
-	return convertToV1Instance(instance, false), nil
+	return convertToV1Instance(instance), nil
 }
 
 func storedDatabase(ctx context.Context, f *mcpForms, name string) (proto.Message, error) {

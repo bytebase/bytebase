@@ -28,7 +28,6 @@ func TestCreateInstanceWithoutProjectKeepsDefaultProject(t *testing.T) {
 			Title:         "default-project-sync",
 			Engine:        v1pb.Engine_POSTGRES,
 			Environment:   new("environments/prod"),
-			Activation:    true,
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
 	})
@@ -59,7 +58,6 @@ func TestCreateInstanceWithEmptySyncDatabasesSkipsInitialDatabaseSync(t *testing
 			Title:         "skip-initial-database-sync",
 			Engine:        v1pb.Engine_POSTGRES,
 			Environment:   new("environments/prod"),
-			Activation:    true,
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 			SyncDatabases: &v1pb.SyncDatabases{},
 		},
@@ -93,7 +91,6 @@ func TestListInstanceDatabaseBeforeCreate(t *testing.T) {
 			Title:       "preview-databases",
 			Engine:      v1pb.Engine_POSTGRES,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
 	})

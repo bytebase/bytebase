@@ -77,12 +77,6 @@ export function useSubscriptionState() {
   const expireAt = useAppStore((state) => state.expireAt());
   const instanceCountLimit = useAppStore((state) => state.instanceCountLimit());
   const userCountLimit = useAppStore((state) => state.userCountLimit());
-  const instanceLicenseCount = useAppStore((state) =>
-    state.instanceLicenseCount()
-  );
-  const hasSplitInstanceLicense = useAppStore((state) =>
-    state.hasSplitInstanceLicense()
-  );
   return {
     subscription,
     uploadLicense,
@@ -94,8 +88,6 @@ export function useSubscriptionState() {
     expireAt,
     instanceCountLimit,
     userCountLimit,
-    instanceLicenseCount,
-    hasSplitInstanceLicense,
   };
 }
 
@@ -121,9 +113,6 @@ export function useServerState() {
   );
   const version = useAppStore((state) => state.version());
   const changelogURL = useAppStore((state) => state.changelogURL());
-  const activatedInstanceCount = useAppStore((state) =>
-    state.activatedInstanceCount()
-  );
   const totalInstanceCount = useAppStore((state) => state.totalInstanceCount());
   const userCountInIam = useAppStore((state) => state.userCountInIam());
   const activeVcsUserCount = useAppStore((state) => state.activeVcsUserCount());
@@ -138,7 +127,6 @@ export function useServerState() {
     needConfigureExternalUrl,
     version,
     changelogURL,
-    activatedInstanceCount,
     totalInstanceCount,
     userCountInIam,
     activeVcsUserCount,

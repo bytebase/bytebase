@@ -258,7 +258,7 @@ vi.mock("@/stores/app", () => {
     fetchGroup: vi.fn(),
     getOrFetchUserByIdentifier: vi.fn(),
     getWorkspaceProfile: () => ({ domains: mocks.domains }),
-    hasInstanceFeature: () => true,
+    hasFeature: () => true,
     isSaaSMode: () => mocks.isSaaSMode,
     listGroups: vi.fn(async () => ({ groups: [], nextPageToken: "" })),
     updateGroup: vi.fn(),

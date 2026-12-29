@@ -15,7 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func convertToV1Instance(instance *store.InstanceMessage, activation bool) *v1pb.Instance {
+func convertToV1Instance(instance *store.InstanceMessage) *v1pb.Instance {
 	engine := convertToEngine(instance.Metadata.GetEngine())
 	dataSources := convertDataSources(instance.Metadata.GetDataSources())
 
@@ -29,7 +29,6 @@ func convertToV1Instance(instance *store.InstanceMessage, activation bool) *v1pb
 		DataSources:   dataSources,
 		State:         convertDeletedToState(instance.Deleted),
 		Environment:   buildEnvironmentName(instance.EnvironmentID),
-		Activation:    activation,
 		SyncInterval:  instance.Metadata.GetSyncInterval(),
 		SyncDatabases: convertToV1SyncDatabases(instance.Metadata.SyncDatabases),
 		Roles:         convertInstanceRoles(instance, instance.Metadata.GetRoles()),
@@ -89,7 +88,6 @@ func convertToStoreInstance(instanceID string, instance *v1pb.Instance) (*store.
 			Engine:        convertEngine(instance.Engine),
 			Vendor:        storepb.Vendor(instance.Vendor),
 			ExternalLink:  instance.GetExternalLink(),
-			Activation:    instance.GetActivation(),
 			DataSources:   datasources,
 			SyncInterval:  instance.GetSyncInterval(),
 			SyncDatabases: convertToStoreSyncDatabases(instance.SyncDatabases),
@@ -116,14 +114,13 @@ func convertToStoreSyncDatabases(syncDatabases *v1pb.SyncDatabases) *storepb.Syn
 	}
 }
 
-func convertToV1InstanceResource(instanceMessage *store.InstanceMessage, activation bool) *v1pb.InstanceResource {
+func convertToV1InstanceResource(instanceMessage *store.InstanceMessage) *v1pb.InstanceResource {
 	return &v1pb.InstanceResource{
 		Name:          buildInstanceName(instanceMessage.ResourceID, instanceMessage.ProjectID),
 		Title:         instanceMessage.Metadata.GetTitle(),
 		Engine:        convertToEngine(instanceMessage.Metadata.GetEngine()),
 		EngineVersion: instanceMessage.Metadata.GetVersion(),
 		DataSources:   convertDataSources(instanceMessage.Metadata.GetDataSources()),
-		Activation:    activation,
 		Environment:   buildEnvironmentName(instanceMessage.EnvironmentID),
 	}
 }

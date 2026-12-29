@@ -84,7 +84,7 @@ func (b *mcpFormBuilder) countUnmasked(ctx context.Context, before, after maskin
 	for _, instance := range instances {
 		engine := instance.Metadata.GetEngine()
 		masks[instance.ResourceID] = (engines.Supports(engine, engines.ColumnMasking) || engines.Supports(engine, engines.DocumentMasking)) &&
-			b.licenseService.IsFeatureEnabledForInstance(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
+			b.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_MASKING) == nil
 	}
 	moves = slices.DeleteFunc(slices.Clone(moves), func(move databaseMove) bool { return !masks[move.before.InstanceID] })
 	if len(moves) > maxCountedSchemas {

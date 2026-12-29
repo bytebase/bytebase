@@ -52,7 +52,6 @@ const mocks = vi.hoisted(() => ({
         ? { name, title: "Production" }
         : undefined
     ),
-    hasInstanceFeature: vi.fn(() => true),
     hasFeature: vi.fn(() => true),
     loadSubscription: vi.fn(),
     isSaaSMode: () => mocks.isSaaSMode,
@@ -224,7 +223,6 @@ beforeEach(() => {
   mocks.state.serverInfo.defaultProject = "projects/default";
   mocks.state.projectsByName["projects/orders"].state = State.ACTIVE;
   mocks.state.projectsByName["projects/second"].state = State.ACTIVE;
-  mocks.state.hasInstanceFeature.mockReturnValue(true);
   mocks.state.hasFeature.mockReturnValue(true);
   mocks.state.hasWorkspacePermission.mockReturnValue(true);
   mocks.state.fetchDatabases.mockResolvedValue({

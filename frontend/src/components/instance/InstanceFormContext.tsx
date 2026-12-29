@@ -187,13 +187,9 @@ export function InstanceFormProvider({
   });
   const intervalLocked = useAppStore(
     (s) =>
-      !!instance &&
-      !s.hasInstanceFeature(
-        PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
-        instance
-      )
+      !!instance && !s.hasFeature(PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME)
   );
-  // Keep the draft through activation reloads, but display and submit only
+  // Keep the draft through license reloads, but display and submit only
   // the persisted interval while the field is locked.
   const basicInfo = useMemo(
     () =>
@@ -243,15 +239,6 @@ export function InstanceFormProvider({
       state: instance?.state,
     };
     if (previous.name === next.name && previous.state === next.state) {
-      // Activation is saved independently; a license refresh must not turn it
-      // into a pending edit or reset the rest of the form.
-      if (instance) {
-        setBasicInfo((info) =>
-          info.activation === instance.activation
-            ? info
-            : { ...info, activation: instance.activation }
-        );
-      }
       return;
     }
 
@@ -329,10 +316,7 @@ export function InstanceFormProvider({
   const hasReadOnlyDataSource = readonlyDataSourceList.length > 0;
 
   const hasReadonlyReplicaFeature = useAppStore((s) =>
-    s.hasInstanceFeature(
-      PlanFeature.FEATURE_INSTANCE_READ_ONLY_CONNECTION,
-      instance
-    )
+    s.hasFeature(PlanFeature.FEATURE_INSTANCE_READ_ONLY_CONNECTION)
   );
 
   const specs = useInstanceSpecs(basicInfo, adminDataSource, editingDataSource);
@@ -607,7 +591,6 @@ export function InstanceFormProvider({
             : "instances/connection-test",
           engine: basicInfo.engine,
           vendor: basicInfo.vendor,
-          activation: basicInfo.activation,
         });
         const dataSourceCreate = extractDataSourceFromEdit(
           inst.engine,
@@ -794,7 +777,6 @@ export function InstanceFormProvider({
       <FeatureModal
         open={!!missingFeature}
         feature={missingFeature}
-        instance={instance}
         onOpenChange={(open) => {
           if (!open) setMissingFeature(undefined);
         }}

@@ -2,8 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { expect, test } from "vitest";
 import {
   effectiveLimit,
-  featureDecision,
   minimumPlan,
+  planHasFeature,
   planTitleKey,
 } from "./plan";
 import {
@@ -31,9 +31,9 @@ test.each([PlanType.PLAN_TYPE_UNSPECIFIED, 99 as PlanType])(
     });
     expect(planTitleKey(plan)).toBeUndefined();
     expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
-    expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+    expect(planHasFeature(policy, feature)).toBe(false);
     policy.features.push(feature);
-    expect(featureDecision(policy, feature)).toBe("AVAILABLE");
+    expect(planHasFeature(policy, feature)).toBe(true);
   }
 );
 
@@ -49,20 +49,8 @@ test("an upgrade recommendation does not change feature availability", () => {
   const policy = create(SubscriptionEntitlementsSchema, {
     requirements: [{ feature, minimumPlan: PlanType.ENTERPRISE }],
   });
-  expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+  expect(planHasFeature(policy, feature)).toBe(false);
   expect(minimumPlan(policy, feature)).toBe(PlanType.ENTERPRISE);
-});
-
-test("a granted instance feature needs activation, not a plan upgrade", () => {
-  const feature = PlanFeature.FEATURE_DATA_MASKING;
-  const policy = create(SubscriptionEntitlementsSchema, {
-    features: [feature],
-    instanceFeatures: [feature],
-    requiresInstanceActivation: true,
-  });
-  expect(featureDecision(policy, feature, false)).toBe("ACTIVATION_REQUIRED");
-  expect(featureDecision(policy, feature, true)).toBe("AVAILABLE");
-  expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
 });
 
 test("recommends Enterprise instead of retired Team when offered", () => {
@@ -92,22 +80,22 @@ test.each([PlanType.TEAM, PlanType.CLOUD])(
       requirements: [{ feature, minimumPlan: plan }],
     });
     expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
-    expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+    expect(planHasFeature(policy, feature)).toBe(false);
   }
 );
 
 test.each([
-  [0, "UNAVAILABLE"],
-  [7, "AVAILABLE"],
-  [-1, "AVAILABLE"],
+  [0, false],
+  [7, true],
+  [-1, true],
 ])(
   "requires an audit visibility window when retention is %s",
-  (days, decision) => {
+  (days, visible) => {
     const feature = PlanFeature.FEATURE_AUDIT_LOG;
     const policy = create(SubscriptionEntitlementsSchema, {
       features: [feature],
       auditLogRetentionDays: days,
     });
-    expect(featureDecision(policy, feature)).toBe(decision);
+    expect(planHasFeature(policy, feature)).toBe(visible);
   }
 );

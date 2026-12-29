@@ -781,7 +781,7 @@ export function RolesPage() {
   const [deleteResources, setDeleteResources] = useState<string[]>([]);
 
   const hasCustomRoleFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
+    s.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
   );
 
   const canCreate = hasWorkspacePermissionV2("bb.roles.create");

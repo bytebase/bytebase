@@ -17,7 +17,6 @@ var mcpWarnings = map[string]mcpFormOf{
 	v1connect.InstanceServiceUpdateInstanceProcedure:                   formOf(warnInstanceUpdate),
 	v1connect.InstanceServiceBatchUpdateInstancesProcedure:             formOf(warnInstanceBatchUpdate),
 	v1connect.InstanceServiceDeleteInstanceProcedure:                   formOf(warnInstanceDeletion),
-	v1connect.InstanceServiceUndeleteInstanceProcedure:                 formOf(warnRestoredInstance),
 	v1connect.InstanceServiceUpdateDataSourceProcedure:                 formOf(warnDataSourceUpdate),
 	v1connect.InstanceServiceRemoveDataSourceProcedure:                 formOf(warnRemovedDataSource),
 	v1connect.InstanceServiceImportInstancesProcedure:                  formOf(warnImportedInstances),

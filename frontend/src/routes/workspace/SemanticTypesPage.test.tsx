@@ -134,14 +134,14 @@ vi.mock("@/components/WorkspacePageLayout", () => ({
 vi.mock("@/stores/app", () => {
   type MockAppState = {
     getSettingByName: () => unknown;
-    hasInstanceFeature: () => boolean;
+    hasFeature: () => boolean;
     settingsByName: Map<unknown, unknown>;
     currentUser: { name: string };
     workspaceResourceName: () => string;
   };
   const state: MockAppState = {
     getSettingByName: mocks.getSettingByName,
-    hasInstanceFeature: () => mocks.hasFeature,
+    hasFeature: () => mocks.hasFeature,
     settingsByName: new Map(),
     get currentUser() {
       return { name: mocks.userName };

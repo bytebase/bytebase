@@ -52,7 +52,7 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: shortInstanceID(),
 		Instance: &v1pb.Instance{
-			Title: "shared", Engine: v1pb.Engine_MYSQL, Environment: new("environments/prod"), Activation: true,
+			Title: "shared", Engine: v1pb.Engine_MYSQL, Environment: new("environments/prod"),
 			SyncDatabases: &v1pb.SyncDatabases{},
 			DataSources: []*v1pb.DataSource{{
 				Type: v1pb.DataSourceType_ADMIN, Id: "admin", Host: mysqlContainer.GetHost(), Port: mysqlContainer.GetPort(),

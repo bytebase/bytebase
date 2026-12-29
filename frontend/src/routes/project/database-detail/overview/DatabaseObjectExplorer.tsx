@@ -111,7 +111,7 @@ export function DatabaseObjectExplorer({
   const routeTable = typeof tableQuery === "string" ? tableQuery : "";
   const databaseMetadata = useAppDatabaseMetadata(database.name);
   const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
   const catalog = useDatabaseCatalog(database.name, false);
   const project = getDatabaseProject(database);

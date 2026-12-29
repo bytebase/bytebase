@@ -9674,12 +9674,6 @@ components:
           title: unlicensed_features
           description: List of features that are not licensed.
           readOnly: true
-        activatedInstanceCount:
-          type: integer
-          title: activated_instance_count
-          format: int32
-          description: The number of activated database instances.
-          readOnly: true
         totalInstanceCount:
           type: integer
           title: total_instance_count
@@ -15779,10 +15773,6 @@ components:
           description: |-
             (OPTIONAL) The environment resource.
              Format: environments/prod where prod is the environment resource ID.
-        activation:
-          type: boolean
-          title: activation
-          description: Whether the instance is activated for use.
         roles:
           type: array
           items:
@@ -15847,8 +15837,7 @@ components:
           description: |-
             The instance to register, with the same meaning as in CreateInstance.
              The source determines engine, vendor, and data_sources, which must be
-             unset. The workspace license determines activation, so a supplied value
-             is ignored.
+             unset.
         username:
           type: string
           title: username
@@ -15948,10 +15937,6 @@ components:
             $ref: '#/components/schemas/bytebase.v1.DataSource'
           title: data_sources
           description: Data source configurations for the instance.
-        activation:
-          type: boolean
-          title: activation
-          description: Whether the instance is activated.
         name:
           type: string
           title: name
@@ -19610,12 +19595,6 @@ components:
             $ref: '#/components/schemas/bytebase.v1.PlanLimitConfig'
           title: plans
           description: Declaration order controls the order of purchase offers only.
-        instanceFeatures:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
-          title: instance_features
-          description: Features that can require activation of the target instance.
         featureGroups:
           type: object
           title: feature_groups
@@ -19746,12 +19725,6 @@ components:
           title: audit_log_retention_days
           format: int32
           description: Audit log visibility in days. Zero means no access, -1 means unlimited.
-        requiresInstanceActivation:
-          type: boolean
-          title: requires_instance_activation
-          description: |-
-            Whether instance features require assignment when activation capacity
-             is lower than registration capacity.
         offer:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanOffer'
@@ -19765,10 +19738,10 @@ components:
             $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: upgrade_targets
           description: Eligible feature upgrades in preference order, independent of checkout.
-        activateAllInstances:
+        scheduledInstanceSync:
           type: boolean
-          title: activate_all_instances
-          description: Every registration is active, regardless of the stored activation bit.
+          title: scheduled_instance_sync
+          description: Whether Bytebase syncs instances on a schedule.
       title: PlanLimitConfig
       additionalProperties: false
       description: Defaults for one plan before license overrides.
@@ -23996,8 +23969,8 @@ components:
           title: active_instances
           format: int32
           description: |-
-            Licensed activation limit, not the number of instances currently activated.
-             Zero means no activation slots; a negative value means unlimited.
+            Licensed instance count written in the license. It limits nothing: the
+             console shows it until a license that sold it separately is renewed.
           readOnly: true
         expiresTime:
           allOf:
@@ -24041,15 +24014,7 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: features
-          description: Features included in the subscription, before any per-instance checks.
-        instanceFeatures:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
-          title: instance_features
-          description: |-
-            Catalog-wide list of features subject to instance activation. Membership
-             here does not grant access: the feature must also appear in features.
+          description: Features included in the subscription, for every registered instance.
         maximumSeatCount:
           type: integer
           title: maximum_seat_count
@@ -24060,13 +24025,6 @@ components:
           title: maximum_instance_count
           format: int32
           description: Maximum number of instances the workspace can register.
-        maximumActiveInstanceCount:
-          type: integer
-          title: maximum_active_instance_count
-          format: int32
-          description: |-
-            Maximum number of activated instances. This can be lower than the
-             registration limit when licenses are assigned to individual instances.
         auditLogRetentionDays:
           type: integer
           title: audit_log_retention_days
@@ -24080,12 +24038,10 @@ components:
           description: |-
             Suggested upgrades for features missing from this workspace. A missing
              entry means there is no upgrade to suggest, not that access was granted.
-        requiresInstanceActivation:
+        scheduledInstanceSync:
           type: boolean
-          title: requires_instance_activation
-          description: |-
-            When true, an included instance feature also requires an activated target.
-             False means the plan skips this check or every registrable instance is covered.
+          title: scheduled_instance_sync
+          description: Whether Bytebase syncs instances on a schedule.
       title: SubscriptionEntitlements
       additionalProperties: false
       description: |-

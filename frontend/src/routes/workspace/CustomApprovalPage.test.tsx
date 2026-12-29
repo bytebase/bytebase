@@ -49,7 +49,7 @@ beforeEach(() => {
     }),
     serverInfo: create(ActuatorInfoSchema, { workspace: workspaceName, aiEnabled: true }),
     hasWorkspacePermission: (permission) => requiredPermissions.includes(permission),
-    hasInstanceFeature: () => true,
+    hasFeature: () => true,
   }, true);
   useAgentStore.setState({
     ...agentDefaults,
@@ -110,7 +110,7 @@ test("removes the entry when membership-read permission is revoked", async () =>
 });
 
 test.each(["feature", "AI", "Agent owner"])("hides the entry when %s is unavailable", async (reason) => {
-  if (reason === "feature") useAppStore.setState({ hasInstanceFeature: () => false });
+  if (reason === "feature") useAppStore.setState({ hasFeature: () => false });
   if (reason === "AI") useAppStore.setState({ serverInfo: create(ActuatorInfoSchema, { workspace: workspaceName, aiEnabled: false }) });
   if (reason === "Agent owner") useAgentStore.setState({ userEmail: "other@example.com" });
   await renderPage();
