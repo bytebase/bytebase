@@ -134,22 +134,16 @@ func (*approvalRulesChange) actions() []auth.MCPAction {
 
 func (c *approvalRulesChange) requestToCheck() any { return c.request }
 
-// unchangedRules is a save that changes no approval rule.
-type unchangedRules struct {
-	*approvalRulesChange
-	action auth.MCPAction
+// unchangedRules is a save that changes no approval rule. Either policy row
+// allows it, as the server holds it (approvalRules in
+// backend/api/v1/mcp_confirm_values.go).
+type unchangedRules struct{ *approvalRulesChange }
+
+func (unchangedRules) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageChangePolicies, auth.MCPActionManageDataPolicies}
 }
 
-func (u unchangedRules) actions() []auth.MCPAction { return []auth.MCPAction{u.action} }
-
-// unchangedApprovalRules is held to either policy row, as the server holds it
-// (approvalRules in backend/api/v1/mcp_confirm_values.go).
-func (s *Server) unchangedApprovalRules(ctx context.Context, change *approvalRulesChange) unchangedRules {
-	if allowed, err := s.rowAllowed(ctx, auth.MCPActionManageChangePolicies.Row()); err == nil && allowed {
-		return unchangedRules{change, auth.MCPActionManageChangePolicies}
-	}
-	return unchangedRules{change, auth.MCPActionManageDataPolicies}
-}
+func (unchangedRules) anyActionAllows() {}
 
 func (*approvalRulesChange) requiredFeature() v1pb.PlanFeature {
 	return v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW
@@ -202,7 +196,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
 	}
 	if len(diff.changes) == 0 {
-		if err := s.checkWriteCeiling(ctx, s.unchangedApprovalRules(ctx, change), getWorkspaceID(ctx), unasked); err != nil {
+		if err := s.checkWriteCeiling(ctx, unchangedRules{change}, getWorkspaceID(ctx), unasked); err != nil {
 			return formatToolError(err), nil, nil
 		}
 		text := "Nothing to change: the request holds the approval rules as they are stored.\nApproval rules: " + link

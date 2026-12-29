@@ -1074,12 +1074,15 @@ func TestAChangeAlreadyInPlaceIsRefusedWhereThePolicyRefusesIt(t *testing.T) {
 			stores *ceilingStore
 			// reason is in the refusal, or "" where the policy allows the change.
 			reason string
+			// either is named too where a change is allowed by either of two rows.
+			either string
 		}{
 			"Read-write": {stores: newCeilingStore(storepb.MCPSetting_READ_WRITE)},
 			"Read-only":  {stores: newCeilingStore(storepb.MCPSetting_READ_ONLY), reason: "READ_ONLY"},
 			"Customized, both rows off": {
 				stores: newCustomizedStore(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES),
 				reason: auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES),
+				either: auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES),
 			},
 		} {
 			t.Run(name+"/"+policy, func(t *testing.T) {
@@ -1102,6 +1105,9 @@ func TestAChangeAlreadyInPlaceIsRefusedWhereThePolicyRefusesIt(t *testing.T) {
 				require.Equal(t, "PERMISSION_DENIED", refused.Code)
 				require.Contains(t, refused.Message, tp.reason)
 				require.NotContains(t, refused.Message, "not turned on", "it is on")
+				if name == "approval rules" {
+					require.Contains(t, refused.Message, tp.either)
+				}
 				require.Len(t, lines(), 1, "the refusal is streamed as the gate's is")
 			})
 		}

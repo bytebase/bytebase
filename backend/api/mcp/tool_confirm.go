@@ -70,6 +70,9 @@ type askedWrite interface {
 	actions() []auth.MCPAction
 }
 
+// eitherWrite is a write that the row of any one of its actions allows.
+type eitherWrite interface{ anyActionAllows() }
+
 // checkedWrite is a write whose whole request is known before the user is asked.
 // The server checks it then, so the form never asks about a request that the
 // save would refuse.
@@ -185,7 +188,11 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 		for _, action := range w.actions() {
 			rows = append(rows, action.Row())
 		}
-		refusal = auth.RefuseMCPRows(settings, delegated.Scope, procedure, rows...)
+		refuse := auth.RefuseMCPRows
+		if _, ok := w.(eitherWrite); ok {
+			refuse = auth.RefuseMCPRowChoice
+		}
+		refusal = refuse(settings, delegated.Scope, procedure, rows...)
 	}
 	if refusal == nil {
 		return s.checkWriteProjects(ctx, w, workspace, settings, delegated.Projects, unasked)
