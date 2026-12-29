@@ -15,6 +15,23 @@
   padding-inline: var(--page-inset);
 }
 
+@custom-variant touch-ui (@media (width < 48rem), (pointer: coarse));
+
+/* Reserve room around the control for the target, clear of neighboring inputs. */
+@utility hit-area {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+  }
+}
+
 @theme {
   --font-sans: "Zalando Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono:

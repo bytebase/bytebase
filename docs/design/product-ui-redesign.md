@@ -2,6 +2,7 @@
 
 **Status:** Stage 1.1 (frontend colors) implemented. [Stage 2.3 navigation](#7-left-sidebar-and-top-bar-e)
 is a proposal for review. [Stage 2.4](#dashboard-layouts) covers dashboard page layouts.
+[Stage 3.1 Home and onboarding](#f5-home) covers responsive layout and touch targets.
 The original design is from 2026-12-13. Code references are to `main` at
 `c90703ebcc`.
 
@@ -41,8 +42,8 @@ and its finish line, so a person or an agent can pick one up without reading the
 - Change tokens and shared components before pages. The code is already disciplined about this:
   feature code has almost no raw palette classes. Keep it that way, and never paste a hex value from
   this doc into a page.
-- Keep behavior, permissions, API calls and keyboard shortcuts. A page PR moves and restyles; it does
-  not add a feature unless its section says so.
+- Stage 3 page PRs change presentation only. Keep behavior, permissions, API calls and
+  keyboard shortcuts. Review any feature shown in a mockup or page proposal separately.
 - New text goes in all five locales: `en-US`, `zh-CN`, `ja-JP`, `es-ES`, `vi-VN`.
 - The pictures are targets for layout and hierarchy, with made-up data. **Where a picture and this
   text disagree, the text wins.**
@@ -62,7 +63,7 @@ and its finish line, so a person or an agent can pick one up without reading the
 | **F2** | [Plan review](#f2-plan-review) | D, E | `routes/project/plan-detail/` |
 | **F3** | [Deploy](#f3-deploy) | F2 | `plan-detail/components/deploy/` |
 | **F4** | [Releases](#f4-releases) | F1; F3 for the detail page | `ProjectReleaseDashboardPage.tsx`, `plan-detail/components/release/` |
-| **F5** | [Home](#f5-home) | D, E | `LandingPage.tsx`, `ProjectHomePage.tsx` |
+| **F5** | [Home](#f5-home) | D, E | `LandingPage.tsx`, `ProjectHomePage.tsx`, `workspace-setup-guide/`, `LandingAgentComposer.tsx` |
 | **F6** | [SQL Editor](#f6-sql-editor) | D | `modules/sql-editor/components/` |
 | **F7** | [Add instance](#f7-add-instance) | D, E | `components/instance/` |
 | **F8** | [Audit logs](#f8-audit-logs) | F1 | `AuditLogTable.tsx` |
@@ -993,30 +994,74 @@ AI is off.
 
 ### F5. Home
 
-| With Agent | Without AI | New workspace |
-| --- | --- | --- |
-| ![Home](product-ui-redesign/home.webp) | ![Home without AI](product-ui-redesign/home-without-ai.webp) | ![Home, new workspace](product-ui-redesign/home-new-workspace.webp) |
+**Stage 3.1.** Keep the current desktop layout. On phones,
+address cramped labels, wrapping and touch targets using the existing
+[UX contract](../agents/frontend-ux.md#home-and-onboarding). Stage 3 applies
+the foundations and shared patterns from Stages 1 and 2. It does not redefine
+them or introduce new workflows.
 
-**Files:** [`LandingPage.tsx`](../../frontend/src/routes/workspace/LandingPage.tsx),
-`ProjectHomePage.tsx`, `LandingAgentComposer.tsx`, `modules/workspace-setup-guide/`.
+Each design mockup pairs the unchanged 1440px reference with a 390px preview based
+on [`6ed1abb3a2`](https://github.com/bytebase/bytebase/commit/6ed1abb3a2b7318ba1b3a14debce88c0fa26dc09)
+using synthetic data. The mobile header illustrates the shared
+[navigation rule](../agents/frontend-ux.md#dashboard-navigation): center 28px
+icon buttons inside separate 44px targets. Keep that treatment in the shared
+header rather than overriding it on Home.
 
-- Review the Home column width with the new content in F5, not as a shared layout limit.
-  The question box comes first, with three visible suggestions. It holds only the
-  text and Send; `@` picks a project or database, so there is no picker in it.
-- **Needs you** comes next: failed deploys, approvals waiting for me, plans ready to deploy. Then
-  **Jump back in** replaces Quick links. On the workspace Home, every row in both lists names its
-  project, which the pictures leave out.
-- Without AI, the same two lists lead the page, and setting up AI is one quiet line for people who can
-  do it.
-- A new workspace shows only Getting started, once, with all three steps visible.
+#### Workspace Home with AI
 
-**New work, so plan it on its own:** Home doesn't load issues or deploys today. Ship the layout first
-and Needs you second. If one request can't provide it, start with approvals waiting for me, which the
-issue filter already supports.
+Keep the [composer](../../frontend/src/modules/agent/components/LandingAgentComposer.tsx)
+and its embedded prompt selector, scope and Send action. Allow
+the empty field on both Home pages to fit a wrapped placeholder without
+changing the height or scrolling behavior of typed drafts. Leave
+room for phone touch targets without changing the shared control sizes or
+intercepting input taps.
 
-**Don't change:** who sees the question box (`isSaaSOrDev`). See [decision 2](#9-decisions-still-open).
+Preserve the [Quick links grid](../../frontend/src/routes/workspace/LandingPage.tsx):
+individual outlined tiles with 12px gaps, the same icons, responsive columns,
+saved order and destinations. On phones, place Last visit below the heading
+to give it room beside Customize.
+
+![Workspace Home with Agent and separate shortcut tiles](product-ui-redesign/home.webp)
+
+#### Workspace Home without AI
+
+Keep **Set up AI Assistant** first for eligible administrators. Use the
+[shared alert](../agents/frontend-ux.md#alerts-and-recovery-messages) unchanged:
+**Configure AI** stays inside the alert below the description, aligned with
+the title and body at both widths. Preserve the settings destination and
+[eligibility rules](#9-decisions-still-open).
+
+![Workspace Home with Configure AI below the alert message at both widths](product-ui-redesign/home-without-ai.webp)
+
+#### Workspace Home with onboarding
+
+Keep [Getting started](../../frontend/src/routes/workspace/WorkspaceLandingGettingStarted.tsx)
+inline above Quick links. On phones, let the action wrap under its explanation
+so the description has room. Keep the progress, steps, bottom guide and
+dismissal behavior. When setup is complete, keep the dismiss icon beside
+the completion message, even on phones.
+
+![Workspace Home with the same guide and a stacked phone action](product-ui-redesign/home-new-workspace.webp)
+
+#### Project Home
+
+Preserve the [project actions](../../frontend/src/routes/project/ProjectHomePage.tsx),
+compact composer, list styling and next steps. Keep the original button sizes
+and let commands wrap as a group. On phones, move the timestamp to its own
+line without a trailing separator on the previous line. Put Manage members
+below its description so the text can use the available width.
+
+![Project Home with the same lists and responsive metadata and next step](product-ui-redesign/home-project.webp)
+
+Keep My Issues, worksheets, query behavior, permissions, loading and error
+states unchanged. No new data requests, approval feed, setup page or landing
+preference.
 
 ### F6. SQL Editor
+
+**Stage 3.5** covers SQL Editor presentation. Keep the
+[entry contract](../agents/frontend-ux.md#sql-editor-entry); a new worksheet
+or database picker flow requires separate product review.
 
 ![SQL Editor](product-ui-redesign/sql-editor.webp)
 

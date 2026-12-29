@@ -26,6 +26,7 @@ import { RouterLink } from "@/components/RouterLink";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
+import { compactStepActionClassName } from "@/components/ui/styles.stylex";
 import { usePlanFeature } from "@/hooks/useAppState";
 import { projectSetupTarget } from "@/lib/projectSetupTarget";
 import { LandingAgentComposer } from "@/modules/agent/components/LandingAgentComposer";
@@ -650,7 +651,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
         <div
           role="group"
           aria-label={t("common.actions")}
-          className="flex min-w-0 flex-wrap gap-2 sm:justify-end"
+          className="flex min-w-0 flex-wrap gap-2 sm:justify-end touch-ui:[&>a]:my-1.5 touch-ui:[&>a]:hit-area"
         >
           {canQueryDatabase && (
             <SQLEditorButton
@@ -702,7 +703,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
               activeIssues.length > 0 && (
                 <RouterLink
                   to={{ name: PROJECT_V1_ROUTE_ISSUES, params: { projectId } }}
-                  className="shrink-0 rounded-xs text-xs font-medium text-control-light no-underline hover:text-main focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                  className="shrink-0 rounded-xs text-xs font-medium text-control-light no-underline hover:text-main focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 touch-ui:hit-area"
                 >
                   {t("project.home.view-issues")}
                 </RouterLink>
@@ -759,8 +760,10 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                         </span>
                         {item.updatedAt > 0 && (
                           <>
-                            <span aria-hidden="true">·</span>
-                            <span>
+                            <span aria-hidden="true" className="max-md:hidden">
+                              ·
+                            </span>
+                            <span className="max-md:basis-full">
                               {t("common.updated")}{" "}
                               <HumanizeTs tsMs={item.updatedAt} mode="queue" />
                             </span>
@@ -823,7 +826,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
             {canListDatabases && availability === "present" && (
               <RouterLink
                 to={{ name: PROJECT_V1_ROUTE_DATABASES, params: { projectId } }}
-                className="shrink-0 rounded-xs text-xs font-medium text-control-light no-underline hover:text-main focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                className="shrink-0 rounded-xs text-xs font-medium text-control-light no-underline hover:text-main focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 touch-ui:hit-area"
               >
                 {t("project.home.view-all")}
               </RouterLink>
@@ -896,7 +899,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
             return (
               <div
                 key={step}
-                className="flex min-w-0 flex-wrap items-center gap-3 border-b border-block-border py-4"
+                className="flex min-w-0 flex-wrap items-center gap-3 border-b border-block-border py-4 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-start max-md:gap-y-4"
               >
                 <Icon
                   className="size-4 shrink-0 text-control"
@@ -926,6 +929,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                   to={nextStepTarget(step, projectId)}
                   className={buttonVariants({
                     size: "sm",
+                    className: compactStepActionClassName,
                     appearance:
                       index === 0 && step !== "members" ? "solid" : "outline",
                   })}

@@ -209,7 +209,10 @@ export function LandingAgentComposer({
 
   return (
     <form
-      className="min-w-0"
+      className={cn(
+        "min-w-0",
+        !sqlEditor && "touch-ui:[&_[data-agent-composer-footer]]:pt-2"
+      )}
       onSubmit={(event) => {
         event.preventDefault();
         sendMessage();
@@ -233,12 +236,14 @@ export function LandingAgentComposer({
               }
             />
           ) : (
-            <LandingStarterSelector
-              starterIds={starterIds ?? []}
-              onSelect={(id) =>
-                sendStarter(t(`agent.landing-starters.${id}`), id)
-              }
-            />
+            <div className="touch-ui:not-empty:pb-2 touch-ui:[&_button]:hit-area">
+              <LandingStarterSelector
+                starterIds={starterIds ?? []}
+                onSelect={(id) =>
+                  sendStarter(t(`agent.landing-starters.${id}`), id)
+                }
+              />
+            </div>
           )
         }
         footer={
@@ -249,6 +254,7 @@ export function LandingAgentComposer({
         action={
           <AgentComposerAction
             icon={Send}
+            className={sqlEditor ? undefined : "touch-ui:hit-area"}
             type="submit"
             disabled={
               !prompt.trim() || hasUnboundMention || hasInvalidReferences
@@ -272,6 +278,7 @@ export function LandingAgentComposer({
           placeholder={`${placeholder} · ${sendWithEnter ? t("agent.input-keyboard-hint") : t("agent.input-keyboard-hint-newline")}`}
           className={cn(
             "resize-none border-0 focus:border-0 focus:ring-0",
+            !sqlEditor && "placeholder-shown:field-sizing-content",
             compact ? "min-h-12 overflow-y-auto" : "min-h-20"
           )}
           onChange={onChange}

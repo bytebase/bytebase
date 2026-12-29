@@ -2,7 +2,8 @@ import { CheckCircle, ListChecks, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
+import { IconButton } from "@/components/ui/icon-button";
+import { compactStepActionClassName } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import type { GuideAction, ResolvedGuide, ResolvedGuideStep } from "./types";
@@ -47,7 +48,13 @@ export function WorkspaceHomeGettingStarted({
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-4 border-y border-block-border py-5">
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-4 border-y border-block-border py-5 max-md:py-3",
+          !guide.complete &&
+            "flex-wrap max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-start max-md:gap-y-2"
+        )}
+      >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent text-accent">
           {guide.complete ? (
             <CheckCircle className="size-4" />
@@ -73,9 +80,11 @@ export function WorkspaceHomeGettingStarted({
           actionStep.actions.select &&
           (action?.type === "open-sql-editor" ? (
             <span
+              className="max-md:col-start-2 max-md:min-w-0"
               onClickCapture={() => onCaptureStepAction(actionStep, action)}
             >
               <SQLEditorButton
+                className={compactStepActionClassName}
                 data-testid="workspace-home-next-action"
                 database={action.database}
                 query={action.query}
@@ -88,7 +97,7 @@ export function WorkspaceHomeGettingStarted({
             <Button
               type="button"
               size="sm"
-              className="shrink-0"
+              className={cn("shrink-0", compactStepActionClassName)}
               data-testid="workspace-home-next-action"
               onClick={() => onSelectStep(actionStep)}
             >
@@ -96,17 +105,14 @@ export function WorkspaceHomeGettingStarted({
             </Button>
           ))}
         {guide.complete && (
-          <Tooltip content={t("workspace-setup-guide.dismiss")}>
-            <Button
-              type="button"
-              size="sm"
-              appearance="secondary"
-              aria-label={t("workspace-setup-guide.dismiss")}
-              onClick={onDismiss}
-            >
-              <X className="size-4" />
-            </Button>
-          </Tooltip>
+          <IconButton
+            icon={X}
+            tooltip
+            type="button"
+            className="touch-ui:hit-area touch-ui:mr-2"
+            aria-label={t("workspace-setup-guide.dismiss")}
+            onClick={onDismiss}
+          />
         )}
       </div>
 

@@ -87,6 +87,7 @@ import {
   AI_ASSISTANT_PRODUCT_INTRO,
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
+import { cn } from "@/lib/utils";
 import { LandingAgentComposer } from "@/modules/agent/components/LandingAgentComposer";
 import { getLandingStarterIds } from "@/modules/agent/logic/landingStarters";
 import { useAppStore } from "@/stores/app";
@@ -656,7 +657,10 @@ export function LandingPage(_: Record<string, never> = {}) {
                         [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
                       },
                     }}
-                    className={alertActionLinkClassName()}
+                    className={cn(
+                      alertActionLinkClassName(),
+                      "touch-ui:hit-area"
+                    )}
                   >
                     {t("landing.ai-setup.action")}
                   </RouterLink>
@@ -671,15 +675,18 @@ export function LandingPage(_: Record<string, never> = {}) {
           <WorkspaceLandingGettingStarted />
 
           <section className="min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-block-border pb-4">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-2">
-                <h2 className="text-base font-semibold text-main">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-block-border pb-4 max-md:items-start">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-2 max-md:flex-1 max-md:flex-col">
+                <h2
+                  id="workspace-home-quick-links"
+                  className="text-base font-semibold text-main"
+                >
                   {t("landing.quick-link.yours")}
                 </h2>
                 {lastProject && lastVisitProjectPath && (
                   <RouterLink
                     to={{ path: lastVisitProjectPath }}
-                    className="normal-link text-sm underline"
+                    className="normal-link max-w-full text-sm underline wrap-anywhere touch-ui:hit-area"
                   >
                     {t("landing.last-visit")}: {lastProject.title}
                   </RouterLink>
@@ -689,12 +696,17 @@ export function LandingPage(_: Record<string, never> = {}) {
                 type="button"
                 appearance="outline"
                 size="sm"
+                className="touch-ui:hit-area"
                 onClick={() => setShowConfigDrawer(true)}
               >
                 {t("project.home.customize")}
               </Button>
             </div>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div
+              role="group"
+              aria-labelledby="workspace-home-quick-links"
+              className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            >
               {quickLinkList.map((link) => {
                 if (link.route) {
                   return (

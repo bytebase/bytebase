@@ -543,6 +543,9 @@ export function stickyActionFooterRightStyle() {
   return stickyActionFooterStyles.right;
 }
 
+export const compactStepActionClassName =
+  "touch-ui:hit-area max-md:col-start-2 max-md:justify-self-start max-md:h-auto max-md:min-h-7 max-md:max-w-full max-md:whitespace-normal max-md:wrap-anywhere";
+
 export const popoverBoundsClassName =
   "max-w-[var(--available-width,calc(100vw-1rem))] max-h-[var(--available-height,calc(100dvh-1rem))] overflow-y-auto wrap-anywhere";
 
