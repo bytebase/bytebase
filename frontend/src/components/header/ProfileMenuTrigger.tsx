@@ -18,6 +18,7 @@ import {
   useNavigate,
   WORKSPACE_ROUTE_LANDING,
 } from "@/app/router";
+import { RouterLink } from "@/components/RouterLink";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -61,7 +62,6 @@ const phoneMenuTargets = "max-md:[&_[role=menuitem]]:min-h-11!";
 
 export interface ProfileMenuProps {
   sidebar?: boolean;
-  projectContext?: boolean;
   onSwitchWorkspace?: (
     name: string,
     event: React.MouseEvent<HTMLElement>
@@ -73,7 +73,6 @@ export interface ProfileMenuProps {
 
 export function ProfileMenuTrigger({
   sidebar = false,
-  projectContext = false,
   onSwitchWorkspace,
   size = "medium",
   link = true,
@@ -154,7 +153,23 @@ export function ProfileMenuTrigger({
   const logoClass = size === "small" ? "mr-2" : "mr-4";
 
   const isInSQLEditor = isSqlEditorRouteName(route.name);
-  const showHome = (projectContext || isInSQLEditor) && canOpenHome;
+  const workspaceTitle = workspace?.title?.trim() || workspace?.name;
+  const linkWorkspace = canOpenHome && route.name !== WORKSPACE_ROUTE_LANDING;
+  const workspaceIdentity = (
+    <div className="min-w-0 whitespace-normal wrap-anywhere">
+      <div className="text-xs text-control-light">
+        {t("common.current-workspace")}
+      </div>
+      <div
+        className={cn(
+          "text-sm font-medium",
+          linkWorkspace && "text-accent underline underline-offset-2"
+        )}
+      >
+        {workspaceTitle}
+      </div>
+    </div>
+  );
   const showSwitch =
     workspaces.length > 1 && !!(dashboard || onSwitchWorkspace);
 
@@ -326,35 +341,34 @@ export function ProfileMenuTrigger({
 
               <DropdownMenuSeparator className="mx-0" />
 
-              {showHome &&
-                (isInSQLEditor ? (
+              {workspaceTitle &&
+                (linkWorkspace ? (
                   <DropdownMenuItem
+                    className="px-3 py-2"
                     render={
-                      <a
-                        href={
-                          navigate.resolve({ name: WORKSPACE_ROUTE_LANDING })
-                            .fullPath
+                      <RouterLink
+                        to={{ name: WORKSPACE_ROUTE_LANDING }}
+                        target={isInSQLEditor ? "_blank" : undefined}
+                        rel={isInSQLEditor ? "noopener noreferrer" : undefined}
+                        aria-label={workspaceTitle}
+                        aria-description={
+                          isInSQLEditor
+                            ? t("sql-editor.open-in-new-tab")
+                            : t("common.workspace-home")
                         }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-description={t("sql-editor.open-in-new-tab")}
                       >
-                        {t("common.workspace-home")}
-                        <ArrowUpRight
-                          className="size-3.5 shrink-0"
-                          aria-hidden="true"
-                        />
-                      </a>
+                        {workspaceIdentity}
+                        {isInSQLEditor && (
+                          <ArrowUpRight
+                            className="size-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </RouterLink>
                     }
                   />
                 ) : (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void navigate.push({ name: WORKSPACE_ROUTE_LANDING })
-                    }
-                  >
-                    {t("common.workspace-home")}
-                  </DropdownMenuItem>
+                  <div className="px-3 py-2">{workspaceIdentity}</div>
                 ))}
               {showSwitch && (
                 <DropdownMenuItem
@@ -370,7 +384,7 @@ export function ProfileMenuTrigger({
                   />
                 </DropdownMenuItem>
               )}
-              {(showHome || showSwitch) && (
+              {(workspaceTitle || showSwitch) && (
                 <DropdownMenuSeparator className="mx-0" />
               )}
               <DropdownMenuSubmenu>

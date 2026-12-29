@@ -280,25 +280,37 @@ describe("ProfileMenuTrigger", () => {
   });
 
   test.each([
-    [true,true,true], [true,false,false], [false,true,false],
-  ])("project context %s with basic permissions %s exposes Home: %s", (projectContext, permitted, visible) => {
-    mocks.currentRoute.name=projectContext?"workspace.project.detail":"workspace.landing";
-    mocks.permissions.add("bb.instances.list");
-    mocks.permissions.add("bb.policies.get");
+    ["workspace.project.detail", true, true],
+    ["workspace.project.detail", false, false],
+    ["setting.workspace.general", true, true],
+    [WORKSPACE_ROUTE_LANDING, true, false],
+    ["sql-editor.home", false, false],
+  ] as const)("links the current workspace on %s with basic access %s: %s", (route, permitted, linked) => {
+    mocks.currentRoute.name = route;
     if (!permitted) mocks.permissions.delete("bb.settings.getWorkspaceProfile");
-    const view=renderIntoContainer(<ProfileMenuTrigger sidebar projectContext={projectContext}/>);
-    view.render();
-    const menu=within(view.container);
-    expect(menu.queryByText("common.workspace-settings")).toBeNull();
-    expect(menu.queryByText("project.picker.workspace-instances")).toBeNull();
-    const home = menu.queryByText("common.workspace-home");
-    expect(!!home).toBe(visible);
-    if (home) {
-      act(()=>home.click());
-      expect(mocks.push).toHaveBeenCalledWith({name:WORKSPACE_ROUTE_LANDING});
+    const view = renderIntoContainer(<ProfileMenuTrigger sidebar />);
+    try {
+      view.render();
+      const menu = within(within(view.container).getByTestId("profile-menu-content"));
+      expect(menu.getByText("common.current-workspace")).toBeInTheDocument();
+      expect(menu.getByText("One")).toBeInTheDocument();
+      expect(menu.queryByText("common.workspace-home")).toBeNull();
+      expect(menu.queryByText("common.workspace-settings")).toBeNull();
+      expect(menu.queryByText("project.picker.workspace-instances")).toBeNull();
+      const home = menu.queryByRole("link", {name: "One"});
+      if (!linked) {
+        expect(home).toBeNull();
+        return;
+      }
+      expect(home).toHaveAttribute("href", `/${WORKSPACE_ROUTE_LANDING}`);
+      expect(home).not.toHaveAttribute("target");
+      expect(home).toHaveAccessibleDescription("common.workspace-home");
+      act(() => home!.click());
+      expect(mocks.push).toHaveBeenCalledWith({name: WORKSPACE_ROUTE_LANDING});
       expect(window.open).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
     }
-    view.unmount();
   });
 
   test("keeps Free-plan help reachable from the sidebar account", () => {
@@ -346,7 +358,7 @@ describe("ProfileMenuTrigger", () => {
     });
     expect(mocks.emitStorageChangedEvent).toHaveBeenCalled();
 
-    const workspaceButton = within(container).getByText("common.workspace-home");
+    const workspaceButton = within(container).getByRole("link", {name:"One"});
     expect(container.textContent).not.toContain("Go to workspace");
     expect(workspaceButton).toHaveAttribute("href", `/${WORKSPACE_ROUTE_LANDING}`);
     expect(workspaceButton).toHaveAttribute("target","_blank");

@@ -45,7 +45,6 @@ vi.mock("react-i18next", () => ({
     t: (key: string) =>
       ({
         "project.select": "Select project",
-        "common.workspace": "Workspace",
         "subscription.plan.free.title": "Free",
       })[key] ?? key,
   }),
@@ -256,6 +255,8 @@ describe("HeaderBreadcrumb", () => {
     try {
       const trigger = view.container.querySelector("button")!;
       expect(trigger).toHaveTextContent("Select project");
+      expect(trigger).toHaveClass("border", "w-full");
+      expect(trigger.querySelectorAll("svg")).toHaveLength(1);
       expect(trigger).not.toHaveAttribute("aria-description");
       act(() => trigger.click());
       expect(mocks.projectSwitchPanelProps).toMatchObject({ currentProjectName: "" });

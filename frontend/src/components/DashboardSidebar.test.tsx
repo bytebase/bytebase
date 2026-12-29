@@ -64,6 +64,7 @@ const t = vi.hoisted(
   () => (key: string) =>
     ({
       "common.home": "Home",
+      "common.workspace-home": "Workspace home",
       "common.projects": "Projects",
       "common.instances": "Instances",
       "common.databases": "Databases",
@@ -208,6 +209,24 @@ beforeEach(async () => {
 });
 
 describe("DashboardSidebar", () => {
+  test.each([
+    ["Default Workspace", "Default Workspace"],
+    ["  ", "Workspace home"],
+    ["Workspace with a very long name", "Workspace with a very long name"],
+  ])("names the landing destination for workspace %s", (title, label) => {
+    mocks.workspace.title = title;
+    const view = renderIntoContainer(<DashboardSidebar />);
+    try {
+      view.render();
+      const home = view.container.querySelector('nav a[aria-current="page"]');
+      expect(home).toHaveAccessibleName(label);
+      expect(home).toHaveAttribute("title", title.trim() ? `Workspace home: ${label}` : label);
+      expect(home?.querySelector("span")).toHaveClass("truncate");
+    } finally {
+      view.unmount();
+    }
+  });
+
   test.each(["IAM & Admin", "CI/CD", "Data Access", "Integration", "Settings"])(
     "uses primary navigation padding, icon size, and spacing for %s",
     (title) => {

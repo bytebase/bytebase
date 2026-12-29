@@ -634,8 +634,12 @@ for (const width of [390, 1440]) {
     await page.goto(env.baseURL + "/landing");
     if (mobile) await openDrawer.click();
     await expect(trigger).toHaveText("Select project");
-    const workspace = sidebar.getByText("Workspace", { exact: true });
-    await expect(workspace).toBeVisible();
+    const workspace = sidebar.getByRole("link", { name: "Default workspace", exact: true });
+    await expect(workspace).toHaveAttribute("href", "/landing");
+    await expect(workspace).toHaveAttribute("aria-current", "page");
+    await expect(workspace).toHaveAccessibleDescription("Workspace home");
+    await expect(sidebar.getByText("Workspace", { exact: true })).toHaveCount(0);
+    await expect(trigger).toHaveCSS("border-top-width", "1px");
     await trigger.click();
     await expect(search).toBeFocused();
     await expect(dialog.getByRole("button", { name: "Sample Project", exact: true })).toBeVisible();
@@ -645,7 +649,8 @@ for (const width of [390, 1440]) {
     await expect(trigger).toBeFocused();
     const position = await trigger.boundingBox();
     expect(position!.height).toBe(mobile ? 44 : 34);
-    expect(position!.y + position!.height).toBeLessThanOrEqual((await workspace.boundingBox())!.y);
+    const homePosition = await workspace.boundingBox();
+    expect(position!.y + position!.height).toBeLessThanOrEqual(homePosition!.y);
     await trigger.press("Enter");
     await expect(search).toBeFocused();
     await search.fill("landing-navigation");
@@ -657,6 +662,8 @@ for (const width of [390, 1440]) {
     await expect(trigger).toHaveText(projectTitle);
     await expect.poll(() => trigger.boundingBox()).toEqual(position);
     await expect(workspace).toHaveCount(0);
+    const home = sidebar.getByRole("link", { name: "Home", exact: true });
+    await expect.poll(async () => (await home.boundingBox())?.y).toBe(homePosition!.y);
   });
 
   test(`dashboard and editor share a scoped picker at ${width}px`, async ({ page }) => {
@@ -791,6 +798,14 @@ for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect(action).toBeInViewport({ ratio: 1 });
       expect.soft(await picker.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+      await page.keyboard.press("Escape");
+      await expect(picker).toBeHidden();
+      await page.locator('button[aria-haspopup="menu"]:visible').first().click();
+      const account = page.getByRole("menu");
+      const workspaceLink = account.getByRole("menuitem", {name: title, exact: true});
+      await expect(workspaceLink).toBeVisible();
+      expect(await account.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+      await expect(workspaceLink.getByText(title, {exact: true})).toHaveCSS("white-space", "normal");
     }
   });
 }
@@ -816,6 +831,10 @@ for (const width of [390, 1440]) {
       const account = page.locator('button[aria-haspopup="menu"]:visible').first();
       await account.click();
       const menu = page.getByRole("menu");
+      const current = menu.getByRole("menuitem", {name:"Default workspace", exact:true});
+      await expect(current).toHaveAttribute("href", "/landing");
+      await expect(menu.getByText("Workspace home", {exact:true})).toHaveCount(0);
+      if (width < 768) expect((await current.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const change = menu.getByRole("menuitem", {name:"Switch workspace"});
       for (const escape of [false,true]) {
         await change.click();
@@ -918,13 +937,15 @@ test("returning from workspace settings and skipping a stale recent project", as
   await expect(page).toHaveURL(env.baseURL + "/issues");
   await page.locator('button[aria-haspopup="menu"]:visible').first().click();
   await expect(page.getByRole("menuitem", {name:/Workspace (settings|instances)/})).toHaveCount(0);
-  await page.getByRole("menuitem", {name:"Workspace home"}).click();
+  await page.getByRole("menuitem", {name:"Default workspace", exact:true}).click();
   await expect(page).toHaveURL(env.baseURL+"/landing");
   const account = page.locator('button[aria-haspopup="menu"]:visible').first();
   await account.click();
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem", { name: "Logout" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", {name:"Workspace home"})).toHaveCount(0);
+  await expect(menu.getByText("Current workspace")).toBeVisible();
+  await expect(menu.getByText("Default workspace", {exact:true})).toBeVisible();
+  await expect(menu.getByRole("menuitem", {name:"Default workspace"})).toHaveCount(0);
   await account.click();
   await expect(menu).toBeHidden();
   await page.getByRole("navigation", { name: "Navigation", exact: true })
@@ -952,7 +973,7 @@ test("editor opens workspace Home in a separate tab without changing projects", 
   await page.locator('header button[aria-haspopup="menu"]').first().click();
   await expect(page.getByRole("menuitem",{name:/Workspace (instances|settings)|Go to workspace/})).toHaveCount(0);
   const tab=page.context().waitForEvent("page");
-  await page.getByRole("menuitem",{name:"Workspace home"}).click();
+  await page.getByRole("menuitem", {name:"Default workspace", exact:true}).click();
   const dashboard=await tab;
   await expect(dashboard).toHaveURL(env.baseURL+"/landing");
   await expect(page).toHaveURL(url);

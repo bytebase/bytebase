@@ -1,10 +1,4 @@
-import {
-  Check,
-  ChevronDown,
-  ChevronsUpDown,
-  GalleryHorizontalEnd,
-  LayoutGrid,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, LayoutGrid } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -67,7 +61,6 @@ export function HeaderBreadcrumb({
   const projectName =
     currentProjectName ?? (projectId ? projectNamePrefix + projectId : "");
   const project = useProject(projectName);
-  const workspaceTrigger = !projectName && !onSelectWorkspace;
   const title = projectName
     ? project?.title || projectId || projectName
     : t("project.select");
@@ -88,35 +81,23 @@ export function HeaderBreadcrumb({
           aria-description={projectName ? title : undefined}
           className={cn(
             "flex min-w-0 items-center gap-1 rounded-xs text-left cursor-pointer hover:bg-link-hover focus-visible:outline-indicator max-md:min-h-11 max-md:min-w-11",
-            inline ? "max-w-full py-1" : "h-[34px] shrink-0 px-2",
-            workspaceTrigger && "gap-2 text-control",
-            !inline &&
-              !workspaceTrigger &&
-              "border border-control-border bg-background",
-            workspaceTrigger && open && "bg-link-hover",
+            inline
+              ? "max-w-full py-1"
+              : "h-[34px] shrink-0 border border-control-border bg-background px-2",
             !inline &&
               (onSelectWorkspace ? "w-48 max-w-full shrink" : "w-full"),
             open && "border-accent text-accent"
           )}
         >
-          {workspaceTrigger && (
-            <GalleryHorizontalEnd
-              aria-hidden="true"
-              className="size-4 shrink-0"
-            />
-          )}
           <span
             title={title}
             className="min-w-0 flex-1 truncate text-sm leading-5 font-medium"
           >
             {title}
           </span>
-          {inline || workspaceTrigger ? (
+          {inline ? (
             <ChevronDown
-              className={cn(
-                "size-4 shrink-0",
-                workspaceTrigger && open ? "rotate-180" : "text-control-light"
-              )}
+              className="size-4 shrink-0 text-control-light"
               aria-hidden="true"
             />
           ) : (

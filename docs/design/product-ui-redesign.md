@@ -670,12 +670,14 @@ page. Use `bg-sidebar`, one `block-border` line on the right and 10px side inset
    Fall back to the project chooser if none is available. Keep the hide button
    separate. The editor logo is not a link.
 2. Keep the [project switcher](#shared-scope-picker) directly below the logo in
-   both the desktop sidebar and the mobile drawer. Use the same position and
-   height (34px desktop, 44px phone) across contexts. In workspace navigation,
-   show an unboxed **Select project** button with a project icon and chevron
-   above the static workspace label and name. In project navigation, show the
-   project name in a single-line trigger instead. Omit the trigger on the
-   dedicated project chooser.
+   both the desktop sidebar and the mobile drawer. Use the same bordered,
+   single-line trigger with up/down chevrons (34px desktop, 44px phone).
+   Show **Select project** in workspace navigation and the project name in
+   project navigation. Omit the trigger on the dedicated project chooser.
+   The first destination below it is the house icon and the workspace name
+   (links to /landing) or **Home** (links to the project). This keeps both
+   rows in place when changing context. Truncate long names visually and
+   expose the full name and Workspace home description on the link.
 3. Scroll the destinations independently. Keep the switcher and footer in reach on short screens.
 4. Pin the person's avatar, name and workspace at the bottom with the existing
    [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include Want help
@@ -694,7 +696,7 @@ page. Use `bg-sidebar`, one `block-border` line on the right and 10px side inset
 
 | Project | Lucide icon | | Workspace | Lucide icon |
 | --- | --- | --- | --- | --- |
-| Home | `house` | | Home | `house` |
+| Home | `house` | | Workspace name | `house` |
 | Issues | `circle-dot` | | My Issues | `inbox` |
 | **CI/CD** | `workflow` | | **Resources** | `boxes` |
 | **Database** | `database` | | **IAM & Admin** | `users` |
@@ -765,11 +767,13 @@ with the same search, results and permitted creation action. Record sidebar visi
 and project Home after the destination opens and permission checks pass.
 Remove stale visits to unavailable projects, including their subpages.
 
-**Workspace access.** In project navigation and SQL Editor, the account menu
-offers one destination, **Workspace home** (/landing), to users with basic
-workspace access. Open it in the current dashboard tab or a new tab from the
-editor. In workspace navigation use the sidebar's Home instead. Instances and
-settings stay in the workspace sidebar with their normal route permissions.
+**Workspace access.** Under the person's details in the account menu, show
+**Current workspace** and the workspace name. The name itself links to
+workspace Home (/landing) in the same dashboard tab or, with an external
+arrow, in a new tab from SQL Editor. On workspace Home or without basic
+workspace access, show the name as plain text. Let long names wrap. Keep
+administrative destinations in the workspace sidebar with their normal
+route permissions.
 
 With multiple memberships, **Switch workspace** replaces the
 menu in place with Back and a checked workspace list. Focus Back. Escape, Back or

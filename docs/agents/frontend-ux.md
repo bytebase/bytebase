@@ -374,12 +374,13 @@ header on each page. See the
   verifying access in the current workspace. Fall back to the chooser, not a
   different recent project. The SQL Editor logo stays noninteractive.
 - **Dashboard sidebar and drawer.** Reserve the same row directly below the
-  logo for the project picker (34px desktop, 44px phone). In workspace
-  navigation, use an unboxed **Select project** button with a project icon
-  and disclosure chevron above the static workspace label and name. In project
-  navigation, show the current project name in that row instead. Open the
-  picker in place in both cases. Only mark a project current in project
-  context. Omit the sidebar picker on the dedicated chooser.
+  logo for a bordered project picker with up/down chevrons (34px desktop,
+  44px phone). In workspace navigation show **Select project**, then use the
+  workspace name as the label of the house link to /landing. Expose the full
+  name and Workspace home description even when truncated. In project navigation
+  show the project name in the picker and **Home** on the house link. Keep both
+  rows aligned across contexts. Open the picker in place and only mark a project
+  current in project context. Omit the sidebar picker on the dedicated chooser.
 - **Entry.** Honor setup, the default editor setting and meaningful visits.
   Otherwise show the [project chooser](../../frontend/src/routes/workspace/ChooseProjectPage.tsx).
   Only resume projects for the signed-in user in the active workspace.
@@ -399,10 +400,11 @@ header on each page. See the
   in SQL Editor. Pin New project below dashboard results only with create
   permission. Pin SQL Editor home instead in the editor.
 - **Account.** Show the workspace under the person's name. Keep Free-plan help.
-  With basic workspace access, offer **Workspace home** (/landing) as the single
-  workspace destination in project navigation and SQL Editor. Open it in the
-  current dashboard tab or a new tab from the editor. Omit it in workspace
-  navigation where Home is already visible. Leave administrative destinations
+  In the menu, label the workspace name **Current workspace** and let it wrap.
+  Make the name itself the single link to /landing, not a separate menu command.
+  Use plain text on /landing or without basic workspace access. Follow dashboard
+  navigation guards in the same tab. From SQL Editor open a new tab with the
+  external arrow and accessible new-tab hint. Keep administrative destinations
   in the workspace sidebar.
   Only show Switch workspace for multiple memberships. Replace the menu contents
   in place, focus Back and mark the current workspace. Back, Escape or selecting

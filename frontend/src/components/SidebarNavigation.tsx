@@ -22,6 +22,7 @@ import {
 import { RouterLink } from "./RouterLink";
 
 type Destination = {
+  description?: string;
   title: string;
   name: string;
   icon?: ElementType;
@@ -99,7 +100,10 @@ function SidebarLink({
         active && "router-link-active bg-link-hover font-medium text-main"
       )}
       aria-current={active ? "page" : undefined}
-      title={item.title}
+      aria-description={item.description}
+      title={
+        item.description ? `${item.description}: ${item.title}` : item.title
+      }
       onClick={() => {
         if (item.name === WORKSPACE_ROUTE_MY_ISSUES) {
           try {
