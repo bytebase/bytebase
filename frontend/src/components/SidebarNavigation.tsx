@@ -1,5 +1,5 @@
 import { Button } from "@base-ui/react/button";
-import { ChevronDown, ChevronRight, Inbox } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   type ElementType,
   useContext,
@@ -8,17 +8,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { v4 as uuidv4 } from "uuid";
 import { SidebarVisibilityContext } from "@/app/dashboard-shell";
 import { useCurrentRoute } from "@/app/router";
-import { WORKSPACE_ROUTE_MY_ISSUES } from "@/app/router/handles";
 import { navigationStyles as styles } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
-import {
-  STORAGE_KEY_MY_ISSUES_TAB,
-  storageKeySidebarGroup,
-} from "@/utils/storage-keys";
+import { storageKeySidebarGroup } from "@/utils/storage-keys";
 import { RouterLink } from "./RouterLink";
 
 type Destination = {
@@ -59,21 +54,6 @@ export function currentDestination(items: SidebarItem[], name: string) {
   }
 }
 
-export function MyIssuesLink() {
-  const { t } = useTranslation();
-  const route = useCurrentRoute();
-  return (
-    <SidebarLink
-      active={route.name === WORKSPACE_ROUTE_MY_ISSUES}
-      item={{
-        title: t("issue.my-issues"),
-        icon: Inbox,
-        name: WORKSPACE_ROUTE_MY_ISSUES,
-      }}
-    />
-  );
-}
-
 function SidebarLink({
   item,
   projectId,
@@ -104,15 +84,6 @@ function SidebarLink({
       title={
         item.description ? `${item.description}: ${item.title}` : item.title
       }
-      onClick={() => {
-        if (item.name === WORKSPACE_ROUTE_MY_ISSUES) {
-          try {
-            localStorage.setItem(STORAGE_KEY_MY_ISSUES_TAB, uuidv4());
-          } catch {
-            // Navigation does not depend on storage access.
-          }
-        }
-      }}
     >
       {Icon && <Icon className="size-4 shrink-0" aria-hidden="true" />}
       <span className="truncate">{item.title}</span>

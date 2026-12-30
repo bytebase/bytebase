@@ -8,6 +8,7 @@ export const DashboardSwitchContext = createContext<{
 } | null>(null);
 export const ReturnProjectContext = createContext<{
   projectId?: string;
+  projectTitle?: string;
   pending: boolean;
   onProjectVisit?: (name: string) => void;
 }>({ pending: false });

@@ -1,13 +1,21 @@
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Check,
   ChevronRight,
+  Compass,
+  CreditCard,
   Ellipsis,
+  Globe,
+  Inbox,
+  LogOut,
   MessagesSquare,
+  SquareTerminal,
 } from "lucide-react";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { v4 as uuidv4 } from "uuid";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
 import { DashboardSwitchContext } from "@/app/dashboard-shell";
@@ -17,10 +25,12 @@ import {
   useCurrentRoute,
   useNavigate,
   WORKSPACE_ROUTE_LANDING,
+  WORKSPACE_ROUTE_MY_ISSUES,
 } from "@/app/router";
 import { RouterLink } from "@/components/RouterLink";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { UserAvatar } from "@/components/UserAvatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -33,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Separator } from "@/components/ui/separator";
 import { BlockTooltip } from "@/components/ui/tooltip";
 import {
   useIntroStateByKey,
@@ -53,6 +64,7 @@ import { useAppStore } from "@/stores/app";
 import { BASIC_WORKSPACE_PERMISSIONS } from "@/types/iam";
 import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { STORAGE_KEY_MY_ISSUES_TAB } from "@/utils/storage-keys";
 import { isDev } from "@/utils/util";
 import { HEADER_LANGUAGE_OPTIONS, setAppLocale } from "./common";
 import { VersionMenuItem } from "./VersionMenuItem";
@@ -155,19 +167,17 @@ export function ProfileMenuTrigger({
   const isInSQLEditor = isSqlEditorRouteName(route.name);
   const workspaceTitle = workspace?.title?.trim() || workspace?.name;
   const linkWorkspace = canOpenHome && route.name !== WORKSPACE_ROUTE_LANDING;
+  const currentPlanKey = planTitleKey(currentPlan, isSaaSMode);
+  const currentPlanLabel = currentPlanKey ? t(currentPlanKey) : undefined;
   const workspaceIdentity = (
-    <div className="min-w-0 whitespace-normal wrap-anywhere">
-      <div className="text-xs text-control-light">
-        {t("common.current-workspace")}
+    <div className="min-w-0 flex-1 whitespace-normal wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-control-light">
+          {t("common.current-workspace")}
+        </span>
+        {currentPlanLabel && <Badge size="xs">{currentPlanLabel}</Badge>}
       </div>
-      <div
-        className={cn(
-          "text-sm font-medium",
-          linkWorkspace && "text-accent underline underline-offset-2"
-        )}
-      >
-        {workspaceTitle}
-      </div>
+      <div className="text-sm font-medium text-main">{workspaceTitle}</div>
     </div>
   );
   const showSwitch =
@@ -252,7 +262,7 @@ export function ProfileMenuTrigger({
         <DropdownMenuContent
           align={sidebar ? "start" : "end"}
           className={cn(
-            "w-56 max-w-[calc(100vw-1rem)] max-h-[var(--available-height)] overflow-y-auto p-0",
+            "w-60 max-w-[calc(100vw-1rem)] max-h-[var(--available-height)] overflow-y-auto p-1",
             phoneMenuTargets
           )}
         >
@@ -321,7 +331,7 @@ export function ProfileMenuTrigger({
                 popupClassName="whitespace-normal wrap-anywhere"
                 render={
                   <DropdownMenuItem
-                    className="w-full px-4 py-3"
+                    className="w-full py-1.5"
                     onClick={handleProfileNavigate}
                   />
                 }
@@ -333,64 +343,142 @@ export function ProfileMenuTrigger({
                   <p className="text-sm font-medium text-main sm:truncate">
                     {currentUser?.title}
                   </p>
-                  <p className="text-sm text-control sm:truncate">
+                  <p className="text-xs text-control-light sm:truncate">
                     {currentUser?.email}
                   </p>
                 </div>
               </BlockTooltip>
 
-              <DropdownMenuSeparator className="mx-0" />
+              <DropdownMenuItem
+                aria-current={
+                  !isInSQLEditor && route.name === WORKSPACE_ROUTE_MY_ISSUES
+                    ? "page"
+                    : undefined
+                }
+                render={
+                  <RouterLink
+                    to={{ name: WORKSPACE_ROUTE_MY_ISSUES }}
+                    sidebarVisit={!isInSQLEditor}
+                    target={isInSQLEditor ? "_blank" : undefined}
+                    rel={isInSQLEditor ? "noopener noreferrer" : undefined}
+                    aria-description={
+                      isInSQLEditor
+                        ? t("sql-editor.open-in-new-tab")
+                        : undefined
+                    }
+                    onClick={() => {
+                      setOpen(false);
+                      try {
+                        localStorage.setItem(
+                          STORAGE_KEY_MY_ISSUES_TAB,
+                          uuidv4()
+                        );
+                      } catch {
+                        // Navigation does not depend on storage access.
+                      }
+                    }}
+                  >
+                    <Inbox
+                      className="size-4 shrink-0 text-control-light"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {t("issue.my-issues")}
+                    </span>
+                    {isInSQLEditor && (
+                      <ArrowUpRight
+                        className="ml-auto size-3.5 shrink-0 text-control-light"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </RouterLink>
+                }
+              />
 
-              {workspaceTitle &&
-                (linkWorkspace ? (
-                  <DropdownMenuItem
-                    className="px-3 py-2"
-                    render={
-                      <RouterLink
-                        to={{ name: WORKSPACE_ROUTE_LANDING }}
-                        target={isInSQLEditor ? "_blank" : undefined}
-                        rel={isInSQLEditor ? "noopener noreferrer" : undefined}
-                        aria-label={workspaceTitle}
-                        aria-description={
-                          isInSQLEditor
-                            ? t("sql-editor.open-in-new-tab")
-                            : t("common.workspace-home")
-                        }
-                      >
-                        {workspaceIdentity}
-                        {isInSQLEditor && (
-                          <ArrowUpRight
-                            className="size-3.5 shrink-0"
-                            aria-hidden="true"
+              <DropdownMenuSeparator />
+
+              {(workspaceTitle || showSwitch) && (
+                <>
+                  <div className="flex items-center gap-1">
+                    {workspaceTitle &&
+                      (linkWorkspace ? (
+                        <DropdownMenuItem
+                          className="w-auto! min-w-0 flex-1 py-1.5"
+                          render={
+                            <RouterLink
+                              to={{ name: WORKSPACE_ROUTE_LANDING }}
+                              target={isInSQLEditor ? "_blank" : undefined}
+                              rel={
+                                isInSQLEditor
+                                  ? "noopener noreferrer"
+                                  : undefined
+                              }
+                              aria-label={workspaceTitle}
+                              aria-description={
+                                isInSQLEditor
+                                  ? t("sql-editor.open-in-new-tab")
+                                  : t("common.workspace-home")
+                              }
+                            >
+                              {workspaceIdentity}
+                              {isInSQLEditor && (
+                                <ArrowUpRight
+                                  className="size-3.5 shrink-0 text-control-light"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </RouterLink>
+                          }
+                        />
+                      ) : (
+                        <div className="min-w-0 flex-1 px-2 py-1.5">
+                          {workspaceIdentity}
+                        </div>
+                      ))}
+                    {showSwitch && (
+                      <>
+                        {workspaceTitle && (
+                          <Separator
+                            orientation="vertical"
+                            className="h-6 shrink-0"
                           />
                         )}
-                      </RouterLink>
-                    }
+                        <BlockTooltip
+                          content={t("common.switch-workspace")}
+                          render={
+                            <DropdownMenuItem
+                              ref={switchRef}
+                              closeOnClick={false}
+                              aria-label={t("common.switch-workspace")}
+                              className="size-8! shrink-0 justify-center p-0! text-control-light hover:text-main max-md:min-h-11! max-md:min-w-11!"
+                              onClick={() => setChoosing(true)}
+                            />
+                          }
+                        >
+                          <ArrowLeftRight
+                            className="size-4"
+                            aria-hidden="true"
+                          />
+                        </BlockTooltip>
+                      </>
+                    )}
+                  </div>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              <DropdownMenuSubmenu>
+                <DropdownMenuSubmenuTrigger>
+                  <Globe
+                    className="size-4 shrink-0 text-control-light"
+                    aria-hidden="true"
                   />
-                ) : (
-                  <div className="px-3 py-2">{workspaceIdentity}</div>
-                ))}
-              {showSwitch && (
-                <DropdownMenuItem
-                  ref={switchRef}
-                  closeOnClick={false}
-                  className="justify-between"
-                  onClick={() => setChoosing(true)}
-                >
-                  {t("common.switch-workspace")}
+                  <span className="min-w-0 flex-1 truncate">
+                    {t("common.language")}
+                  </span>
                   <ChevronRight
                     className="size-4 shrink-0 text-control-light"
                     aria-hidden="true"
                   />
-                </DropdownMenuItem>
-              )}
-              {(workspaceTitle || showSwitch) && (
-                <DropdownMenuSeparator className="mx-0" />
-              )}
-              <DropdownMenuSubmenu>
-                <DropdownMenuSubmenuTrigger className="justify-between">
-                  {t("common.language")}
-                  <ChevronRight className="h-4 w-4 text-control-light" />
                 </DropdownMenuSubmenuTrigger>
                 <DropdownMenuSubmenuContent
                   className={cn("w-48", phoneMenuTargets)}
@@ -425,9 +513,23 @@ export function ProfileMenuTrigger({
 
               {isDev() ? (
                 <DropdownMenuSubmenu>
-                  <DropdownMenuSubmenuTrigger className="justify-between">
-                    {t("common.license")}
-                    <ChevronRight className="h-4 w-4 text-control-light" />
+                  <DropdownMenuSubmenuTrigger>
+                    <CreditCard
+                      className="size-4 shrink-0 text-control-light"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {t("common.license")}
+                    </span>
+                    {currentPlanLabel && (
+                      <span className="text-xs text-control-light">
+                        {currentPlanLabel}
+                      </span>
+                    )}
+                    <ChevronRight
+                      className="size-4 shrink-0 text-control-light"
+                      aria-hidden="true"
+                    />
                   </DropdownMenuSubmenuTrigger>
                   <DropdownMenuSubmenuContent
                     className={cn("w-48", phoneMenuTargets)}
@@ -472,8 +574,13 @@ export function ProfileMenuTrigger({
                     )
                   }
                 >
-                  <MessagesSquare className="size-4" />
-                  {t("common.want-help")}
+                  <MessagesSquare
+                    className="size-4 shrink-0 text-control-light"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t("common.want-help")}
+                  </span>
                 </DropdownMenuItem>
               )}
               {workspaceSetupGuideEnabled ? (
@@ -492,7 +599,13 @@ export function ProfileMenuTrigger({
                     setOpen(false);
                   }}
                 >
-                  {t("workspace-setup-guide.getting-started")}
+                  <Compass
+                    className="size-4 shrink-0 text-control-light"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t("workspace-setup-guide.getting-started")}
+                  </span>
                 </DropdownMenuItem>
               ) : null}
 
@@ -502,21 +615,30 @@ export function ProfileMenuTrigger({
                     <SQLEditorButton
                       openInNewTab
                       appearance="secondary"
-                      size="sm"
-                      className="w-full justify-start"
-                      label={t(
+                      size="md"
+                      aria-label={t(
                         "settings.general.workspace.default-landing-page.go-to-sql-editor"
                       )}
+                      className="w-full justify-start gap-2 rounded-xs px-2 text-sm font-normal text-main [&_svg:last-child]:ml-auto [&_svg:last-child]:text-control-light"
+                      label={
+                        <>
+                          <SquareTerminal
+                            className="size-4 shrink-0 text-control-light"
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 flex-1 truncate">
+                            {t(
+                              "settings.general.workspace.default-landing-page.go-to-sql-editor"
+                            )}
+                          </span>
+                        </>
+                      }
                     />
                   }
                 />
               )}
 
-              <DropdownMenuSeparator className="mx-0" />
-
-              <VersionMenuItem onCloseMenu={() => setOpen(false)} />
-
-              <DropdownMenuSeparator className="mx-0" />
+              <DropdownMenuSeparator />
 
               <DropdownMenuItem
                 onClick={() => {
@@ -526,8 +648,16 @@ export function ProfileMenuTrigger({
                   void useAppStore.getState().logout();
                 }}
               >
-                {t("common.logout")}
+                <LogOut
+                  className="size-4 shrink-0 text-control-light"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {t("common.logout")}
+                </span>
               </DropdownMenuItem>
+
+              <VersionMenuItem />
             </>
           )}
         </DropdownMenuContent>

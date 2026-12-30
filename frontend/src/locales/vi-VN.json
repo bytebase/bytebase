@@ -3560,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "Thêm cơ sở dữ liệu trong một phiên bản hiện có vào dự án này",
+    "back-to": "Quay lại {{project}}",
     "batch": {
       "archive": {
         "description": "Thao tác này sẽ lưu trữ các dự án đã chọn. Bạn có thể khôi phục chúng sau nếu cần.",

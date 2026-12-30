@@ -146,6 +146,7 @@ describe("DashboardHeader", () => {
   });
   test.each([
     ["workspace.integration.mcp", "MCP"],
+    ["workspace.my-issues", "issue.my-issues"],
     ["workspace.project.database.detail", "Databases/db"],
     ["workspace.project.masking-exemption.create", "Masking Exemptions/project.masking-exemption.grant-exemption"],
     ["workspace.project.webhook.create", "Webhooks/common.create"],

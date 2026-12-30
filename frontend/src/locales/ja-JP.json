@@ -3560,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "既存のインスタンスのデータベースをこのプロジェクトに追加します",
+    "back-to": "{{project}} に戻る",
     "batch": {
       "archive": {
         "description": "選択したプロジェクトがアーカイブされます。必要に応じて後で復元できます。",

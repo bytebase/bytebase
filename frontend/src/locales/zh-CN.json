@@ -3560,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "将现有实例中的数据库添加到此项目",
+    "back-to": "返回 {{project}}",
     "batch": {
       "archive": {
         "description": "这将归档所选项目。如有需要，您可以稍后恢复它们。",
