@@ -172,8 +172,12 @@ func (m *queryMasker) exemptsScript(ctx context.Context, known *lineage) (bool, 
 	}
 	databases := make(map[string]bool)
 	for _, access := range slices.Concat(known.before, known.accesses) {
-		// A statement may name nothing it reads, as a call of a procedure.
-		databases[cmp.Or(access.Database, known.database)] = true
+		names := len(access.Tables) + len(access.TablesBehindViews) + len(access.Unexpanded)
+		if names == 0 {
+			// What it reads, if anything, is in the session: a variable, or the
+			// database a function it calls is in.
+			databases[cmp.Or(access.Database, known.database)] = true
+		}
 		for _, objects := range []omnianalysis.ColumnSet{access.Tables, access.TablesBehindViews, access.Unexpanded} {
 			for object := range objects {
 				if object.Server != "" || object.Instance != "" {

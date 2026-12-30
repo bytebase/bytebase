@@ -416,6 +416,9 @@ func TestUntracedStatementUnderAnExemption(t *testing.T) {
 	table := func(database string) omnianalysis.ColumnResource {
 		return omnianalysis.ColumnResource{Database: database, Schema: "dbo", Table: "t"}
 	}
+	inCRM := StatementAccess{StatementAccess: omnianalysis.StatementAccess{
+		Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{table("crm"): true}, Unexpanded: omnianalysis.ColumnSet{table("crm"): true}, HasConditions: true,
+	}}
 	call := StatementAccess{StatementAccess: omnianalysis.StatementAccess{Type: omnianalysis.QueryTypeUnknown}}
 	callInCRM := call
 	callInCRM.Database = "crm"
@@ -437,6 +440,8 @@ func TestUntracedStatementUnderAnExemption(t *testing.T) {
 		{"one that cannot be read", []string{"resource."}, []StatementAccess{filteredOpaqueAccess}, nil, false},
 		{"two databases, one exempt", []string{app}, []StatementAccess{reading(table("app"), table("crm"))}, nil, false},
 		{"two databases, both exempt", []string{app, `resource.database_name == "crm"`}, []StatementAccess{reading(table("app"), table("crm"))}, nil, true},
+		{"another database than the session's", []string{`resource.database_name == "crm"`}, []StatementAccess{inCRM}, nil, true},
+		{"another database than the session's, and a variable", []string{`resource.database_name == "crm"`}, []StatementAccess{inCRM, call}, nil, false},
 		{"a database Bytebase does not manage", []string{""}, []StatementAccess{reading(table("elsewhere"))}, nil, false},
 		{"another server", []string{""}, []StatementAccess{reading(omnianalysis.ColumnResource{Server: "srv", Database: "app"})}, nil, false},
 		{"another instance", []string{""}, []StatementAccess{reading(omnianalysis.ColumnResource{Instance: "inst-2", Database: "app"})}, nil, false},
