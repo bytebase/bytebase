@@ -453,7 +453,8 @@ Decided by Peter Zhu:
   no switch in front of it.
 - The person chooses on the consent page, only among the actions the admin allows. Setting skips in the
   connection's address is later work.
-- With its confirmation skipped, a rollout the user asked for runs without a question. A rollout the
+- With its confirmation skipped, a rollout the user asked for runs without a question. The user's words,
+  quoted by the agent, are enough to show that they asked. Without the skip, a form asks first. A rollout the
   agent starts on its own still asks, and in an AI tool without forms the agent asks in chat and waits
   for the answer. One that would bypass a required approval always asks. An environment that rolls out
   automatically needs no question.
@@ -469,14 +470,6 @@ Decided by Peter Zhu:
 - Admins on the Free plan may allow skips too, though that plan has no audit log.
 - An approval of SQL that changed after it was read is a gap the console has too, tracked on its own.
 - This enhancement is one pull request: this doc, the backend and the pages.
-
-## Open question
-
-**Whether the agent's word is enough for a rollout.** Bytebase sees the agent's call and not the chat, so
-only the agent can tell whether the user asked. Recommended: accept it when it comes with the user's
-words, ask when it does not, and keep the words in the audit log. The alternative is that a rollout an
-agent starts always asks, so skipping does nothing for rollouts, and nothing rolls out unattended except
-where the environment rolls out automatically.
 
 ## Scope
 
