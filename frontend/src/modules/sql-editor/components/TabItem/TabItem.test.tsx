@@ -87,7 +87,7 @@ describe("TabItem", () => {
     const item = container.querySelector("[data-tab-id='draft']");
     expect(item?.classList.contains("current")).toBe(true);
     expect(item?.querySelector(".body")).toHaveClass("h-8");
-    expect(item?.querySelector(".body")?.classList.contains("border-accent")).toBe(true);
+    expect(item?.querySelector(".body")?.classList.contains("border-t-primary")).toBe(true);
   });
 
   test("suppresses the retained query selection when explicitly inactive", () => {
@@ -96,7 +96,7 @@ describe("TabItem", () => {
     );
     const item = container.querySelector("[data-tab-id='draft']");
     expect(item?.classList.contains("current")).toBe(false);
-    expect(item?.querySelector(".body")?.classList.contains("border-accent")).toBe(false);
+    expect(item?.querySelector(".body")?.classList.contains("border-t-primary")).toBe(false);
     expect(mocks.currentTabId).toBe(draft.id);
   });
 
@@ -105,7 +105,7 @@ describe("TabItem", () => {
     expect(within(container).getByRole("button", { name: "common.home" }).getAttribute("aria-pressed")).toBe("true");
     const item = container.querySelector("[data-tab-id='draft']");
     expect(item?.classList.contains("current")).toBe(false);
-    expect(item?.querySelector(".body")?.classList.contains("border-accent")).toBe(false);
+    expect(item?.querySelector(".body")?.classList.contains("border-t-primary")).toBe(false);
     expect(mocks.currentTabId).toBe(draft.id);
   });
 });

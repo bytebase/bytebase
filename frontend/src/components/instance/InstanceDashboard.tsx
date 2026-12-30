@@ -825,7 +825,7 @@ export function InstanceDashboard({
                 >
                   {paged.isLoading ? (
                     <span role="status" className="flex items-center gap-2">
-                      <span className="animate-spin size-4 rounded-full border-2 border-accent border-t-transparent" />
+                      <span className="animate-spin size-4 rounded-full border-2 border-control border-t-transparent" />
                       {t("common.loading")}
                     </span>
                   ) : (

@@ -129,7 +129,7 @@ describe("AgentChatbox", () => {
     }
     expect(buttons.filter(button => button.classList.contains("bg-primary") || button.classList.contains("bg-error"))).toHaveLength(1);
     if (allowQueue) {
-      expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+      expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-background", "text-control");
       expect(buttons[0]).not.toHaveClass("border-error", "text-error");
       expect(buttons[1]).toHaveClass("bg-primary");
     }

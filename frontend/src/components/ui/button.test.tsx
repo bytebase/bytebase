@@ -17,10 +17,10 @@ describe("buttonVariants", () => {
   test.each([
     ["default", "ghost", "bg-transparent"],
     ["default", "secondary", "bg-transparent"],
-    ["default", "outline", "bg-transparent"],
+    ["default", "outline", "bg-background"],
     ["default", "soft", "bg-control-bg"],
     ["default", "soft-accent", "bg-accent/10"],
-    ["default", "selected", "bg-selected"],
+    ["default", "selected", "bg-choice-bg"],
     ["destructive", "solid", "bg-error"],
     ["destructive", "outline", "bg-transparent"],
     ["destructive", "ghost", "bg-transparent"],
@@ -92,10 +92,10 @@ describe("buttonVariants", () => {
 
     expect(classes).toEqual(
       expect.arrayContaining([
-        "bg-selected",
-        "text-selected-text",
-        "hover:bg-selected-hover",
-        "inset-ring-selected-text",
+        "bg-choice-bg",
+        "text-main",
+        "hover:bg-choice-hover",
+        "inset-ring-control-outline",
       ])
     );
     expect(classes).not.toContain("bg-primary");

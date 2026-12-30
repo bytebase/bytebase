@@ -436,7 +436,7 @@ export function UsersPage() {
           >
             {activeUsers.isLoading && activeUsers.dataList.length === 0 ? (
               <div className="flex items-center justify-center h-32">
-                <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+                <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
               </div>
             ) : (
               <>
@@ -499,7 +499,7 @@ export function UsersPage() {
               {inactiveUsers.isLoading &&
               inactiveUsers.dataList.length === 0 ? (
                 <div className="flex items-center justify-center h-32">
-                  <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+                  <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
                 </div>
               ) : (
                 <>

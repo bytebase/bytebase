@@ -40,7 +40,7 @@ describe("AgentPreferences", () => {
   test("uses a compact reset trigger and regular confirmation decisions", async () => {
     render(<AgentPreferences />);
     const trigger = screen.getByRole("button", { name: "agent.preferences.reset" });
-    expect(trigger).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
+    expect(trigger).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-background", "text-control");
     expect(trigger).not.toHaveClass("-ml-2", "h-7", "min-h-8", "whitespace-nowrap");
     expect(trigger.querySelector("svg")).toHaveClass("shrink-0");
     expect(trigger.querySelector("svg")).toHaveAttribute("width", "14");
@@ -52,7 +52,7 @@ describe("AgentPreferences", () => {
       expect(button).toHaveClass("h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere");
       expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
     }
-    expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(buttons.filter(button => button.classList.contains("bg-primary"))).toHaveLength(1);
     expect(buttons[0].parentElement).toHaveClass("flex-wrap", "gap-2");
   });

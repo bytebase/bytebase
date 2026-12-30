@@ -1324,7 +1324,7 @@ describe("AgentChat", () => {
       expect(retry?.firstElementChild).toHaveTextContent("agent.retry-last-chat-turn");
       expect(retry?.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
       expect(retry?.lastElementChild).toHaveAttribute("width", "14");
-      expect(retry).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-transparent", "border", "max-w-full", "whitespace-normal", "wrap-anywhere");
+      expect(retry).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-background", "border", "max-w-full", "whitespace-normal", "wrap-anywhere");
       const footer = container.querySelector<HTMLDivElement>("[data-agent-error-actions]");
       const alert = retry?.closest('[role="alert"]');
       expect(alert).toHaveClass("border", "border-error/40", "px-4", "py-3", "text-sm", "leading-5");
@@ -1914,7 +1914,7 @@ describe("AgentChat", () => {
       null
     );
     const rawButton = container.querySelector('[data-agent-expression-draft="raw"]');
-    expect(rawButton).toHaveClass("border", "bg-transparent", "text-control", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4");
+    expect(rawButton).toHaveClass("border", "bg-background", "text-control", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4");
     expect(rawButton).not.toHaveClass("bg-accent/10", "bg-control-bg");
     expect(rawButton).toHaveAttribute("title", "cel.agent-help.apply-raw");
     expect(rawButton?.firstElementChild?.textContent).toBe("cel.agent-help.apply-raw");
@@ -2038,7 +2038,7 @@ describe("AgentChat", () => {
 
     expect(apply).toHaveBeenNthCalledWith(2, expression, "raw");
     expect(rawButton?.textContent).toBe("cel.agent-help.applied-raw");
-    expect(rawButton).toHaveClass("bg-transparent", "border");
+    expect(rawButton).toHaveClass("bg-background", "border");
     expect(rawButton?.lastElementChild).toHaveClass("lucide-check");
     expect(rawButton?.disabled).toBe(true);
     expect(useAgentStore.getState().minimized).toBe(true);
@@ -3105,7 +3105,7 @@ describe("AgentChat", () => {
     );
     expect(followUp?.textContent).toContain("What is the impact of these issues?");
     expect(followUpRow?.textContent).not.toContain("agent.follow-up.add-to-message");
-    expect(followUp).toHaveClass("border", "bg-transparent", "text-control");
+    expect(followUp).toHaveClass("border", "bg-background", "text-control");
     const question = followUpRow?.querySelector<HTMLElement>(
       "[data-agent-follow-up-question]"
     );
@@ -3638,7 +3638,7 @@ describe("AgentChat", () => {
       "What are the rollback options?",
     ]);
     for (const choice of choices) {
-      expect(choice).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-transparent", "border", "whitespace-normal");
+      expect(choice).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-background", "border", "whitespace-normal");
       expect(choice).not.toHaveClass("py-2", "text-sm", "bg-control-bg");
     }
     act(() => choices[1]?.click());
@@ -4541,7 +4541,7 @@ describe("AgentChat", () => {
       expect(retry?.parentElement).toHaveAttribute("data-agent-interruption-actions");
       expect(retry?.parentElement).toHaveClass("flex-wrap", "justify-start", "w-full");
       expect(retry?.parentElement).toHaveAttribute("data-slot", "alert-actions");
-      expect(retry).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-transparent", "border", "max-w-full", "whitespace-normal", "wrap-anywhere");
+      expect(retry).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-background", "border", "max-w-full", "whitespace-normal", "wrap-anywhere");
       act(() => retry?.click());
       expect(onRetry).toHaveBeenCalledOnce();
       expect(result?.textContent).not.toContain("common.dismiss");

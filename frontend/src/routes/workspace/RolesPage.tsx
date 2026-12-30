@@ -747,7 +747,7 @@ function RoleSheet({
 
         {loading && (
           <div className="absolute inset-0 z-10 bg-background/50 flex items-center justify-center">
-            <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+            <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
           </div>
         )}
 
@@ -984,7 +984,7 @@ export function RolesPage() {
         </div>
       ) : (
         <div className="flex items-center justify-center h-32">
-          <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+          <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
         </div>
       )}
 

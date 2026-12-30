@@ -596,8 +596,8 @@ const rowBaseStyles = stylex.create({
 export const menuRowStateClassName = [
   "rounded-xs",
   "data-highlighted:bg-control-bg",
-  "data-selected:bg-accent/5",
-  "aria-selected:bg-accent/5",
+  "data-selected:bg-choice-bg",
+  "aria-selected:bg-choice-bg",
   "disabled:pointer-events-none",
   "disabled:opacity-50",
   "aria-disabled:pointer-events-none",
@@ -608,8 +608,8 @@ export const menuRowStateClassName = [
 
 export const listRowStateClassName = [
   "hover:bg-control-bg",
-  "data-selected:bg-accent/5",
-  "aria-selected:bg-accent/5",
+  "data-selected:bg-choice-bg",
+  "aria-selected:bg-choice-bg",
   "disabled:pointer-events-none",
   "disabled:opacity-50",
   "aria-disabled:pointer-events-none",

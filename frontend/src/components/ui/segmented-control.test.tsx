@@ -50,8 +50,8 @@ describe("SegmentedControl", () => {
 
     const group = container.querySelector('[role="radiogroup"]');
     expect(group?.className).toContain("flex-wrap");
-    expect(group?.className).toContain("gap-px");
-    expect(group).toHaveClass("border", "bg-control-border");
+    expect(group?.className).toContain("gap-1");
+    expect(group).toHaveClass("rounded-sm", "bg-control-bg-hover");
     expect(group?.getAttribute("aria-describedby")).toBe(
       "password-source-description"
     );
@@ -65,12 +65,12 @@ describe("SegmentedControl", () => {
       true
     );
     expect(segments[0]).toHaveClass(
-      "bg-selected",
-      "text-selected-text",
-      "inset-ring-selected-text",
+      "bg-background",
+      "text-main",
+      "inset-ring-control-border",
       "has-focus-visible:outline-indicator"
     );
-    expect(segments[1]).toHaveClass("bg-background", "hover:bg-control-bg");
+    expect(segments[1]).toHaveClass("bg-transparent", "text-control-light", "hover:text-main");
     expect(segments[1].lastElementChild).toHaveClass("wrap-anywhere");
     expect(segments[4]?.className).toContain("cursor-not-allowed");
     expect(segments[4]?.className).toContain("opacity-50");
@@ -109,8 +109,8 @@ describe("SegmentedControl", () => {
     });
     expect(onValueChange).toHaveBeenLastCalledWith("aws");
     expect(radios[2]?.getAttribute("aria-checked")).toBe("true");
-    expect(radios[0].closest("label")).toHaveClass("bg-background");
-    expect(radios[2].closest("label")).toHaveClass("bg-selected", "text-selected-text");
+    expect(radios[0].closest("label")).toHaveClass("bg-transparent");
+    expect(radios[2].closest("label")).toHaveClass("bg-background", "text-main");
 
     act(() => {
       radios[4]?.click();
@@ -134,8 +134,8 @@ describe("SegmentedControl", () => {
 
     const selectedDisabledSegment = container.querySelectorAll("label")[4];
     expect(selectedDisabledSegment).toHaveClass(
-      "bg-selected",
-      "after:bg-selected-text",
+      "bg-background",
+      "after:bg-primary",
       "opacity-50"
     );
     expect(selectedDisabledSegment.className).not.toContain("hover:");

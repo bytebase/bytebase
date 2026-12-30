@@ -48,7 +48,7 @@ describe("AgentHelpButton", () => {
         "border",
         "border-control-border",
         "text-control",
-        "bg-transparent"
+        "bg-background"
       );
       expect(help).not.toHaveClass("text-accent", "hover:bg-accent/10");
       expect(help.querySelector("svg")).toHaveClass("shrink-0");

@@ -1599,7 +1599,7 @@ function CreateWizardDrawer({
 
         {isCreating && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/50">
-            <div className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+            <div className="size-6 animate-spin rounded-full border-2 border-control border-t-transparent" />
           </div>
         )}
       </SheetContent>
@@ -1733,7 +1733,7 @@ export function IDPsPage() {
         </div>
       ) : (
         <div className="flex items-center justify-center h-32">
-          <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+          <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
         </div>
       )}
 

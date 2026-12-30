@@ -107,7 +107,7 @@ describe("StyleX common UI style contracts", () => {
     expectStyleXClass(stylex.props(menuRowStyle("md")).className);
     expectClasses(
       menuRowStateClassName,
-      "rounded-xs data-highlighted:bg-control-bg data-disabled:pointer-events-none data-disabled:opacity-50 data-selected:bg-accent/5 aria-selected:bg-accent/5 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+      "rounded-xs data-highlighted:bg-control-bg data-disabled:pointer-events-none data-disabled:opacity-50 data-selected:bg-choice-bg aria-selected:bg-choice-bg aria-disabled:pointer-events-none aria-disabled:opacity-50"
     );
     expectStyleXClass(stylex.props(stickyActionFooterStyle()).className);
     expectStyleXClass(stylex.props(stickyActionFooterContentStyle()).className);
@@ -122,7 +122,7 @@ describe("StyleX common UI style contracts", () => {
   test("keeps list row state separate from menu row state", () => {
     expectClasses(
       listRowStateClassName,
-      "hover:bg-control-bg data-selected:bg-accent/5 aria-selected:bg-accent/5 disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+      "hover:bg-control-bg data-selected:bg-choice-bg aria-selected:bg-choice-bg disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
     );
     expect(listRowStateClassName).not.toContain("data-highlighted:");
     expect(menuRowStateClassName).toContain("data-highlighted:bg-control-bg");
