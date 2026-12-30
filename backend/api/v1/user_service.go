@@ -415,9 +415,6 @@ func (s *UserService) UpdateUser(ctx context.Context, request *v1pb.UpdateUserRe
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
-	if patch.PasswordHash != nil {
-		clearLoginAttempt(ctx, s.store, user.Email, storepb.LoginAttemptKind_PASSWORD)
-	}
 
 	userResponse, err := convertToUser(ctx, s.store, user)
 	if err != nil {
@@ -771,9 +768,6 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 	if newSession != nil {
 		setSessionCookies(ctx, s.store, s.licenseService, s.profile, info, common.GetWorkspaceIDFromContext(ctx), accessToken, refreshToken, newSession.ExpiresAt)
 	}
-	// The proof may have been an OTP, recovery code, or emailed code, whose own
-	// clear above leaves the PASSWORD bucket alone.
-	clearLoginAttempt(ctx, s.store, caller.Email, storepb.LoginAttemptKind_PASSWORD)
 	return s.convertUserResponse(ctx, user)
 }
 
@@ -999,7 +993,6 @@ func (s *UserService) DisableMFA(ctx context.Context, request *v1pb.DisableMFARe
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
-	clearLoginAttempt(ctx, s.store, user.Email, storepb.LoginAttemptKind_MFA)
 	return s.convertUserResponse(ctx, updatedUser)
 }
 
@@ -1094,7 +1087,6 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *v1pb.Co
 		// Released once proven, so a mistyped new-device code costs the user
 		// nothing but a retry. See EnableMFA.
 		s.clearCredentialProofClaims(ctx, caller.Email, claimed)
-		claimed = nil
 		if !totp.Validate(request.OtpCode, caller.MFAConfig.GetTempOtpSecret()) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "invalid OTP code")
 		}
@@ -1106,7 +1098,6 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *v1pb.Co
 		// below can lose to another tab's mint or an administrator's
 		// DisableMFA, and losing that race is not a failed proof.
 		s.clearCredentialProofClaims(ctx, caller.Email, claimed)
-		claimed = nil
 	}
 
 	// The pending state is one shared slot, so two flows can race for it, and
@@ -1125,7 +1116,6 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *v1pb.Co
 	if user == nil {
 		return nil, errSupersededPendingMFAState
 	}
-	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 	return s.convertUserResponse(ctx, user)
 }
 

@@ -88,10 +88,12 @@ Every kind shares one limit: `N` = 5 attempts, `D` = 10 minutes.
 2. **The counter forgets after `D` of quiet.** A claim more than `D` after the latest attempt
    restarts at one. Locked attempts do not claim, so a lock lasts exactly `D` from the `N`th.
 3. **Success deletes the row.**
-4. **Replacing or removing a credential deletes its row.** The counted guesses were against a
-   credential that no longer exists, and a user who was just given a new one must be able to use it.
-   The row goes after the credential write, whoever made it and whatever proved the request. Only
-   the row of the credential that changed goes: a new password does not touch `MFA`.
+4. **Writing a live credential deletes its row, in the same transaction.** A row counts guesses
+   against one credential, so it cannot outlive that credential: a user who was just given a new
+   password, key, or factor must be able to use it. The store does this where it writes the
+   credential, not each caller, so no path can miss it, clear the wrong email, or save the
+   credential and keep the lock. Only the row of the credential that changed goes: a new password
+   does not touch `MFA`.
 
 The `identity` is the globally-unique subject of the attack, resolved by the server so a caller
 cannot merge two identities into one bucket or split one across buckets (G1):
@@ -140,7 +142,9 @@ disagree. A slot spent on a non-credential error (database failure mid-verificat
 unreachable LDAP directory) is not refunded — during such an outage login fails regardless, and
 the residual lock expires on its own within `D`.
 
-The store exposes exactly three operations: claim an attempt, clear (rules 3 and 4), purge stale rows.
+The store exposes exactly three operations: claim an attempt, clear on success, purge stale rows. A
+claim commits on its own before the check, so a refused request still counts; only the rule 4 delete
+joins another transaction.
 
 ### Where the claims happen
 
@@ -151,21 +155,25 @@ when switching workspaces — claims `MFA` for the email inside the signed temp 
 request carrying no code at all before claiming, since nothing is compared. The three
 audit-counting checks they replace are deleted.
 
-Every path that replaces or removes a credential clears its row (rule 4), as Grafana and Mattermost
-do for a password reset:
+Rule 4 needs no call site: these store writes delete the row themselves.
 
-| Path | Clears |
-|---|---|
-| `ResetPassword` (emailed code) | `PASSWORD` |
-| `UpdateUser` with `password` (an admin sets another user's password) | `PASSWORD` |
-| `ChangePassword`, whichever proof it was given | `PASSWORD` |
-| Recovery CLI `reset-password` | `PASSWORD` |
-| `UpdateServiceAccount` with `service_key` (a service account signs in with its key as the password) | `PASSWORD` |
-| `DisableMFA`, by the user or an admin | `MFA` |
+| Store write | Deletes | Reached by |
+|---|---|---|
+| `UpdateUser` with a password hash | `PASSWORD` | `UpdateUser`, `ChangePassword`, `ResetPassword`, recovery CLI |
+| `UpdateUser` with an MFA config | `MFA` | `DisableMFA`, by the user or an admin |
+| `UpdateUserMFAConfigIfPending` | `MFA` | `ConfirmRecoveryCodes`: first enrollment, new authenticator, new recovery codes |
+| `UpdateServiceAccount` with a key hash | `PASSWORD` | key rotation; a service account signs in with its key as the password |
 
-Replacing a live factor needs no clear of its own: it is proven with the old factor, which already
-deletes the `MFA` row under rule 3. A new emailed code is the deliberate exception, since a bound that
-survives code rotation is the point of `EMAIL_CODE`.
+These deliberately leave the row:
+
+- **`SetPendingMFAState`** starts an enrollment. Nothing goes live and it needs no proof, so deleting
+  the row would hand anyone holding a session fresh guesses at the live factor.
+- **A new emailed code.** A bound that survives code rotation is the point of `EMAIL_CODE`.
+- **Giving an email to an account**, by creating the account or changing its address. Attempts
+  already made on that email stand, and expire within `D`.
+
+The recovery CLI also clears `PASSWORD` when the password it is given is already the current one,
+since it then writes no credential.
 
 ### `email_verification_code`
 

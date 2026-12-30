@@ -132,10 +132,6 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *v1pb.ResetPassword
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update password: %v", err).WithCause(err)
 	}
 
-	// The user proved control of the email and holds a fresh password: a lock
-	// they guessed themselves into must not outlive the reset.
-	s.clearLoginAttempt(ctx, email, storepb.LoginAttemptKind_PASSWORD)
-
 	return &emptypb.Empty{}, nil
 }
 

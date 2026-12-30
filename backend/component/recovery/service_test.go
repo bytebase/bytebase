@@ -248,6 +248,7 @@ func TestResetUserPassword(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.False(t, result.Changed)
+		require.True(t, attempt(storepb.LoginAttemptKind_PASSWORD), "giving the current password must clear its lock too")
 
 		logs, err := stores.SearchAuditLogs(ctx, &store.AuditLogFind{Workspace: workspaceID})
 		require.NoError(t, err)
@@ -755,6 +756,22 @@ func TestRecoveryReturnsItsResultWhenAStepAfterTheSaveFails(t *testing.T) {
 		require.True(t, bindingContains(policy.Policy, "roles/workspaceDBA", common.FormatUserEmail(email)))
 	})
 
+	t.Run("reset-password saves nothing when it cannot clear the old password's lockout", func(t *testing.T) {
+		stores, service := setup(t, "login_attempt")
+
+		result, err := service.ResetUserPassword(ctx, recovery.ResetUserPasswordRequest{
+			WorkspaceID: workspaceID,
+			Email:       email,
+			Password:    []byte("RecoveredPassword1!"),
+		})
+
+		require.ErrorContains(t, err, "failed to reset user password")
+		require.Nil(t, result)
+		user, err := stores.GetUserByEmail(ctx, email)
+		require.NoError(t, err)
+		require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)))
+	})
+
 	for _, tc := range []struct {
 		name        string
 		brokenTable string
@@ -767,13 +784,6 @@ func TestRecoveryReturnsItsResultWhenAStepAfterTheSaveFails(t *testing.T) {
 			brokenTable: "audit_log",
 			newPassword: "RecoveredPassword1!",
 			wantErr:     "user password reset completed, but failed to create the recovery audit log",
-			wantChanged: true,
-		},
-		{
-			name:        "when clearing the lockout fails",
-			brokenTable: "login_attempt",
-			newPassword: "RecoveredPassword1!",
-			wantErr:     "password was reset, but failed to clear the login attempt counter",
 			wantChanged: true,
 		},
 		{

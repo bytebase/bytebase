@@ -71,6 +71,14 @@ func (s *Store) ClaimAttempt(ctx context.Context, identity string, kind storepb.
 // ClearLoginAttempt forgets the identity's failed attempts after a successful
 // verification by deleting the row. Clearing an unknown identity is a no-op.
 func (s *Store) ClearLoginAttempt(ctx context.Context, identity string, kind storepb.LoginAttemptKind) error {
+	return clearLoginAttempt(ctx, s.GetDB(), identity, kind)
+}
+
+// clearLoginAttempt also runs inside every transaction that writes a live
+// credential: the attempts were guesses at the one being replaced.
+func clearLoginAttempt(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, identity string, kind storepb.LoginAttemptKind) error {
 	q := qb.Q().Space(`
 		DELETE FROM login_attempt WHERE identity = ? AND kind = ?
 	`, identity, kind.String())
@@ -79,7 +87,7 @@ func (s *Store) ClearLoginAttempt(ctx context.Context, identity string, kind sto
 	if err != nil {
 		return err
 	}
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
+	if _, err := db.ExecContext(ctx, query, args...); err != nil {
 		return errors.Wrap(err, "failed to clear login attempts")
 	}
 	return nil

@@ -8,6 +8,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
@@ -217,7 +218,8 @@ func (s *Store) CreateServiceAccount(ctx context.Context, create *CreateServiceA
 	return created, nil
 }
 
-// UpdateServiceAccount updates a service account.
+// UpdateServiceAccount updates a service account. A new key also clears the
+// sign-in lockout of the one it replaces.
 func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMessage, patch *UpdateServiceAccountMessage) (*ServiceAccountMessage, error) {
 	set := qb.Q()
 	if v := patch.Delete; v != nil {
@@ -235,9 +237,19 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 	}
 
 	const columns = "deleted, email, name, workspace, service_key_hash, project, created_at"
+	update := qb.Q().Space("UPDATE service_account SET ? WHERE email = ? AND workspace = ? RETURNING "+columns, set, sa.Email, sa.Workspace)
+	if patch.ServiceKeyHash != nil {
+		// One statement, because replaceRow opens a transaction only to validate.
+		update = qb.Q().Space(`
+			WITH updated AS (?), cleared AS (
+				DELETE FROM login_attempt WHERE identity IN (SELECT email FROM updated) AND kind = ?
+			)
+			SELECT `+columns+` FROM updated
+		`, update, storepb.LoginAttemptKind_PASSWORD.String())
+	}
 	return replaceRow(ctx, s,
 		qb.Q().Space("SELECT "+columns+" FROM service_account WHERE email = ? AND workspace = ?", sa.Email, sa.Workspace),
-		qb.Q().Space("UPDATE service_account SET ? WHERE email = ? AND workspace = ? RETURNING "+columns, set, sa.Email, sa.Workspace),
+		update,
 		func(row *sql.Row) (*ServiceAccountMessage, error) {
 			account := &ServiceAccountMessage{}
 			var project sql.NullString

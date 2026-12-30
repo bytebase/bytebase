@@ -403,7 +403,8 @@ func (s *Store) SetPendingMFAState(ctx context.Context, userID int, tempOtpSecre
 // UpdateUserMFAConfigIfPending replaces the account's MFA config, but only
 // while the pending enrollment recorded on the row is still the one the caller
 // verified. Returns nil when it is not: another tab minted a fresh enrollment,
-// or an administrator disabled MFA, in between.
+// or an administrator disabled MFA, in between. The write also clears the MFA
+// lockout, which counted guesses at the config it replaces.
 //
 // The comparison has to happen in the same statement as the write. Checking a
 // user read moments earlier and then writing unconditionally leaves a window
@@ -448,6 +449,9 @@ func (s *Store) UpdateUserMFAConfigIfPending(ctx context.Context, userID int, ex
 			return nil, nil
 		}
 		return nil, errors.Wrapf(err, "failed to update mfa config")
+	}
+	if err := clearLoginAttempt(ctx, tx, updatedUser.Email, storepb.LoginAttemptKind_MFA); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -636,7 +640,8 @@ func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage, patch *Up
 	return s.updatePrincipal(ctx, user, patch, new(false))
 }
 
-// UpdateUser updates a user. A new password also ends the user's browser sessions.
+// UpdateUser updates a user. A new password also ends the user's browser sessions,
+// and a new password or MFA config clears the sign-in lockout of the one it replaces.
 // Use DeactivateUser and ReactivateUser to change whether the user is active, and
 // UpdateUserEmail to change the email.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
@@ -725,6 +730,16 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 		for _, table := range revoke {
 			if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE user_email = $1", table), updated.Email); err != nil {
 				return nil, errors.Wrapf(err, "failed to delete sessions from %s", table)
+			}
+		}
+		if patch.MFAConfig != nil {
+			if err := clearLoginAttempt(ctx, tx, updated.Email, storepb.LoginAttemptKind_MFA); err != nil {
+				return nil, err
+			}
+		}
+		if patch.PasswordHash != nil {
+			if err := clearLoginAttempt(ctx, tx, updated.Email, storepb.LoginAttemptKind_PASSWORD); err != nil {
+				return nil, err
 			}
 		}
 		// The user may have been deactivated since the caller read them.

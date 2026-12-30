@@ -184,7 +184,7 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 		otpSecret   = "JBSWY3DPEHPK3PXP"
 	)
 	userName := common.FormatUserEmail(userEmail)
-	password, mfa := storepb.LoginAttemptKind_PASSWORD, storepb.LoginAttemptKind_MFA
+	password, mfa, emailCode := storepb.LoginAttemptKind_PASSWORD, storepb.LoginAttemptKind_MFA, storepb.LoginAttemptKind_EMAIL_CODE
 
 	otpProof := func(t *testing.T) *v1pb.CredentialProof {
 		code, err := totp.GenerateCode(otpSecret, time.Now())
@@ -193,8 +193,9 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name   string
-		caller string
+		name     string
+		caller   string
+		noFactor bool
 		// locked are the kinds locked beforehand. A kind the change must prove
 		// cannot be among them.
 		locked  []storepb.LoginAttemptKind
@@ -243,7 +244,7 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 		{
 			name:   "a user changes their password with an OTP",
 			caller: userEmail,
-			locked: []storepb.LoginAttemptKind{password},
+			locked: []storepb.LoginAttemptKind{password, emailCode},
 			change: func(ctx context.Context, t *testing.T, users *UserService) error {
 				_, err := users.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 					Name: userName, NewPassword: newPassword, Credential: otpProof(t),
@@ -251,6 +252,40 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 				return err
 			},
 			cleared: []storepb.LoginAttemptKind{password},
+		},
+		{
+			name:   "a user's password change is refused after its OTP is accepted",
+			caller: userEmail,
+			locked: []storepb.LoginAttemptKind{password, emailCode},
+			change: func(ctx context.Context, t *testing.T, users *UserService) error {
+				_, err := users.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
+					Name: userName, NewPassword: oldPassword, Credential: otpProof(t),
+				})
+				return err
+			},
+			wantErr: connect.CodeInvalidArgument,
+		},
+		{
+			name:     "a user enrolls their first authenticator with their password",
+			caller:   userEmail,
+			noFactor: true,
+			locked:   []storepb.LoginAttemptKind{mfa, emailCode},
+			change: func(ctx context.Context, t *testing.T, users *UserService) error {
+				enrollment, err := users.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{Name: userName})
+				require.NoError(t, err)
+				enrolling, err := users.store.GetUserByEmail(ctx, userEmail)
+				require.NoError(t, err)
+				code, err := totp.GenerateCode(enrollment.OtpSecret, time.Now())
+				require.NoError(t, err)
+				_, err = users.ConfirmRecoveryCodes(context.WithValue(ctx, common.UserContextKey, enrolling), &v1pb.ConfirmRecoveryCodesRequest{
+					Name:           userName,
+					PendingVersion: enrollment.PendingVersion,
+					OtpCode:        code,
+					Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: oldPassword}},
+				})
+				return err
+			},
+			cleared: []storepb.LoginAttemptKind{mfa},
 		},
 		{
 			name:   "an admin turns off a user's MFA",
@@ -270,6 +305,9 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 			require.NoError(t, err)
 			for _, email := range []string{adminEmail, userEmail, otherEmail} {
 				user := createLockoutTestUser(ctx, t, stores, email, oldPassword)
+				if tc.noFactor {
+					continue
+				}
 				_, err := stores.UpdateUser(ctx, user, &store.UpdateUserMessage{MFAConfig: &storepb.MFAConfig{OtpSecret: otpSecret}})
 				require.NoError(t, err)
 			}
