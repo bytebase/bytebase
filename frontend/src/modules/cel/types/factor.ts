@@ -74,11 +74,7 @@ export const ListFactorList = [CEL_ATTRIBUTE_ISSUE_LABELS] as const;
 export type ListFactor = (typeof ListFactorList)[number];
 
 export type Factor =
-  | NumberFactor
-  | StringFactor
-  | BooleanFactor
-  | TimestampFactor
-  | ListFactor;
+  NumberFactor | StringFactor | BooleanFactor | TimestampFactor | ListFactor;
 
 export const isNumberFactor = (factor: string): factor is NumberFactor => {
   return NumberFactorList.includes(factor as NumberFactor);

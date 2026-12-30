@@ -9,7 +9,11 @@ import { HighlightLabelText } from "../HighlightLabelText";
 import { Button } from "./button";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
 import { SearchField } from "./search-input";
-import { MultiSelectIndicator, SelectionChip } from "./selection";
+import {
+  MultiSelectIndicator,
+  multiSelectRowClassName,
+  SelectionChip,
+} from "./selection";
 import {
   type ControlSize,
   controlSize,
@@ -272,6 +276,7 @@ export function Combobox(props: ComboboxProps) {
         className={cn(
           stylexProps.className,
           menuRowStateClassName,
+          multiple && multiSelectRowClassName,
           "group/option data-highlighted:inset-ring data-highlighted:inset-ring-indicator",
           option.disabled && "cursor-not-allowed"
         )}

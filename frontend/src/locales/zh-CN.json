@@ -7,13 +7,15 @@
     "no-service-accounts": "暂无服务账号",
     "no-workload-identities": "暂无工作负载身份",
     "nothing-matches": "没有匹配项",
+    "project-scope": "项目：{{name}}",
     "search-placeholder": "按名称或邮箱搜索",
     "service-accounts-description": "服务账号使用密钥登录。适用于脚本、Terraform 和 API 调用。在 GitHub 或 GitLab 的 CI 中，工作负载身份无需存储密钥。",
     "trust-any-environment": "仅限在环境中运行的作业",
     "trust-environment": "仅限 <code>environment: {{environment}}</code> 的作业",
     "trust-environment-plain": "仅限 environment: {{environment}} 的作业",
     "trusts": "信任",
-    "workload-identities-description": "工作负载身份让 CI 作业使用自己的短期令牌登录，无需存储任何密钥。每个身份指明它信任的作业以及这些作业获得的角色。"
+    "workload-identities-description": "工作负载身份让 CI 作业使用自己的短期令牌登录，无需存储任何密钥。每个身份指明它信任的作业以及这些作业获得的角色。",
+    "workspace-scope": "工作区：{{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} 条相似活动",
@@ -638,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "按名称或邮箱搜索用户、服务账号和工作负载身份",
-          "title": "操作者"
-        },
-        "level": {
-          "description": "按审计日志事件等级搜索",
-          "title": "事件等级"
-        },
-        "method": {
-          "description": "按审计日志操作搜索",
-          "title": "操作"
-        }
-      }
+    "detail": {
+      "ip-address": "IP 地址"
     },
     "export-finished": "导出完成",
     "export-tooltip": "必须选择 30 天范围内的开始和结束日期",
@@ -661,13 +650,28 @@
       "origin": "由外部工作负载登录",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "全部操作",
+      "all-actors": "全部操作者",
+      "all-levels": "全部级别",
+      "all-projects": "全部项目",
+      "search-action": "搜索操作或方法",
+      "search-actor": "按名称或邮箱搜索操作者",
+      "timeframe": "时间范围"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "客户端 ID",
       "correlation-id": "关联 ID",
       "origin": "来自 MCP (Model Context Protocol) 客户端"
     },
+    "result": {
+      "denied": "拒绝",
+      "failed": "失败",
+      "ok": "成功"
+    },
     "table": {
+      "action": "操作",
       "actor": "操作者",
       "created-ts": "时间",
       "latency": "延迟",
@@ -675,8 +679,39 @@
       "method": "操作",
       "request": "请求信息",
       "response": "响应信息",
+      "result": "结果",
       "service-data": "服务数据",
-      "status": "状态"
+      "status": "状态",
+      "target": "目标"
+    },
+    "target": {
+      "id-meta": "ID：{{value}}",
+      "instance-meta": "实例：{{value}}",
+      "type": {
+        "access-grant": "访问授权",
+        "audit-log": "审计日志",
+        "changelist": "变更列表",
+        "database": "数据库",
+        "database-group": "数据库组",
+        "environment": "环境",
+        "group": "用户组",
+        "identity-provider": "身份提供商",
+        "instance": "实例",
+        "issue": "工单",
+        "masking-exemption": "脱敏豁免",
+        "plan": "变更计划",
+        "policy": "策略",
+        "project": "项目",
+        "release": "发布",
+        "role": "角色",
+        "rollout": "上线",
+        "service-account": "服务账号",
+        "setting": "设置",
+        "sheet": "脚本",
+        "user": "用户",
+        "webhook": "Webhook",
+        "workload-identity": "工作负载身份"
+      }
     }
   },
   "auth": {
@@ -909,6 +944,7 @@
     "delete": "删除",
     "delete-resource": "删除{{type}}",
     "delete-resource-description": "删除「{{name}}」后将无法恢复，请确认。",
+    "delete-target": "删除 {{name}}",
     "deleted": "已删除",
     "description": "描述",
     "detail": "详情",
@@ -924,6 +960,7 @@
     "duplicate": "拷贝",
     "duration": "耗时",
     "edit": "编辑",
+    "edit-target": "编辑 {{name}}",
     "edited": "已编辑",
     "email": "邮箱",
     "email-ascii-only": "邮箱地址仅支持 ASCII 字符（英文字母、数字及 . _ - + 等符号）。",
@@ -1134,6 +1171,7 @@
     "view": "查看",
     "view-details": "查看详情",
     "view-doc": "查看文档",
+    "view-target": "查看 {{name}}",
     "want-help": "需要帮助",
     "warning": "警告",
     "webhooks": "Webhook",
@@ -1793,6 +1831,8 @@
     "ask-agent-about-error": "向 Agent 咨询此错误",
     "authentication": "身份验证",
     "authentication-database": "认证数据库",
+    "before-connect": "连接前准备",
+    "before-connect-read-guide": "阅读指南",
     "cloud-sql-ip-type": {
       "description": "当实例没有公共 IP 且 Bytebase 运行在同一 VPC 内时，请使用私有 IP。",
       "label": "Cloud SQL IP 类型",
@@ -1800,7 +1840,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "公共 IP"
     },
-    "connect-database-to-project": "连接数据库到项目",
     "connect-instance": "连接实例",
     "connect-using": "连接方式",
     "connecting-database-to-project": "正在连接数据库...",
@@ -1820,6 +1859,7 @@
       "network": {
         "description-saas": "请确认 Bytebase Cloud 可以访问主机和端口。检查防火墙规则、允许列表、代理、隧道，以及数据库是否只接受私有网络流量。",
         "description-self-hosted": "请确认部署 Bytebase 的网络可以访问主机和端口。检查防火墙规则、网络路由、代理、隧道，以及数据库是否只接受来自其他网络的流量。",
+        "host-not-found-title": "连接测试失败：找不到主机",
         "refused": "连接被拒绝",
         "steps": {
           "address": "确认主机或 Socket、端口与数据库端点一致。",
@@ -1838,6 +1878,7 @@
         },
         "title": "检查数据库权限"
       },
+      "show-full-error": "查看完整错误",
       "timeout": {
         "description-saas": "连接测试未能在规定时间内完成。请检查防火墙规则、端口设置、网络路由，以及数据库是否允许来自 Bytebase Cloud 的连接。",
         "description-self-hosted": "连接测试未能在规定时间内完成。请检查防火墙规则、端口设置、网络路由，以及数据库是否允许来自 Bytebase 部署网络的连接。",
@@ -1941,6 +1982,7 @@
     "delete-active-confirmation": "实例“{{name}}”当前处于活动状态。Bytebase 将先归档该实例，然后永久删除它。此操作无法撤销。请输入实例 ID “{{id}}” 以确认。",
     "delete-confirmation": "这将永久删除实例“{{name}}”。此操作无法撤销。请输入实例 ID “{{id}}” 以确认。",
     "endpoint": "端点",
+    "environment-hint": "用于设置审批与部署规则",
     "external-id": "外部 ID",
     "external-id-description": "承担角色时用于额外安全性的外部 ID（可选）",
     "external-id-placeholder": "可选的外部 ID",
@@ -1994,6 +2036,7 @@
     "gcp-endpoint-tip": "可选。覆盖默认的 Google API 端点，例如 Private Service Connect 端点 {{example}}。",
     "gcp-endpoint-toggle": "设置自定义 API 端点",
     "grants": "权限",
+    "host-not-found": "找不到主机",
     "hostname": "主机名",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2567,12 @@
     "no-extra-params-configured": "没有配置的额外连接参数",
     "no-params-yet-add-above": "尚未配置参数。\n使用上面的形式添加参数。",
     "open-data-source": "打开该数据源，查看还需要什么。",
+    "options": {
+      "none": "无",
+      "off": "关闭",
+      "on": "开启",
+      "title": "更多选项"
+    },
     "parameter-name-placeholder": "参数名称",
     "parameter-value-placeholder": "参数值",
     "password-source": {
@@ -2543,11 +2592,15 @@
       "password": "密码"
     },
     "port": "端口",
+    "postgres-setup": "此示例仅适用于自托管 PostgreSQL。对于托管数据库，请在云服务商的管理控制台授予所需角色，而不是 SUPERUSER 权限。",
     "prepare-sample-instance-failed": "准备示例项目实例失败。",
     "preparing-sample-instance": "正在准备示例项目实例…",
     "project-bound-description": "此实例已绑定到该项目。其所有数据库都会自动转移到该项目，且无法转移或取消分配。",
     "project-bound-title": "项目绑定实例",
     "project-id": "项目 ID",
+    "review-authentication": "检查身份验证",
+    "review-host": "检查主机",
+    "review-tls": "检查 TLS",
     "role-arn": "角色 ARN",
     "role-arn-description": "用于跨账户访问的 IAM 角色。同账户访问请留空。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2564,7 +2617,8 @@
     },
     "section": {
       "basic-info": "基本信息",
-      "connection": "连接"
+      "connection": "连接",
+      "name-and-environment": "名称与环境"
     },
     "select-database-user": "选择数据库用户",
     "selected-n-instances_one": "已选择 {{count}} 个实例",
@@ -2626,6 +2680,8 @@
     },
     "service-name": "服务名",
     "service-name-placeholder": "例如 sales.example.com",
+    "set-up-ssh-tunnel": "设置 SSH 隧道",
+    "setup-guide": "设置指南",
     "show-how-to-create": "如何创建",
     "sid": "SID",
     "sid-placeholder": "例如 ORCL",
@@ -2707,7 +2763,7 @@
       "expired-at": "过期时间",
       "export-results-to-file": "将结果导出为文件",
       "this-grant-allows": "此授权允许",
-      "unmask-data-in-results": "在结果中查看未脱敏的敏感数据"
+      "unmask-data-statement-reads": "查看此语句读取的所有敏感数据，不脱敏"
     },
     "advanced-search": {
       "filter": "过滤",
@@ -2900,13 +2956,12 @@
   },
   "landing": {
     "ai-placeholder": "询问此工作区，或输入 @ 选择资源",
-    "ai-setup": {
-      "action": "配置 AI",
-      "description": "配置服务提供方和模型，以在此工作区使用 AI。",
-      "title": "设置 AI 助手"
-    },
+    "approval-error": "无法加载待审批工单。",
+    "awaiting-approval": "待你审批",
     "changelog-for-version": "{{version}} 的更新日志",
-    "last-visit": "上次访问",
+    "created-issues": "你创建的未关闭工单",
+    "last-visit": "上次访问的项目",
+    "no-shortcuts": "尚未选择快捷链接。",
     "onboarding": {
       "completed-progress": "已完成 {{completed}} / {{total}} 项",
       "connect-action": "连接实例",
@@ -2919,7 +2974,9 @@
       "visit-issues": "访问工单",
       "visit-prjects": "访问项目",
       "yours": "你的快捷链接"
-    }
+    },
+    "resume": "继续工作",
+    "task-heading": "想完成什么任务？"
   },
   "list": {
     "append-failed": "{{resource}}：无法加载更多结果。",
@@ -2951,7 +3008,8 @@
     "projects-refresh-failed": "无法刷新项目。当前显示的是之前的结果。",
     "refresh-failed": "{{resource}}：刷新失败，显示之前的结果。",
     "revisions": "修订版本",
-    "select-loaded": "选择所有已加载且可选的行（{{n}} 行）"
+    "select-loaded": "选择所有已加载且可选的行（{{n}} 行）",
+    "workload-identity-detail-failed": "无法加载此工作负载标识。"
   },
   "masking": {
     "algorithms": {
@@ -3502,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "将现有实例中的数据库添加到此项目",
+    "back-to": "返回 {{project}}",
     "batch": {
       "archive": {
         "description": "这将归档所选项目。如有需要，您可以稍后恢复它们。",
@@ -3547,14 +3606,12 @@
       "connect-description": "将数据库服务器连接到此项目。",
       "create-database": "创建数据库",
       "create-database-description": "在已连接的实例中创建首个数据库。",
-      "created-by-you": "由你创建",
       "customize": "自定义",
       "databases": "数据库",
       "databases-load-error": "无法加载数据库。",
       "databases-unavailable": "你无法查看此项目的数据库。",
       "members": "管理成员",
       "members-optional-description": "可选：授予团队成员访问权限，以便协作和审核。",
-      "needs-review": "等待你审核",
       "next-step": "下一步",
       "no-active-issues": "此项目中没有你创建或等待你审核的未完成工单。",
       "no-databases": "暂无可访问的数据库。",
@@ -3566,8 +3623,7 @@
       "query-database": "查询数据库",
       "transfer-databases": "转移数据库",
       "transfer-databases-description": "将未分配的数据库转入此项目。",
-      "view-all": "查看全部",
-      "view-issues": "查看工单"
+      "view-all": "查看全部"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -3590,7 +3646,9 @@
       "n-exemptions_other": "{{n}} 项豁免",
       "no-exemptions": "尚未授予脱敏豁免",
       "no-reason": "未提供原因",
+      "read-failed": "无法加载已有的脱敏例外。未做任何更改，请重试。",
       "revoke-exemption-title": "是否撤销 {{member}} 的脱敏豁免？",
+      "save-failed": "无法授予脱敏例外。请检查草稿并重试。",
       "self": "脱敏豁免",
       "show-raw-cel-condition": "显示原始 CEL 条件"
     },
@@ -4619,10 +4677,11 @@
       "invite-email-hint": "将向新成员发送邀请邮件。",
       "pending-invite": "已邀请",
       "reset-service-key": "重置 Service Key",
-      "reset-service-key-alert": "旧 Service Key 将立即被重置，该操作不可逆。确定要重置 Service Key 吗？",
+      "reset-service-key-alert": "旧密钥将立即失效，此操作无法撤销。",
       "revoke-access": "撤销访问权限",
-      "revoke-access-alert": "您确定要撤销访问权限吗？",
-      "revoke-allusers-alert": "撤销“全部用户”将撤销您工作区中所有其他用户的相关角色。您确定要继续吗？",
+      "revoke-access-alert": "将移除在此范围内直接授予所选账号的所有角色。",
+      "revoke-allusers-alert": "所有人都将失去在此范围内通过“全部用户”授予的角色。",
+      "revoke-allusers-role-alert": "撤销“全部用户”的此角色将影响此范围内的所有人。",
       "revoke-member-title": "撤销 {{name}} 的访问权限？",
       "revoke-selected-title": "撤销所选成员的访问权限（{{count}}）？",
       "revoked": "已撤销",
@@ -4636,6 +4695,7 @@
       "service-accounts": "服务账号",
       "service-key-reset-and-copied": "Service Key 已重置并复制",
       "show-inactive": "显示已停用账户",
+      "show-more-accounts": "再显示 {{count}} 个账号",
       "table": {
         "account": "账户",
         "groups": "群组",
@@ -4716,7 +4776,10 @@
         "guide-hierarchy": "ID 使用短横线分隔的层级结构（例如 \"1\" 为父分类，\"1-1\" 和 \"1-2\" 为其子分类）。",
         "guide-intro": "在下方编辑分类分级的 JSON 配置。未配置时将显示示例模板。",
         "guide-levels": "\"levels\" 定义敏感级别，级别编号从 1 开始连续递增（例如 1 = 公开、2 = 内部、3 = 机密）。",
+        "invalid-category": "请为每个分类指定唯一的 ID，且仅使用列表中定义的级别。",
         "invalid-json": "JSON 格式无效",
+        "invalid-levels": "请从 1 开始连续编号，级别编号不能重复。",
+        "invalid-title": "标题必须是文本。",
         "missing-classification": "缺少 \"classification\" 字段",
         "missing-levels": "缺少 \"levels\" 字段"
       },
@@ -5077,8 +5140,9 @@
       "open-query": "打开查询",
       "open-query-error": "无法打开此查询，授权或数据库可能已发生变化。",
       "open-saved-query": "打开已保存的查询",
-      "query-database": "查询数据库",
+      "query-database": "新建查询",
       "recent-queries": "最近的查询",
+      "task-heading": "你想探索什么？",
       "unavailable": "你无权访问此列表。",
       "unsaved-projectless-description": "未选择项目时创建的查询无法在切换项目后恢复。是否放弃这些查询并打开此项目？",
       "unsaved-projectless-title": "未保存的查询",
@@ -5091,6 +5155,14 @@
     "loading-data": "加载数据中...",
     "loading-databases": "加载数据库信息...",
     "manage-connections": "管理连接",
+    "masking-refusal": {
+      "contact-admin": "此项目无法使用访问授权。如需查看未脱敏数据，请联系项目所有者或工作空间管理员。",
+      "masked-columns": "查询条件使用了脱敏列，Bytebase 已拒绝此查询：{{columns}}。",
+      "masked-data": "查询条件使用了脱敏数据，Bytebase 已拒绝此查询。",
+      "run-by-itself": "如需申请访问授权，请单独运行该查询，并将变量替换为具体值。访问授权只支持只读查询。",
+      "untraced-objects": "Bytebase 无法追踪 {{objects}} 的列，查询条件可能使用了脱敏数据，因此已拒绝此查询。",
+      "untraced-query": "Bytebase 无法追踪此查询读取的列，查询条件可能使用了脱敏数据，因此已拒绝此查询。"
+    },
     "next-row": "下一行",
     "no-access-grants": "暂无访问授权",
     "no-data-available": "暂无数据",
@@ -5108,7 +5180,6 @@
     "previous-row": "上一行",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "禁止查询主数据源。",
-      "limit": "上限",
       "settings": "查询设置"
     },
     "query-history-not-found": "查询历史记录不存在或已无法访问",

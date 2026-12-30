@@ -1,8 +1,6 @@
 export type ResourceAvailability = "loading" | "present" | "empty" | "unknown";
 export type ProjectSetupStep =
-  | "transferDatabases"
-  | "connect"
-  | "createDatabase";
+  "transferDatabases" | "connect" | "createDatabase";
 
 export type ProjectSetupState = {
   isDefault: boolean;

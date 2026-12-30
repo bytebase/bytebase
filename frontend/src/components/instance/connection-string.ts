@@ -47,8 +47,7 @@ export type ParsedAddress = {
 };
 
 export type ParsedTls =
-  | { useSsl: false }
-  | { useSsl: true; verifyTlsCertificate: boolean };
+  { useSsl: false } | { useSsl: true; verifyTlsCertificate: boolean };
 
 export type ParsedConnectionString = {
   host: string;

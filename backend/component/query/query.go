@@ -140,6 +140,17 @@ func (e Env) Run(
 			return allResults, totalDuration, err
 		}
 
+		if len(results) == 1 && results[0].GetMaskingRefusal() != nil {
+			if i > 0 {
+				// By itself it may read something else than it did after a
+				// statement that changes the session, as USE does.
+				results[0].GetMaskingRefusal().Databases = nil
+			} else if len(statements) == 1 {
+				// A grant applies to the exact text of a request, and a split
+				// may drop the end of it.
+				results[0].Statement = statement
+			}
+		}
 		allResults = append(allResults, results...)
 
 		// results may have swollen error.
@@ -209,31 +220,32 @@ type resultMasking struct {
 }
 
 // prepare checks the access of an execution's statements and readies the
-// masking of their results before they run. refusal is the reason masking does
-// not let them run.
-func (r *request) prepare(ctx context.Context, run execution) (masking *resultMasking, refusal string, err error) {
+// masking of their results before they run. With a refusal, masking does not let
+// them run, and masking.lineage tells what they access.
+func (r *request) prepare(ctx context.Context, run execution) (masking *resultMasking, refusal *maskingRefusal, err error) {
 	// An explain request carries the bare statements the driver will wrap, so
 	// their access names the databases the plan describes.
 	masking = &resultMasking{lineage: lineage{run: run}}
 	known := &masking.lineage
 	if err := known.resolveAccess(ctx, false); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	if r.accessCheck != nil {
 		// A smuggled write (EXPLAIN ANALYZE of a write) is refused earlier, in
 		// the Query handler, before it reaches execution.
 		if err := r.accessCheck(ctx, known.accesses, run.statements, run.multiStatement); err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
 		slog.Debug("optional access check", slog.String("instance", r.instance.ResourceID), slog.String("database", r.database.DatabaseName))
 	}
 	if masking.columns, masking.documents, err = r.maskingModes(ctx); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	if masking.columns {
-		known.afterUntraced = r.masker.untraced
+		known.database, known.before, known.afterUntraced = r.database.DatabaseName, r.masker.ran, r.masker.untraced
+		defer func() { r.masker.ran = append(r.masker.ran, known.accesses...) }()
 		if err := known.resolveSpans(ctx, false); err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
 		// Columns a stale snapshot lacks can hide a condition from the predicate
 		// check, so sync before execution. The result is withheld if the
@@ -241,30 +253,32 @@ func (r *request) prepare(ctx context.Context, run execution) (masking *resultMa
 		// until BYT-10074 adds throttling.
 		if unresolved := unresolvedColumnDatabases(known.spans, r.instance); len(unresolved) > 0 {
 			if err := r.resync(ctx, known, unresolved); err != nil {
-				return nil, "", err
+				return nil, nil, err
 			}
 		}
 		if known.untraced {
-			if masking.columns, refusal, err = r.masker.withholdUntraced(ctx, known); err != nil || refusal != "" {
-				return nil, refusal, err
+			if masking.columns, refusal, err = r.masker.withholdUntraced(ctx, known); err != nil || refusal != nil {
+				return masking, refusal, err
 			}
 		}
 	}
-	r.queryContext.MaskingEnabled = masking.columns
-	if refusal, err = r.checkMasking(ctx, masking); err != nil || refusal != "" {
-		return nil, refusal, err
+	// What the statements name says that nothing is masked. A procedure call
+	// names nothing that it reads, so the driver withholds its rows all the same.
+	r.queryContext.MaskingEnabled = masking.columns || known.unmasked
+	if refusal, err = r.checkMasking(ctx, masking); err != nil || refusal != nil {
+		return masking, refusal, err
 	}
 	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, r.driver, r.instance, r.queryContext, known.accesses); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
-	return masking, "", nil
+	return masking, nil, nil
 }
 
 // checkMasking refuses an execution whose conditions read masked columns or
 // fields, and plans the masking of its document results.
-func (r *request) checkMasking(ctx context.Context, masking *resultMasking) (refusal string, err error) {
+func (r *request) checkMasking(ctx context.Context, masking *resultMasking) (refusal *maskingRefusal, err error) {
 	if masking.columns {
-		if refusal, err = r.masker.checkPredicates(ctx, masking.lineage.spans); err != nil || refusal != "" {
+		if refusal, err = r.masker.checkPredicates(ctx, masking.lineage.spans); err != nil || refusal != nil {
 			return refusal, err
 		}
 	}
@@ -290,8 +304,9 @@ func (r *request) execute(ctx context.Context, run execution, text string) ([]*v
 	if err != nil {
 		return nil, 0, err
 	}
-	if refusal != "" {
-		return refusedQueryResults(refusal, text), 0, nil
+	if refusal != nil {
+		results, err := r.refusedResults(ctx, masking.lineage.accesses, refusal, text)
+		return results, 0, err
 	}
 
 	slog.Debug("start execute with timeout", slog.String("instance", r.instance.ResourceID), slog.String("database", r.database.DatabaseName), slog.String("statement", text))
@@ -318,13 +333,14 @@ func (r *request) execute(ctx context.Context, run execution, text string) ([]*v
 	}
 	// A table the first span did not find may surface a condition the
 	// pre-execution check could not see, or a field its document plan did not mask.
-	if refusal == "" && synced {
+	if refusal == nil && synced {
 		if refusal, err = r.checkMasking(ctx, masking); err != nil {
 			return nil, duration, err
 		}
 	}
-	if refusal != "" {
-		return refusedQueryResults(refusal, text), duration, nil
+	if refusal != nil {
+		results, err := r.refusedResults(ctx, masking.lineage.accesses, refusal, text)
+		return results, duration, err
 	}
 	if err := r.maskResults(ctx, masking, results); err != nil {
 		return nil, duration, err
@@ -369,7 +385,7 @@ func (r *request) maskResults(ctx context.Context, masking *resultMasking, resul
 	if known.untraced {
 		r.masker.untraced = true
 		traced = results[:min(len(known.spans), len(results))]
-		known.maskUntraced(r.instance.Metadata.GetEngine(), results)
+		r.masker.maskUntraced(known, results)
 	}
 	if err := r.masker.maskResults(ctx, known.spans, traced); err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())
@@ -377,10 +393,67 @@ func (r *request) maskResults(ctx context.Context, masking *resultMasking, resul
 	return nil
 }
 
-// refusedQueryResults reports a refusal as the statement's error rather than
+// maskingRefusal is why masking does not let statements run.
+type maskingRefusal struct {
+	message string
+	reason  v1pb.QueryResult_MaskingRefusal_Reason
+	objects []string
+}
+
+// refusedResults reports a refusal as the statement's error rather than
 // the request's, so every engine shows the message without an RPC code prefix.
-func refusedQueryResults(refusal, statement string) []*v1pb.QueryResult {
-	return []*v1pb.QueryResult{{Error: refusal, Statement: statement}}
+func (r *request) refusedResults(ctx context.Context, accesses []StatementAccess, refusal *maskingRefusal, statement string) ([]*v1pb.QueryResult, error) {
+	databases, err := r.grantableDatabases(ctx, accesses)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return []*v1pb.QueryResult{{
+		Error:     refusal.message,
+		Statement: statement,
+		DetailedError: &v1pb.QueryResult_MaskingRefusal_{MaskingRefusal: &v1pb.QueryResult_MaskingRefusal{
+			Reason:    refusal.reason,
+			Objects:   refusal.objects,
+			Databases: databases,
+		}},
+	}}, nil
+}
+
+// grantableDatabases names the databases an access grant for the statements can
+// target: the request's, which the grant must name to apply, then the others
+// they name. A grant targets databases of one project only.
+func (r *request) grantableDatabases(ctx context.Context, accesses []StatementAccess) ([]string, error) {
+	var others []string
+	for _, access := range accesses {
+		for table := range access.Tables {
+			if table.Server == "" && table.Database != "" && table.Database != r.database.DatabaseName {
+				others = append(others, table.Database)
+			}
+		}
+	}
+	names := []string{r.database.DatabaseName}
+	if len(others) > 0 {
+		databases, err := r.Store.ListDatabases(ctx, &store.FindDatabaseMessage{
+			Workspace:     common.GetWorkspaceIDFromContext(ctx),
+			ProjectID:     &r.database.ProjectID,
+			InstanceID:    &r.instance.ResourceID,
+			DatabaseNames: others,
+		})
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to list the databases a refused statement reads")
+		}
+		slices.SortFunc(databases, func(a, b *store.DatabaseMessage) int { return strings.Compare(a.DatabaseName, b.DatabaseName) })
+		for _, other := range databases {
+			names = append(names, other.DatabaseName)
+		}
+	}
+	for i, name := range names {
+		if r.instance.ProjectID != nil {
+			names[i] = common.FormatProjectDatabase(*r.instance.ProjectID, r.instance.ResourceID, name)
+		} else {
+			names[i] = common.FormatDatabase(r.instance.ResourceID, name)
+		}
+	}
+	return names, nil
 }
 
 func getSchemaMetadata(engine storepb.Engine, dbMetadata *store.DatabaseMetadata) *omnianalysis.SchemaLookup {

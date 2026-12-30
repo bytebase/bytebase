@@ -57,6 +57,8 @@ type queryMasker struct {
 	// untraced is set once a statement of the script whose columns are not
 	// traced has run, which leaves those after it untraced too.
 	untraced bool
+	// ran are the accesses of the statements of the script that ran before.
+	ran []StatementAccess
 }
 
 func newQueryMasker(ctx context.Context, stores *store.Store, getSchema parser.GetDBSchemaFunc, instance *store.InstanceMessage, user *store.UserMessage) (*queryMasker, error) {
@@ -172,7 +174,7 @@ func (m *queryMasker) preloadColumns(ctx context.Context, cols omnianalysis.Colu
 	return m.preload(ctx, dbNames)
 }
 
-func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan) (string, error) {
+func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan) (*maskingRefusal, error) {
 	allCols := make(omnianalysis.ColumnSet)
 	for _, span := range spans {
 		if span != nil {
@@ -180,7 +182,7 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		}
 	}
 	if err := m.preloadColumns(ctx, allCols); err != nil {
-		return "", connect.NewError(connect.CodeInternal, err.Error())
+		return nil, connect.NewError(connect.CodeInternal, err.Error())
 	}
 	for _, span := range spans {
 		if span == nil {
@@ -190,7 +192,7 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		for col := range span.PredicateColumns {
 			mk, _, err := m.columnMasker(col)
 			if err != nil {
-				return "", connect.NewError(connect.CodeInternal, err.Error())
+				return nil, connect.NewError(connect.CodeInternal, err.Error())
 			}
 			if masker.MasksValues(mk) {
 				names = append(names, col.String())
@@ -198,10 +200,14 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		}
 		if len(names) > 0 {
 			slices.Sort(names)
-			return "Using sensitive columns in query conditions is not allowed: " + strings.Join(names, ", "), nil
+			return &maskingRefusal{
+				message: "Using sensitive columns in query conditions is not allowed: " + strings.Join(names, ", "),
+				reason:  v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION,
+				objects: names,
+			}, nil
 		}
 	}
-	return "", nil
+	return nil, nil
 }
 
 // maskResults masks query results in-place based on dynamic masking policies.

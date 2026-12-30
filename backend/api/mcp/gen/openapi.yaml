@@ -12,6 +12,8 @@ paths:
       description: |-
         Chat sends a conversation with tool definitions to the configured AI provider
          and returns the AI response.
+         Permissions required: None (caller must be an end user, not a service
+         account or workload identity)
       operationId: bytebase.v1.AIService.Chat
       parameters:
         - name: Connect-Protocol-Version
@@ -12295,6 +12297,13 @@ components:
       description: |-
         One proof that the caller currently controls a credential on the account.
          Exactly one field must be set; enforced in the handler.
+    bytebase.v1.CredentialType:
+      type: string
+      title: CredentialType
+      enum:
+        - CREDENTIAL_TYPE_UNSPECIFIED
+        - END_USER_CREDENTIAL
+      description: Type of credential an RPC accepts.
     bytebase.v1.DataClassificationSetting:
       type: object
       properties:
@@ -14373,6 +14382,21 @@ components:
           type: string
           title: comment
           description: The comment is the comment of a foreign table.
+        createOptions:
+          type: string
+          title: create_options
+          description: |-
+            The create_options is the statement that creates the external table, for
+             an engine whose other fields do not state the table. Hive and Databricks
+             specific field.
+        partitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: partitions
+          description: |-
+            The partitions is the list of partitions of an external table. Hive
+             specific field.
       title: ExternalTableMetadata
       additionalProperties: false
     bytebase.v1.FeatureGroup:
@@ -15723,6 +15747,13 @@ components:
           description: |-
             Whether the primary key or unique constraint the index backs is INITIALLY
              DEFERRED. PostgreSQL specific field.
+        constraintComment:
+          type: string
+          title: constraint_comment
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -20532,6 +20563,13 @@ components:
           title: command_error
         - type: object
           properties:
+            maskingRefusal:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.QueryResult.MaskingRefusal'
+              title: masking_refusal
+          title: masking_refusal
+        - type: object
+          properties:
             permissionDenied:
               allOf:
                 - $ref: '#/components/schemas/bytebase.v1.PermissionDeniedDetail'
@@ -20558,6 +20596,8 @@ components:
               - required:
                   - commandError
               - required:
+                  - maskingRefusal
+              - required:
                   - permissionDenied
               - required:
                   - postgresError
@@ -20567,6 +20607,8 @@ components:
               oneOf:
                 - required:
                     - commandError
+                - required:
+                    - maskingRefusal
                 - required:
                     - permissionDenied
                 - required:
@@ -20652,6 +20694,49 @@ components:
         - DDL
         - DML
         - NON_READ_ONLY
+    bytebase.v1.QueryResult.MaskingRefusal:
+      type: object
+      properties:
+        reason:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.QueryResult.MaskingRefusal.Reason'
+          title: reason
+        objects:
+          type: array
+          items:
+            type: string
+          title: objects
+          description: |-
+            The masked columns the conditions use, or the tables and views whose
+             columns cannot be traced: dot-separated names to show, not to parse.
+             Empty when Bytebase cannot name them, and always for document databases,
+             where the error of the result names the field.
+        databases:
+          type: array
+          items:
+            type: string
+          title: databases
+          description: |-
+            The databases an access grant for the statement must target: the one it
+             runs on, then the others it names in the same project. This is not every
+             database it reads: those of other projects and those Bytebase does not
+             manage are left out. Empty when no grant can cover the statement as it
+             ran: a grant takes read-only statements alone, and one that ran after
+             others of its script may read something else by itself.
+             Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+      title: MaskingRefusal
+      additionalProperties: false
+      description: |-
+        Data masking refuses the statement, since the rows its conditions select
+         would tell about masked values. An access grant that unmasks lifts it,
+         unless databases is empty.
+    bytebase.v1.QueryResult.MaskingRefusal.Reason:
+      type: string
+      title: Reason
+      enum:
+        - REASON_UNSPECIFIED
+        - MASKED_CONDITION
+        - UNTRACED_COLUMNS
     bytebase.v1.QueryResult.Message:
       type: object
       properties:
@@ -21629,6 +21714,56 @@ components:
           readOnly: true
       title: RotateDirectorySyncTokenResponse
       additionalProperties: false
+    bytebase.v1.RowPolicyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the policy.
+        table:
+          type: string
+          title: table
+          description: |-
+            The table is the table the policy is on, or empty for every table of the
+             database (ON db.*).
+        restrictive:
+          type: boolean
+          title: restrictive
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+        usingExpression:
+          type: string
+          title: using_expression
+          description: |-
+            The condition a row meets to be read, or empty for a policy that states
+             none.
+        applyToAll:
+          type: boolean
+          title: apply_to_all
+          description: |-
+            Whether the policy applies to every user and role but except_roles (TO
+             ALL). False for a policy that applies to roles alone.
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+          description: |-
+            The users and roles the policy applies to. Empty when apply_to_all is set,
+             and for a policy that applies to nobody.
+        exceptRoles:
+          type: array
+          items:
+            type: string
+          title: except_roles
+          description: |-
+            The users and roles a policy that applies to all leaves out (TO ALL
+             EXCEPT).
+      title: RowPolicyMetadata
+      additionalProperties: false
+      description: |-
+        RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
+         table its users and roles read.
     bytebase.v1.RowValue:
       type: object
       anyOf:
@@ -22569,6 +22704,15 @@ components:
             The user_defined_types is the list of user-defined types in a schema:
              alias types and table types. A column or parameter of one names the type.
              SQL Server specific field.
+        rowPolicies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RowPolicyMetadata'
+          title: row_policies
+          description: |-
+            The row_policies is the list of row policies on the tables of a schema. A
+             policy can name a table the database does not have, or every table, so it
+             belongs to the schema and not to a table. ClickHouse specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -23300,6 +23444,19 @@ components:
           type: boolean
           title: unlogged
           description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
+        nodeCacheSize:
+          type: string
+          title: node_cache_size
+          description: |-
+            The node_cache_size is how many values each node, rather than each
+             session, caches (PER NODE CACHE). Empty when the sequence states none.
+             CockroachDB specific field.
+        virtual:
+          type: boolean
+          title: virtual
+          description: |-
+            Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+             rather than counting. CockroachDB specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -24480,17 +24637,23 @@ components:
         rowLevelSecurity:
           type: boolean
           title: row_level_security
-          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
         forceRowLevelSecurity:
           type: boolean
           title: force_row_level_security
-          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
         policies:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
           title: policies
-          description: The row-level security policies on the table. PostgreSQL specific field.
+          description: |-
+            The row-level security policies on the table. PostgreSQL and CockroachDB
+             specific field.
         applicationPeriod:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PeriodMetadata'
@@ -24538,6 +24701,29 @@ components:
           description: |-
             The inherits is the list of tables a table inherits from with INHERITS,
              in the order the table names them. PostgreSQL specific field.
+        locality:
+          type: string
+          title: locality
+          description: |-
+            The locality is the LOCALITY of a table of a multi-region database,
+             without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
+             REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+             CockroachDB specific field.
+        uniqueConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.UniqueConstraintMetadata'
+          title: unique_constraints
+          description: |-
+            The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
+             which no index of the table backs. CockroachDB specific field.
+        partitionAllBy:
+          type: string
+          title: partition_all_by
+          description: |-
+            The partition_all_by is the PARTITION ALL BY clause, which partitions the
+             table and every index of it. Empty for a table whose PARTITION BY
+             partitions its primary key alone. CockroachDB specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -24680,6 +24866,14 @@ components:
             The NOT NULL constraints of a partition. On a column the list leaves out,
              the partition holds its parent's NOT NULL constraint, if any, under the
              parent's name. PostgreSQL 18 and later.
+        definition:
+          type: string
+          title: definition
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -25911,6 +26105,38 @@ components:
         - name
       additionalProperties: false
       description: Request message for restoring a deleted workload identity.
+    bytebase.v1.UniqueConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the constraint.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns are the columns of the constraint.
+        predicate:
+          type: string
+          title: predicate
+          description: The condition of the rows the constraint covers, or empty for all.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the rows that existed when the constraint was added were not
+             validated (NOT VALID).
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of the constraint.
+      title: UniqueConstraintMetadata
+      additionalProperties: false
+      description: |-
+        UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
+         UNIQUE WITHOUT INDEX.
     bytebase.v1.UpdateDataSourceRequest:
       type: object
       properties:

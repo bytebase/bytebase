@@ -220,6 +220,8 @@ describe("UserRowMenu", () => {
     expect(menuItems(container)).toEqual([
       "settings.members.admin.reactivate",
     ]);
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="menu-item"]')!.click());
+    expect(container.textContent).toContain(activeUser.email);
 
     unmount();
   });

@@ -1291,6 +1291,15 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
    * @generated from field: repeated bytebase.v1.UserDefinedTypeMetadata user_defined_types = 23;
    */
   userDefinedTypes: UserDefinedTypeMetadata[];
+
+  /**
+   * The row_policies is the list of row policies on the tables of a schema. A
+   * policy can name a table the database does not have, or every table, so it
+   * belongs to the schema and not to a table. ClickHouse specific field.
+   *
+   * @generated from field: repeated bytebase.v1.RowPolicyMetadata row_policies = 24;
+   */
+  rowPolicies: RowPolicyMetadata[];
 };
 
 /**
@@ -1298,6 +1307,74 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
  * Use `create(SchemaMetadataSchema)` to create a new message.
  */
 export declare const SchemaMetadataSchema: GenMessage<SchemaMetadata>;
+
+/**
+ * RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
+ * table its users and roles read.
+ *
+ * @generated from message bytebase.v1.RowPolicyMetadata
+ */
+export declare type RowPolicyMetadata = Message<"bytebase.v1.RowPolicyMetadata"> & {
+  /**
+   * The name is the name of the policy.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The table is the table the policy is on, or empty for every table of the
+   * database (ON db.*).
+   *
+   * @generated from field: string table = 2;
+   */
+  table: string;
+
+  /**
+   * Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+   *
+   * @generated from field: bool restrictive = 3;
+   */
+  restrictive: boolean;
+
+  /**
+   * The condition a row meets to be read, or empty for a policy that states
+   * none.
+   *
+   * @generated from field: string using_expression = 4;
+   */
+  usingExpression: string;
+
+  /**
+   * Whether the policy applies to every user and role but except_roles (TO
+   * ALL). False for a policy that applies to roles alone.
+   *
+   * @generated from field: bool apply_to_all = 5;
+   */
+  applyToAll: boolean;
+
+  /**
+   * The users and roles the policy applies to. Empty when apply_to_all is set,
+   * and for a policy that applies to nobody.
+   *
+   * @generated from field: repeated string roles = 6;
+   */
+  roles: string[];
+
+  /**
+   * The users and roles a policy that applies to all leaves out (TO ALL
+   * EXCEPT).
+   *
+   * @generated from field: repeated string except_roles = 7;
+   */
+  exceptRoles: string[];
+};
+
+/**
+ * Describes the message bytebase.v1.RowPolicyMetadata.
+ * Use `create(RowPolicyMetadataSchema)` to create a new message.
+ */
+export declare const RowPolicyMetadataSchema: GenMessage<RowPolicyMetadata>;
 
 /**
  * UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
@@ -2011,6 +2088,23 @@ export declare type SequenceMetadata = Message<"bytebase.v1.SequenceMetadata"> &
    * @generated from field: bool unlogged = 20;
    */
   unlogged: boolean;
+
+  /**
+   * The node_cache_size is how many values each node, rather than each
+   * session, caches (PER NODE CACHE). Empty when the sequence states none.
+   * CockroachDB specific field.
+   *
+   * @generated from field: string node_cache_size = 21;
+   */
+  nodeCacheSize: string;
+
+  /**
+   * Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+   * rather than counting. CockroachDB specific field.
+   *
+   * @generated from field: bool virtual = 22;
+   */
+  virtual: boolean;
 };
 
 /**
@@ -2202,6 +2296,23 @@ export declare type ExternalTableMetadata = Message<"bytebase.v1.ExternalTableMe
    * @generated from field: string comment = 13;
    */
   comment: string;
+
+  /**
+   * The create_options is the statement that creates the external table, for
+   * an engine whose other fields do not state the table. Hive and Databricks
+   * specific field.
+   *
+   * @generated from field: string create_options = 14;
+   */
+  createOptions: string;
+
+  /**
+   * The partitions is the list of partitions of an external table. Hive
+   * specific field.
+   *
+   * @generated from field: repeated bytebase.v1.TablePartitionMetadata partitions = 15;
+   */
+  partitions: TablePartitionMetadata[];
 };
 
 /**
@@ -2493,21 +2604,24 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   unlogged: boolean;
 
   /**
-   * Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+   * Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+   * specific field.
    *
    * @generated from field: bool row_level_security = 39;
    */
   rowLevelSecurity: boolean;
 
   /**
-   * Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+   * Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+   * specific field.
    *
    * @generated from field: bool force_row_level_security = 40;
    */
   forceRowLevelSecurity: boolean;
 
   /**
-   * The row-level security policies on the table. PostgreSQL specific field.
+   * The row-level security policies on the table. PostgreSQL and CockroachDB
+   * specific field.
    *
    * @generated from field: repeated bytebase.v1.PolicyMetadata policies = 41;
    */
@@ -2563,6 +2677,33 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
    * @generated from field: repeated bytebase.v1.DependencyTable inherits = 47;
    */
   inherits: DependencyTable[];
+
+  /**
+   * The locality is the LOCALITY of a table of a multi-region database,
+   * without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
+   * REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+   * CockroachDB specific field.
+   *
+   * @generated from field: string locality = 48;
+   */
+  locality: string;
+
+  /**
+   * The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
+   * which no index of the table backs. CockroachDB specific field.
+   *
+   * @generated from field: repeated bytebase.v1.UniqueConstraintMetadata unique_constraints = 49;
+   */
+  uniqueConstraints: UniqueConstraintMetadata[];
+
+  /**
+   * The partition_all_by is the PARTITION ALL BY clause, which partitions the
+   * table and every index of it. Empty for a table whose PARTITION BY
+   * partitions its primary key alone. CockroachDB specific field.
+   *
+   * @generated from field: string partition_all_by = 50;
+   */
+  partitionAllBy: string;
 };
 
 /**
@@ -2570,6 +2711,56 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
  * Use `create(TableMetadataSchema)` to create a new message.
  */
 export declare const TableMetadataSchema: GenMessage<TableMetadata>;
+
+/**
+ * UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
+ * UNIQUE WITHOUT INDEX.
+ *
+ * @generated from message bytebase.v1.UniqueConstraintMetadata
+ */
+export declare type UniqueConstraintMetadata = Message<"bytebase.v1.UniqueConstraintMetadata"> & {
+  /**
+   * The name is the name of the constraint.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The columns are the columns of the constraint.
+   *
+   * @generated from field: repeated string columns = 2;
+   */
+  columns: string[];
+
+  /**
+   * The condition of the rows the constraint covers, or empty for all.
+   *
+   * @generated from field: string predicate = 3;
+   */
+  predicate: string;
+
+  /**
+   * Whether the rows that existed when the constraint was added were not
+   * validated (NOT VALID).
+   *
+   * @generated from field: bool not_validated = 4;
+   */
+  notValidated: boolean;
+
+  /**
+   * The comment is the comment of the constraint.
+   *
+   * @generated from field: string comment = 5;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message bytebase.v1.UniqueConstraintMetadata.
+ * Use `create(UniqueConstraintMetadataSchema)` to create a new message.
+ */
+export declare const UniqueConstraintMetadataSchema: GenMessage<UniqueConstraintMetadata>;
 
 /**
  * ColumnFamilyMetadata is a CockroachDB column family: the columns stored
@@ -3134,6 +3325,16 @@ export declare type TablePartitionMetadata = Message<"bytebase.v1.TablePartition
    * @generated from field: repeated bytebase.v1.NotNullConstraintMetadata not_null_constraints = 20;
    */
   notNullConstraints: NotNullConstraintMetadata[];
+
+  /**
+   * The definition is the statements that give the table this partition, for
+   * an engine whose table statement does not state its partitions, separated by
+   * a semicolon and a blank line. Empty for a partition without a statement,
+   * the one a null value lives in. Hive specific field.
+   *
+   * @generated from field: string definition = 21;
+   */
+  definition: string;
 };
 
 /**
@@ -4880,6 +5081,15 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
    * @generated from field: bool initially_deferred = 30;
    */
   initiallyDeferred: boolean;
+
+  /**
+   * The comment on the primary key or unique constraint the index backs, where
+   * the engine keeps it apart from the comment on the index. CockroachDB
+   * specific field.
+   *
+   * @generated from field: string constraint_comment = 31;
+   */
+  constraintComment: string;
 };
 
 /**

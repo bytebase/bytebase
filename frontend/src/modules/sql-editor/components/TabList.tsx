@@ -29,11 +29,7 @@ import { TabContextMenu, type TabContextMenuHandle } from "./TabContextMenu";
 import { TabItem } from "./TabItem/TabItem";
 
 type CloseTabAction =
-  | "CLOSE"
-  | "CLOSE_OTHERS"
-  | "CLOSE_TO_THE_RIGHT"
-  | "CLOSE_SAVED"
-  | "CLOSE_ALL";
+  "CLOSE" | "CLOSE_OTHERS" | "CLOSE_TO_THE_RIGHT" | "CLOSE_SAVED" | "CLOSE_ALL";
 
 type PendingClose = {
   tab: SQLEditorTab;
@@ -249,10 +245,10 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
           size="md"
           type="button"
           className={cn(
-            "shrink-0 border-t border-x rounded-t-sm rounded-b-none hover:border-accent",
+            "shrink-0 border-t border-x rounded-t-sm rounded-b-none hover:border-control-outline",
             isHomeActive
-              ? "border-accent text-accent bg-accent/10 hover:bg-accent/10"
-              : "bg-control-bg/20 hover:bg-accent/10"
+              ? "border-block-border border-t-primary bg-background text-main hover:bg-background"
+              : "bg-control-bg/50 text-control hover:bg-control-bg"
           )}
           aria-label={t("common.home")}
           aria-pressed={isHomeActive}
@@ -298,8 +294,8 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
                   size="md"
                   type="button"
                   className={cn(
-                    "bg-control-bg/20 hover:bg-accent/10",
-                    "border-t border-x rounded-t-sm rounded-b-none hover:border-accent disabled:opacity-50"
+                    "bg-control-bg/50 hover:bg-control-bg",
+                    "border-t border-x rounded-t-sm rounded-b-none hover:border-control-outline disabled:opacity-50"
                   )}
                   disabled={loading}
                   onClick={handleAddTab}

@@ -41,6 +41,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@/app/router", () => ({
   router: {
+    beforeEach: vi.fn(() => () => {}),
     push: vi.fn(),
     resolve: vi.fn(() => ({ href: "#" })),
   },

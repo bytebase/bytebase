@@ -214,6 +214,11 @@ func CompilePartialMaskingRule(expression string) (*PartialCondition, error) {
 	return compilePartialCondition(MaskingRuleCELEnv, expression)
 }
 
+// CompilePartialMaskingExemption compiles the condition of a masking exemption.
+func CompilePartialMaskingExemption(expression string) (*PartialCondition, error) {
+	return compilePartialCondition(MaskingExemptionCELEnv, expression)
+}
+
 func compilePartialCondition(env func() (*cel.Env, error), expression string) (*PartialCondition, error) {
 	if expression == "" {
 		return &PartialCondition{}, nil
@@ -237,24 +242,38 @@ func compilePartialCondition(env func() (*cel.Env, error), expression string) (*
 // CanHold reports whether the condition can hold given attributes. An
 // attribute left out may have any value.
 func (c *PartialCondition) CanHold(attributes map[string]any) (bool, error) {
+	holds, known, err := c.eval(attributes)
+	return holds || !known, err
+}
+
+// MustHold reports whether the condition holds given attributes, whatever the
+// value of an attribute left out.
+func (c *PartialCondition) MustHold(attributes map[string]any) (bool, error) {
+	holds, known, err := c.eval(attributes)
+	return holds && known, err
+}
+
+// eval reports whether the condition holds given attributes, where known says
+// that they decide it. An error counts as known not to hold.
+func (c *PartialCondition) eval(attributes map[string]any) (holds, known bool, err error) {
 	if c.env == nil {
-		return true, nil
+		return true, true, nil
 	}
 	vars, err := c.env.PartialVars(attributes)
 	if err != nil {
-		return false, errors.Wrap(err, "failed to get vars")
+		return false, true, errors.Wrap(err, "failed to get vars")
 	}
 	out, _, err := c.program.Eval(vars)
 	if err != nil {
-		return false, errors.Wrap(err, "failed to eval cel expr")
+		return false, true, errors.Wrap(err, "failed to eval cel expr")
 	}
-	// A residual expression means the supplied attributes did not evaluate to false.
+	// A residual expression means that the attributes left out decide.
 	if !celtypes.IsBool(out) {
-		return true, nil
+		return false, false, nil
 	}
 	res, ok := out.Equal(celtypes.True).Value().(bool)
 	if !ok {
-		return false, errors.New("failed to convert cel result to bool")
+		return false, true, errors.New("failed to convert cel result to bool")
 	}
-	return res, nil
+	return res, true, nil
 }

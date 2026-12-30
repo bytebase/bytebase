@@ -167,28 +167,49 @@ func (e *catalogError) Error() string { return e.err.Error() }
 func (e *catalogError) Unwrap() error { return e.err }
 
 // spanRequest is the request that resolves statements on database, and a
-// function that returns the catalogError the resolution met, if any. An engine
-// may report one as an object it did not find.
+// function that returns the catalogError the resolution met, if any.
 func spanRequest(stores *store.Store, getSchema parser.GetDBSchemaFunc, instance *store.InstanceMessage, database *store.DatabaseMessage, schema string) (omnianalysis.QuerySpanRequest, func() error) {
 	request := parser.SpanRequest(stores, getSchema, instance, database.DatabaseName, schema)
+	return request, watchCatalog(&request.Catalog)
+}
+
+// watchCatalog returns a function that returns the catalogError catalog's
+// lookups met from here on, if any. An engine may report one as an object it
+// did not find.
+func watchCatalog(catalog *omnianalysis.Catalog) func() error {
 	var failed error
 	note := func(err error) {
 		if err != nil {
 			failed = &catalogError{err: err}
 		}
 	}
-	list, get := request.Catalog.ListDatabaseNames, request.Catalog.GetDatabase
-	request.Catalog.ListDatabaseNames = func(ctx context.Context) ([]string, error) {
+	list, get := catalog.ListDatabaseNames, catalog.GetDatabase
+	catalog.ListDatabaseNames = func(ctx context.Context) ([]string, error) {
 		names, err := list(ctx)
 		note(err)
 		return names, err
 	}
-	request.Catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
+	catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 		found, err := get(ctx, name)
 		note(err)
 		return found, err
 	}
-	return request, func() error { return failed }
+	// Only an engine with database links has these two.
+	if get := catalog.GetInstanceDatabase; get != nil {
+		catalog.GetInstanceDatabase = func(ctx context.Context, instanceID, name string) (*omnianalysis.Database, error) {
+			found, err := get(ctx, instanceID, name)
+			note(err)
+			return found, err
+		}
+	}
+	if get := catalog.GetLinkedDatabase; get != nil {
+		catalog.GetLinkedDatabase = func(ctx context.Context, instanceID, link, schema string) (*omnianalysis.Database, error) {
+			found, err := get(ctx, instanceID, link, schema)
+			note(err)
+			return found, err
+		}
+	}
+	return func() error { return failed }
 }
 
 // BuildAccesses resolves what statements access, on any engine.

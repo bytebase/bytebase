@@ -98,7 +98,7 @@ for (const width of [390, 1440]) {
       env.instanceId,
       env.databaseId
     );
-    const run = page.getByRole("button", { name: /^Run \(limit/ });
+    const run = page.getByRole("button", { name: "Run", exact: true });
     const settings = page.getByRole("button", {
       name: "Query settings",
       exact: true,

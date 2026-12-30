@@ -261,7 +261,7 @@ describe("DetailPanel", () => {
       formatButton?.click();
     });
     expect(formatButton).toHaveAttribute("aria-pressed", "true");
-    expect(formatButton).toHaveClass("h-7", "bg-selected", "text-selected-text");
+    expect(formatButton).toHaveClass("h-7", "bg-choice-bg", "text-choice-bg-text");
     expect(formatButton).not.toHaveClass("px-1.5");
     expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
 

@@ -2,7 +2,6 @@ import { Play } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import { QueryContextSettingPopover } from "./QueryContextSettingPopover";
 
 type Props = {
@@ -27,7 +26,6 @@ export function RunQueryButton({
   explainDisabledReason,
 }: Props) {
   const { t } = useTranslation();
-  const resultRowsLimit = useSQLEditorEditorState((s) => s.resultRowsLimit);
 
   return (
     <div className="inline-flex shrink-0">
@@ -41,10 +39,7 @@ export function RunQueryButton({
         onClick={onClick}
       >
         <Play aria-hidden="true" className="size-4 fill-current" />
-        <span>
-          {t("common.run")} ({t("sql-editor.query-context.limit")}&nbsp;
-          {resultRowsLimit})
-        </span>
+        <span>{t("common.run")}</span>
       </Button>
       <QueryContextSettingPopover
         disabled={settingsDisabled}

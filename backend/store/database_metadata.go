@@ -134,6 +134,40 @@ func (d *DatabaseMetadata) Column(schemaName, tableName, columnName string) (*me
 	)
 }
 
+// TaggedColumns returns the catalogs of the columns that have a semantic type
+// or a classification in the table, or the partition, of that name, whether or
+// not the columns are synced, and the names of its schema and itself as the
+// database spells them. table is empty when the database has no such table, and
+// for a partition where another case names it too.
+func (d *DatabaseMetadata) TaggedColumns(schemaName, tableName string) (schema, table string, tagged []*storepb.ColumnCatalog) {
+	if d == nil {
+		return "", "", nil
+	}
+	synced, own, root := d.tableCatalogs(schemaName, tableName)
+	switch {
+	case synced == nil:
+		return "", "", nil
+	case d.isObjectCaseSensitive:
+		schema, table = schemaName, tableName
+	case strings.EqualFold(synced.GetName(), tableName):
+		schema, table = d.Schema(schemaName).Proto().GetName(), synced.GetName()
+	default:
+		return "", "", nil
+	}
+	seen := make(map[string]bool)
+	for _, column := range slices.Concat(own.GetColumns(), root.GetColumns()) {
+		if seen[column.GetName()] {
+			continue
+		}
+		seen[column.GetName()] = true
+		catalog := mergeColumnCatalog(findLast(own.GetColumns(), column.GetName(), true), findLast(root.GetColumns(), column.GetName(), true))
+		if catalog.GetSemanticType() != "" || catalog.GetClassification() != "" {
+			tagged = append(tagged, catalog)
+		}
+	}
+	return schema, table, tagged
+}
+
 // tableCatalogs returns the table, or the root table of the partition, of that
 // name with its catalog, and for a partition the root table's catalog.
 func (d *DatabaseMetadata) tableCatalogs(schemaName, tableName string) (table *metadatapb.TableMetadata, own, root *storepb.TableCatalog) {

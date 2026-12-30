@@ -14,6 +14,7 @@ import type { WelcomeDatabasesProps } from "./WelcomeDatabases";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  aiEnabled: true as boolean | undefined,
   routerPush: vi.fn(),
   beforeEach: vi.fn(),
   removeGuard: vi.fn(),
@@ -62,14 +63,25 @@ vi.mock("@/components/PermissionGuard", () => ({
   ],
 }));
 
-vi.mock("./WelcomeQueries", () => ({ WelcomeQueries: () => null }));
+vi.mock("@/utils/featureGates", () => ({ isSaaSOrDev: (saas: boolean) => saas }));
+vi.mock("./WelcomeQueries", () => ({
+  WelcomeQueries: ({ children }: { children: ReactNode }) => (
+    <section aria-label="Recent queries">{children}</section>
+  ),
+}));
 vi.mock("./WelcomeAgentComposer", () => ({ WelcomeAgentComposer: () => <textarea aria-label="SQL landing prompt" /> }));
 vi.mock("./OpenAIButton", () => ({ OpenAIButton: () => <button>Fallback Agent</button> }));
 vi.mock("./WelcomeAccessGrants", () => ({ WelcomeAccessGrants: ({ onViewAll }: { onViewAll: (trigger: HTMLElement) => void }) => <section data-testid="grants-overview"><button onClick={(event) => onViewAll(event.currentTarget)}>View my grants</button></section> }));
 vi.mock("@/modules/sql-editor/hooks/useSqlEditorAgentOverlay", () => ({ useSqlEditorAgentOverlay: vi.fn() }));
 vi.mock("./WelcomeDatabases", () => ({ WelcomeDatabases: (props: WelcomeDatabasesProps) => {
   mocks.databaseProps = props;
-  return <>{props.children}<button onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button></>;
+  return (
+    <section aria-label="Databases">
+      {props.action}
+      {props.children}
+      <button onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button>
+    </section>
+  );
 } }));
 vi.mock("./SQLEditorSidebarContext", () => ({ useOpenSQLEditorSidebar: () => mocks.openSidebar }));
 
@@ -116,8 +128,9 @@ vi.mock("@/modules/sql-editor/store", () => ({
 
 vi.mock("@/stores/app", () => {
   const state = {
+    isSaaSMode: () => false,
     get serverInfo() {
-      return { defaultProject: mocks.defaultProjectName, workspace: "workspaces/test" };
+      return { aiEnabled: mocks.aiEnabled, defaultProject: mocks.defaultProjectName, workspace: "workspaces/test" };
     },
     get currentUser() { return mocks.currentUser; },
     workspace: { name: "workspaces/test", title: "Commerce" },
@@ -190,6 +203,7 @@ const flushEffects = async () => {
 };
 
 beforeEach(async () => {
+  mocks.aiEnabled = true;
   vi.clearAllMocks();
   mocks.fetchDatabases.mockReset();
   mocks.addTab.mockReset();
@@ -332,6 +346,17 @@ describe("Welcome", () => {
     expect(within(container).queryByRole("dialog", { name: "Workspace query picker" })).toBeNull();
     expect(mocks.fetchDatabases).not.toHaveBeenCalled();
     expect(mocks.onChangeProject).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test.each(["", "projects/test"])("hides AI setup on self-hosted Home (%s)", async (projectName) => {
+    mocks.projectName = projectName;
+    mocks.aiEnabled = false;
+    const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
+    render();
+    await flushEffects();
+    expect(within(container).queryByRole("button", { name: "Fallback Agent" })).toBeNull();
+    expect(within(container).getByRole("region", { name: projectName ? "Databases" : "Projects" })).toBeVisible();
     unmount();
   });
 
@@ -717,13 +742,13 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test("places grants outside the two-column previews and opens the native Access pane", async () => {
+  test("places grants after query history and opens the native Access pane", async () => {
     mocks.projectName = "projects/test";
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
     render();
     await flushEffects();
     const grants = within(container).getByTestId("grants-overview");
-    expect(grants.parentElement).toHaveAttribute("data-slot", "project-page-layout");
+    expect(grants.previousElementSibling).toBe(within(container).getByRole("region", { name: "Recent queries" }));
     const trigger = within(grants).getByRole("button", { name: "View my grants" });
     act(() => trigger.click());
     expect(mocks.openSidebar).toHaveBeenCalledWith("ACCESS", trigger);
@@ -750,6 +775,7 @@ describe("Welcome", () => {
     render();
     await flushEffects();
     const shortcut = within(container).getByRole("button", { name: "sql-editor.landing.open-saved-query" });
+    expect(within(container).getByRole("region", { name: "Recent queries" })).toContainElement(shortcut);
     expect(shortcut).toHaveClass("h-7");
     expect(shortcut).not.toHaveClass("border");
     expect(shortcut.querySelector(".lucide-folder-open")).not.toBeNull();
@@ -794,6 +820,7 @@ describe("Welcome", () => {
     expect(within(container).getByText("Test project")).toBeVisible();
     expect(within(container).getByText("projects/test")).toBeVisible();
     const select = within(container).getByRole("button", { name: "sql-editor.landing.query-database" });
+    expect(within(container).getByRole("region", { name: "Databases" })).toContainElement(select);
     expect(select).toBeEnabled();
     expect(container.querySelector('[data-testid="create-project-instance"]')).toBeNull();
     act(() => select.click());
@@ -913,7 +940,7 @@ describe("Welcome", () => {
       '[data-testid="create-project-instance"]'
     ) as HTMLButtonElement;
     expect(addInstance).not.toBeNull();
-    expect(container.querySelector('[data-testid="connect-database"]')).toBeDisabled();
+    expect(container.querySelector('[data-testid="connect-database"]')).toBeNull();
     act(() => addInstance.click());
     expect(mocks.routerPush).toHaveBeenCalledWith({
       name: "workspace.project.instance.create",
@@ -1035,7 +1062,7 @@ describe("Welcome", () => {
     await flushEffects();
     await act(async () => { resolveRetry?.({ databases: [{ name: "databases/stale" }] }); });
     expect(within(container).getByRole("status").textContent).toBe("sql-editor.database-discovery-empty");
-    expect(container.querySelector('[data-testid="connect-database"]')).toBeDisabled();
+    expect(container.querySelector('[data-testid="connect-database"]')).toBeNull();
     unmount();
   });
 
@@ -1050,7 +1077,7 @@ describe("Welcome", () => {
     render(<Welcome onChangeConnection={() => {}} />);
     await flushEffects();
     await act(async () => { resolveFirst?.({ databases: [{ name: "instances/main/databases/private" }] }); });
-    expect(within(container).getByRole("button", { name: "sql-editor.landing.query-database" })).toBeDisabled();
+    expect(within(container).queryByRole("button", { name: "sql-editor.landing.query-database" })).toBeNull();
     expect(within(container).getByRole("status")).toHaveTextContent("sql-editor.database-discovery-empty");
     unmount();
   });

@@ -120,11 +120,8 @@ export function TabItem({
         className={cn(
           "body flex items-center justify-between gap-x-2 pl-2 pr-1 border-t h-8",
           isCurrentTab ? "pt-0.5 border-t-[3px] bg-background" : "pt-1",
-          // Active tab without a per-environment color: accent token (adapts to
-          // light/dark) replaces the old hardcoded indigo that was dim on dark.
-          isCurrentTab &&
-            !envColorRgb &&
-            "border-accent text-accent bg-accent/10"
+          // Active tab without a per-environment color uses the primary indicator.
+          isCurrentTab && !envColorRgb && "border-t-primary text-main"
         )}
         style={bodyStyle}
       >

@@ -57,10 +57,7 @@ export type FindingPriority = "p0" | "p1" | "p2";
 // again, so a resolved finding still current was resolved by a person on SQL
 // the latest run still reports.
 export type FindingSet =
-  | FindingPriority
-  | "overridden"
-  | "resolved"
-  | "earlier";
+  FindingPriority | "overridden" | "resolved" | "earlier";
 
 // What a count or the walker covers: one set, or every open finding.
 export type FindingGroup = FindingSet | "open";

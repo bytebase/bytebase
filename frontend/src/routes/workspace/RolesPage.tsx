@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, sortBy, uniq } from "lodash-es";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureAttention } from "@/components/FeatureAttention";
@@ -28,6 +28,7 @@ import {
   FormLabel,
   FormTitle,
 } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -746,7 +747,7 @@ function RoleSheet({
 
         {loading && (
           <div className="absolute inset-0 z-10 bg-background/50 flex items-center justify-center">
-            <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+            <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
           </div>
         )}
 
@@ -786,6 +787,7 @@ export function RolesPage() {
 
   const canCreate = hasWorkspacePermissionV2("bb.roles.create");
   const canDelete = hasWorkspacePermissionV2("bb.roles.delete");
+  const canUpdate = hasWorkspacePermissionV2("bb.roles.update");
 
   const roleList = useAppStore((state) => state.roleList);
 
@@ -945,25 +947,33 @@ export function RolesPage() {
                     {isCustomRole(role.name) && (
                       <div className="flex justify-end gap-x-2">
                         {canDelete && (
-                          <Button
-                            appearance="secondary"
-                            size="sm"
+                          <IconButton
+                            icon={Trash2}
+                            tooltip
+                            aria-label={t("common.delete-target", {
+                              name: role.title || role.name,
+                            })}
                             className="text-error hover:text-error"
                             onClick={(event) => {
                               setDeleteAnchor(event.currentTarget);
                               handleDeleteRole(role);
                             }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          />
                         )}
-                        <Button
-                          appearance="secondary"
-                          size="sm"
+                        <IconButton
+                          icon={canUpdate ? Pencil : Eye}
+                          tooltip
+                          aria-label={
+                            canUpdate
+                              ? t("common.edit-target", {
+                                  name: role.title || role.name,
+                                })
+                              : t("common.view-target", {
+                                  name: role.title || role.name,
+                                })
+                          }
                           onClick={() => editRole(role)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
+                        />
                       </div>
                     )}
                   </TableCell>
@@ -974,7 +984,7 @@ export function RolesPage() {
         </div>
       ) : (
         <div className="flex items-center justify-center h-32">
-          <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+          <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
         </div>
       )}
 

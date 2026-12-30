@@ -20,6 +20,7 @@ import {
   ResourceIdField,
   type ResourceIdFieldRef,
 } from "@/components/ResourceIdField";
+import { RouterLink } from "@/components/RouterLink";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
@@ -1598,7 +1599,7 @@ function CreateWizardDrawer({
 
         {isCreating && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/50">
-            <div className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+            <div className="size-6 animate-spin rounded-full border-2 border-control border-t-transparent" />
           </div>
         )}
       </SheetContent>
@@ -1646,14 +1647,10 @@ export function IDPsPage() {
     });
   };
 
-  const handleRowClick = (idp: IdentityProvider) => {
-    router.push({
-      name: WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
-      params: {
-        idpId: getIdentityProviderResourceId(idp.name),
-      },
-    });
-  };
+  const providerRoute = (idp: IdentityProvider) => ({
+    name: WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
+    params: { idpId: getIdentityProviderResourceId(idp.name) },
+  });
 
   return (
     <WorkspacePageLayout className="gap-y-4">
@@ -1710,12 +1707,20 @@ export function IDPsPage() {
                   <TableRow
                     key={idp.name}
                     className="cursor-pointer"
-                    onClick={() => handleRowClick(idp)}
+                    onClick={() => router.push(providerRoute(idp))}
                   >
                     <TableCell>
                       {getIdentityProviderResourceId(idp.name)}
                     </TableCell>
-                    <TableCell>{idp.title}</TableCell>
+                    <TableCell>
+                      <RouterLink
+                        to={providerRoute(idp)}
+                        onClick={(event) => event.stopPropagation()}
+                        className="rounded-xs font-medium text-main wrap-anywhere hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indicator"
+                      >
+                        {idp.title || getIdentityProviderResourceId(idp.name)}
+                      </RouterLink>
+                    </TableCell>
                     <TableCell>
                       {identityProviderTypeToString(idp.type)}
                     </TableCell>
@@ -1728,7 +1733,7 @@ export function IDPsPage() {
         </div>
       ) : (
         <div className="flex items-center justify-center h-32">
-          <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+          <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
         </div>
       )}
 

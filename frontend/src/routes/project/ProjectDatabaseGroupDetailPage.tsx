@@ -14,6 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { preCreateIssue } from "@/lib/plan/issue";
 import { useAppStore } from "@/stores/app";
@@ -179,10 +180,16 @@ export function ProjectDatabaseGroupDetailPage({
             <DropdownMenu>
               <DropdownMenuTrigger
                 ref={deleteAnchor}
-                className="inline-flex items-center justify-center h-8 px-1 rounded-xs text-sm text-control hover:bg-control-bg cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                <EllipsisVertical className="size-4" />
-              </DropdownMenuTrigger>
+                render={
+                  <IconButton
+                    icon={EllipsisVertical}
+                    tooltip
+                    aria-label={t("common.more-actions-for", {
+                      name: databaseGroup.title || resourceName,
+                    })}
+                  />
+                }
+              />
               <DropdownMenuContent>
                 <DropdownMenuItem
                   className="text-error"

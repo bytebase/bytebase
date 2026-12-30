@@ -95,14 +95,14 @@
     --field-ink: var(--color-indicator);
 
     &:hover:where(
-        :not(
-          :disabled,
-          [aria-disabled="true"],
-          [readonly],
-          [data-disabled],
-          :has(input:disabled, textarea:disabled)
-        )
-      ) {
+      :not(
+        :disabled,
+        [aria-disabled="true"],
+        [readonly],
+        [data-disabled],
+        :has(input:disabled, textarea:disabled)
+      )
+    ) {
       border-color: color-mix(
         in srgb,
         rgb(var(--color-control-outline)),
@@ -290,10 +290,16 @@
     --color-primary-text: var(--color-main-text);
     --color-primary-hover-text: var(--color-primary-text);
     --color-primary-pressed-text: var(--color-primary-hover-text);
-    --color-primary-disabled: 241 243 245; /* #f1f3f5 */
-    --color-primary-disabled-text: var(--color-control-light);
+    --color-primary-disabled: 244 245 246; /* #f4f5f6 */
+    --color-primary-disabled-text: 139 148 155; /* #8b949b */
 
-    --color-selected: var(--color-control-bg-hover);
+    --color-choice: var(--color-primary);
+    --color-choice-text: var(--color-primary-text);
+    --color-choice-bg: 238 240 242; /* #eef0f2 */
+    --color-choice-hover: 228 231 234; /* #e4e7ea */
+    --color-choice-bg-text: var(--color-main);
+
+    --color-selected: 233 238 249; /* #e9eef9 */
     --color-selected-hover: 219 230 250; /* #dbe6fa */
     --color-selected-text: var(--color-link);
 
@@ -301,8 +307,8 @@
     --color-control-hover: 11 17 15; /* #0b110f */
     --color-control-light: 90 99 105; /* #5a6369 */
     --color-control-light-hover: 45 53 53; /* #2d3535 */
-    --color-control-bg: 245 246 255; /* #f5f6ff */
-    --color-control-bg-hover: 233 238 249; /* #e9eef9 */
+    --color-control-bg: 246 247 248; /* #f6f7f8 */
+    --color-control-bg-hover: 236 238 240; /* #eceef0 */
     --color-control-placeholder: 90 99 105; /* #5a6369 */
 
     --color-info: 28 73 190; /* #1c49be */
@@ -323,9 +329,9 @@
     --color-classification-level-4: 245 158 11; /* #f59e0b */
     --color-classification-level-5: 239 68 68; /* #ef4444 */
 
-    --color-link-hover: 233 238 249; /* #e9eef9 */
-    --color-block-border: 219 224 234; /* #dbe0ea */
-    --color-control-border: 207 213 224; /* #cfd5e0 */
+    --color-link-hover: 236 238 240; /* #eceef0 */
+    --color-block-border: 226 229 233; /* #e2e5e9 */
+    --color-control-border: 207 212 220; /* #cfd4dc */
     /* Essential field boundaries need more contrast than decorative dividers. */
     --color-control-outline: 117 127 140; /* #757f8c */
     --color-sidebar: 252 252 253; /* #fcfcfd */

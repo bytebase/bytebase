@@ -64,7 +64,7 @@ beforeEach(() => {
   useWorkspaceApprovalSettingStore.setState({
     ...approvalDefaults,
     config: { rules: [] },
-    fetchConfig: vi.fn(async () => {}),
+    fetchConfig: vi.fn(async () => true),
   }, true);
 });
 
@@ -117,12 +117,29 @@ test.each(["feature", "AI", "Agent owner"])("hides the entry when %s is unavaila
   expect(screen.queryByRole("button", { name: "Who can review?" })).not.toBeInTheDocument();
 });
 
+test("a failed configuration read cannot present empty editable rules", async () => {
+  const read = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+    value: { value: { case: "workspaceApproval", value: { rules: [] } } },
+  });
+  useAppStore.setState({ getOrFetchSettingByName: read });
+  useWorkspaceApprovalSettingStore.setState({ fetchConfig: approvalDefaults.fetchConfig });
+  await renderPage();
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(screen.queryByRole("region", { name: /Rules/ })).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getAllByRole("region", { name: /Rules/ }).length).toBeGreaterThan(0);
+});
+
 test("waits for the approval configuration before showing the entry", async () => {
-  let finish!: () => void;
-  useWorkspaceApprovalSettingStore.setState({ fetchConfig: () => new Promise<void>((resolve) => { finish = resolve; }) });
+  let finish!: (loaded: boolean) => void;
+  useWorkspaceApprovalSettingStore.setState({ fetchConfig: () => new Promise<boolean>((resolve) => { finish = resolve; }) });
   render(<CustomApprovalPage />);
   expect(screen.queryByRole("button", { name: "Who can review?" })).not.toBeInTheDocument();
-  await act(async () => finish());
+  await act(async () => finish(true));
   expect(screen.getByRole("button", { name: "Who can review?" })).toBeInTheDocument();
 });
 

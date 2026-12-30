@@ -7,13 +7,15 @@
     "no-service-accounts": "No service accounts",
     "no-workload-identities": "No workload identities",
     "nothing-matches": "Nothing matches",
+    "project-scope": "Project: {{name}}",
     "search-placeholder": "Search by name or email",
     "service-accounts-description": "Service accounts sign in with a key. Use them for scripts, Terraform and API calls. For CI on GitHub or GitLab, a workload identity needs no stored secret.",
     "trust-any-environment": "Only jobs that run in an environment",
     "trust-environment": "Only jobs with <code>environment: {{environment}}</code>",
     "trust-environment-plain": "Only jobs with environment: {{environment}}",
     "trusts": "Trusts",
-    "workload-identities-description": "Workload identities let CI jobs sign in with their own short-lived token, so there is no secret to store. Each one names the jobs it trusts and the role they get."
+    "workload-identities-description": "Workload identities let CI jobs sign in with their own short-lived token, so there is no secret to store. Each one names the jobs it trusts and the role they get.",
+    "workspace-scope": "Workspace: {{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} similar activities",
@@ -638,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "Search users, service accounts, and workload identities by name or email",
-          "title": "Actor"
-        },
-        "level": {
-          "description": "Search by the level of audit log",
-          "title": "Level"
-        },
-        "method": {
-          "description": "Search by the method of audit log",
-          "title": "Method"
-        }
-      }
+    "detail": {
+      "ip-address": "IP address"
     },
     "export-finished": "Export finished",
     "export-tooltip": "Must select start time and end time within 30 days",
@@ -661,13 +650,28 @@
       "origin": "Signed in from an external workload",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "All actions",
+      "all-actors": "All actors",
+      "all-levels": "All levels",
+      "all-projects": "All projects",
+      "search-action": "Search action or method",
+      "search-actor": "Search actor by name or email",
+      "timeframe": "Timeframe"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "Client ID",
       "correlation-id": "Correlation ID",
       "origin": "Originated from an MCP (Model Context Protocol) client"
     },
+    "result": {
+      "denied": "Denied",
+      "failed": "Failed",
+      "ok": "OK"
+    },
     "table": {
+      "action": "Action",
       "actor": "Actor",
       "created-ts": "Time",
       "latency": "Latency",
@@ -675,8 +679,39 @@
       "method": "Method",
       "request": "Request",
       "response": "Response",
+      "result": "Result",
       "service-data": "Service Data",
-      "status": "Status"
+      "status": "Status",
+      "target": "Target"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Instance: {{value}}",
+      "type": {
+        "access-grant": "Access grant",
+        "audit-log": "Audit log",
+        "changelist": "Changelist",
+        "database": "Database",
+        "database-group": "Database group",
+        "environment": "Environment",
+        "group": "Group",
+        "identity-provider": "Identity provider",
+        "instance": "Instance",
+        "issue": "Issue",
+        "masking-exemption": "Masking exemption",
+        "plan": "Plan",
+        "policy": "Policy",
+        "project": "Project",
+        "release": "Release",
+        "role": "Role",
+        "rollout": "Rollout",
+        "service-account": "Service account",
+        "setting": "Setting",
+        "sheet": "Sheet",
+        "user": "User",
+        "webhook": "Webhook",
+        "workload-identity": "Workload identity"
+      }
     }
   },
   "auth": {
@@ -909,6 +944,7 @@
     "delete": "Delete",
     "delete-resource": "Delete {{type}}",
     "delete-resource-description": "Once you delete \"{{name}}\", there is no going back. Please be certain.",
+    "delete-target": "Delete {{name}}",
     "deleted": "Deleted",
     "description": "Description",
     "detail": "Detail",
@@ -924,6 +960,7 @@
     "duplicate": "Duplicate",
     "duration": "Duration",
     "edit": "Edit",
+    "edit-target": "Edit {{name}}",
     "edited": "edited",
     "email": "Email",
     "email-ascii-only": "Email addresses only support ASCII characters (letters, numbers, and symbols like . _ - +).",
@@ -1134,6 +1171,7 @@
     "view": "View",
     "view-details": "View Details",
     "view-doc": "View doc",
+    "view-target": "View {{name}}",
     "want-help": "Want help",
     "warning": "Warning",
     "webhooks": "Webhooks",
@@ -1793,6 +1831,8 @@
     "ask-agent-about-error": "Ask Agent about this error",
     "authentication": "Authentication",
     "authentication-database": "Authentication Database",
+    "before-connect": "Before you connect",
+    "before-connect-read-guide": "Read the guide",
     "cloud-sql-ip-type": {
       "description": "Use Private IP when the instance has no public IP and Bytebase runs in the same VPC.",
       "label": "Cloud SQL IP type",
@@ -1800,7 +1840,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "Public IP"
     },
-    "connect-database-to-project": "Connect database to project",
     "connect-instance": "Connect instance",
     "connect-using": "Connect using",
     "connecting-database-to-project": "Connecting database...",
@@ -1820,6 +1859,7 @@
       "network": {
         "description-saas": "Confirm the host and port are reachable from Bytebase Cloud. Check firewall rules, allowlists, proxies, tunnels, and whether the database only accepts private network traffic.",
         "description-self-hosted": "Confirm the host and port are reachable from your Bytebase deployment. Check firewall rules, network routing, proxies, tunnels, and whether the database only accepts traffic from another network.",
+        "host-not-found-title": "Connection test failed: host not found",
         "refused": "Connection refused",
         "steps": {
           "address": "Verify the host or socket and port match the database endpoint.",
@@ -1838,6 +1878,7 @@
         },
         "title": "Check database permissions"
       },
+      "show-full-error": "Show full error",
       "timeout": {
         "description-saas": "The connection test did not complete in time. Check firewall rules, port settings, network routing, and whether the database allows connections from Bytebase Cloud.",
         "description-self-hosted": "The connection test did not complete in time. Check firewall rules, port settings, network routing, and whether the database allows connections from your Bytebase deployment.",
@@ -1941,6 +1982,7 @@
     "delete-active-confirmation": "Instance \"{{name}}\" is active. Bytebase will archive it first, then permanently delete it. This action cannot be undone. Type the instance ID \"{{id}}\" to confirm.",
     "delete-confirmation": "This will permanently delete instance \"{{name}}\". This action cannot be undone. Type the instance ID \"{{id}}\" to confirm.",
     "endpoint": "Endpoint",
+    "environment-hint": "Sets the approval and deploy rules",
     "external-id": "External ID",
     "external-id-description": "External ID for additional security when assuming role (optional)",
     "external-id-placeholder": "optional-external-id",
@@ -1994,6 +2036,7 @@
     "gcp-endpoint-tip": "Optional. Overrides the default Google API endpoint, e.g. with a Private Service Connect endpoint like {{example}}.",
     "gcp-endpoint-toggle": "Set a custom API endpoint",
     "grants": "Grants",
+    "host-not-found": "Host not found",
     "hostname": "Hostname",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2567,12 @@
     "no-extra-params-configured": "No extra connection parameters configured",
     "no-params-yet-add-above": "No parameters configured yet. Add parameters using the form above.",
     "open-data-source": "Open this data source to see what it needs.",
+    "options": {
+      "none": "None",
+      "off": "Off",
+      "on": "On",
+      "title": "More options"
+    },
     "parameter-name-placeholder": "Parameter name",
     "parameter-value-placeholder": "Parameter value",
     "password-source": {
@@ -2543,11 +2592,15 @@
       "password": "Plain Password"
     },
     "port": "Port",
+    "postgres-setup": "Use this example only on self-hosted PostgreSQL. For managed databases, use the provider’s admin console and grant the required role memberships instead of SUPERUSER.",
     "prepare-sample-instance-failed": "Failed to prepare Sample Project Instance.",
     "preparing-sample-instance": "Preparing Sample Project Instance…",
     "project-bound-description": "This instance is bound to this project. All its databases are automatically transferred to the project and cannot be transferred or unassigned.",
     "project-bound-title": "Project-bound instance",
     "project-id": "Project ID",
+    "review-authentication": "Review authentication",
+    "review-host": "Review host",
+    "review-tls": "Review TLS",
     "role-arn": "Role ARN",
     "role-arn-description": "IAM role to assume for cross-account access. Leave empty for same-account access.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2564,7 +2617,8 @@
     },
     "section": {
       "basic-info": "Basic Info",
-      "connection": "Connection"
+      "connection": "Connection",
+      "name-and-environment": "Name and environment"
     },
     "select-database-user": "Select database user",
     "selected-n-instances_one": "{{count}} instance selected",
@@ -2626,6 +2680,8 @@
     },
     "service-name": "Service name",
     "service-name-placeholder": "e.g. sales.example.com",
+    "set-up-ssh-tunnel": "Set up SSH tunnel",
+    "setup-guide": "Setup guide",
     "show-how-to-create": "Show how to create",
     "sid": "SID",
     "sid-placeholder": "e.g. ORCL",
@@ -2707,7 +2763,7 @@
       "expired-at": "Expired at",
       "export-results-to-file": "Export results to a file",
       "this-grant-allows": "This grant allows",
-      "unmask-data-in-results": "Unmask sensitive data in results"
+      "unmask-data-statement-reads": "Unmask all sensitive data this statement reads"
     },
     "advanced-search": {
       "filter": "Filter",
@@ -2900,13 +2956,12 @@
   },
   "landing": {
     "ai-placeholder": "Ask about this workspace or type @ to select a resource",
-    "ai-setup": {
-      "action": "Configure AI",
-      "description": "Configure a provider and model to use AI in this workspace.",
-      "title": "Set up AI Assistant"
-    },
+    "approval-error": "Couldn’t load pending approvals.",
+    "awaiting-approval": "Awaiting your approval",
     "changelog-for-version": "Changelog for {{version}}",
-    "last-visit": "Last visit",
+    "created-issues": "Open issues you created",
+    "last-visit": "Last visited project",
+    "no-shortcuts": "No quick links selected.",
     "onboarding": {
       "completed-progress": "{{completed}} of {{total}} complete",
       "connect-action": "Connect an instance",
@@ -2919,7 +2974,9 @@
       "visit-issues": "Visit Issues",
       "visit-prjects": "Visit Projects",
       "yours": "Your quick links"
-    }
+    },
+    "resume": "Jump back in",
+    "task-heading": "What do you want to get done?"
   },
   "list": {
     "append-failed": "{{resource}}: Could not load more results.",
@@ -2951,7 +3008,8 @@
     "projects-refresh-failed": "Could not refresh projects. Showing previous results.",
     "refresh-failed": "{{resource}}: Could not refresh. Showing previous results.",
     "revisions": "Revisions",
-    "select-loaded": "Select all eligible loaded rows ({{n}})"
+    "select-loaded": "Select all eligible loaded rows ({{n}})",
+    "workload-identity-detail-failed": "Could not load this workload identity."
   },
   "masking": {
     "algorithms": {
@@ -3502,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "Add a database in an existing instance to this project",
+    "back-to": "Back to {{project}}",
     "batch": {
       "archive": {
         "description": "This will archive the selected projects. You can restore them later if needed.",
@@ -3547,14 +3606,12 @@
       "connect-description": "Connect a database server to this project.",
       "create-database": "Create a database",
       "create-database-description": "Create the first database on a connected instance.",
-      "created-by-you": "You created",
       "customize": "Customize",
       "databases": "Databases",
       "databases-load-error": "Databases could not be loaded.",
       "databases-unavailable": "Databases are not available to you in this project.",
       "members": "Manage members",
       "members-optional-description": "Optional: grant teammates access to collaborate and review.",
-      "needs-review": "Needs your review",
       "next-step": "Next step",
       "no-active-issues": "No open issues created by you or awaiting your review in this project.",
       "no-databases": "No accessible databases yet.",
@@ -3566,8 +3623,7 @@
       "query-database": "Query a database",
       "transfer-databases": "Transfer databases",
       "transfer-databases-description": "Move an unassigned database into this project.",
-      "view-all": "View all",
-      "view-issues": "View issues"
+      "view-all": "View all"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -3590,7 +3646,9 @@
       "n-exemptions_other": "{{n}} exemptions",
       "no-exemptions": "No masking exemptions granted yet",
       "no-reason": "No reason provided",
+      "read-failed": "Could not load existing exemptions. No changes were made. Try again.",
       "revoke-exemption-title": "Remove masking exemption for {{member}}?",
+      "save-failed": "Could not grant the exemption. Review the draft and try again.",
       "self": "Masking Exemptions",
       "show-raw-cel-condition": "Show raw CEL condition"
     },
@@ -4619,12 +4677,13 @@
       "invite-email-hint": "Invitation emails will be sent to new members.",
       "pending-invite": "Invited",
       "reset-service-key": "Reset Service Key",
-      "reset-service-key-alert": "This action cannot be undone. The old key will stop working immediately. Are you sure you want to reset this service key?",
+      "reset-service-key-alert": "The old key will stop working immediately. This cannot be undone.",
       "revoke-access": "Revoke Access",
-      "revoke-access-alert": "Are you sure you want to revoke access?",
-      "revoke-allusers-alert": "Revoking \"All users\" will revoke the related roles from all other users in your workspace. Are you sure you want to continue?",
+      "revoke-access-alert": "This removes all directly assigned roles.",
+      "revoke-allusers-alert": "Everyone will lose the roles granted through All users in this scope.",
+      "revoke-allusers-role-alert": "Revoking this role from All users affects everyone in this scope.",
       "revoke-member-title": "Revoke access for {{name}}?",
-      "revoke-selected-title": "Revoke access for selected members ({{count}})?",
+      "revoke-selected-title": "Revoke access ({{count}})?",
       "revoked": "Revoked",
       "search-member": "Search member",
       "select-account-hint": "You can search for users and groups, or input the entire email to select the service account or workload identity.",
@@ -4636,6 +4695,7 @@
       "service-accounts": "Service Accounts",
       "service-key-reset-and-copied": "Service key reset and copied",
       "show-inactive": "Show inactive accounts",
+      "show-more-accounts": "Show {{count}} more",
       "table": {
         "account": "Account",
         "groups": "Groups",
@@ -4716,7 +4776,10 @@
         "guide-hierarchy": "IDs use a dash-separated hierarchy (e.g., \"1\" is a parent, \"1-1\" and \"1-2\" are its children).",
         "guide-intro": "Edit the classification JSON below. An example template is provided when no classification is configured.",
         "guide-levels": "\"levels\" defines sensitivity tiers with consecutive numbers starting from 1 (e.g., 1 = Public, 2 = Internal, 3 = Confidential).",
+        "invalid-category": "Give each category a unique ID and use only levels defined in the list.",
         "invalid-json": "Invalid JSON format",
+        "invalid-levels": "Number the levels from 1 without gaps or duplicates.",
+        "invalid-title": "Use text for each title.",
         "missing-classification": "Missing \"classification\" field",
         "missing-levels": "Missing \"levels\" field"
       },
@@ -5077,8 +5140,9 @@
       "open-query": "Open query",
       "open-query-error": "Couldn't open this query. The grant or database may have changed.",
       "open-saved-query": "Open saved query",
-      "query-database": "Query database",
+      "query-database": "New query",
       "recent-queries": "Recent queries",
+      "task-heading": "What do you want to explore?",
       "unavailable": "This list is not available to you.",
       "unsaved-projectless-description": "Queries created without a project can't be restored after switching projects. Discard them and open this project?",
       "unsaved-projectless-title": "Unsaved queries",
@@ -5091,6 +5155,14 @@
     "loading-data": "Loading Data...",
     "loading-databases": "Loading Databases...",
     "manage-connections": "Manage connections",
+    "masking-refusal": {
+      "contact-admin": "Access grants are not available in this project. Contact a project owner or workspace admin to access the unmasked data.",
+      "masked-columns": "Bytebase refused this query because its conditions use masked columns: {{columns}}.",
+      "masked-data": "Bytebase refused this query because its conditions use masked data.",
+      "run-by-itself": "To request an access grant, run this query by itself, with values in place of variables. Access grants cover read-only queries only.",
+      "untraced-objects": "Bytebase refused this query because it cannot trace the columns of {{objects}}, so the conditions may use masked data.",
+      "untraced-query": "Bytebase refused this query because it cannot trace the columns the query reads, so the conditions may use masked data."
+    },
     "next-row": "Next Row",
     "no-access-grants": "No access grants",
     "no-data-available": "No data available",
@@ -5108,7 +5180,6 @@
     "previous-row": "Previous Row",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "Querying the admin data source is not allowed.",
-      "limit": "limit",
       "settings": "Query settings"
     },
     "query-history-not-found": "Query history not found or no longer accessible",

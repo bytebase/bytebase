@@ -1,6 +1,5 @@
 export type LeaveAction =
-  | { action: "allow" }
-  | { action: "intercept"; pendingTarget: string };
+  { action: "allow" } | { action: "intercept"; pendingTarget: string };
 
 export function decideLeaveAction(input: {
   editingScopes: Record<string, true>;

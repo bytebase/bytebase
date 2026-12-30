@@ -50,6 +50,11 @@ describe("RadioGroupItem", () => {
     expect(write).toHaveAccessibleDescription("Administrator required");
     const card = read!.closest("label")!;
     expect(card).toHaveClass("rounded-sm", "p-3", "border");
+    expect(card).toHaveClass(
+      "has-[>[data-checked]]:border-choice",
+      "has-[>[data-checked]]:bg-choice-bg",
+      "has-[>[role=radio]:focus-visible]:outline-indicator"
+    );
     expect(read).not.toHaveClass("sr-only");
     act(() => card.click());
     expect(read).toHaveAttribute("aria-checked", "true");
@@ -106,7 +111,7 @@ describe("RadioGroupItem", () => {
     );
 
     expect(getRadio(container)).toHaveClass(
-      "border-control-outline", "data-[checked]:border-indicator", "focus-visible:ring-indicator"
+      "border-control-outline", "data-[checked]:border-choice", "focus-visible:ring-indicator"
     );
 
     unmount();

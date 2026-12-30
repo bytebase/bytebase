@@ -11,6 +11,7 @@ import {
   PolicyType,
   ReviewAIPolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
+import { deleteReviewPolicy, saveReviewPolicy } from "@/utils/settingsSave";
 
 // The server's limit: the whole policy goes into every review prompt.
 export const MAX_REVIEW_AI_POLICY_BYTES = 64 * 1024;
@@ -39,9 +40,7 @@ export interface ReviewAIPolicyDraft {
   isDirty: boolean;
   saving: boolean;
   revert: () => void;
-  // Resolves whether the policy saved. The page reports the update; a failure
-  // is reported by the response middleware and keeps the draft.
-  save: () => Promise<boolean>;
+  save: (onError?: (error: unknown) => void) => Promise<boolean>;
 }
 
 // The page owns the draft so the policy saves from the page's one sticky
@@ -119,18 +118,23 @@ export function useReviewAIPolicyDraft({
           ? "cannot-clear"
           : undefined;
 
-  const save = async () => {
+  const save = async (onError?: (error: unknown) => void) => {
     if (!isDirty) return true;
     if (error) return false;
     setSaving(true);
     try {
       const store = useAppStore.getState();
       if (clearing && stored) {
-        await store.deletePolicy(stored.name);
+        await deleteReviewPolicy(
+          store,
+          parentPath,
+          PolicyType.REVIEW_AI,
+          stored.name
+        );
       } else {
         // The update mask names only the text, so a paused policy stays
         // paused; a new policy is created enforced.
-        await store.upsertPolicy({
+        await saveReviewPolicy(store, {
           parentPath,
           policy: {
             type: PolicyType.REVIEW_AI,
@@ -145,7 +149,8 @@ export function useReviewAIPolicyDraft({
       }
       setDraft(undefined);
       return true;
-    } catch {
+    } catch (error) {
+      onError?.(error);
       return false;
     } finally {
       setSaving(false);

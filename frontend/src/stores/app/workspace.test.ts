@@ -91,6 +91,51 @@ test("retains the normalized external URL when the actuator refresh fails", asyn
   expect(mocks.updateSetting).toHaveBeenCalledOnce();
 });
 
+describe("data classification recovery", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test.each([true, false])(
+    "checks the full configuration after a lost response (match: %s)",
+    async (match) => {
+      const store = createStore();
+      const classification = (level: number) =>
+        create(SettingValueSchema, {
+          value: {
+            case: "dataClassification",
+            value: {
+              configs: [
+                {
+                  id: "config",
+                  classification: { contact: { id: "contact", level } },
+                },
+              ],
+            },
+          },
+        });
+      const error = new ConnectError("lost", Code.Unavailable);
+      const current = create(SettingSchema, {
+        name: "settings/DATA_CLASSIFICATION",
+        value: classification(match ? 1 : 2),
+      });
+      mocks.updateSetting.mockRejectedValueOnce(error);
+      mocks.getSetting.mockResolvedValueOnce(current);
+      const result = store.upsertSetting({
+        name: Setting_SettingName.DATA_CLASSIFICATION,
+        value: classification(1),
+      });
+      if (match) {
+        await expect(result).resolves.toBe(current);
+        expect(store.settingsByName[current.name]).toBe(current);
+      } else {
+        await expect(result).rejects.toBe(error);
+        expect(store.settingsByName[current.name]).toBeUndefined();
+      }
+      expect(mocks.getSetting).toHaveBeenCalledOnce();
+      expect(mocks.updateSetting).toHaveBeenCalledOnce();
+    }
+  );
+});
+
 describe("workspace AI setting cache", () => {
   beforeEach(() => vi.clearAllMocks());
 

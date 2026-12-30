@@ -67,8 +67,7 @@ type BatchQueryItem = {
 };
 
 type DatabaseExportResult =
-  | { download: DownloadContent }
-  | { sharepoint: SharePointExportResult };
+  { download: DownloadContent } | { sharepoint: SharePointExportResult };
 
 const isEmptyQueryItem = (item: BatchQueryItem) => {
   if (!item.context) return true;

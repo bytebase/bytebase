@@ -431,9 +431,8 @@ describe("SemanticTypesPage", () => {
       "settings.sensitive-data.semantic-types.error.save-failed"
     );
     expect(error).toHaveTextContent("Unavailable");
-    expect(mocks.pushNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ style: "CRITICAL", description: "Unavailable" })
-    );
+    expect(document.querySelector('[role="dialog"] code')).toHaveTextContent("custom-email");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
 
     await act(async () => {
       document
@@ -969,14 +968,7 @@ describe("SemanticTypesPage", () => {
           : "agent.masking.unmask-method.exemption-feature-unavailable";
       expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
       expect(alert).toHaveTextContent(detail);
-      expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
-      expect(mocks.pushNotification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          style: "CRITICAL",
-          title: "agent.semantic-type-draft.save-failed",
-          description: detail,
-        })
-      );
+      expect(mocks.pushNotification).not.toHaveBeenCalled();
     }
   });
 
@@ -1313,9 +1305,7 @@ describe("SemanticTypesPage", () => {
       "Write failed"
     );
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(mocks.pushNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ style: "CRITICAL", description: "Write failed" })
-    );
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
 
     // While a save is in-flight, duplicate clicks do not trigger a second upsertSetting call.
     mocks.upsertSetting.mockClear();

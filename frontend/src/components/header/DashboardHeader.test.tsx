@@ -146,6 +146,7 @@ describe("DashboardHeader", () => {
   });
   test.each([
     ["workspace.integration.mcp", "MCP"],
+    ["workspace.my-issues", "issue.my-issues"],
     ["workspace.project.database.detail", "Databases/db"],
     ["workspace.project.masking-exemption.create", "Masking Exemptions/project.masking-exemption.grant-exemption"],
     ["workspace.project.webhook.create", "Webhooks/common.create"],
@@ -182,7 +183,7 @@ describe("DashboardHeader", () => {
         "border",
         "border-control-border",
         "text-control",
-        "bg-transparent"
+        "bg-background"
       );
       expect(agent).not.toHaveClass("text-accent", "hover:bg-accent/10");
       expect(agent.querySelector("svg")).toHaveClass("shrink-0");

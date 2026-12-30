@@ -4,10 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
 import { router } from "@/app/router";
-import {
-  PROJECT_V1_ROUTE_DATABASES,
-  PROJECT_V1_ROUTE_SYNC_SCHEMA,
-} from "@/app/router/handles";
+import { PROJECT_V1_ROUTE_SYNC_SCHEMA } from "@/app/router/handles";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { ReadonlyDiffMonaco, ReadonlyMonaco } from "@/components/monaco";
 import { RouterLink } from "@/components/RouterLink";
@@ -35,6 +32,7 @@ import {
 } from "@/utils";
 import { instanceV1SupportsSchemaRollback } from "@/utils/v1/instance";
 import { extractTaskLink } from "@/utils/v1/revision";
+import { DatabaseHistoryLinks } from "./database-detail/DatabaseHistoryLinks";
 import { useProjectDatabaseDetail } from "./database-detail/useProjectDatabaseDetail";
 
 export interface DatabaseChangelogDetailPageProps {
@@ -354,44 +352,11 @@ export function DatabaseChangelogDetailPage({
 
   return (
     <div className="flex min-h-full flex-col gap-y-4 p-4 lg:px-6">
-      <nav aria-label="Breadcrumb" className="mb-4">
-        <ol className="flex flex-wrap items-center gap-x-2 text-sm text-control-light">
-          <li>
-            <RouterLink
-              to={{
-                name: PROJECT_V1_ROUTE_DATABASES,
-                params: { projectId },
-              }}
-              className="transition-colors hover:text-accent"
-            >
-              {t("common.databases")}
-            </RouterLink>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li>
-            <RouterLink
-              to={databaseRoute}
-              className="transition-colors hover:text-accent"
-            >
-              {databaseDisplayName}
-            </RouterLink>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li>
-            <RouterLink
-              to={{
-                ...databaseRoute,
-                hash: "#changelog",
-              }}
-              className="transition-colors hover:text-accent"
-            >
-              {t("changelog.self")}
-            </RouterLink>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li className="text-main">{changelogId}</li>
-        </ol>
-      </nav>
+      <DatabaseHistoryLinks
+        databaseRoute={databaseRoute}
+        databaseName={databaseDisplayName}
+        tab="changelog"
+      />
 
       <div className="flex flex-col gap-y-6">
         <div className="flex flex-col gap-y-4">

@@ -463,10 +463,7 @@ export function neonReasonText(
 // code alone, because the server returns these codes for ImportInstances only
 // from its interceptors and admission checks, before any creation starts.
 export type NeonRejection =
-  | "invalid"
-  | "unauthenticated"
-  | "permission-denied"
-  | "destination-not-found";
+  "invalid" | "unauthenticated" | "permission-denied" | "destination-not-found";
 
 export function requestRejection(error: unknown): NeonRejection | undefined {
   if (!(error instanceof ConnectError)) return undefined;
@@ -500,11 +497,7 @@ export function rejectionText(t: TFunction, rejection: NeonRejection): string {
 // ---- Import run ----
 
 export type NeonEntryState =
-  | "unsent"
-  | "awaiting"
-  | "created"
-  | "failed"
-  | "unknown";
+  "unsent" | "awaiting" | "created" | "failed" | "unknown";
 
 // lost: the request ended without a usable response. stopped: the user stopped
 // the import while the request was active. reported: the server answered that
@@ -774,12 +767,7 @@ export async function runImportBatches(
 }
 
 export type NeonFailureKind =
-  | "password"
-  | "role"
-  | "database"
-  | "instance-id"
-  | "limit"
-  | "other";
+  "password" | "role" | "database" | "instance-id" | "limit" | "other";
 
 export function failureKind(reason: string): NeonFailureKind {
   switch (reason) {

@@ -1,9 +1,7 @@
 import { LoaderCircle } from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { PROJECT_V1_ROUTE_DATABASES } from "@/app/router/handles";
-import { RouterLink } from "@/components/RouterLink";
 import { RevisionDetailPanel } from "@/components/revision";
 import { autoDatabaseRoute } from "@/utils";
+import { DatabaseHistoryLinks } from "./database-detail/DatabaseHistoryLinks";
 import { useProjectDatabaseDetail } from "./database-detail/useProjectDatabaseDetail";
 
 export function DatabaseRevisionDetailPage({
@@ -19,7 +17,6 @@ export function DatabaseRevisionDetailPage({
   revisionId: string;
   routeQuery?: Record<string, string | undefined>;
 }) {
-  const { t } = useTranslation();
   const parent = routeQuery?.parent ?? `instances/${instanceId}`;
   const databaseRouteQuery = { ...routeQuery, parent };
   const detail = useProjectDatabaseDetail({
@@ -53,44 +50,11 @@ export function DatabaseRevisionDetailPage({
 
   return (
     <div className="flex min-h-full flex-col gap-y-4 p-4 lg:px-6">
-      <nav aria-label="Breadcrumb" className="mb-4">
-        <ol className="flex flex-wrap items-center gap-x-2 text-sm text-control-light">
-          <li>
-            <RouterLink
-              to={{
-                name: PROJECT_V1_ROUTE_DATABASES,
-                params: { projectId },
-              }}
-              className="transition-colors hover:text-accent"
-            >
-              {t("common.databases")}
-            </RouterLink>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li>
-            <RouterLink
-              to={databaseRoute}
-              className="transition-colors hover:text-accent"
-            >
-              {databaseName}
-            </RouterLink>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li>
-            <RouterLink
-              to={{
-                ...databaseRoute,
-                hash: "#revision",
-              }}
-              className="transition-colors hover:text-accent"
-            >
-              {t("database.revision.self")}
-            </RouterLink>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li className="text-main">{revisionId}</li>
-        </ol>
-      </nav>
+      <DatabaseHistoryLinks
+        databaseRoute={databaseRoute}
+        databaseName={databaseName}
+        tab="revision"
+      />
 
       <RevisionDetailPanel revisionName={revisionName} />
     </div>

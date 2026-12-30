@@ -1,7 +1,5 @@
 export type SqlEditorLandingStarterId =
-  | "databases"
-  | "recent-queries"
-  | "projects";
+  "databases" | "recent-queries" | "projects";
 
 export const SQL_EDITOR_LANDING_STARTER_KEYS = {
   databases: "agent.sql-editor-landing-starters.databases",

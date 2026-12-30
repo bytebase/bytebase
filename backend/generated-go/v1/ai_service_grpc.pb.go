@@ -30,6 +30,8 @@ const (
 type AIServiceClient interface {
 	// Chat sends a conversation with tool definitions to the configured AI provider
 	// and returns the AI response.
+	// Permissions required: None (caller must be an end user, not a service
+	// account or workload identity)
 	Chat(ctx context.Context, in *AIChatRequest, opts ...grpc.CallOption) (*AIChatResponse, error)
 }
 
@@ -59,6 +61,8 @@ func (c *aIServiceClient) Chat(ctx context.Context, in *AIChatRequest, opts ...g
 type AIServiceServer interface {
 	// Chat sends a conversation with tool definitions to the configured AI provider
 	// and returns the AI response.
+	// Permissions required: None (caller must be an end user, not a service
+	// account or workload identity)
 	Chat(context.Context, *AIChatRequest) (*AIChatResponse, error)
 	mustEmbedUnimplementedAIServiceServer()
 }

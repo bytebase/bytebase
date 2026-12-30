@@ -114,8 +114,13 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
   for `xs`/`sm`/`md`/`lg` respectively.
 - Match joined control heights and round only the outside corners. Keep one
   divider between controls and leave keyboard focus visible.
-- Wrap ordinary action groups rather than shrinking controls. Preserve 44px
-  touch targets and keep the compact Agent composer actions on one row.
+- Wrap ordinary action groups rather than shrinking controls. Keep the compact
+  Agent composer actions on one row. On touch viewports (below 768px or coarse
+  pointers), preserve 44px tap targets without inflating bordered, filled, or
+  compact icon buttons to 44px: keep their canonical visual size (28px/32px)
+  and expand the invisible tap area with `touch-ui:hit-area`, leaving unclipped
+  vertical room and enough gap so adjacent hit areas do not overlap. Reserve
+  visible `min-h-11` sizing for full-width borderless navigation or menu rows.
 - `sm` is for dense toolbars, table controls, and repeated row actions.
 - `xs` is for exceptional compact surfaces, not a way to fit too many actions.
 - `lg` is for prominent actions or spacious onboarding flows, not ordinary
@@ -173,8 +178,9 @@ Use semantic utilities backed by CSS custom properties:
 | --- | --- |
 | Primary text | `main`, `main-hover`, `main-text` |
 | Primary action | `primary`, `primary-hover`, `primary-pressed`, `primary-disabled` and corresponding text tokens |
-| Selected controls | `selected`, `selected-hover`, `selected-text` |
-| Focus and checks | `ring-accent`, `indicator`, `indicator-text` |
+| Selected values | `choice`, `choice-text`, `choice-bg`, `choice-hover`, `choice-bg-text` |
+| Active modes | `selected`, `selected-hover`, `selected-text` |
+| Focus and single-select indicators | `ring-accent`, `indicator`, `indicator-text` |
 | Links | `text-accent`, `hover:text-main` |
 | Controls and secondary text | `control`, `control-light`, `control-placeholder` |
 | Surfaces | `background`, `control-bg`, `control-bg-hover` |
@@ -182,8 +188,17 @@ Use semantic utilities backed by CSS custom properties:
 | Status | `info`, `warning`, `error`, `success` and their hover tokens |
 | Scrims | `overlay` with an opacity modifier |
 
-- Use `solid` for a primary action and the quieter `selected` tint to
-  indicate an active mode. A default `ghost` button is neutral.
+- Use `solid` for a primary action, `choice` (`choice-bg` / `choice-hover`)
+  for chosen values and selected buttons, and `selected` where SQL result
+  selection needs a distinct tint. A default `ghost` button is neutral and
+  `outline` keeps an opaque `background` surface.
+- Use `choice` with `choice-text` for checked and mixed checkboxes, selected
+  radios, on switches, selected calendar dates and multi-select checks. Use
+  `choice-bg` for selected rows and menus. Derive these from the theme's
+  primary pair with sufficient contrast on selected surfaces. Keyboard focus
+  remains Cobalt (`indicator`), distinct from selection and hover. Keep
+  navigation, links, Agent suggestions (`soft-accent`) and status on their own
+  tokens.
 - Disabled buttons retain their resting colors on hover and press, including
   when disabled with `aria-disabled`. Reserve space for the longer translated
   label when an action switches to a pending state.
@@ -365,22 +380,24 @@ header on each page. See the
 [desktop and phone mockups](../design/product-ui-redesign.md#7-left-sidebar-and-top-bar-e).
 
 - **Scope.** Project Issues is project-specific. My Issues always spans projects:
-  keep it directly above the project account row, mark it current on /issues
-  and retain the last accessible project's sidebar without changing filters or
-  permissions. Opening an issue adopts that issue's project. Without a project,
-  use the workspace sidebar.
+  keep it in the profile menu (opening in a new tab from SQL Editor), mark it
+  current on /issues and retain the last accessible project's sidebar without
+  changing filters or permissions. Opening an issue adopts that issue's
+  project. Without a project, use the workspace sidebar.
 - **Logo and return.** The dashboard logo opens the current project Home. From
   workspace navigation, return to the project visited in this tab only after
   verifying access in the current workspace. Fall back to the chooser, not a
   different recent project. The SQL Editor logo stays noninteractive.
 - **Dashboard sidebar and drawer.** Reserve the same row directly below the
-  logo for a bordered project picker with up/down chevrons (34px desktop,
-  44px phone). In workspace navigation show **Select project**, then use the
-  workspace name as the label of the house link to /landing. Expose the full
-  name and Workspace home description even when truncated. In project navigation
-  show the project name in the picker and **Home** on the house link. Keep both
-  rows aligned across contexts. Open the picker in place and only mark a project
-  current in project context. Omit the sidebar picker on the dedicated chooser.
+  logo (34px desktop, 44px phone). In project navigation show the bordered
+  project picker with the project name and up/down chevrons, and **Home** on
+  the house link. In workspace navigation, show a bordered **Back to
+  `<project>`** link when this tab has a verified last-visited project;
+  otherwise show the project picker with **Select project**. Use the workspace
+  name as the label of the house link to /landing, exposing the full name and
+  Workspace home description even when truncated. Keep both rows aligned across
+  contexts. Open the picker in place and only mark a project current in project
+  context. Omit the sidebar picker on the dedicated chooser.
 - **Entry.** Honor setup, the default editor setting and meaningful visits.
   Otherwise show the [project chooser](../../frontend/src/routes/workspace/ChooseProjectPage.tsx).
   Only resume projects for the signed-in user in the active workspace.
@@ -493,27 +510,33 @@ Stage 3 page proposals MUST follow the existing [foundations](#foundations)
 and shared component contracts. A mockup does not create an exception. Review
 any necessary change to a shared pattern separately before adopting it on a page.
 
-The [Home review](../design/product-ui-redesign.md#f5-home) covers presentation
-only. Keep the existing [dashboard layouts](#dashboard-layouts), section order,
-permissions, requests, destinations and keyboard behavior.
+Follow the [Home design](../design/product-ui-redesign.md#f5-home). Center
+Home content in the available pane (up to 800px) without changing the shell,
+page insets, or main scroller. Use full-page comparisons at 1440px and 390px.
+Include scenarios omitted from the artwork.
 
 - Keep the [Agent starter](#agent-controls) inside the composer. Retain its
   wrapping 12px label and the [compact composer](#compact-composer) footer.
   Let the empty field fit the translated placeholder. Preserve the existing
   draft height and scrolling once the user starts typing.
-- For eligible administrators without AI, keep the setup alert first. Follow
-  [Alerts and recovery messages](#alerts-and-recovery-messages): put Configure
-  AI inside the alert, below the message and aligned with the start of the copy
-  at every width.
+- Self-hosted release builds MUST NOT show a Home composer or AI setup
+  notice, even for administrators. Keep approvals independent of AI.
+- On the dashboard, show up to three open issues awaiting the user's approval across accessible
+  projects on Workspace Home and only the current project on Project Home.
+  Hide the preview after a successful empty response. View all opens the
+  corresponding filtered issue list. Avoid duplicates in the separate
+  creator preview. Preserve partial results, retry and access checks.
 - Preserve the [Quick link components](../../frontend/src/components/ui/quick-link.tsx),
   individual borders, 12px grid gaps, responsive columns and saved order.
-  Let Last visit wrap below the heading without squeezing Customize.
-- Keep Getting started inline above Quick links, with the same progress and
+  Keep Customize with no shortcuts. Show Jump back in separately only when
+  the saved project resolves; preserve its original path.
+- Keep Getting started inline with ordered steps, current action, progress and
   bottom guide. At narrow widths let the setup and project next-step actions
   wrap below their descriptions. Keep the completed guide's dismiss
   [IconButton](#buttons-and-icon-buttons) beside its message.
-- Keep the project actions, composer, issue and database lists and next steps.
-  Wrap issue metadata without leaving a separator at the end of a line.
+- Place Query and Change with Databases, wrapping below its heading on
+  phones. Promote next steps above the lists only when both are known empty.
+  Keep archived projects read-only.
 
 **Review checks.** Compare the same data and permissions at 1440px and 390px.
 Check the AI, setup and project states shown in F5, long translations, empty
@@ -530,7 +553,15 @@ Verify adjacent targets do not overlap each other or the text input. Keep
   accessible new-tab description and project and database targets. Do not change
   navigation within the editor or replace its header with the dashboard bar.
 
-- Project Home's Query database command MUST create and select a fresh,
+- Center SQL Editor Home in the same 800px content column as dashboard Home.
+  Show the workspace prompt heading only with its composer. Keep the project
+  directory usable without AI. On both Home views, hide the unconfigured
+  Agent fallback on self-hosted release builds. Preserve configured Agent access.
+- On SQL Editor Project Home, stack Databases, Recent queries and access
+  grants in that order. Keep New query and Find database with Databases;
+  when discovery confirms no databases, omit New query and offer instance
+  setup only where permitted. Below 800px, put Open saved query with history.
+- SQL Editor Project Home's New query command MUST create and select a fresh,
   disconnected local worksheet before opening the project-scoped database
   drawer. Selecting a database connects that same worksheet without executing
   SQL. Dismissing the drawer preserves the worksheet and returns editor focus.
@@ -541,8 +572,9 @@ Verify adjacent targets do not overlap each other or the text input. Keep
 ## Tabs
 
 - Use [Tabs](../../frontend/src/components/ui/tabs.tsx) for peer panels, not
-  commands. Underline the selected label with the 2px `indicator` and use
-  semibold `text-main`. Keep the inset focus ring distinct from selection.
+  commands. Underline the selected label with the 2px `primary` bar and use
+  semibold `text-main`. Keep the Cobalt (`indicator`) inset focus ring distinct
+  from selection.
   Preserve the tablist's arrow keys, Home/End and activation behavior. Do not
   activate a tab just because a user scrolls or resizes the strip.
 - **Independent sections** (database detail, settings, MCP tools, presets):
@@ -868,7 +900,7 @@ solely because that content appears inside a button.
   and a 28px minimum height that grows for wrapped labels.
   Each Agent command row MUST have at most one filled or soft-background action.
   Secondary response commands use the shared neutral `outline` appearance with
-  a transparent resting background, including inside alerts. Use
+  an opaque `background` resting fill, including inside alerts. Use
   `emphasis="secondary"` on `AgentPrimaryAction` or `AgentPrimaryActionLink`;
   the same compact sizing and wrapping rules apply to both priorities.
   Native form, input, permission, dialog, and popover decisions retain their
@@ -894,8 +926,9 @@ inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dia
 
 - **Width.** Use the remaining pane after sidebars, panels and scrollbars. Apply
   [page insets](#spacing) once. At 768-1023px the desktop sidebar and 16px insets
-  coexist. Home, Issues, plans, deployments, split views and operational tables
-  MUST NOT inherit a reading-column maximum. Preserve the existing Home layouts.
+  coexist. Issues, plans, deployments, split views and operational tables MUST
+  NOT inherit a reading-column maximum. Home centers its content inside
+  the fluid shell; see [Home and onboarding](#home-and-onboarding).
 - **Alignment.** Align filters, rows and pagination. Use a single 16px gap before
   the pager. Keep table scrolling local and center loading and empty states
   in the visible scroll area. Align plan metadata and phases with the sticky title,
@@ -919,6 +952,18 @@ table states after horizontal scrolling and keyboard access during edits, invali
 input, navigation cancellation, saving, failure and success. Use matching data for
 before/after comparisons. Show the affected region; verify unchanged layouts with
 tests instead of presenting them as redesigns.
+
+### Authentication Pages
+
+Authentication routes (`SigninPage`, `SignupPage`, `PasswordForgotPage`,
+`PasswordResetPage`, `MultiFactorPage`, and `OAuthCallbackPage`) render a
+centered framed white card (`AuthCard`: `bg-background`, `border-block-border`,
+`rounded-sm`) on the soft tinted `bg-control-bg` canvas rather than a stark
+white page, with the logo inside the card so custom logos with opaque white
+backgrounds blend cleanly. Keep the language switcher as a single dropdown menu
+in normal flow below the card (`AuthFooter`). When a workspace sets a custom
+logo, omit the Bytebase `"New to Bytebase?"` prompt and Bytebase copyright line
+regardless of plan. `WorkspaceSetupPage` keeps its two-column wizard layout.
 
 ## Choosing A Workflow Surface
 
@@ -1019,6 +1064,8 @@ behavior:
   closes the list. Keep the chevron and any clear action visible when text
   truncates.
 - **Multiple selection:** Show a leading checkbox indicator on each option.
+  Use `bg-choice-bg` for selected rows. Moving the highlight must not change
+  which rows show a check.
   The row is one selection target, not a button containing another control.
   Toggling an option keeps the list open. Wrap chips onto new lines without
   shrinking their remove targets. Removing a chip MUST NOT open the list or
@@ -1075,7 +1122,7 @@ See the [single and multiple selection mockups](../design/product-ui-redesign.md
   as space narrows. Keep option order and selection stable across layouts.
 - **Choice cards:** Use a `rounded-sm` frame with 12px padding, 8px between
   cards and no shadow. Reinforce selection with
-  `bg-selected` and an `indicator` border of unchanged width. Keyboard focus
+  `bg-choice-bg` and a `border-choice` border of unchanged width. Keyboard focus
   MUST remain distinct from selection. Make the entire card one label, with
   no nested actions. Put dependent controls outside the label.
 - **Labels:** Put the checkbox or radio 8px before the text,
@@ -1103,8 +1150,9 @@ Use [`Switch`](../../frontend/src/components/ui/switch.tsx) with `label`
 for an inline control. Use
 [`SwitchField`](../../frontend/src/components/ui/switch-field.tsx) for a
 setting with a title and optional help or badge. Group independent fields
-in `SwitchList` for the trailing layout. Both patterns use a `control-light`
-off track and an `indicator` on track.
+in `SwitchList` for the trailing layout. When off, use a `control-border` track
+and outline both track and thumb with `control-outline`. When on, use a solid
+`choice` track with a `choice-text` thumb. Preserve thumb position when disabled.
 
 - **Control pattern (default):** For a standalone setting in a form, dialog,
   sheet, or toolbar, put the switch first, 8px before its label. Align any
@@ -1169,6 +1217,43 @@ text. Recalculate growth when the available width changes. Keep specialized
 editors and the [Agent composer](#compact-composer) on their own sizing rules.
 
 See the [field mockups](../design/product-ui-redesign.md#input-and-textarea).
+
+### Add Instance
+
+- Follow the [Add instance design](../design/product-ui-redesign.md#f7-add-instance)
+  for manual creation in both scopes. Start with the selected engine and expand
+  the full grid on request. Use at most three columns and one at 390px.
+  Keep PostgreSQL **Hosted on** choices visible beside the collapsed engine
+  selector when space permits, otherwise below it.
+- Treat **Hosted on** as a compact radio group, not another engine grid.
+  Match the `md` Engine trigger: 32px for one line, 12px horizontal padding,
+  13/20px text and 16px vendor icons. Keep the radio, border and selected
+  fill. Allow longer labels to wrap. Preserve 44px touch targets without
+  enlarging the visible border; leave at least 12px between stacked options
+  so their targets do not overlap.
+- Frame the Add instance creation form inside a bordered card (`rounded-sm
+  border-block-border`) with an attached footer bar (`Cancel`, `Test
+  connection`, `Add instance`) within a `max-w-5xl` container. Use
+  top-aligned vertical labels (`layout="vertical"`) and two-column field
+  pairs (`Engine` + `Hosted on`, `Name` + `Environment`, `Authentication` +
+  `TLS`, `Host` + `Port`, `Username` + `Password`) at `>= 560px`, stacking to
+  one column on narrow screens. Complex auth, TLS certificate, IAM, and
+  secret-manager fieldsets take full width.
+- Show **Before you connect** in a sticky right-hand panel beside the card at
+  `>= 960px` container width when an engine example exists, with a bottom
+  `Copy` bar and guide link. Below `960px`, offer it via an inline **Setup
+  guide** disclosure at the Connection heading.
+- Summarize **More options** with live key-value pairs (`All`, `Default`,
+  `Off`/`On`, `None`, or counts/values) and an outlined **Show** / **Hide**
+  toggle. Omit parameter values and credentials. Preserve collapsed drafts
+  and open the options before focusing an invalid field.
+- Show the Test Connection failure once before **More options** using an
+  error alert with recovery actions and `Show full error` below the actions.
+  For a direct host lookup failure, also render inline `Host not found`
+  validation text (`#host-lookup-error`) directly beneath the `Host` input.
+  Offer SSH setup when supported and targeted review actions for auth, TLS,
+  or non-DNS network errors. Preserve confirmation before creating an
+  instance after a failed connection check.
 
 ### Dense Horizontal Forms
 
@@ -1414,6 +1499,15 @@ needs a new reusable size.
   explicitly named confirmation action, and use the destructive variant when
   appropriate. It MUST have an accessible title; add a concise description when
   the consequence is not obvious from the action.
+- For membership changes, show the workspace or project and identify the
+  affected accounts by email or group ID. A bulk review MUST list the same
+  targets as its request, even if selection changes. For bulk revocation, show
+  the first three accounts and the number remaining. Let users expand the full
+  list and collapse it without changing the selection. Distinguish removing a
+  single role from removing all direct roles. Preserve the All users warning.
+- Before resetting a service key, show the account, scope and effect on the
+  existing key. Opening or canceling the review MUST NOT generate a key.
+  Keep the one-time copy action separate from the reset request.
 - Anchor to a persistent row control. When opened from a dropdown, close the
   menu, transfer focus to the popover without returning it to the menu trigger,
   and return focus to the persistent control when the popover closes. Use the
@@ -1549,6 +1643,8 @@ A resource table is composed in this order:
   checkbox with its target. Keep checkbox clicks separate from row navigation.
   The header and bulk action bar MUST reflect the same [mixed selection
   state](#choice-controls) when they control the same set of rows.
+- Table rows marked `data-state="selected"` use `bg-choice-bg`, a 3px leading
+  `choice` line and `bg-choice-hover` on hover. Keep the checkbox visible.
 - Select-all semantics MUST be explicit: visible page, loaded rows, or entire
   filtered result. Do not imply selection beyond what the API can act on.
 - For load-more lists, name both select-all controls with the number of
@@ -1579,6 +1675,9 @@ A resource table is composed in this order:
 - In database history, link the plan title or revision version to the record.
   Use the changelog ID when the plan has no title. Keep the link separate from
   the selection checkbox so keyboard users can open a record without selecting it.
+  On the detail page, leave the collection and record ID to the dashboard
+  header. Link back to the original database and history tab, preserving the
+  route context and the exact event time.
 - Destructive bulk actions require confirmation. Use the same eligible targets
   for the count, preview, and request, including hidden selections. Cancel
   preserves the query and selection. Identify partial failures and retry only

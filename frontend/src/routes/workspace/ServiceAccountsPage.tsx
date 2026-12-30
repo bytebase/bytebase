@@ -54,6 +54,7 @@ import {
   ServiceAccountSchema,
 } from "@/types/proto-es/v1/service_account_service_pb";
 import { hasProjectPermissionV2, hasWorkspacePermissionV2 } from "@/utils";
+import { AccountScope } from "./AccountScope";
 import {
   AccountCreatedCell,
   AccountEmptyRow,
@@ -109,8 +110,10 @@ function ServiceAccountTable({
   const rolesOf = useAccountRoles(projectName);
 
   const can = (permission: Parameters<typeof hasWorkspacePermissionV2>[0]) =>
-    project
-      ? hasProjectPermissionV2(project, permission)
+    projectName
+      ? !!project &&
+        project.name === projectName &&
+        hasProjectPermissionV2(project, permission)
       : hasWorkspacePermissionV2(permission);
   const canOpenDetail = can("bb.serviceAccounts.get");
   const canDelete = can("bb.serviceAccounts.delete");
@@ -120,7 +123,7 @@ function ServiceAccountTable({
   const [deactivating, setDeactivating] = useState<ServiceAccount>();
   const [isDeactivating, setIsDeactivating] = useState(false);
   const handleDeactivate = async () => {
-    if (!deactivating) return false;
+    if (!deactivating || !can("bb.serviceAccounts.delete")) return false;
     setIsDeactivating(true);
     try {
       await deleteServiceAccount(deactivating.name);
@@ -193,6 +196,7 @@ function ServiceAccountTable({
     create(ServiceAccountSchema, { ...sa, serviceKey: "" });
 
   const handleResetKey = async (sa: ServiceAccount) => {
+    if (!can("bb.serviceAccounts.update")) return false;
     setIsResetting(true);
     try {
       const updated = await updateServiceAccount(
@@ -322,7 +326,7 @@ function ServiceAccountTable({
         },
       });
     }
-    if (canOpenDetail) {
+    if (canOpenDetail && canUpdate) {
       items.push({
         key: "edit",
         label: t("common.edit"),
@@ -401,7 +405,9 @@ function ServiceAccountTable({
                     <div className="flex items-center justify-end gap-x-2">
                       {!isDeleted && renderKeyAction(sa)}
                       <AccountRowMenu
-                        label={sa.title || sa.email}
+                        label={
+                          sa.title ? `${sa.title} (${sa.email})` : sa.email
+                        }
                         items={menuItems(sa)}
                       />
                     </div>
@@ -421,7 +427,17 @@ function ServiceAccountTable({
         anchor={actionAnchor}
         finalFocus={actionAnchor ? { current: actionAnchor } : undefined}
         title={t("settings.members.reset-service-key")}
-        description={t("settings.members.reset-service-key-alert")}
+        description={
+          <>
+            <span className="block text-compact font-medium text-main">
+              {resetConfirmSa?.email}
+            </span>
+            <AccountScope projectName={projectName} />
+            <span className="mt-2 block">
+              {t("settings.members.reset-service-key-alert")}
+            </span>
+          </>
+        }
         confirmLabel={t("common.reset")}
         disabled={isResetting}
         onConfirm={() =>
@@ -430,6 +446,7 @@ function ServiceAccountTable({
       />
 
       <DeactivateAccountDialog
+        projectName={projectName}
         account={deactivating}
         pending={isDeactivating}
         onCancel={() => setDeactivating(undefined)}
@@ -542,8 +559,9 @@ function ServiceAccountForm({
   const requiredPermission = isEditMode
     ? "bb.serviceAccounts.update"
     : "bb.serviceAccounts.create";
-  const hasPermission = projectEntity
-    ? hasProjectPermissionV2(projectEntity, requiredPermission)
+  const hasPermission = project
+    ? projectEntity?.name === project &&
+      hasProjectPermissionV2(projectEntity, requiredPermission)
     : hasWorkspacePermissionV2(requiredPermission);
 
   const handleSubmit = async () => {
@@ -650,6 +668,7 @@ function ServiceAccountForm({
     <>
       <SheetHeader>
         <SheetTitle>{t("settings.members.service-account")}</SheetTitle>
+        <AccountScope projectName={project} />
       </SheetHeader>
 
       <SheetBody>
@@ -658,6 +677,7 @@ function ServiceAccountForm({
           <FormField title={<>{t("common.name")}</>}>
             <Input
               autoComplete="off"
+              readOnly={!hasPermission}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Foo"
@@ -697,8 +717,9 @@ function ServiceAccountForm({
 
           {/* Roles (create mode only) */}
           {!isEditMode &&
-            (projectEntity
-              ? hasProjectPermissionV2(
+            (project
+              ? projectEntity?.name === project &&
+                hasProjectPermissionV2(
                   projectEntity,
                   "bb.projects.setIamPolicy"
                 )
@@ -799,8 +820,9 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
     setShowDrawer(true);
   };
 
-  const canCreate = project
-    ? project.state === State.ACTIVE &&
+  const canCreate = projectName
+    ? project?.name === projectName &&
+      project.state === State.ACTIVE &&
       hasProjectPermissionV2(project, "bb.serviceAccounts.create")
     : hasWorkspacePermissionV2("bb.serviceAccounts.create");
   const openCreate = () => {
@@ -846,6 +868,7 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
           onRetry={data.retry}
         >
           <ServiceAccountTable
+            key={parent}
             serviceAccounts={data.dataList}
             loading={data.isLoading && data.dataList.length === 0}
             project={project}

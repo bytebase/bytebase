@@ -164,6 +164,10 @@ describe("Combobox", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     const option = await screen.findByRole("option");
     expect(option.textContent).toBe("North / inventory");
+    expect(option).toHaveClass("aria-selected:bg-choice-bg", "data-highlighted:inset-ring-indicator");
+    expect(option.querySelector('[data-slot="multi-select-indicator"]')).toHaveClass(
+      "group-aria-selected/option:bg-choice", "group-aria-selected/option:text-choice-text"
+    );
     expect(
       option.querySelector('[data-slot="multi-select-indicator"]')
     ).toHaveAttribute("aria-hidden", "true");

@@ -1,4 +1,4 @@
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -9,12 +9,13 @@ import {
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { ResourceLink } from "@/components/sql-review/ResourceLink";
+import { ReviewSaveBar } from "@/components/sql-review/ReviewSaveBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormSection } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
-import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -24,7 +25,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tooltip } from "@/components/ui/tooltip";
 import {
   WorkspacePageLayout,
   WorkspacePageToolbar,
@@ -208,43 +208,28 @@ function PolicyTable({
                 </TableCell>
                 <TableCell>
                   <div className="flex items-center justify-end gap-x-2">
-                    <Tooltip
-                      content={
-                        hasUpdatePermission
-                          ? t("common.edit")
-                          : t("common.view")
-                      }
-                    >
-                      <Button
-                        appearance="secondary"
-                        aria-label={
-                          hasUpdatePermission
-                            ? t("common.edit")
-                            : t("common.view")
-                        }
-                        size="sm"
-                        onClick={() => navigateToDetail(policy)}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                    </Tooltip>
+                    <IconButton
+                      icon={hasUpdatePermission ? Pencil : Eye}
+                      tooltip
+                      appearance="secondary"
+                      size="sm"
+                      aria-label={`${hasUpdatePermission ? t("common.edit") : t("common.view")}: ${policy.name}`}
+                      onClick={() => navigateToDetail(policy)}
+                    />
                     {hasDeletePermission && (
-                      <Tooltip content={t("common.delete")}>
-                        <Button
-                          appearance="secondary"
-                          aria-label={t("common.delete")}
-                          size="sm"
-                          className="text-control-light hover:text-error"
-                          disabled={deleting}
-                          onClick={(event) => {
-                            if (deletingRef.current) return;
-                            setDeleteAnchor(event.currentTarget);
-                            setPendingDelete(policy);
-                          }}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </Tooltip>
+                      <IconButton
+                        icon={Trash2}
+                        tooltip
+                        appearance="secondary"
+                        aria-label={`${t("common.delete")}: ${policy.name}`}
+                        size="sm"
+                        disabled={deleting}
+                        onClick={(event) => {
+                          if (deletingRef.current) return;
+                          setDeleteAnchor(event.currentTarget);
+                          setPendingDelete(policy);
+                        }}
+                      />
                     )}
                   </div>
                 </TableCell>
@@ -326,14 +311,7 @@ export function SQLReviewPage() {
   const aiReviewPolicy = useWorkspaceReviewAIPolicy();
   const aiReviewPolicyVisible = aiReview.aiEnabled && aiReview.enabled;
   const formParts = [standardRules, aiReview, aiReviewPolicy];
-  const saveParts = [
-    standardRules,
-    aiReview,
-    ...(aiReviewPolicyVisible ? [aiReviewPolicy] : []),
-  ];
   const isDirty = formParts.some((part) => part.isDirty);
-  const saving = formParts.some((part) => part.saving);
-  const hasSaveableChanges = saveParts.some((part) => part.isDirty);
   useUnsavedChangesGuard(isDirty);
 
   useEffect(() => {
@@ -447,45 +425,21 @@ export function SQLReviewPage() {
       )}
 
       {isDirty && (
-        <StickyActionFooter
-          className="-mb-4 mt-auto"
-          contentPadding={false}
-          left={
-            <Button
-              appearance="outline"
-              disabled={saving}
-              onClick={() => {
-                for (const part of formParts) part.revert();
-              }}
-            >
-              {t("common.cancel")}
-            </Button>
-          }
-          right={
-            <Button
-              disabled={
-                saving ||
-                !hasSaveableChanges ||
-                (aiReviewPolicyVisible && aiReviewPolicy.error !== undefined)
-              }
-              onClick={async () => {
-                const saves = saveParts
-                  .filter((part) => part.isDirty)
-                  .map((part) => part.save());
-                // One click reports one update, and only when every changed
-                // part saved.
-                if ((await Promise.all(saves)).every(Boolean)) {
-                  pushNotification({
-                    module: "bytebase",
-                    style: "SUCCESS",
-                    title: t("common.updated"),
-                  });
-                }
-              }}
-            >
-              {t("common.update")}
-            </Button>
-          }
+        <ReviewSaveBar
+          invalid={aiReviewPolicyVisible && aiReviewPolicy.error !== undefined}
+          sections={[
+            {
+              title: t("sql-review.standard-rules.self"),
+              draft: standardRules,
+              hidden: !sqlReviewV2,
+            },
+            { title: t("sql-review.ai-review.enable.self"), draft: aiReview },
+            {
+              title: t("sql-review.ai-review.policy.self"),
+              draft: aiReviewPolicy,
+              hidden: !aiReviewPolicyVisible,
+            },
+          ]}
         />
       )}
     </WorkspacePageLayout>

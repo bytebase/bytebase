@@ -73,7 +73,7 @@ export function StandardRuleSwitches({
         <span
           className={cn(
             "size-1.5 shrink-0 rounded-full",
-            reviewOn ? "bg-accent" : "bg-warning"
+            reviewOn ? "bg-choice" : "bg-warning"
           )}
         />
         {reviewOn

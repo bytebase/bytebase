@@ -252,7 +252,7 @@ describe("DashboardSidebar", () => {
       const rows = view.container.querySelectorAll(
         "nav > div:last-child > a, nav > div:last-child > div > button"
       );
-      expect(rows).toHaveLength(8);
+      expect(rows).toHaveLength(7);
       expect(view.container.querySelector('nav a[target="_blank"]')).toBeNull();
       for (const row of rows) {
         expect(row.classList).toContain(
@@ -364,20 +364,12 @@ describe("DashboardSidebar", () => {
     unmount();
   });
 
-  test("offers My Issues as a workspace destination and records its tab", () => {
-    mocks.currentRoute.name = "workspace.my-issues";
+  test("does not include My Issues in workspace navigation", () => {
     const { container, render, unmount } = renderIntoContainer(
-      <DashboardSidebar mobile />
+      <DashboardSidebar />
     );
     render();
-    const link = container.querySelector<HTMLAnchorElement>(
-      "a[aria-current=page]"
-    )!;
-    expect(link.textContent).toContain(t("issue.my-issues"));
-    act(() => link.click());
-    expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.my-issues" }, expect.objectContaining({state:{sidebarPath:"/workspace.my-issues"}}));
-    expect(mocks.record).not.toHaveBeenCalled();
-    expect(localStorage.getItem("bb.components.MY_ISSUES.id")).not.toBeNull();
+    expect(container.textContent).not.toContain(t("issue.my-issues"));
     unmount();
   });
 

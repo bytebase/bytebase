@@ -7,13 +7,15 @@
     "no-service-accounts": "サービスアカウントはありません",
     "no-workload-identities": "ワークロード ID はありません",
     "nothing-matches": "一致する項目はありません",
+    "project-scope": "プロジェクト: {{name}}",
     "search-placeholder": "名前またはメールで検索",
     "service-accounts-description": "サービスアカウントはキーでサインインします。スクリプト、Terraform、API 呼び出しに使用します。GitHub や GitLab の CI では、ワークロード ID なら保存するシークレットは不要です。",
     "trust-any-environment": "環境で実行されるジョブのみ",
     "trust-environment": "<code>environment: {{environment}}</code> のジョブのみ",
     "trust-environment-plain": "environment: {{environment}} のジョブのみ",
     "trusts": "信頼先",
-    "workload-identities-description": "ワークロード ID を使うと、CI ジョブは自身の短期トークンでサインインできるため、保存するシークレットはありません。それぞれが信頼するジョブと付与するロールを指定します。"
+    "workload-identities-description": "ワークロード ID を使うと、CI ジョブは自身の短期トークンでサインインできるため、保存するシークレットはありません。それぞれが信頼するジョブと付与するロールを指定します。",
+    "workspace-scope": "ワークスペース: {{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} 件の類似アクティビティ",
@@ -638,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "名前またはメールアドレスでユーザー、サービスアカウント、ワークロードIDを検索",
-          "title": "操作者"
-        },
-        "level": {
-          "description": "監査ログのレベルで検索",
-          "title": "レベル"
-        },
-        "method": {
-          "description": "監査ログのメソッドで検索",
-          "title": "メソッド"
-        }
-      }
+    "detail": {
+      "ip-address": "IP アドレス"
     },
     "export-finished": "エクスポートが完了しました",
     "export-tooltip": "30日以内の開始時間と終了時間を選択する必要があります",
@@ -661,13 +650,28 @@
       "origin": "外部ワークロードからのサインイン",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "すべてのアクション",
+      "all-actors": "すべてのアクター",
+      "all-levels": "すべてのレベル",
+      "all-projects": "すべてのプロジェクト",
+      "search-action": "アクションまたはメソッドを検索",
+      "search-actor": "名前またはメールでアクターを検索",
+      "timeframe": "期間"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "クライアント ID",
       "correlation-id": "相関 ID",
       "origin": "MCP (Model Context Protocol) クライアントからのリクエスト"
     },
+    "result": {
+      "denied": "拒否",
+      "failed": "失敗",
+      "ok": "OK"
+    },
     "table": {
+      "action": "アクション",
       "actor": "操作者",
       "created-ts": "時間",
       "latency": "レイテンシー",
@@ -675,8 +679,39 @@
       "method": "メソッド",
       "request": "リクエスト",
       "response": "レスポンス",
+      "result": "結果",
       "service-data": "サービスデータ",
-      "status": "ステータス"
+      "status": "ステータス",
+      "target": "対象"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "インスタンス: {{value}}",
+      "type": {
+        "access-grant": "アクセス許可",
+        "audit-log": "監査ログ",
+        "changelist": "変更リスト",
+        "database": "データベース",
+        "database-group": "データベースグループ",
+        "environment": "環境",
+        "group": "グループ",
+        "identity-provider": "ID プロバイダー",
+        "instance": "インスタンス",
+        "issue": "イシュー",
+        "masking-exemption": "マスキング除外",
+        "plan": "プラン",
+        "policy": "ポリシー",
+        "project": "プロジェクト",
+        "release": "リリース",
+        "role": "ロール",
+        "rollout": "ロールアウト",
+        "service-account": "サービスアカウント",
+        "setting": "設定",
+        "sheet": "シート",
+        "user": "ユーザー",
+        "webhook": "Webhook",
+        "workload-identity": "ワークロード ID"
+      }
     }
   },
   "auth": {
@@ -909,6 +944,7 @@
     "delete": "消去",
     "delete-resource": "{{type}} を削除",
     "delete-resource-description": "\"{{name}}\" を削除すると元に戻せません。十分にご確認ください。",
+    "delete-target": "{{name}} を削除",
     "deleted": "削除されました",
     "description": "説明",
     "detail": "詳細",
@@ -924,6 +960,7 @@
     "duplicate": "コピー",
     "duration": "期間",
     "edit": "編集",
+    "edit-target": "{{name}} を編集",
     "edited": "編集済み",
     "email": "メールアドレス",
     "email-ascii-only": "メールアドレスは ASCII 文字のみ使用できます（英数字および . _ - + などの記号）。",
@@ -1134,6 +1171,7 @@
     "view": "表示",
     "view-details": "詳細を表示",
     "view-doc": "ドキュメントを見る",
+    "view-target": "{{name}} を表示",
     "want-help": "ヘルプが必要ですか",
     "warning": "警告する",
     "webhooks": "Webhook",
@@ -1793,6 +1831,8 @@
     "ask-agent-about-error": "このエラーを Agent に相談",
     "authentication": "認証",
     "authentication-database": "認証データベース",
+    "before-connect": "接続する前に",
+    "before-connect-read-guide": "ガイドを読む",
     "cloud-sql-ip-type": {
       "description": "インスタンスにパブリック IP がなく、Bytebase が同じ VPC 内で実行されている場合は、プライベート IP を使用してください。",
       "label": "Cloud SQL IP タイプ",
@@ -1800,7 +1840,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "パブリック IP"
     },
-    "connect-database-to-project": "データベースをプロジェクトに接続",
     "connect-instance": "インスタンスを接続",
     "connect-using": "接続方式",
     "connecting-database-to-project": "データベースを接続中...",
@@ -1820,6 +1859,7 @@
       "network": {
         "description-saas": "ホストとポートが Bytebase Cloud から到達可能か確認してください。ファイアウォールルール、許可リスト、プロキシ、トンネル、およびデータベースがプライベートネットワーク接続のみを許可していないかを確認してください。",
         "description-self-hosted": "ホストとポートが Bytebase のデプロイ環境から到達可能か確認してください。ファイアウォールルール、ネットワークルーティング、プロキシ、トンネル、およびデータベースが別のネットワークからの通信のみを許可していないかを確認してください。",
+        "host-not-found-title": "接続テストに失敗しました：ホストが見つかりません",
         "refused": "接続が拒否されました",
         "steps": {
           "address": "ホストまたはソケットとポートがデータベースエンドポイントと一致していることを確認してください。",
@@ -1838,6 +1878,7 @@
         },
         "title": "データベース権限を確認"
       },
+      "show-full-error": "完全なエラーを表示",
       "timeout": {
         "description-saas": "接続テストが時間内に完了しませんでした。ファイアウォールルール、ポート設定、ネットワークルーティング、および Bytebase Cloud からの接続が許可されているかを確認してください。",
         "description-self-hosted": "接続テストが時間内に完了しませんでした。ファイアウォールルール、ポート設定、ネットワークルーティング、および Bytebase のデプロイ環境からの接続が許可されているかを確認してください。",
@@ -1941,6 +1982,7 @@
     "delete-active-confirmation": "インスタンス「{{name}}」はアクティブです。Bytebase はまずアーカイブしてから完全に削除します。この操作は元に戻せません。確認するにはインスタンス ID「{{id}}」を入力してください。",
     "delete-confirmation": "インスタンス「{{name}}」を完全に削除します。この操作は元に戻せません。確認するにはインスタンス ID「{{id}}」を入力してください。",
     "endpoint": "エンドポイント",
+    "environment-hint": "承認ルールとデプロイルールを設定します",
     "external-id": "外部 ID",
     "external-id-description": "ロールを引き受ける際の追加セキュリティ用の外部 ID（オプション）",
     "external-id-placeholder": "オプションの外部 ID",
@@ -1994,6 +2036,7 @@
     "gcp-endpoint-tip": "省略可能。デフォルトの Google API エンドポイントを上書きします（例：Private Service Connect エンドポイント {{example}}）。",
     "gcp-endpoint-toggle": "カスタム API エンドポイントを設定",
     "grants": "権限",
+    "host-not-found": "ホストが見つかりません",
     "hostname": "ホスト名",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2567,12 @@
     "no-extra-params-configured": "追加の接続パラメーターは構成されていません",
     "no-params-yet-add-above": "まだ構成されていません。\n上記のフォームを使用してパラメーターを追加します。",
     "open-data-source": "このデータソースを開いて、何が必要か確認してください。",
+    "options": {
+      "none": "なし",
+      "off": "オフ",
+      "on": "オン",
+      "title": "その他のオプション"
+    },
     "parameter-name-placeholder": "パラメーター名",
     "parameter-value-placeholder": "パラメーター値",
     "password-source": {
@@ -2543,11 +2592,15 @@
       "password": "パスワード"
     },
     "port": "ポート",
+    "postgres-setup": "この例は自己管理の PostgreSQL 専用です。マネージド環境では SUPERUSER ではなく、プロバイダーの管理画面から必要なロールを付与してください。",
     "prepare-sample-instance-failed": "サンプルプロジェクトインスタンスの準備に失敗しました。",
     "preparing-sample-instance": "サンプルプロジェクトインスタンスを準備しています…",
     "project-bound-description": "このインスタンスはこのプロジェクトに紐付けられています。すべてのデータベースは自動的にこのプロジェクトへ移管され、移管や割り当て解除はできません。",
     "project-bound-title": "プロジェクトに紐付けられたインスタンス",
     "project-id": "プロジェクトID",
+    "review-authentication": "認証を確認",
+    "review-host": "ホストを確認",
+    "review-tls": "TLS を確認",
     "role-arn": "ロール ARN",
     "role-arn-description": "クロスアカウントアクセス用の IAM ロール。同一アカウントアクセスの場合は空のままにしてください。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2564,7 +2617,8 @@
     },
     "section": {
       "basic-info": "基本情報",
-      "connection": "接続"
+      "connection": "接続",
+      "name-and-environment": "名前と環境"
     },
     "select-database-user": "データベースユーザーの選択",
     "selected-n-instances_one": "{{count}} 個のインスタンスが選択されました",
@@ -2626,6 +2680,8 @@
     },
     "service-name": "サービス名",
     "service-name-placeholder": "例: sales.example.com",
+    "set-up-ssh-tunnel": "SSH トンネルを設定",
+    "setup-guide": "セットアップガイド",
     "show-how-to-create": "作成方法",
     "sid": "SID",
     "sid-placeholder": "例: ORCL",
@@ -2707,7 +2763,7 @@
       "expired-at": "有効期限",
       "export-results-to-file": "結果をファイルにエクスポート",
       "this-grant-allows": "このアクセス付与で許可される操作",
-      "unmask-data-in-results": "結果内の機密データのマスクを解除"
+      "unmask-data-statement-reads": "このステートメントが読み取るすべての機密データのマスクを解除"
     },
     "advanced-search": {
       "filter": "フィルター",
@@ -2900,13 +2956,12 @@
   },
   "landing": {
     "ai-placeholder": "このワークスペースについて質問するか、@ でリソースを選択",
-    "ai-setup": {
-      "action": "AI を設定",
-      "description": "このワークスペースで AI を使用するため、プロバイダーとモデルを設定してください。",
-      "title": "AI アシスタントを設定"
-    },
+    "approval-error": "承認待ちのイシューを読み込めませんでした。",
+    "awaiting-approval": "あなたの承認待ち",
     "changelog-for-version": "{{version}} の変更履歴",
-    "last-visit": "最終訪問",
+    "created-issues": "自分が作成した未完了のイシュー",
+    "last-visit": "最後に開いたプロジェクト",
+    "no-shortcuts": "クイックリンクが選択されていません。",
     "onboarding": {
       "completed-progress": "{{total}} 件中 {{completed}} 件完了",
       "connect-action": "インスタンスを接続",
@@ -2919,7 +2974,9 @@
       "visit-issues": "イシューを開く",
       "visit-prjects": "プロジェクトを開く",
       "yours": "クイックリンク"
-    }
+    },
+    "resume": "作業を再開",
+    "task-heading": "何をしたいですか？"
   },
   "list": {
     "append-failed": "{{resource}}：追加の結果を読み込めませんでした。",
@@ -2951,7 +3008,8 @@
     "projects-refresh-failed": "プロジェクトを更新できませんでした。前回の結果を表示しています。",
     "refresh-failed": "{{resource}}：更新できませんでした。前の結果を表示しています。",
     "revisions": "リビジョン",
-    "select-loaded": "読み込み済みの選択可能な行をすべて選択（{{n}} 件）"
+    "select-loaded": "読み込み済みの選択可能な行をすべて選択（{{n}} 件）",
+    "workload-identity-detail-failed": "このワークロード ID を読み込めませんでした。"
   },
   "masking": {
     "algorithms": {
@@ -3502,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "既存のインスタンスのデータベースをこのプロジェクトに追加します",
+    "back-to": "{{project}} に戻る",
     "batch": {
       "archive": {
         "description": "選択したプロジェクトがアーカイブされます。必要に応じて後で復元できます。",
@@ -3547,14 +3606,12 @@
       "connect-description": "データベースサーバーをこのプロジェクトに接続します。",
       "create-database": "データベースを作成",
       "create-database-description": "接続済みインスタンスに最初のデータベースを作成します。",
-      "created-by-you": "あなたが作成",
       "customize": "カスタマイズ",
       "databases": "データベース",
       "databases-load-error": "データベースを読み込めませんでした。",
       "databases-unavailable": "このプロジェクトのデータベースは利用できません。",
       "members": "メンバーを管理",
       "members-optional-description": "任意: チームメンバーに共同作業とレビューのためのアクセス権を付与します。",
-      "needs-review": "あなたのレビュー待ち",
       "next-step": "次のステップ",
       "no-active-issues": "このプロジェクトには、あなたが作成した、またはレビュー待ちの未完了の課題はありません。",
       "no-databases": "アクセスできるデータベースはまだありません。",
@@ -3566,8 +3623,7 @@
       "query-database": "データベースをクエリ",
       "transfer-databases": "データベースを移管",
       "transfer-databases-description": "未割り当てのデータベースをこのプロジェクトに移管します。",
-      "view-all": "すべて表示",
-      "view-issues": "課題を見る"
+      "view-all": "すべて表示"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -3590,7 +3646,9 @@
       "n-exemptions_other": "{{n}} 件の免除",
       "no-exemptions": "マスキング免除はまだ付与されていません",
       "no-reason": "理由が提供されていません",
+      "read-failed": "既存の除外設定を読み込めませんでした。変更はありません。もう一度お試しください。",
       "revoke-exemption-title": "{{member}} のマスキング免除を削除しますか？",
+      "save-failed": "除外を付与できませんでした。下書きを確認して再試行してください。",
       "self": "マスキング免除",
       "show-raw-cel-condition": "生の CEL 条件を表示"
     },
@@ -4619,10 +4677,11 @@
       "invite-email-hint": "新しいメンバーに招待メールが送信されます。",
       "pending-invite": "招待済み",
       "reset-service-key": "サービスキーのリセット",
-      "reset-service-key-alert": "古いサービス キーはすぐにリセットされ、この操作は元に戻すことはできません。サービス キーをリセットしてもよろしいですか?",
+      "reset-service-key-alert": "古いキーは直ちに無効になります。この操作は元に戻せません。",
       "revoke-access": "アクセスを取り消す",
-      "revoke-access-alert": "アクセスを取り消してもよろしいですか?",
-      "revoke-allusers-alert": "「すべてのユーザー」を取り消すと、ワークスペース内の他のすべてのユーザーの関連ロールが取り消されます。続行しますか?",
+      "revoke-access-alert": "この範囲で選択したアカウントに直接付与されたすべてのロールが削除されます。",
+      "revoke-allusers-alert": "この範囲で「すべてのユーザー」を通じて付与されたロールが全員から削除されます。",
+      "revoke-allusers-role-alert": "「すべてのユーザー」からこのロールを取り消すと、この範囲の全員に影響します。",
       "revoke-member-title": "{{name}} のアクセスを取り消しますか？",
       "revoke-selected-title": "選択したメンバーのアクセスを取り消しますか ({{count}})？",
       "revoked": "取り消されました",
@@ -4636,6 +4695,7 @@
       "service-accounts": "サービスアカウント",
       "service-key-reset-and-copied": "サービスキーをリセットしてコピーしました",
       "show-inactive": "非アクティブなアカウントを表示",
+      "show-more-accounts": "残り{{count}}件を表示",
       "table": {
         "account": "アカウント",
         "groups": "グループ",
@@ -4716,7 +4776,10 @@
         "guide-hierarchy": "ID はダッシュ区切りの階層を使用します（例: 「1」は親、「1-1」と「1-2」はその子）。",
         "guide-intro": "下の分類 JSON を編集してください。分類が未設定の場合はサンプルテンプレートが提供されます。",
         "guide-levels": "「levels」は 1 から始まる連続した番号で機密度の階層を定義します（例: 1 = 公開、2 = 社内、3 = 機密）。",
+        "invalid-category": "各カテゴリに一意の ID を指定し、リストで定義したレベルのみを使用してください。",
         "invalid-json": "無効な JSON 形式です",
+        "invalid-levels": "レベル番号は 1 から始まる重複のない連番にしてください。",
+        "invalid-title": "タイトルには文字列を使用してください。",
         "missing-classification": "「classification」フィールドがありません",
         "missing-levels": "「levels」フィールドがありません"
       },
@@ -5077,8 +5140,9 @@
       "open-query": "クエリを開く",
       "open-query-error": "クエリを開けませんでした。アクセス許可またはデータベースが変更された可能性があります。",
       "open-saved-query": "保存済みクエリを開く",
-      "query-database": "データベースをクエリ",
+      "query-database": "新しいクエリ",
       "recent-queries": "最近のクエリ",
+      "task-heading": "何を調べたいですか？",
       "unavailable": "この一覧にはアクセスできません。",
       "unsaved-projectless-description": "プロジェクト未選択で作成したクエリは、プロジェクトを切り替えると復元できません。破棄してこのプロジェクトを開きますか？",
       "unsaved-projectless-title": "未保存のクエリ",
@@ -5091,6 +5155,14 @@
     "loading-data": "データのロード...",
     "loading-databases": "データベース情報をロードしています...",
     "manage-connections": "接続を管理する",
+    "masking-refusal": {
+      "contact-admin": "このプロジェクトではアクセス付与を利用できません。マスク解除データにアクセスするには、プロジェクトオーナーまたはワークスペース管理者に連絡してください。",
+      "masked-columns": "クエリの条件でマスク対象の列が使用されているため、Bytebase はこのクエリを拒否しました: {{columns}}。",
+      "masked-data": "クエリの条件でマスク対象のデータが使用されているため、Bytebase はこのクエリを拒否しました。",
+      "run-by-itself": "アクセス付与を申請するには、変数を値に置き換えて、このクエリだけを実行してください。アクセス付与の対象は読み取り専用クエリのみです。",
+      "untraced-objects": "{{objects}} の列を追跡できず、クエリの条件でマスク対象のデータが使用されている可能性があるため、Bytebase はこのクエリを拒否しました。",
+      "untraced-query": "クエリが読み取る列を追跡できず、クエリの条件でマスク対象のデータが使用されている可能性があるため、Bytebase はこのクエリを拒否しました。"
+    },
     "next-row": "次の行",
     "no-access-grants": "アクセス付与はありません",
     "no-data-available": "データがありません",
@@ -5108,7 +5180,6 @@
     "previous-row": "前の行",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "管理者データ ソースはクエリできません。",
-      "limit": "上限",
       "settings": "クエリ設定"
     },
     "query-history-not-found": "クエリ履歴が見つからないか、アクセスできなくなりました",

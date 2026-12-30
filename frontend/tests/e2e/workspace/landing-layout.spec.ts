@@ -527,7 +527,7 @@ test("project and workspace Issues share the desktop preference without changing
   await expect(
     sidebar.getByRole("link", { name: "Issues", exact: true })
   ).toHaveAttribute("aria-current", "page");
-  await expect(sidebar.getByRole("link", { name: "My Issues" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "My Issues" })).toHaveCount(0);
   const editor = page.locator('[data-label="bb-dashboard-header"]').getByRole("link", { name: "SQL Editor" });
   await expect(editor).toHaveAttribute("href", `/sql-editor/${projectName}`);
   await hide.press("Enter");
@@ -547,14 +547,12 @@ test("project and workspace Issues share the desktop preference without changing
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(switcher).toBeFocused();
-  await drawer.getByRole("link", { name: "My Issues" }).click();
+  await drawer.locator('button[aria-haspopup="menu"]').click();
+  await page.getByRole("menuitem", { name: "My Issues", exact: true }).click();
   await expect(drawer).not.toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await show.press("Enter");
   await expect(hide).toBeFocused();
-  await expect(
-    sidebar.getByRole("link", { name: "My Issues" })
-  ).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(env.baseURL + "/issues");
   await expect(sidebar.getByRole("button", {name:"Select project"})).toHaveText(projectTitle);
   await expect(sidebar.getByRole("link", {name:"Home",exact:true})).toHaveAttribute("href", "/" + projectName);
@@ -933,7 +931,8 @@ for (const editor of [false, true]) {
 
 test("returning from workspace settings and skipping a stale recent project", async ({ page }) => {
   await page.goto(env.baseURL + "/" + env.project);
-  await page.getByRole("link", {name:"My Issues", exact:true}).click();
+  await page.locator('button[aria-haspopup="menu"]:visible').first().click();
+  await page.getByRole("menuitem", { name: "My Issues", exact: true }).click();
   await expect(page).toHaveURL(env.baseURL + "/issues");
   await page.locator('button[aria-haspopup="menu"]:visible').first().click();
   await expect(page.getByRole("menuitem", {name:/Workspace (settings|instances)/})).toHaveCount(0);
@@ -952,10 +951,12 @@ test("returning from workspace settings and skipping a stale recent project", as
     .getByRole("link", { name: "General", exact: true }).click();
   await expect(page).toHaveURL(env.baseURL+"/setting/general");
   const sidebar = page.getByRole("complementary");
-  await expect(sidebar.getByRole("button", { name: "Select project" })).toHaveText("Select project");
+  await expect(sidebar.getByRole("button", { name: "Select project" })).toHaveCount(0);
+  const backLink = sidebar.getByRole("link", { name: /^Back to / });
+  await expect(backLink).toHaveAttribute("href", "/" + env.project);
   const logo = sidebar.locator("a:has(img)");
   await expect(logo).toHaveAttribute("href", "/" + env.project);
-  await logo.click();
+  await backLink.click();
   await expect(page.getByRole("main").getByRole("group", {name:"Actions", exact:true})).toBeVisible();
   await page.goto(env.baseURL + "/");
   await expect(page).toHaveURL(env.baseURL + "/" + env.project);
@@ -998,9 +999,19 @@ test("short editor windows keep all account commands reachable", async ({page}) 
 
 async function expectPhoneTarget(target: Locator) {
   await expect(target).toBeVisible();
-  const box = await target.boundingBox();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
-  expect(box!.width).toBeGreaterThanOrEqual(44);
+  const { width, height } = await target.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const after = getComputedStyle(el, "::after");
+    const hasAfter = after.content !== "none" && after.content !== "";
+    const afterWidth = hasAfter ? parseFloat(after.width) || 0 : 0;
+    const afterHeight = hasAfter ? parseFloat(after.height) || 0 : 0;
+    return {
+      width: Math.max(rect.width, afterWidth),
+      height: Math.max(rect.height, afterHeight),
+    };
+  });
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(width).toBeGreaterThanOrEqual(44);
 }
 
 test.describe("project picker rows", () => {

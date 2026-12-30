@@ -1067,7 +1067,7 @@ test("Admin mode retains Project help without native SQL response actions", asyn
   const env = loadTestEnv();
   provider.respond(proposal);
   await openSavedQuery(page, async editor => {
-    await editor.adminModeButton.click();
+    await editor.enterAdminMode();
     const agent = await openAgent(page);
     const outgoing = page.waitForRequest(agentTurn);
     await send(agent, "Explain this connection without executing any SQL.");

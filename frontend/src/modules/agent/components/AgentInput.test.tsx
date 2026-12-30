@@ -1775,7 +1775,7 @@ describe("AgentInput", () => {
         expect(newChat).toHaveClass(
           "h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4",
           "gap-1.5", "whitespace-normal", "wrap-anywhere",
-          "border-control-border", "bg-transparent"
+          "border-control-border", "bg-background"
         );
         act(() =>
           fireEvent.keyDown(view.container.querySelector("textarea")!, {
@@ -4504,13 +4504,14 @@ describe("AgentInput", () => {
       const page = { path: "/projects/orders", title: "Orders" };
       const chat = store.createChat({ context: "projects/orders", page });
       store.addMessage({ chatId: chat.id, role: "user", content: "Inspect this project." });
+      // A draft-only change syncs from storage on a timer; the status change below cancels it.
+      store.setDraft(chat.id, { text: "My next question" });
       if (kind === "error") {
         store.finishChatRun(chat.id, { status: "error", lastError: "Connection failed" });
       } else {
         store.startChatRun(chat.id, page, { runId: "stopped-run" });
         store.interruptChatRun(chat.id);
       }
-      store.setDraft(chat.id, { text: "My next question" });
       mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, totalTokensUsed: 0 });
       return { store, chat };
     };
@@ -5650,7 +5651,7 @@ describe("AgentInput", () => {
             "whitespace-nowrap", "h-8", "h-7", "min-h-7", "text-xs", "truncate"
           );
         }
-        expect(cancel).toHaveClass("border-control-border", "bg-transparent");
+        expect(cancel).toHaveClass("border-control-border", "bg-background");
         expect(cancel).not.toHaveClass("bg-primary", "bg-control-bg");
         expect(confirm).toHaveClass("bg-primary");
         expect(confirm).toHaveTextContent(confirmLabel);
@@ -16637,7 +16638,7 @@ describe("AgentInput", () => {
       expect(cancel).toHaveClass(
         "h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5",
         "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere",
-        "border-control-border", "bg-transparent"
+        "border-control-border", "bg-background"
       );
       expect(cancel).not.toHaveClass(
         "h-8", "h-7", "text-xs", "whitespace-nowrap", "bg-primary", "bg-control-bg"
@@ -16817,7 +16818,7 @@ describe("AgentInput", () => {
     }
     expect(
       screen.getByRole("button", { name: "agent.api-permission-deny" })
-    ).toHaveClass("border-control-border", "bg-transparent");
+    ).toHaveClass("border-control-border", "bg-background");
     expect(
       screen.getByRole("button", { name: "agent.api-permission-allow" })
     ).toHaveClass("bg-primary");

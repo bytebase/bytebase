@@ -422,7 +422,7 @@ export function DatabaseTableView({
                 className="py-8 text-center text-control-placeholder"
               >
                 <div className="flex items-center justify-center gap-x-2">
-                  <div className="animate-spin h-4 w-4 border-2 border-accent border-t-transparent rounded-full" />
+                  <div className="animate-spin h-4 w-4 border-2 border-control border-t-transparent rounded-full" />
                   {t("common.loading")}
                 </div>
               </TableCell>

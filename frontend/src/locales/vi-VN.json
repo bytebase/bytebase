@@ -7,13 +7,15 @@
     "no-service-accounts": "Chưa có tài khoản dịch vụ",
     "no-workload-identities": "Chưa có danh tính khối lượng công việc",
     "nothing-matches": "Không có kết quả phù hợp",
+    "project-scope": "Dự án: {{name}}",
     "search-placeholder": "Tìm theo tên hoặc email",
     "service-accounts-description": "Tài khoản dịch vụ đăng nhập bằng khóa. Dùng chúng cho script, Terraform và lệnh gọi API. Với CI trên GitHub hoặc GitLab, danh tính khối lượng công việc không cần lưu bí mật.",
     "trust-any-environment": "Chỉ các job chạy trong một môi trường",
     "trust-environment": "Chỉ các job có <code>environment: {{environment}}</code>",
     "trust-environment-plain": "Chỉ các job có environment: {{environment}}",
     "trusts": "Tin cậy",
-    "workload-identities-description": "Danh tính khối lượng công việc cho phép các job CI đăng nhập bằng token ngắn hạn của chính chúng, nên không có bí mật nào cần lưu. Mỗi danh tính chỉ rõ các job nó tin cậy và vai trò chúng nhận được."
+    "workload-identities-description": "Danh tính khối lượng công việc cho phép các job CI đăng nhập bằng token ngắn hạn của chính chúng, nên không có bí mật nào cần lưu. Mỗi danh tính chỉ rõ các job nó tin cậy và vai trò chúng nhận được.",
+    "workspace-scope": "Không gian làm việc: {{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} hoạt động tương tự",
@@ -638,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "Tìm kiếm người dùng, tài khoản dịch vụ và danh tính workload theo tên hoặc email",
-          "title": "Người thực hiện"
-        },
-        "level": {
-          "description": "Tìm kiếm theo mức độ",
-          "title": "Mức độ"
-        },
-        "method": {
-          "description": "Tìm kiếm theo phương thức",
-          "title": "Phương thức"
-        }
-      }
+    "detail": {
+      "ip-address": "Địa chỉ IP"
     },
     "export-finished": "Xuất hoàn tất",
     "export-tooltip": "Phải chọn thời gian bắt đầu và kết thúc trong vòng 30 ngày",
@@ -661,13 +650,28 @@
       "origin": "Đăng nhập từ một khối lượng công việc bên ngoài",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "Tất cả hành động",
+      "all-actors": "Tất cả tác nhân",
+      "all-levels": "Tất cả mức độ",
+      "all-projects": "Tất cả dự án",
+      "search-action": "Tìm hành động hoặc phương thức",
+      "search-actor": "Tìm tác nhân theo tên hoặc email",
+      "timeframe": "Khoảng thời gian"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "ID máy khách",
       "correlation-id": "ID tương quan",
       "origin": "Bắt nguồn từ một máy khách MCP (Model Context Protocol)"
     },
+    "result": {
+      "denied": "Bị từ chối",
+      "failed": "Thất bại",
+      "ok": "OK"
+    },
     "table": {
+      "action": "Hành động",
       "actor": "Người thực hiện",
       "created-ts": "Thời gian",
       "latency": "Độ trễ",
@@ -675,8 +679,39 @@
       "method": "Phương thức",
       "request": "Yêu cầu",
       "response": "Phản hồi",
+      "result": "Kết quả",
       "service-data": "Dữ liệu Dịch vụ",
-      "status": "Trạng thái"
+      "status": "Trạng thái",
+      "target": "Đối tượng"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Phiên bản: {{value}}",
+      "type": {
+        "access-grant": "Cấp quyền truy cập",
+        "audit-log": "Nhật ký kiểm toán",
+        "changelist": "Danh sách thay đổi",
+        "database": "Cơ sở dữ liệu",
+        "database-group": "Nhóm cơ sở dữ liệu",
+        "environment": "Môi trường",
+        "group": "Nhóm",
+        "identity-provider": "Nhà cung cấp danh tính",
+        "instance": "Phiên bản",
+        "issue": "Vấn đề",
+        "masking-exemption": "Miễn trừ che dữ liệu",
+        "plan": "Kế hoạch",
+        "policy": "Chính sách",
+        "project": "Dự án",
+        "release": "Phát hành",
+        "role": "Vai trò",
+        "rollout": "Triển khai",
+        "service-account": "Tài khoản dịch vụ",
+        "setting": "Cài đặt",
+        "sheet": "Tệp SQL",
+        "user": "Người dùng",
+        "webhook": "Webhook",
+        "workload-identity": "Danh tính tải công việc"
+      }
     }
   },
   "auth": {
@@ -909,6 +944,7 @@
     "delete": "Xóa",
     "delete-resource": "Xóa {{type}}",
     "delete-resource-description": "Sau khi bạn xóa \"{{name}}\", sẽ không thể hoàn tác. Vui lòng chắc chắn.",
+    "delete-target": "Xóa {{name}}",
     "deleted": "Đã xóa",
     "description": "Mô tả",
     "detail": "Chi tiết",
@@ -924,6 +960,7 @@
     "duplicate": "Nhân bản",
     "duration": "Thời lượng",
     "edit": "Chỉnh sửa",
+    "edit-target": "Chỉnh sửa {{name}}",
     "edited": "đã chỉnh sửa",
     "email": "Email",
     "email-ascii-only": "Địa chỉ email chỉ hỗ trợ ký tự ASCII (chữ cái, số và ký hiệu như . _ - +).",
@@ -1134,6 +1171,7 @@
     "view": "Xem",
     "view-details": "Xem Chi tiết",
     "view-doc": "Xem tài liệu",
+    "view-target": "Xem {{name}}",
     "want-help": "Cần trợ giúp",
     "warning": "Cảnh báo",
     "webhooks": "Webhook",
@@ -1793,6 +1831,8 @@
     "ask-agent-about-error": "Hỏi Agent về lỗi này",
     "authentication": "Xác thực",
     "authentication-database": "Cơ sở dữ liệu xác thực",
+    "before-connect": "Trước khi kết nối",
+    "before-connect-read-guide": "Đọc hướng dẫn",
     "cloud-sql-ip-type": {
       "description": "Dùng IP riêng khi instance không có IP công khai và Bytebase chạy trong cùng một VPC.",
       "label": "Loại IP Cloud SQL",
@@ -1800,7 +1840,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "IP công khai"
     },
-    "connect-database-to-project": "Kết nối cơ sở dữ liệu với dự án",
     "connect-instance": "Kết nối instance",
     "connect-using": "Kết nối bằng",
     "connecting-database-to-project": "Đang kết nối cơ sở dữ liệu...",
@@ -1820,6 +1859,7 @@
       "network": {
         "description-saas": "Xác nhận host và port có thể truy cập từ Bytebase Cloud. Kiểm tra firewall, allowlist, proxy, tunnel và liệu cơ sở dữ liệu có chỉ nhận lưu lượng mạng riêng hay không.",
         "description-self-hosted": "Xác nhận host và port có thể truy cập từ môi trường triển khai Bytebase. Kiểm tra firewall, định tuyến mạng, proxy, tunnel và liệu cơ sở dữ liệu có chỉ nhận lưu lượng từ mạng khác hay không.",
+        "host-not-found-title": "Kiểm tra kết nối thất bại: không tìm thấy máy chủ",
         "refused": "Kết nối bị từ chối",
         "steps": {
           "address": "Xác minh host hoặc socket và port khớp với endpoint cơ sở dữ liệu.",
@@ -1838,6 +1878,7 @@
         },
         "title": "Kiểm tra quyền cơ sở dữ liệu"
       },
+      "show-full-error": "Hiển thị lỗi đầy đủ",
       "timeout": {
         "description-saas": "Kiểm tra kết nối không hoàn tất kịp thời. Kiểm tra firewall, cấu hình port, định tuyến mạng và liệu cơ sở dữ liệu có cho phép kết nối từ Bytebase Cloud hay không.",
         "description-self-hosted": "Kiểm tra kết nối không hoàn tất kịp thời. Kiểm tra firewall, cấu hình port, định tuyến mạng và liệu cơ sở dữ liệu có cho phép kết nối từ môi trường triển khai Bytebase hay không.",
@@ -1941,6 +1982,7 @@
     "delete-active-confirmation": "Instance \"{{name}}\" đang hoạt động. Bytebase sẽ lưu trữ instance này trước, sau đó xóa vĩnh viễn. Không thể hoàn tác hành động này. Nhập ID instance \"{{id}}\" để xác nhận.",
     "delete-confirmation": "Thao tác này sẽ xóa vĩnh viễn instance \"{{name}}\". Không thể hoàn tác hành động này. Nhập ID instance \"{{id}}\" để xác nhận.",
     "endpoint": "Điểm cuối",
+    "environment-hint": "Thiết lập quy tắc phê duyệt và triển khai",
     "external-id": "ID bên ngoài",
     "external-id-description": "ID bên ngoài để bảo mật bổ sung khi đảm nhận vai trò (tùy chọn)",
     "external-id-placeholder": "ID bên ngoài tùy chọn",
@@ -1994,6 +2036,7 @@
     "gcp-endpoint-tip": "Tùy chọn. Ghi đè điểm cuối Google API mặc định, ví dụ: điểm cuối Private Service Connect như {{example}}.",
     "gcp-endpoint-toggle": "Thiết lập điểm cuối API tùy chỉnh",
     "grants": "Quyền",
+    "host-not-found": "Không tìm thấy máy chủ",
     "hostname": "Tên máy chủ",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2567,12 @@
     "no-extra-params-configured": "Không có thông số kết nối bổ sung được cấu hình",
     "no-params-yet-add-above": "Chưa có thông số nào được cấu hình. \nThêm tham số bằng cách sử dụng biểu mẫu trên.",
     "open-data-source": "Mở nguồn dữ liệu này để xem nó cần gì.",
+    "options": {
+      "none": "Không có",
+      "off": "Tắt",
+      "on": "Bật",
+      "title": "Tùy chọn khác"
+    },
     "parameter-name-placeholder": "Tên tham số",
     "parameter-value-placeholder": "Giá trị tham số",
     "password-source": {
@@ -2543,11 +2592,15 @@
       "password": "Mật khẩu"
     },
     "port": "Cổng",
+    "postgres-setup": "Chỉ dùng ví dụ này cho PostgreSQL tự quản lý. Với cơ sở dữ liệu được quản lý, hãy cấp các vai trò cần thiết trong bảng điều khiển của nhà cung cấp thay vì SUPERUSER.",
     "prepare-sample-instance-failed": "Không thể chuẩn bị Phiên bản dự án mẫu.",
     "preparing-sample-instance": "Đang chuẩn bị Phiên bản dự án mẫu…",
     "project-bound-description": "Phiên bản này được gắn với dự án này. Tất cả cơ sở dữ liệu của phiên bản sẽ tự động được chuyển vào dự án và không thể chuyển hoặc hủy gán.",
     "project-bound-title": "Phiên bản gắn với dự án",
     "project-id": "ID dự án",
+    "review-authentication": "Kiểm tra xác thực",
+    "review-host": "Kiểm tra máy chủ",
+    "review-tls": "Kiểm tra TLS",
     "role-arn": "ARN vai trò",
     "role-arn-description": "Vai trò IAM để đảm nhận cho truy cập xuyên tài khoản. Để trống cho truy cập cùng tài khoản.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2564,7 +2617,8 @@
     },
     "section": {
       "basic-info": "Thông tin cơ bản",
-      "connection": "Kết nối"
+      "connection": "Kết nối",
+      "name-and-environment": "Tên và môi trường"
     },
     "select-database-user": "Chọn người dùng cơ sở dữ liệu",
     "selected-n-instances_one": "{{count}} phiên bản đã chọn",
@@ -2626,6 +2680,8 @@
     },
     "service-name": "Tên dịch vụ",
     "service-name-placeholder": "Ví dụ: sales.example.com",
+    "set-up-ssh-tunnel": "Thiết lập đường hầm SSH",
+    "setup-guide": "Hướng dẫn thiết lập",
     "show-how-to-create": "Hiển thị cách tạo",
     "sid": "SID",
     "sid-placeholder": "Ví dụ: ORCL",
@@ -2707,7 +2763,7 @@
       "expired-at": "Hết hạn lúc",
       "export-results-to-file": "Xuất kết quả ra tệp",
       "this-grant-allows": "Cấp quyền này cho phép",
-      "unmask-data-in-results": "Hiển thị dữ liệu nhạy cảm trong kết quả"
+      "unmask-data-statement-reads": "Bỏ che toàn bộ dữ liệu nhạy cảm mà câu lệnh này đọc"
     },
     "advanced-search": {
       "filter": "Bộ lọc",
@@ -2900,13 +2956,12 @@
   },
   "landing": {
     "ai-placeholder": "Hỏi về không gian làm việc này hoặc nhập @ để chọn tài nguyên",
-    "ai-setup": {
-      "action": "Cấu hình AI",
-      "description": "Cấu hình nhà cung cấp và mô hình để sử dụng AI trong không gian làm việc này.",
-      "title": "Thiết lập Trợ lý AI"
-    },
+    "approval-error": "Không thể tải các yêu cầu chờ phê duyệt.",
+    "awaiting-approval": "Đang chờ bạn phê duyệt",
     "changelog-for-version": "Nhật ký thay đổi cho phiên bản {{version}}",
-    "last-visit": "Lần truy cập cuối",
+    "created-issues": "Các vấn đề đang mở do bạn tạo",
+    "last-visit": "Dự án truy cập gần nhất",
+    "no-shortcuts": "Chưa chọn liên kết nhanh nào.",
     "onboarding": {
       "completed-progress": "Đã hoàn thành {{completed}}/{{total}}",
       "connect-action": "Kết nối một instance",
@@ -2919,7 +2974,9 @@
       "visit-issues": "Truy cập Vấn đề",
       "visit-prjects": "Truy cập Dự án",
       "yours": "Liên kết nhanh của bạn"
-    }
+    },
+    "resume": "Tiếp tục công việc",
+    "task-heading": "Bạn muốn làm gì?"
   },
   "list": {
     "append-failed": "{{resource}}: Không tải thêm được kết quả.",
@@ -2951,7 +3008,8 @@
     "projects-refresh-failed": "Không thể làm mới dự án. Đang hiển thị kết quả trước đó.",
     "refresh-failed": "{{resource}}: Không làm mới được. Đang hiển thị kết quả trước đó.",
     "revisions": "Bản sửa đổi",
-    "select-loaded": "Chọn tất cả các hàng đã tải đủ điều kiện ({{n}})"
+    "select-loaded": "Chọn tất cả các hàng đã tải đủ điều kiện ({{n}})",
+    "workload-identity-detail-failed": "Không thể tải danh tính khối lượng công việc này."
   },
   "masking": {
     "algorithms": {
@@ -3502,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "Thêm cơ sở dữ liệu trong một phiên bản hiện có vào dự án này",
+    "back-to": "Quay lại {{project}}",
     "batch": {
       "archive": {
         "description": "Thao tác này sẽ lưu trữ các dự án đã chọn. Bạn có thể khôi phục chúng sau nếu cần.",
@@ -3547,14 +3606,12 @@
       "connect-description": "Kết nối máy chủ cơ sở dữ liệu với dự án này.",
       "create-database": "Tạo cơ sở dữ liệu",
       "create-database-description": "Tạo cơ sở dữ liệu đầu tiên trên một phiên bản đã kết nối.",
-      "created-by-you": "Bạn đã tạo",
       "customize": "Tùy chỉnh",
       "databases": "Cơ sở dữ liệu",
       "databases-load-error": "Không thể tải cơ sở dữ liệu.",
       "databases-unavailable": "Bạn không thể xem cơ sở dữ liệu trong dự án này.",
       "members": "Quản lý thành viên",
       "members-optional-description": "Tùy chọn: cấp quyền truy cập để đồng đội cộng tác và đánh giá.",
-      "needs-review": "Cần bạn xem xét",
       "next-step": "Bước tiếp theo",
       "no-active-issues": "Không có yêu cầu đang mở nào do bạn tạo hoặc đang chờ bạn xem xét trong dự án này.",
       "no-databases": "Chưa có cơ sở dữ liệu nào có thể truy cập.",
@@ -3566,8 +3623,7 @@
       "query-database": "Truy vấn cơ sở dữ liệu",
       "transfer-databases": "Chuyển cơ sở dữ liệu",
       "transfer-databases-description": "Chuyển một cơ sở dữ liệu chưa được gán vào dự án này.",
-      "view-all": "Xem tất cả",
-      "view-issues": "Xem yêu cầu"
+      "view-all": "Xem tất cả"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -3590,7 +3646,9 @@
       "n-exemptions_other": "{{n}} miễn trừ",
       "no-exemptions": "Chưa có miễn trừ che giấu nào được cấp",
       "no-reason": "Không có lý do được cung cấp",
+      "read-failed": "Không thể tải các ngoại lệ hiện có. Chưa có thay đổi nào. Hãy thử lại.",
       "revoke-exemption-title": "Xóa miễn trừ che giấu cho {{member}}?",
+      "save-failed": "Không thể cấp ngoại lệ. Kiểm tra bản nháp và thử lại.",
       "self": "Miễn trừ Che giấu",
       "show-raw-cel-condition": "Hiện điều kiện CEL thô"
     },
@@ -4619,10 +4677,11 @@
       "invite-email-hint": "Email mời sẽ được gửi đến các thành viên mới.",
       "pending-invite": "Đã mời",
       "reset-service-key": "Đặt lại Khóa Dịch vụ",
-      "reset-service-key-alert": "Hành động này không thể hoàn tác. Khóa cũ sẽ ngừng hoạt động ngay lập tức. Bạn có chắc chắn muốn đặt lại khóa dịch vụ này?",
+      "reset-service-key-alert": "Khóa cũ sẽ ngừng hoạt động ngay lập tức. Không thể hoàn tác thao tác này.",
       "revoke-access": "Thu hồi Quyền truy cập",
-      "revoke-access-alert": "Bạn có chắc muốn thu hồi quyền truy cập?",
-      "revoke-allusers-alert": "Thu hồi \"Tất cả người dùng\" sẽ thu hồi các vai trò liên quan từ tất cả người dùng khác trong không gian làm việc của bạn. Bạn có chắc chắn muốn tiếp tục không?",
+      "revoke-access-alert": "Tất cả vai trò được cấp trực tiếp cho các tài khoản đã chọn trong phạm vi này sẽ bị xóa.",
+      "revoke-allusers-alert": "Mọi người sẽ mất các vai trò được cấp qua “Tất cả người dùng” trong phạm vi này.",
+      "revoke-allusers-role-alert": "Thu hồi vai trò này của “Tất cả người dùng” sẽ ảnh hưởng đến mọi người trong phạm vi này.",
       "revoke-member-title": "Thu hồi quyền truy cập của {{name}}?",
       "revoke-selected-title": "Thu hồi quyền truy cập của thành viên đã chọn ({{count}})?",
       "revoked": "Đã thu hồi",
@@ -4636,6 +4695,7 @@
       "service-accounts": "Tài khoản dịch vụ",
       "service-key-reset-and-copied": "Đã đặt lại và sao chép khóa dịch vụ",
       "show-inactive": "Hiển thị tài khoản không hoạt động",
+      "show-more-accounts": "Hiện thêm {{count}} tài khoản",
       "table": {
         "account": "Tài khoản",
         "groups": "Nhóm",
@@ -4716,7 +4776,10 @@
         "guide-hierarchy": "ID sử dụng cấu trúc phân cấp ngăn cách bằng dấu gạch ngang (ví dụ, \"1\" là cha, \"1-1\" và \"1-2\" là con của nó).",
         "guide-intro": "Chỉnh sửa JSON phân loại bên dưới. Một mẫu ví dụ được cung cấp khi chưa cấu hình phân loại nào.",
         "guide-levels": "\"levels\" xác định các bậc nhạy cảm với các số liên tiếp bắt đầu từ 1 (ví dụ, 1 = Công khai, 2 = Nội bộ, 3 = Bảo mật).",
+        "invalid-category": "Đặt một ID duy nhất cho mỗi danh mục và chỉ dùng các cấp độ đã định nghĩa trong danh sách.",
         "invalid-json": "Định dạng JSON không hợp lệ",
+        "invalid-levels": "Đánh số cấp độ liên tiếp từ 1, không trùng lặp.",
+        "invalid-title": "Mỗi tiêu đề phải là văn bản.",
         "missing-classification": "Thiếu trường \"classification\"",
         "missing-levels": "Thiếu trường \"levels\""
       },
@@ -5077,8 +5140,9 @@
       "open-query": "Mở truy vấn",
       "open-query-error": "Không thể mở truy vấn này. Quyền truy cập hoặc cơ sở dữ liệu có thể đã thay đổi.",
       "open-saved-query": "Mở truy vấn đã lưu",
-      "query-database": "Truy vấn cơ sở dữ liệu",
+      "query-database": "Truy vấn mới",
       "recent-queries": "Truy vấn gần đây",
+      "task-heading": "Bạn muốn khám phá điều gì?",
       "unavailable": "Bạn không có quyền truy cập danh sách này.",
       "unsaved-projectless-description": "Các truy vấn được tạo khi chưa chọn dự án không thể khôi phục sau khi chuyển dự án. Hủy chúng và mở dự án này?",
       "unsaved-projectless-title": "Truy vấn chưa lưu",
@@ -5091,6 +5155,14 @@
     "loading-data": "Đang tải Dữ liệu...",
     "loading-databases": "Đang tải Cơ sở dữ liệu...",
     "manage-connections": "Quản lý kết nối",
+    "masking-refusal": {
+      "contact-admin": "Dự án này không hỗ trợ cấp quyền truy cập. Hãy liên hệ chủ sở hữu dự án hoặc quản trị viên không gian làm việc để truy cập dữ liệu chưa che.",
+      "masked-columns": "Bytebase đã từ chối truy vấn này vì điều kiện của nó sử dụng các cột bị che: {{columns}}.",
+      "masked-data": "Bytebase đã từ chối truy vấn này vì điều kiện của nó sử dụng dữ liệu bị che.",
+      "run-by-itself": "Để yêu cầu quyền truy cập, hãy chạy riêng truy vấn này và thay các biến bằng giá trị cụ thể. Quyền truy cập chỉ áp dụng cho truy vấn chỉ đọc.",
+      "untraced-objects": "Bytebase đã từ chối truy vấn này vì không thể truy vết các cột của {{objects}}, nên điều kiện có thể sử dụng dữ liệu bị che.",
+      "untraced-query": "Bytebase đã từ chối truy vấn này vì không thể truy vết các cột mà truy vấn đọc, nên điều kiện có thể sử dụng dữ liệu bị che."
+    },
     "next-row": "Dòng tiếp theo",
     "no-access-grants": "Chưa có quyền truy cập nào được cấp",
     "no-data-available": "Không có dữ liệu",
@@ -5108,7 +5180,6 @@
     "previous-row": "Dòng trước",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "Nguồn dữ liệu quản trị không được phép truy vấn.",
-      "limit": "giới hạn",
       "settings": "Cài đặt truy vấn"
     },
     "query-history-not-found": "Không tìm thấy lịch sử truy vấn hoặc không còn truy cập được",

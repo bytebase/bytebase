@@ -139,7 +139,7 @@ describe("TabItem", () => {
     render();
     const button = container.querySelector("button");
     expect(button).toHaveAttribute("aria-pressed", "true");
-    expect(button).toHaveClass("bg-selected", "text-selected-text");
+    expect(button).toHaveClass("bg-choice-bg", "text-choice-bg-text");
     unmount();
   });
 

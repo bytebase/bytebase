@@ -25,8 +25,7 @@ export interface LabelListEditorFlattenedError {
 }
 
 export type LabelEditorControl =
-  | { kind: "key" | "value" | "remove"; row: number }
-  | { kind: "add" };
+  { kind: "key" | "value" | "remove"; row: number } | { kind: "add" };
 
 export interface LabelListEditorHandle {
   validate: () => boolean;

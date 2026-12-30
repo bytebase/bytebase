@@ -184,15 +184,18 @@ vi.mock("@/components/instance", () => ({
   InstanceFormButtons: ({
     className,
     contentClassName,
+    inCard,
   }: {
     className?: string;
     contentClassName?: string;
+    inCard?: boolean;
   }) => (
     <div>
       <button
         type="button"
         data-testid="instance-form-buttons"
         data-content-class={contentClassName}
+        data-in-card={inCard ? "true" : undefined}
         className={className}
         disabled={mocks.instanceFormContext.state.isRequesting}
       >
@@ -318,10 +321,7 @@ describe("CreateInstanceView", () => {
     );
     expect(buttons).not.toHaveClass("px-4");
     expect(buttons).not.toHaveClass("sm:px-6");
-    expect(buttons).toHaveAttribute(
-      "data-content-class",
-      "mx-auto w-full max-w-5xl"
-    );
+    expect(buttons).toHaveAttribute("data-in-card", "true");
 
     act(() => {
       root.unmount();

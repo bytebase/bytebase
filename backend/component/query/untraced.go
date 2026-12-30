@@ -1,9 +1,11 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -24,6 +26,11 @@ import (
 // accesses, and where the columns of its result come from.
 type lineage struct {
 	run execution
+	// database is the one the session starts in.
+	database string
+	// before are the accesses of the script's statements that ran before this
+	// execution.
+	before []StatementAccess
 	// afterUntraced is set when an untraced statement of the script ran before
 	// this execution, which leaves these untraced too.
 	afterUntraced bool
@@ -34,6 +41,10 @@ type lineage struct {
 	// have left what it read in a variable.
 	spans    []*omnianalysis.ResolvedSpan
 	untraced bool
+	// unmasked is set when the untraced statements are not masked, though a
+	// column of the instance may be, by what the script names: the user is
+	// exempt in every database of it, or no table of it has a masked column.
+	unmasked bool
 }
 
 // resolveAccess resolves what the statements access. An engine that states
@@ -113,34 +124,131 @@ func (l *lineage) untracedAccesses() []StatementAccess {
 // Where a column they read may be masked, masks is true and their results are
 // masked in full, unless one has conditions: the rows it returns would tell
 // about the values the conditions use, so refusal says why it is not run.
-// Where nothing can be masked, masks is false and nothing is withheld.
-func (m *queryMasker) withholdUntraced(ctx context.Context, known *lineage) (masks bool, refusal string, err error) {
+// Where nothing can be masked for the user, masks is false and nothing is
+// withheld.
+func (m *queryMasker) withholdUntraced(ctx context.Context, known *lineage) (masks bool, refusal *maskingRefusal, err error) {
 	untraced := known.untracedAccesses()
-	if masks, err = m.masksUntraced(ctx, untraced); err != nil {
-		return false, "", err
+	if masks, err = m.masksUntraced(ctx, known); err != nil {
+		return false, nil, err
 	}
 	if !masks {
 		known.spans, known.untraced = nil, false
-		return false, "", nil
+		return false, nil, nil
 	}
 	if !slices.ContainsFunc(untraced, func(access StatementAccess) bool { return access.HasConditions }) {
-		return true, "", nil
+		return true, nil, nil
 	}
+	refusal = &maskingRefusal{reason: v1pb.QueryResult_MaskingRefusal_UNTRACED_COLUMNS}
 	if known.afterUntraced {
-		return true, "Bytebase cannot trace the columns that an earlier statement of this script reads, so it cannot check whether the conditions of this one use masked data. " +
-			"Run this statement by itself, or request access to the unmasked data.", nil
+		refusal.message = "Bytebase cannot trace the columns that an earlier statement of this script reads, so it cannot check whether the conditions of this one use masked data. " +
+			"Run this statement by itself, or request access to the unmasked data."
+		return true, refusal, nil
 	}
-	return true, fmt.Sprintf("Bytebase cannot trace the columns %s, so it cannot check whether the conditions use masked data. "+
-		"Check the names and sync the database if its schema has changed, remove the conditions to see the result fully masked, or request access to the unmasked data.", untracedSource(untraced)), nil
+	refusal.objects = m.untracedObjects(untraced)
+	refusal.message = fmt.Sprintf("Bytebase cannot trace the columns %s, so it cannot check whether the conditions use masked data. "+
+		"Check the names and sync the database if its schema has changed, remove the conditions to see the result fully masked, or request access to the unmasked data.", m.untracedSource(untraced))
+	return true, refusal, nil
 }
 
-// masksUntraced reports whether a column that untraced statements read may be
-// masked.
-func (m *queryMasker) masksUntraced(ctx context.Context, untraced []StatementAccess) (bool, error) {
-	if slices.ContainsFunc(untraced, readsAnotherServer) {
+// masksUntraced reports whether a column that the untraced statements of known
+// read may be masked for the user, and sets known.unmasked when what the script
+// names says that none is.
+func (m *queryMasker) masksUntraced(ctx context.Context, known *lineage) (bool, error) {
+	if slices.ContainsFunc(known.untracedAccesses(), readsAnotherServer) {
 		return true, nil
 	}
-	return m.masksOnInstance(ctx)
+	if masks, err := m.masksOnInstance(ctx); err != nil || !masks {
+		return false, err
+	}
+	var err error
+	if known.unmasked, err = m.exemptsScript(ctx, known); err != nil {
+		return false, err
+	}
+	known.unmasked = known.unmasked || !m.readsMaskable(ctx, known)
+	return !known.unmasked, nil
+}
+
+// readsMaskable reports whether a column of a table that the script read up to
+// the statements of known can be masked for the user. What a statement reads
+// beside the tables it names, and an answer that cannot be told, count as one.
+func (m *queryMasker) readsMaskable(ctx context.Context, known *lineage) bool {
+	if known.afterUntraced {
+		return true
+	}
+	tables := make(omnianalysis.ColumnSet)
+	for _, access := range slices.Concat(known.before, known.accesses) {
+		if !access.ReadsKnown || len(access.Tables) == 0 {
+			return true
+		}
+		maps.Copy(tables, access.Tables)
+		maps.Copy(tables, access.TablesBehindViews)
+	}
+	if err := m.preloadColumns(ctx, tables); err != nil {
+		slog.Warn("cannot tell whether a statement reads a table with masked columns", log.BBError(err))
+		return true
+	}
+	for table := range tables {
+		if m.canMaskTable(table) {
+			return true
+		}
+	}
+	return false
+}
+
+// canMaskTable reports whether a column of table can be masked for the user.
+func (m *queryMasker) canMaskTable(table omnianalysis.ColumnResource) bool {
+	scope := m.dbs[table.Database]
+	if table.Server != "" || table.Instance != "" || scope == nil || scope.db == nil || isBackupTable(m.instance.Metadata.GetEngine(), table) {
+		return true
+	}
+	schemaName, tableName, tagged := scope.schema.TaggedColumns(table.Schema, table.Table)
+	if tableName == "" {
+		// A view returns columns of the tables it reads, which are checked too.
+		schema := scope.schema.Schema(table.Schema)
+		return schema.View(table.Table) == nil && schema.MaterializedView(table.Table) == nil
+	}
+	project := m.projectScope(scope.db)
+	return !m.eval.exempts(scope.db, project.exemptions) &&
+		m.eval.canMaskTable(maskTarget{db: scope.db, schema: schemaName, table: tableName, classificationID: project.classificationID}, tagged)
+}
+
+// exemptsScript reports whether the user's exemptions cover the whole of each
+// database that the script read up to the statements of known, so that
+// whichever columns their results come from, none is masked. The statements
+// before count since an untraced one may return what they left in a variable or
+// a temporary table. A view or function whose own reads are unknown counts as
+// its own database.
+func (m *queryMasker) exemptsScript(ctx context.Context, known *lineage) (bool, error) {
+	if known.afterUntraced {
+		return false, nil
+	}
+	databases := make(map[string]bool)
+	for _, access := range slices.Concat(known.before, known.accesses) {
+		names := len(access.Tables) + len(access.TablesBehindViews) + len(access.Unexpanded)
+		if names == 0 {
+			// What it reads, if anything, is in the session: a variable, or the
+			// database a function it calls is in.
+			databases[cmp.Or(access.Database, known.database)] = true
+		}
+		for _, objects := range []omnianalysis.ColumnSet{access.Tables, access.TablesBehindViews, access.Unexpanded} {
+			for object := range objects {
+				if object.Server != "" || object.Instance != "" {
+					return false, nil
+				}
+				databases[object.Database] = true
+			}
+		}
+	}
+	if err := m.preload(ctx, slices.Collect(maps.Keys(databases))); err != nil {
+		return false, err
+	}
+	for name := range databases {
+		scope := m.dbs[name]
+		if scope == nil || scope.db == nil || !m.eval.exempts(scope.db, m.projectScope(scope.db).exemptions) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // readsAnotherServer reports a statement that reads a table of another server,
@@ -154,35 +262,50 @@ func readsAnotherServer(access StatementAccess) bool {
 	return false
 }
 
-// untracedSource says which columns are not traced, by the names the
-// statements themselves use: a name behind a view may not be the reader's to
-// see.
-func untracedSource(accesses []StatementAccess) string {
+// untracedObjects are the tables and views whose columns are not traced, among
+// those the statements themselves name: a name behind a view may not be the
+// reader's to see.
+func (m *queryMasker) untracedObjects(accesses []StatementAccess) []string {
 	var names []string
 	for _, access := range accesses {
-		for object := range access.Unexpanded {
-			if access.Tables[object] {
+		for object := range access.Tables {
+			if access.Unexpanded[object] || m.isEncryptedView(object) {
 				names = append(names, object.String())
 			}
 		}
 	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// isEncryptedView reports whether SQL Server withholds the definition of
+// object, a view: only then does a sync name the tables it reads.
+func (m *queryMasker) isEncryptedView(object omnianalysis.ColumnResource) bool {
+	scope := m.dbs[object.Database]
+	return m.instance.Metadata.GetEngine() == storepb.Engine_MSSQL && scope != nil &&
+		len(scope.schema.Schema(object.Schema).View(object.Table).GetDependencyColumns()) > 0
+}
+
+// untracedSource says which columns are not traced.
+func (m *queryMasker) untracedSource(accesses []StatementAccess) string {
+	names := m.untracedObjects(accesses)
 	if len(names) == 0 {
 		return "this query reads"
 	}
-	slices.Sort(names)
-	return "of " + strings.Join(slices.Compact(names), ", ")
+	return "of " + strings.Join(names, ", ")
 }
 
 // maskUntraced masks in full the results of the untraced statements, among the
 // execution's results, and any result set beyond its statements.
-func (l *lineage) maskUntraced(engine storepb.Engine, results []*v1pb.QueryResult) {
+func (m *queryMasker) maskUntraced(l *lineage, results []*v1pb.QueryResult) {
+	engine := m.instance.Metadata.GetEngine()
 	for i := len(l.spans); i < len(results); i++ {
 		if i < len(l.accesses) && returnsPlan(engine, l.accesses[i].Type, l.accesses[i].ExplainAnalyze) {
 			continue
 		}
 		result := results[i]
 		if result.Error != "" {
-			result.Error, result.DetailedError = untracedErrorMessage(l.untracedAccesses()), nil
+			result.Error, result.DetailedError = m.untracedErrorMessage(l.untracedAccesses()), nil
 		}
 		// A message may quote a value, as PRINT does.
 		result.Messages = nil
@@ -201,8 +324,8 @@ func (l *lineage) maskUntraced(engine storepb.Engine, results []*v1pb.QueryResul
 	}
 }
 
-func untracedErrorMessage(accesses []StatementAccess) string {
-	return fmt.Sprintf("Query execution failed. Error details are hidden because Bytebase cannot trace the columns %s, which may be masked.", untracedSource(accesses))
+func (m *queryMasker) untracedErrorMessage(accesses []StatementAccess) string {
+	return fmt.Sprintf("Query execution failed. Error details are hidden because Bytebase cannot trace the columns %s, which may be masked.", m.untracedSource(accesses))
 }
 
 // maskExecutionError returns err, the failure of a whole execution, or one that
@@ -216,14 +339,14 @@ func (m *queryMasker) maskExecutionError(ctx context.Context, known *lineage, er
 	}
 	engine := m.instance.Metadata.GetEngine()
 	if known.cutUntraced(engine) {
-		masks, checkErr := m.masksUntraced(ctx, known.untracedAccesses())
+		masks, checkErr := m.masksUntraced(ctx, known)
 		if checkErr != nil {
 			return connect.NewError(connect.CodeInternal, checkErr.Error())
 		}
 		if !masks {
 			return err
 		}
-		return errors.New(untracedErrorMessage(known.untracedAccesses()))
+		return errors.New(m.untracedErrorMessage(known.untracedAccesses()))
 	}
 	for _, span := range known.spans {
 		if span == nil {

@@ -42,6 +42,8 @@ var (
 type AIServiceClient interface {
 	// Chat sends a conversation with tool definitions to the configured AI provider
 	// and returns the AI response.
+	// Permissions required: None (caller must be an end user, not a service
+	// account or workload identity)
 	Chat(context.Context, *v1.AIChatRequest) (*v1.AIChatResponse, error)
 }
 
@@ -55,6 +57,8 @@ func NewAIServiceClient(client *connect.Client) AIServiceClient {
 type AIServiceHandler interface {
 	// Chat sends a conversation with tool definitions to the configured AI provider
 	// and returns the AI response.
+	// Permissions required: None (caller must be an end user, not a service
+	// account or workload identity)
 	Chat(context.Context, *v1.AIChatRequest) (*v1.AIChatResponse, error)
 }
 

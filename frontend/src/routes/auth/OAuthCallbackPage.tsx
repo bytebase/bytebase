@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
+import { AuthCard } from "@/components/auth/AuthCard";
+import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { Button } from "@/components/ui/button";
 import { resolveWorkspaceName } from "@/lib/workspace";
 import { useAppStore } from "@/stores/app";
@@ -211,31 +213,38 @@ export function OAuthCallbackPage() {
   };
 
   return (
-    <div className="p-4">
-      {hasError ? (
-        <div className="mt-2">
-          <div>{messageKey && t(messageKey)}</div>
-          {oAuthState?.popup ? (
-            <Button onClick={() => window.close()}>{t("common.close")}</Button>
-          ) : (
-            <Button type="button" onClick={backToSignin}>
-              {t("auth.back-to-signin")}
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="mt-2">
-          <div className="flex items-center gap-x-2">
-            <Loader2 className="size-4 animate-spin" />
-            <span>{t(messageKey || "auth.oauth-callback.processing")}</span>
+    <div className="min-h-screen bg-control-bg flex items-center justify-center p-4">
+      <AuthCard className="text-center">
+        <BytebaseLogo passive className="mx-auto mb-5 h-8" />
+        {hasError ? (
+          <div className="flex flex-col items-center gap-y-4">
+            <p className="text-sm text-control">
+              {messageKey && t(messageKey)}
+            </p>
+            {oAuthState?.popup ? (
+              <Button onClick={() => window.close()}>
+                {t("common.close")}
+              </Button>
+            ) : (
+              <Button type="button" onClick={backToSignin}>
+                {t("auth.back-to-signin")}
+              </Button>
+            )}
           </div>
-          {oAuthState?.popup && showCloseButton && (
-            <Button className="mt-4" onClick={() => window.close()}>
-              {t("auth.close-window")}
-            </Button>
-          )}
-        </div>
-      )}
+        ) : (
+          <div className="flex flex-col items-center gap-y-4">
+            <div className="flex items-center justify-center gap-x-2 text-sm text-control">
+              <Loader2 className="size-4 animate-spin text-control-light" />
+              <span>{t(messageKey || "auth.oauth-callback.processing")}</span>
+            </div>
+            {oAuthState?.popup && showCloseButton && (
+              <Button onClick={() => window.close()}>
+                {t("auth.close-window")}
+              </Button>
+            )}
+          </div>
+        )}
+      </AuthCard>
     </div>
   );
 }

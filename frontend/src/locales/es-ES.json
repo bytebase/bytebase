@@ -7,13 +7,15 @@
     "no-service-accounts": "No hay cuentas de servicio",
     "no-workload-identities": "No hay identidades de carga de trabajo",
     "nothing-matches": "No hay coincidencias",
+    "project-scope": "Proyecto: {{name}}",
     "search-placeholder": "Buscar por nombre o correo",
     "service-accounts-description": "Las cuentas de servicio inician sesión con una clave. Úselas para scripts, Terraform y llamadas a la API. Para CI en GitHub o GitLab, una identidad de carga de trabajo no necesita ningún secreto almacenado.",
     "trust-any-environment": "Solo trabajos que se ejecutan en un entorno",
     "trust-environment": "Solo trabajos con <code>environment: {{environment}}</code>",
     "trust-environment-plain": "Solo trabajos con environment: {{environment}}",
     "trusts": "Confía en",
-    "workload-identities-description": "Las identidades de carga de trabajo permiten que los trabajos de CI inicien sesión con su propio token de corta duración, sin secretos que almacenar. Cada una indica en qué trabajos confía y qué rol obtienen."
+    "workload-identities-description": "Las identidades de carga de trabajo permiten que los trabajos de CI inicien sesión con su propio token de corta duración, sin secretos que almacenar. Cada una indica en qué trabajos confía y qué rol obtienen.",
+    "workspace-scope": "Espacio de trabajo: {{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} actividades similares",
@@ -638,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "Buscar usuarios, cuentas de servicio e identidades de carga de trabajo por nombre o correo electrónico",
-          "title": "Actor"
-        },
-        "level": {
-          "description": "Buscar por el nivel del registro de auditoría",
-          "title": "Nivel"
-        },
-        "method": {
-          "description": "Buscar por el método del registro de auditoría",
-          "title": "Método"
-        }
-      }
+    "detail": {
+      "ip-address": "Dirección IP"
     },
     "export-finished": "Exportación finalizada",
     "export-tooltip": "Debe seleccionar hora de inicio y fin dentro de 30 días",
@@ -661,13 +650,28 @@
       "origin": "Sesión iniciada desde una carga de trabajo externa",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "Todas las acciones",
+      "all-actors": "Todos los actores",
+      "all-levels": "Todos los niveles",
+      "all-projects": "Todos los proyectos",
+      "search-action": "Buscar acción o método",
+      "search-actor": "Buscar actor por nombre o correo",
+      "timeframe": "Periodo"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "ID de cliente",
       "correlation-id": "ID de correlación",
       "origin": "Originado en un cliente MCP (Model Context Protocol)"
     },
+    "result": {
+      "denied": "Denegado",
+      "failed": "Fallido",
+      "ok": "OK"
+    },
     "table": {
+      "action": "Acción",
       "actor": "Actor",
       "created-ts": "Hora",
       "latency": "Latencia",
@@ -675,8 +679,39 @@
       "method": "Método",
       "request": "Solicitud",
       "response": "Respuesta",
+      "result": "Resultado",
       "service-data": "Datos de Servicio",
-      "status": "Estado"
+      "status": "Estado",
+      "target": "Objetivo"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Instancia: {{value}}",
+      "type": {
+        "access-grant": "Permiso de acceso",
+        "audit-log": "Registro de auditoría",
+        "changelist": "Lista de cambios",
+        "database": "Base de datos",
+        "database-group": "Grupo de bases de datos",
+        "environment": "Entorno",
+        "group": "Grupo",
+        "identity-provider": "Proveedor de identidad",
+        "instance": "Instancia",
+        "issue": "Incidencia",
+        "masking-exemption": "Exención de enmascaramiento",
+        "plan": "Plan",
+        "policy": "Política",
+        "project": "Proyecto",
+        "release": "Lanzamiento",
+        "role": "Rol",
+        "rollout": "Despliegue",
+        "service-account": "Cuenta de servicio",
+        "setting": "Configuración",
+        "sheet": "Hoja",
+        "user": "Usuario",
+        "webhook": "Webhook",
+        "workload-identity": "Identidad de carga de trabajo"
+      }
     }
   },
   "auth": {
@@ -909,6 +944,7 @@
     "delete": "Eliminar",
     "delete-resource": "Eliminar {{type}}",
     "delete-resource-description": "Una vez que elimine \"{{name}}\", no habrá vuelta atrás. Por favor, esté seguro.",
+    "delete-target": "Eliminar {{name}}",
     "deleted": "Eliminado",
     "description": "Descripción",
     "detail": "Detalle",
@@ -924,6 +960,7 @@
     "duplicate": "Duplicar",
     "duration": "Duración",
     "edit": "Editar",
+    "edit-target": "Editar {{name}}",
     "edited": "editado",
     "email": "Correo electrónico",
     "email-ascii-only": "Las direcciones de correo solo admiten caracteres ASCII (letras, números y símbolos como . _ - +).",
@@ -1134,6 +1171,7 @@
     "view": "Ver",
     "view-details": "Ver Detalles",
     "view-doc": "Ver doc",
+    "view-target": "Ver {{name}}",
     "want-help": "¿Quiere ayuda?",
     "warning": "Advertencia",
     "webhooks": "Webhooks",
@@ -1793,6 +1831,8 @@
     "ask-agent-about-error": "Preguntar al agente sobre este error",
     "authentication": "Autenticación",
     "authentication-database": "Base de datos de autenticación",
+    "before-connect": "Antes de conectarse",
+    "before-connect-read-guide": "Leer la guía",
     "cloud-sql-ip-type": {
       "description": "Usa IP privada cuando la instancia no tiene IP pública y Bytebase se ejecuta en la misma VPC.",
       "label": "Tipo de IP de Cloud SQL",
@@ -1800,7 +1840,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "IP pública"
     },
-    "connect-database-to-project": "Conectar base de datos al proyecto",
     "connect-instance": "Conectar instancia",
     "connect-using": "Conectar usando",
     "connecting-database-to-project": "Conectando base de datos...",
@@ -1820,6 +1859,7 @@
       "network": {
         "description-saas": "Confirma que el host y el puerto sean accesibles desde Bytebase Cloud. Revisa reglas de firewall, listas de permitidos, proxies, túneles y si la base de datos solo acepta tráfico de red privada.",
         "description-self-hosted": "Confirma que el host y el puerto sean accesibles desde tu despliegue de Bytebase. Revisa el firewall, las rutas de red, los proxies, los túneles y si la base de datos solo acepta tráfico de otra red.",
+        "host-not-found-title": "Error en la prueba de conexión: host no encontrado",
         "refused": "Conexión rechazada",
         "steps": {
           "address": "Verifica que el host o socket y el puerto coincidan con el endpoint de la base de datos.",
@@ -1838,6 +1878,7 @@
         },
         "title": "Revisar permisos de base de datos"
       },
+      "show-full-error": "Mostrar error completo",
       "timeout": {
         "description-saas": "La prueba de conexión no se completó a tiempo. Revisa reglas de firewall, configuración de puertos, rutas de red y si la base de datos permite conexiones desde Bytebase Cloud.",
         "description-self-hosted": "La prueba de conexión no se completó a tiempo. Revisa las reglas de firewall, los puertos, las rutas de red y si la base de datos permite conexiones desde tu despliegue de Bytebase.",
@@ -1941,6 +1982,7 @@
     "delete-active-confirmation": "La instancia \"{{name}}\" está activa. Bytebase la archivará primero y luego la eliminará permanentemente. Esta acción no se puede deshacer. Escribe el ID de la instancia \"{{id}}\" para confirmar.",
     "delete-confirmation": "Esto eliminará permanentemente la instancia \"{{name}}\". Esta acción no se puede deshacer. Escribe el ID de la instancia \"{{id}}\" para confirmar.",
     "endpoint": "Punto final",
+    "environment-hint": "Define las reglas de aprobación y despliegue",
     "external-id": "ID externo",
     "external-id-description": "ID externo para seguridad adicional al asumir el rol (opcional)",
     "external-id-placeholder": "ID externo opcional",
@@ -1994,6 +2036,7 @@
     "gcp-endpoint-tip": "Opcional. Reemplaza el punto de conexión predeterminado de la API de Google, p. ej., un punto de conexión de Private Service Connect como {{example}}.",
     "gcp-endpoint-toggle": "Configurar un punto de conexión de API personalizado",
     "grants": "Concesiones",
+    "host-not-found": "Host no encontrado",
     "hostname": "Nombre de host",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2567,12 @@
     "no-extra-params-configured": "No hay parámetros de conexión adicionales configurados",
     "no-params-yet-add-above": "No hay parámetros configurados todavía. \nAgregue parámetros usando el formulario anterior.",
     "open-data-source": "Abra esta fuente de datos para ver qué necesita.",
+    "options": {
+      "none": "Ninguno",
+      "off": "Desactivado",
+      "on": "Activado",
+      "title": "Más opciones"
+    },
     "parameter-name-placeholder": "Nombre de parámetro",
     "parameter-value-placeholder": "Valor de parámetro",
     "password-source": {
@@ -2543,11 +2592,15 @@
       "password": "Contraseña"
     },
     "port": "Puerto",
+    "postgres-setup": "Use este ejemplo solo en PostgreSQL autogestionado. En bases de datos administradas, asigne los roles necesarios desde la consola del proveedor en lugar de SUPERUSER.",
     "prepare-sample-instance-failed": "No se pudo preparar la instancia de proyecto de muestra.",
     "preparing-sample-instance": "Preparando la instancia de proyecto de muestra…",
     "project-bound-description": "Esta instancia está vinculada a este proyecto. Todas sus bases de datos se transfieren automáticamente al proyecto y no se pueden transferir ni desasignar.",
     "project-bound-title": "Instancia vinculada al proyecto",
     "project-id": "ID del proyecto",
+    "review-authentication": "Revisar autenticación",
+    "review-host": "Revisar host",
+    "review-tls": "Revisar TLS",
     "role-arn": "ARN del rol",
     "role-arn-description": "Rol IAM para asumir en acceso entre cuentas. Dejar vacío para acceso en la misma cuenta.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2564,7 +2617,8 @@
     },
     "section": {
       "basic-info": "Información básica",
-      "connection": "Conexión"
+      "connection": "Conexión",
+      "name-and-environment": "Nombre y entorno"
     },
     "select-database-user": "Seleccionar usuario de base de datos",
     "selected-n-instances_one": "{{count}} instancia seleccionada",
@@ -2626,6 +2680,8 @@
     },
     "service-name": "Nombre del servicio",
     "service-name-placeholder": "p. ej., sales.example.com",
+    "set-up-ssh-tunnel": "Configurar túnel SSH",
+    "setup-guide": "Guía de configuración",
     "show-how-to-create": "Mostrar cómo crear",
     "sid": "SID",
     "sid-placeholder": "p. ej., ORCL",
@@ -2707,7 +2763,7 @@
       "expired-at": "Expiró el",
       "export-results-to-file": "Exportar resultados a un archivo",
       "this-grant-allows": "Esta concesión permite",
-      "unmask-data-in-results": "Desenmascarar datos sensibles en los resultados"
+      "unmask-data-statement-reads": "Desenmascarar todos los datos sensibles que lee esta sentencia"
     },
     "advanced-search": {
       "filter": "Filtrar",
@@ -2900,13 +2956,12 @@
   },
   "landing": {
     "ai-placeholder": "Pregunta sobre este espacio de trabajo o escribe @ para seleccionar un recurso",
-    "ai-setup": {
-      "action": "Configurar IA",
-      "description": "Configura un proveedor y un modelo para usar la IA en este espacio de trabajo.",
-      "title": "Configurar el asistente de IA"
-    },
+    "approval-error": "No se pudieron cargar las aprobaciones pendientes.",
+    "awaiting-approval": "Pendientes de tu aprobación",
     "changelog-for-version": "Registro de cambios para {{version}}",
-    "last-visit": "Última visita",
+    "created-issues": "Incidencias abiertas que creaste",
+    "last-visit": "Último proyecto visitado",
+    "no-shortcuts": "No hay accesos directos seleccionados.",
     "onboarding": {
       "completed-progress": "{{completed}} de {{total}} completados",
       "connect-action": "Conectar una instancia",
@@ -2919,7 +2974,9 @@
       "visit-issues": "Problemas de visita",
       "visit-prjects": "Visitar Proyectos",
       "yours": "Tus enlaces rápidos"
-    }
+    },
+    "resume": "Retomar el trabajo",
+    "task-heading": "¿Qué quieres hacer?"
   },
   "list": {
     "append-failed": "{{resource}}: No se pudieron cargar más resultados.",
@@ -2951,7 +3008,8 @@
     "projects-refresh-failed": "No se pudieron actualizar los proyectos. Se muestran los resultados anteriores.",
     "refresh-failed": "{{resource}}: No se pudo actualizar. Se muestran los resultados anteriores.",
     "revisions": "Revisiones",
-    "select-loaded": "Seleccionar todas las filas disponibles cargadas ({{n}})"
+    "select-loaded": "Seleccionar todas las filas disponibles cargadas ({{n}})",
+    "workload-identity-detail-failed": "No se pudo cargar esta identidad de carga de trabajo."
   },
   "masking": {
     "algorithms": {
@@ -3502,6 +3560,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "Agrega una base de datos de una instancia existente a este proyecto",
+    "back-to": "Volver a {{project}}",
     "batch": {
       "archive": {
         "description": "Esto archivará los proyectos seleccionados. Podrás restaurarlos más tarde si lo necesitas.",
@@ -3547,14 +3606,12 @@
       "connect-description": "Conecta un servidor de bases de datos a este proyecto.",
       "create-database": "Crear una base de datos",
       "create-database-description": "Crea la primera base de datos en una instancia conectada.",
-      "created-by-you": "Creado por ti",
       "customize": "Personalizar",
       "databases": "Bases de datos",
       "databases-load-error": "No se pudieron cargar las bases de datos.",
       "databases-unavailable": "Las bases de datos de este proyecto no están disponibles para ti.",
       "members": "Administrar miembros",
       "members-optional-description": "Opcional: concede acceso a tus compañeros para colaborar y revisar.",
-      "needs-review": "Necesita tu revisión",
       "next-step": "Siguiente paso",
       "no-active-issues": "No hay solicitudes abiertas creadas por ti ni pendientes de tu revisión en este proyecto.",
       "no-databases": "Aún no hay bases de datos accesibles.",
@@ -3566,8 +3623,7 @@
       "query-database": "Consultar una base de datos",
       "transfer-databases": "Transferir bases de datos",
       "transfer-databases-description": "Mueve una base de datos sin asignar a este proyecto.",
-      "view-all": "Ver todas",
-      "view-issues": "Ver solicitudes"
+      "view-all": "Ver todas"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -3590,7 +3646,9 @@
       "n-exemptions_other": "{{n}} exenciones",
       "no-exemptions": "Aún no se han concedido exenciones de enmascaramiento",
       "no-reason": "No se proporcionó motivo",
+      "read-failed": "No se pudieron cargar las exenciones existentes. No se hicieron cambios. Inténtalo de nuevo.",
       "revoke-exemption-title": "¿Eliminar la exención de enmascaramiento para {{member}}?",
+      "save-failed": "No se pudo conceder la exención. Revisa el borrador e inténtalo de nuevo.",
       "self": "Exenciones de Enmascaramiento",
       "show-raw-cel-condition": "Mostrar condición CEL sin procesar"
     },
@@ -4619,10 +4677,11 @@
       "invite-email-hint": "Se enviarán correos de invitación a los nuevos miembros.",
       "pending-invite": "Invitado",
       "reset-service-key": "Restablecer Clave de Servicio",
-      "reset-service-key-alert": "Esta acción no se puede deshacer. La clave antigua dejará de funcionar de inmediato. ¿Está seguro de que desea restablecer esta clave de servicio?",
+      "reset-service-key-alert": "La clave anterior dejará de funcionar de inmediato. Esta acción no se puede deshacer.",
       "revoke-access": "Revocar acceso",
-      "revoke-access-alert": "¿Está seguro de revocar el acceso?",
-      "revoke-allusers-alert": "Revocar \"Todos los usuarios\" revocará los roles relacionados de todos los demás usuarios de su espacio de trabajo. ¿Desea continuar?",
+      "revoke-access-alert": "Se quitarán todos los roles otorgados directamente a las cuentas seleccionadas en este ámbito.",
+      "revoke-allusers-alert": "Todos perderán los roles otorgados a través de «Todos los usuarios» en este ámbito.",
+      "revoke-allusers-role-alert": "Revocar este rol de «Todos los usuarios» afecta a todas las personas de este ámbito.",
       "revoke-member-title": "¿Revocar el acceso de {{name}}?",
       "revoke-selected-title": "¿Revocar el acceso de los miembros seleccionados ({{count}})?",
       "revoked": "Revocado",
@@ -4636,6 +4695,7 @@
       "service-accounts": "Cuentas de Servicio",
       "service-key-reset-and-copied": "Clave de servicio restablecida y copiada",
       "show-inactive": "Mostrar cuentas inactivas",
+      "show-more-accounts": "Mostrar {{count}} más",
       "table": {
         "account": "Cuenta",
         "groups": "Grupos",
@@ -4716,7 +4776,10 @@
         "guide-hierarchy": "Los ID utilizan una jerarquía separada por guiones (por ejemplo, \"1\" es un padre, \"1-1\" y \"1-2\" son sus hijos).",
         "guide-intro": "Edite el JSON de clasificación a continuación. Se proporciona una plantilla de ejemplo cuando no hay ninguna clasificación configurada.",
         "guide-levels": "\"levels\" define niveles de sensibilidad con números consecutivos a partir de 1 (por ejemplo, 1 = Público, 2 = Interno, 3 = Confidencial).",
+        "invalid-category": "Asigna un ID único a cada categoría y usa solo los niveles definidos en la lista.",
         "invalid-json": "Formato JSON no válido",
+        "invalid-levels": "Numera los niveles desde 1 sin omisiones ni duplicados.",
+        "invalid-title": "Usa texto para cada título.",
         "missing-classification": "Falta el campo \"classification\"",
         "missing-levels": "Falta el campo \"levels\""
       },
@@ -5077,8 +5140,9 @@
       "open-query": "Abrir consulta",
       "open-query-error": "No se pudo abrir esta consulta. La concesión o la base de datos pueden haber cambiado.",
       "open-saved-query": "Abrir consulta guardada",
-      "query-database": "Consultar base de datos",
+      "query-database": "Nueva consulta",
       "recent-queries": "Consultas recientes",
+      "task-heading": "¿Qué quieres explorar?",
       "unavailable": "Esta lista no está disponible para ti.",
       "unsaved-projectless-description": "Las consultas creadas sin un proyecto no se pueden restaurar al cambiar de proyecto. ¿Descartarlas y abrir este proyecto?",
       "unsaved-projectless-title": "Consultas sin guardar",
@@ -5091,6 +5155,14 @@
     "loading-data": "Cargando datos...",
     "loading-databases": "Cargando bases de datos...",
     "manage-connections": "Gestionar las conexiones",
+    "masking-refusal": {
+      "contact-admin": "Las concesiones de acceso no están disponibles en este proyecto. Contacta con un propietario del proyecto o un administrador del espacio de trabajo para acceder a los datos sin enmascarar.",
+      "masked-columns": "Bytebase rechazó esta consulta porque sus condiciones usan columnas enmascaradas: {{columns}}.",
+      "masked-data": "Bytebase rechazó esta consulta porque sus condiciones usan datos enmascarados.",
+      "run-by-itself": "Para solicitar una concesión de acceso, ejecuta esta consulta por separado, con valores en lugar de variables. Las concesiones de acceso solo cubren consultas de solo lectura.",
+      "untraced-objects": "Bytebase rechazó esta consulta porque no puede rastrear las columnas de {{objects}}, por lo que las condiciones podrían usar datos enmascarados.",
+      "untraced-query": "Bytebase rechazó esta consulta porque no puede rastrear las columnas que lee, por lo que las condiciones podrían usar datos enmascarados."
+    },
     "next-row": "Siguiente fila",
     "no-access-grants": "No hay concesiones de acceso",
     "no-data-available": "No hay datos disponibles",
@@ -5108,7 +5180,6 @@
     "previous-row": "Fila anterior",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "No se permite realizar consultas a la fuente de datos del administrador.",
-      "limit": "límite",
       "settings": "Configuración de la consulta"
     },
     "query-history-not-found": "Historial de consultas no encontrado o ya no accesible",

@@ -90,8 +90,7 @@ const services = [
 const methodClasses = new Map<string, MCPMethodClass>();
 const methods = new Map<string, DescMethod>();
 type ApiAuthorization =
-  | { authMethod: "IAM"; permission: string }
-  | { authMethod: "CUSTOM" };
+  { authMethod: "IAM"; permission: string } | { authMethod: "CUSTOM" };
 const authorizations = new Map<string, ApiAuthorization>();
 for (const service of services) {
   for (const method of service.methods) {

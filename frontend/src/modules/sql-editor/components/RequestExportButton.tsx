@@ -76,7 +76,7 @@ export function RequestExportButton({
         {({ disabled }) => (
           <Button
             size={size}
-            variant="default"
+            appearance="outline"
             disabled={disabled || !hasJITFeature}
             onClick={handleClick}
             className={cn("gap-x-1")}

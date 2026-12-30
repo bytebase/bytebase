@@ -62,8 +62,7 @@ export interface AgentApiAttempt extends AgentApiAttemptInput {
 }
 
 export type AgentApiAttemptAdmission =
-  | { kind: "admitted"; attemptId: string }
-  | { kind: "blocked"; reason: string };
+  { kind: "admitted"; attemptId: string } | { kind: "blocked"; reason: string };
 export interface AgentApiDispatchContext extends AgentApiActionIdentity {
   isCurrent(): boolean;
   beginAgentApiAttempt(

@@ -169,7 +169,7 @@ describe("SQLReviewPage", () => {
     // The table and the narrow-screen cards each have a delete button.
     const askToDelete = () =>
       fireEvent.click(
-        screen.getAllByRole("button", { name: "common.delete" })[0]
+        screen.getAllByRole("button", { name: /^common\.delete/ })[0]
       );
 
     test("asks in a contextual confirmation naming the policy, then deletes it", async () => {
@@ -225,7 +225,7 @@ describe("SQLReviewPage", () => {
         rejectDelete = reject;
       }));
       render(<SQLReviewPage />);
-      const triggers = screen.getAllByRole("button", { name: "common.delete" });
+      const triggers = screen.getAllByRole("button", { name: /^common\.delete/ });
       const first = triggers[firstIndex];
       const second = triggers[secondIndex];
       fireEvent.click(first);
@@ -506,6 +506,8 @@ describe("SQLReviewPage", () => {
     expect(mocks.standardRules.save).toHaveBeenCalledOnce();
     expect(mocks.aiReviewPolicy.save).toHaveBeenCalledOnce();
     expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("config-partly-updated");
+    expect(screen.getByRole("alert")).toHaveTextContent("failed-to-update-setting");
   });
 
   test("cancel reverts every part", () => {

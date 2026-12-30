@@ -224,7 +224,7 @@ function GrantScopeCard({
           // neutral; the contrast is the warning.
           <div className="flex items-center gap-x-2 px-3 py-2 text-sm text-warning-hover">
             <EyeOff className="size-4 shrink-0" />
-            <span>{t("issue.access-grant.unmask-data-in-results")}</span>
+            <span>{t("issue.access-grant.unmask-data-statement-reads")}</span>
           </div>
         )}
         {exportAllowed && (

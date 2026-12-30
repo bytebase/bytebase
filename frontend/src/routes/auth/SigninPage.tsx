@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { AUTH_SIGNUP_MODULE } from "@/app/router/handles";
+import { AuthCard } from "@/components/auth/AuthCard";
 import { AuthDivider } from "@/components/auth/AuthDivider";
 import { AuthFooter } from "@/components/auth/AuthFooter";
 import { EmailCodeSigninForm } from "@/components/auth/EmailCodeSigninForm";
@@ -69,6 +70,7 @@ export function SigninPage(props: SigninPageProps) {
   );
 
   const authenticationInfo = useAppStore((s) => s.authenticationInfo);
+  const hasCustomLogo = Boolean(useAppStore((s) => s.workspace?.logo));
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const identityProviders = authenticationInfo?.identityProviders ?? [];
 
@@ -188,8 +190,8 @@ export function SigninPage(props: SigninPageProps) {
       panel: (
         <>
           <PasswordSigninForm loading={isLoading} onSignin={trySignin} />
-          {!disallowSignup && (
-            <div className="mt-3 flex justify-center items-center text-sm text-control gap-x-2">
+          {!disallowSignup && !hasCustomLogo && (
+            <div className="mt-5 flex justify-center items-center text-sm text-control-light gap-x-1.5">
               <span>{t("auth.sign-in.new-user")}</span>
               <RouterLink
                 to={{
@@ -283,14 +285,14 @@ export function SigninPage(props: SigninPageProps) {
   );
 
   return (
-    <>
-      <div className="h-full flex flex-col justify-center mx-auto w-full max-w-sm">
-        <BytebaseLogo className="mx-auto mb-2" />
-        <p className="mb-8 text-center text-sm text-control">
+    <div className="flex w-full flex-col items-center">
+      <AuthCard>
+        <BytebaseLogo className="mx-auto mb-3 h-8" />
+        <h1 className="mb-6 text-center text-lg font-semibold text-main">
           {combinedSignupSurface
             ? t("auth.sign-in.sign-in-or-create")
             : t("auth.sign-in.sign-in-to-account")}
-        </p>
+        </h1>
 
         {invitedEmail && (
           <Alert
@@ -353,8 +355,8 @@ export function SigninPage(props: SigninPageProps) {
         )}
 
         {separatedIdps.length > 0 && methods.length > 0 && (
-          <AuthDivider className="my-4">
-            <span className="px-2 bg-background text-control">
+          <AuthDivider className="my-5">
+            <span className="px-2 bg-background text-xs text-control-light">
               {t("common.or")}
             </span>
           </AuthDivider>
@@ -362,26 +364,24 @@ export function SigninPage(props: SigninPageProps) {
 
         {methods.length === 1 && methods[0].panel}
         {methods.length > 1 && (
-          <div className="rounded-sm border border-control-border bg-background p-4">
-            <Tabs defaultValue={defaultTab}>
-              <TabsList>
-                {methods.map((method) => (
-                  <TabsTrigger key={method.value} value={method.value}>
-                    {method.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
+          <Tabs defaultValue={defaultTab}>
+            <TabsList>
               {methods.map((method) => (
-                <TabsPanel
-                  key={method.value}
-                  value={method.value}
-                  className="pt-3"
-                >
-                  {method.panel}
-                </TabsPanel>
+                <TabsTrigger key={method.value} value={method.value}>
+                  {method.label}
+                </TabsTrigger>
               ))}
-            </Tabs>
-          </div>
+            </TabsList>
+            {methods.map((method) => (
+              <TabsPanel
+                key={method.value}
+                value={method.value}
+                className="pt-4"
+              >
+                {method.panel}
+              </TabsPanel>
+            ))}
+          </Tabs>
         )}
 
         {showTerms && (
@@ -415,9 +415,9 @@ export function SigninPage(props: SigninPageProps) {
             />
           </p>
         )}
-      </div>
+      </AuthCard>
 
       {footerOverride ?? (hideFooter ? null : <AuthFooter />)}
-    </>
+    </div>
   );
 }

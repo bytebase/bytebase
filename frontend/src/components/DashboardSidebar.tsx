@@ -1,7 +1,6 @@
 import {
   Boxes,
   Home,
-  Inbox,
   Link,
   Settings,
   ShieldCheck,
@@ -28,7 +27,6 @@ import {
   WORKSPACE_ROUTE_LANDING,
   WORKSPACE_ROUTE_MCP,
   WORKSPACE_ROUTE_MEMBERS,
-  WORKSPACE_ROUTE_MY_ISSUES,
   WORKSPACE_ROUTE_RISK_ASSESSMENT,
   WORKSPACE_ROUTE_ROLES,
   WORKSPACE_ROUTE_SEMANTIC_TYPES,
@@ -52,11 +50,6 @@ export function useWorkspaceNavigation(): SidebarItem[] {
         description: workspaceTitle ? t("common.workspace-home") : undefined,
         icon: Home,
         name: WORKSPACE_ROUTE_LANDING,
-      },
-      {
-        title: t("issue.my-issues"),
-        name: WORKSPACE_ROUTE_MY_ISSUES,
-        icon: Inbox,
       },
       {
         id: "resources",

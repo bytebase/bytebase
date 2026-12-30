@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
+import { AuthCard } from "@/components/auth/AuthCard";
 import { AuthDivider } from "@/components/auth/AuthDivider";
 import { AuthFooter } from "@/components/auth/AuthFooter";
 import { UserPasswordFields } from "@/components/auth/UserPasswordFields";
@@ -107,11 +108,11 @@ export function SignupPage() {
   };
 
   return (
-    <>
-      <div className="h-full flex flex-col justify-center gap-y-4 mx-auto w-full max-w-sm">
+    <div className="flex w-full flex-col items-center">
+      <AuthCard>
         <div>
-          <BytebaseLogo className="mx-auto" />
-          <h2 className="text-2xl font-semibold text-main text-center mt-4">
+          <BytebaseLogo className="mx-auto mb-3 h-8" />
+          <h1 className="text-center text-lg font-semibold text-main">
             {needsInitialSetup ? (
               <Trans
                 i18nKey="auth.sign-up.admin-title"
@@ -122,11 +123,11 @@ export function SignupPage() {
             ) : (
               <span>{t("auth.sign-up.title")}</span>
             )}
-          </h2>
+          </h1>
         </div>
 
         <div>
-          <form className="flex flex-col gap-y-6 mt-6" onSubmit={trySignup}>
+          <form className="flex flex-col gap-y-4 mt-6" onSubmit={trySignup}>
             <div>
               <label
                 htmlFor="email"
@@ -236,9 +237,9 @@ export function SignupPage() {
             </RouterLink>
           </AuthDivider>
         )}
-      </div>
+      </AuthCard>
 
       <AuthFooter />
-    </>
+    </div>
   );
 }

@@ -8,9 +8,7 @@ import { extractDatabaseResourceName } from "@/utils";
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
 
 export type PlanChangeReferenceIcon =
-  | "create-database"
-  | "database"
-  | "database-group";
+  "create-database" | "database" | "database-group";
 
 export interface PlanChangeReferenceResources {
   databasesByName: Record<string, Database | undefined>;

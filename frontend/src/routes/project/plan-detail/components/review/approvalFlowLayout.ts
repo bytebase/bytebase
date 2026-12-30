@@ -3,10 +3,7 @@
 // approved steps fold first into one leading chip; trailing pending steps
 // fold into one dashed chip, farthest-from-current first.
 export type ApprovalStepStatus =
-  | "approved"
-  | "rejected"
-  | "current"
-  | "pending";
+  "approved" | "rejected" | "current" | "pending";
 
 export type ApprovalFlowLayout =
   | { kind: "vertical" }

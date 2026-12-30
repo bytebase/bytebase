@@ -1183,7 +1183,7 @@ export function IDPDetailPage() {
   if (isLoading) {
     return (
       <div className="w-full h-64 flex items-center justify-center">
-        <div className="animate-spin rounded-full size-8 border-b-2 border-accent" />
+        <div className="animate-spin rounded-full size-8 border-b-2 border-control" />
       </div>
     );
   }

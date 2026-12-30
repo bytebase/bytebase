@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   workspaceLogo: "",
+  useWorkspace: vi.fn(),
   record: vi.fn(),
   push: vi.fn(),
   resolve: vi.fn(() => ({ href: "/landing", fullPath: "/landing" })),
@@ -24,12 +25,24 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  useWorkspace: () => ({
-    logo: mocks.workspaceLogo,
-  }),
+  useWorkspace: () => {
+    mocks.useWorkspace();
+    return { logo: mocks.workspaceLogo };
+  },
   useRecentVisit: () => ({
     record: mocks.record,
   }),
+}));
+
+vi.mock("@/stores/app", () => ({
+  useAppStore: (
+    selector?: (state: { workspace?: { logo?: string } }) => unknown
+  ) => {
+    const state = {
+      workspace: mocks.workspaceLogo ? { logo: mocks.workspaceLogo } : undefined,
+    };
+    return selector ? selector(state) : state;
+  },
 }));
 
 vi.mock("@/app/router", () => ({
@@ -138,6 +151,19 @@ describe("BytebaseLogo", () => {
     expect(mocks.resolve).toHaveBeenCalledWith({ name: "workspace.landing" });
     expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.landing" });
+    unmount();
+  });
+
+  test("reads cached workspace logo without invoking useWorkspace when passive", () => {
+    mocks.workspaceLogo = "https://example.com/cached.png";
+    const { container, render, unmount } = renderIntoContainer(
+      <BytebaseLogo passive />
+    );
+    render();
+
+    const img = container.querySelector("img");
+    expect(img?.getAttribute("src")).toBe("https://example.com/cached.png");
+    expect(mocks.useWorkspace).not.toHaveBeenCalled();
     unmount();
   });
 });

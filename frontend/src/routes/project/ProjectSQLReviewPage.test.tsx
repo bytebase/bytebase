@@ -866,7 +866,7 @@ describe("ProjectSQLReviewPage", () => {
         container.querySelector('[data-slot="sticky-action-footer-content"]')
       ).toHaveClass("mx-auto", "max-w-6xl");
       expect(
-        container.querySelector('[data-slot="sticky-action-footer"]')
+        container.querySelector('[data-slot="sticky-action-footer"]')?.parentElement
       ).toHaveClass("mt-auto");
     });
 

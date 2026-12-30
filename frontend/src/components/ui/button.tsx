@@ -22,7 +22,7 @@ const buttonStyles = cva(
         selected: "",
         soft: "",
         "soft-accent": "",
-        outline: "border border-control-border bg-transparent",
+        outline: "border border-control-border bg-background",
         secondary: "",
         ghost: "bg-transparent",
         link: "underline-offset-4 hover:underline disabled:no-underline aria-disabled:no-underline",
@@ -43,15 +43,15 @@ const buttonStyles = cva(
           "bg-primary text-primary-text",
           "hover:bg-primary-hover hover:text-primary-hover-text",
           "active:bg-primary-pressed active:text-primary-pressed-text",
-          "disabled:bg-primary-disabled disabled:text-primary-disabled-text disabled:opacity-100",
-          "aria-disabled:bg-primary-disabled aria-disabled:text-primary-disabled-text aria-disabled:opacity-100",
+          "disabled:bg-primary-disabled disabled:text-primary-disabled-text disabled:inset-ring disabled:inset-ring-block-border disabled:opacity-100",
+          "aria-disabled:bg-primary-disabled aria-disabled:text-primary-disabled-text aria-disabled:inset-ring aria-disabled:inset-ring-block-border aria-disabled:opacity-100",
         ],
       },
       {
         variant: "default",
         appearance: "selected",
         className:
-          "bg-selected text-selected-text inset-ring inset-ring-selected-text hover:bg-selected-hover disabled:bg-selected aria-disabled:bg-selected",
+          "bg-choice-bg text-choice-bg-text inset-ring inset-ring-control-outline hover:bg-choice-hover disabled:bg-choice-bg aria-disabled:bg-choice-bg",
       },
       {
         variant: "default",
@@ -69,7 +69,16 @@ const buttonStyles = cva(
       },
       {
         variant: "default",
-        appearance: ["outline", "secondary", "ghost"],
+        appearance: "outline",
+        className: [
+          "text-control hover:bg-control-bg hover:border-control-outline hover:text-main",
+          "disabled:bg-background disabled:border-control-border disabled:text-control",
+          "aria-disabled:bg-background aria-disabled:border-control-border aria-disabled:text-control",
+        ],
+      },
+      {
+        variant: "default",
+        appearance: ["secondary", "ghost"],
         className: ["text-control hover:bg-control-bg", disabledTransparent],
       },
       {

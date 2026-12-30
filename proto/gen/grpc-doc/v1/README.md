@@ -6,9 +6,11 @@
 - [v1/annotation.proto](#v1_annotation-proto)
     - [AuditBehavior](#bytebase-v1-AuditBehavior)
     - [AuthMethod](#bytebase-v1-AuthMethod)
+    - [CredentialType](#bytebase-v1-CredentialType)
     - [MCPDenialReason](#bytebase-v1-MCPDenialReason)
     - [MCPMethodClass](#bytebase-v1-MCPMethodClass)
   
+    - [File-level Extensions](#v1_annotation-proto-extensions)
     - [File-level Extensions](#v1_annotation-proto-extensions)
     - [File-level Extensions](#v1_annotation-proto-extensions)
     - [File-level Extensions](#v1_annotation-proto-extensions)
@@ -128,6 +130,7 @@
     - [QueryResponse](#bytebase-v1-QueryResponse)
     - [QueryResult](#bytebase-v1-QueryResult)
     - [QueryResult.CommandError](#bytebase-v1-QueryResult-CommandError)
+    - [QueryResult.MaskingRefusal](#bytebase-v1-QueryResult-MaskingRefusal)
     - [QueryResult.Message](#bytebase-v1-QueryResult-Message)
     - [QueryResult.PostgresError](#bytebase-v1-QueryResult-PostgresError)
     - [QueryResult.QueryPlan](#bytebase-v1-QueryResult-QueryPlan)
@@ -142,6 +145,7 @@
     - [QueryOption.ExplainFormat](#bytebase-v1-QueryOption-ExplainFormat)
     - [QueryOption.RedisRunCommandsOn](#bytebase-v1-QueryOption-RedisRunCommandsOn)
     - [QueryResult.CommandError.Type](#bytebase-v1-QueryResult-CommandError-Type)
+    - [QueryResult.MaskingRefusal.Reason](#bytebase-v1-QueryResult-MaskingRefusal-Reason)
     - [QueryResult.Message.Level](#bytebase-v1-QueryResult-Message-Level)
   
     - [SQLService](#bytebase-v1-SQLService)
@@ -586,6 +590,7 @@
     - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
     - [ProcedureMetadata](#bytebase-v1-ProcedureMetadata)
     - [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata)
+    - [RowPolicyMetadata](#bytebase-v1-RowPolicyMetadata)
     - [RuleMetadata](#bytebase-v1-RuleMetadata)
     - [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata)
     - [SchemaMetadata](#bytebase-v1-SchemaMetadata)
@@ -605,6 +610,7 @@
     - [TaskMetadata](#bytebase-v1-TaskMetadata)
     - [TessellationConfig](#bytebase-v1-TessellationConfig)
     - [TriggerMetadata](#bytebase-v1-TriggerMetadata)
+    - [UniqueConstraintMetadata](#bytebase-v1-UniqueConstraintMetadata)
     - [UpdateDatabaseRequest](#bytebase-v1-UpdateDatabaseRequest)
     - [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata)
     - [ViewMetadata](#bytebase-v1-ViewMetadata)
@@ -915,6 +921,18 @@ Authorization method for RPC calls.
 
 
 
+<a name="bytebase-v1-CredentialType"></a>
+
+### CredentialType
+Type of credential an RPC accepts.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| CREDENTIAL_TYPE_UNSPECIFIED | 0 | Any type of credential. |
+| END_USER_CREDENTIAL | 1 | The credential of an end user. Service accounts and workload identities are refused. |
+
+
+
 <a name="bytebase-v1-MCPDenialReason"></a>
 
 ### MCPDenialReason
@@ -984,6 +1002,7 @@ product promises as well as what it serves.
 | allow_without_credential | bool | .google.protobuf.MethodOptions | 100000 | Whether the method allows access without authentication credentials. |
 | audit | bool | .google.protobuf.MethodOptions | 100003 | Whether to audit calls to this method. |
 | auth_method | AuthMethod | .google.protobuf.MethodOptions | 100002 | The authorization method to use for this RPC. |
+| credential_type | CredentialType | .google.protobuf.MethodOptions | 100007 | Which type of credential the method accepts. |
 | mcp_denial_reason | MCPDenialReason | .google.protobuf.MethodOptions | 100005 | Why an MCP session may not call the method. Meaningful only alongside mcp_method_class = FORBIDDEN or EXCLUDED, and required on both: the denial names it so the agent, and the operator reading the audit row, learn why rather than just that it was refused, and an exclusion whose reason nobody wrote down is one nobody can revisit.
 
 100006 was mcp_exclusion_reason, folded into mcp_denial_reason above. Do not reuse the number: an extend block cannot carry a `reserved` statement, so this comment is the only marker, and a binary built before the merge reads 100006 as the old enum — giving that number a new meaning would let it read a confident wrong answer instead of nothing. |
@@ -2758,6 +2777,7 @@ Leave it unspecified for the engine&#39;s own default, which is the only output 
 | syntax_error | [QueryResult.SyntaxError](#bytebase-v1-QueryResult-SyntaxError) |  |  |
 | permission_denied | [PermissionDeniedDetail](#bytebase-v1-PermissionDeniedDetail) |  |  |
 | command_error | [QueryResult.CommandError](#bytebase-v1-QueryResult-CommandError) |  |  |
+| masking_refusal | [QueryResult.MaskingRefusal](#bytebase-v1-QueryResult-MaskingRefusal) |  |  |
 | messages | [QueryResult.Message](#bytebase-v1-QueryResult-Message) | repeated | Informational or debug messages returned by the database engine during query execution. Examples include PostgreSQL&#39;s RAISE NOTICE, MSSQL&#39;s PRINT, or Oracle&#39;s DBMS_OUTPUT.PUT_LINE. |
 | masked | [MaskingReason](#bytebase-v1-MaskingReason) | repeated | Masking reasons for each column (empty for non-masked columns). |
 | query_plan | [QueryResult.QueryPlan](#bytebase-v1-QueryResult-QueryPlan) |  | Set when the result is a query plan. Unset for any other result. |
@@ -2777,6 +2797,25 @@ Either resources or command_type is available.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | command_type | [QueryResult.CommandError.Type](#bytebase-v1-QueryResult-CommandError-Type) |  | Disallowed command_type. |
+
+
+
+
+
+
+<a name="bytebase-v1-QueryResult-MaskingRefusal"></a>
+
+### QueryResult.MaskingRefusal
+Data masking refuses the statement, since the rows its conditions select
+would tell about masked values. An access grant that unmasks lifts it,
+unless databases is empty.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| reason | [QueryResult.MaskingRefusal.Reason](#bytebase-v1-QueryResult-MaskingRefusal-Reason) |  |  |
+| objects | [string](#string) | repeated | The masked columns the conditions use, or the tables and views whose columns cannot be traced: dot-separated names to show, not to parse. Empty when Bytebase cannot name them, and always for document databases, where the error of the result names the field. |
+| databases | [string](#string) | repeated | The databases an access grant for the statement must target: the one it runs on, then the others it names in the same project. This is not every database it reads: those of other projects and those Bytebase does not manage are left out. Empty when no grant can cover the statement as it ran: a grant takes read-only statements alone, and one that ran after others of its script may read something else by itself. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
 
 
 
@@ -3007,6 +3046,19 @@ The output format of a query plan.
 | DDL | 1 |  |
 | DML | 2 |  |
 | NON_READ_ONLY | 3 |  |
+
+
+
+<a name="bytebase-v1-QueryResult-MaskingRefusal-Reason"></a>
+
+### QueryResult.MaskingRefusal.Reason
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REASON_UNSPECIFIED | 0 |  |
+| MASKED_CONDITION | 1 | The conditions use masked columns or fields. |
+| UNTRACED_COLUMNS | 2 | Bytebase cannot trace the columns that the statement, or an earlier one of its script, reads, so the conditions may use masked ones. After an earlier one, the statement may need no grant when run by itself. |
 
 
 
@@ -5519,7 +5571,7 @@ AIService provides AI chat capabilities for the page agent.
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
-| Chat | [AIChatRequest](#bytebase-v1-AIChatRequest) | [AIChatResponse](#bytebase-v1-AIChatResponse) | Chat sends a conversation with tool definitions to the configured AI provider and returns the AI response. |
+| Chat | [AIChatRequest](#bytebase-v1-AIChatRequest) | [AIChatResponse](#bytebase-v1-AIChatResponse) | Chat sends a conversation with tool definitions to the configured AI provider and returns the AI response. Permissions required: None (caller must be an end user, not a service account or workload identity) |
 
  
 
@@ -9421,6 +9473,8 @@ ExtensionMetadata is the metadata for extensions.
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The triggers is the list of triggers on a foreign table. |
 | auto_refresh | [string](#string) |  | The auto_refresh is the AUTO_REFRESH policy of an external table, e.g. &#34;IMMEDIATE&#34;. OceanBase specific field. |
 | comment | [string](#string) |  | The comment is the comment of a foreign table. |
+| create_options | [string](#string) |  | The create_options is the statement that creates the external table, for an engine whose other fields do not state the table. Hive and Databricks specific field. |
+| partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions of an external table. Hive specific field. |
 
 
 
@@ -9706,6 +9760,7 @@ IndexMetadata is the metadata for indexes.
 | data_compression | [string](#string) |  | The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index, COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL Server specific field. |
 | deferrable | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is DEFERRABLE. PostgreSQL specific field. |
 | initially_deferred | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is INITIALLY DEFERRED. PostgreSQL specific field. |
+| constraint_comment | [string](#string) |  | The comment on the primary key or unique constraint the index backs, where the engine keeps it apart from the comment on the index. CockroachDB specific field. |
 
 
 
@@ -9958,6 +10013,28 @@ RangeTypeMetadata is the metadata for a PostgreSQL range type.
 
 
 
+<a name="bytebase-v1-RowPolicyMetadata"></a>
+
+### RowPolicyMetadata
+RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
+table its users and roles read.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of the policy. |
+| table | [string](#string) |  | The table is the table the policy is on, or empty for every table of the database (ON db.*). |
+| restrictive | [bool](#bool) |  | Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. |
+| using_expression | [string](#string) |  | The condition a row meets to be read, or empty for a policy that states none. |
+| apply_to_all | [bool](#bool) |  | Whether the policy applies to every user and role but except_roles (TO ALL). False for a policy that applies to roles alone. |
+| roles | [string](#string) | repeated | The users and roles the policy applies to. Empty when apply_to_all is set, and for a policy that applies to nobody. |
+| except_roles | [string](#string) | repeated | The users and roles a policy that applies to all leaves out (TO ALL EXCEPT). |
+
+
+
+
+
+
 <a name="bytebase-v1-RuleMetadata"></a>
 
 ### RuleMetadata
@@ -10029,6 +10106,7 @@ This is the concept of schema in Postgres, but it&#39;s a no-op for MySQL.
 | other_indexes | [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata) | repeated | The other_indexes is the list of indexes the schema owns that are on none of its tables or materialized views, such as an index on another schema&#39;s table or a cluster index. Oracle specific field. |
 | domains | [DomainMetadata](#bytebase-v1-DomainMetadata) | repeated | The domains is the list of domains in a schema. A column typed by a domain names the domain. PostgreSQL specific field. |
 | user_defined_types | [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata) | repeated | The user_defined_types is the list of user-defined types in a schema: alias types and table types. A column or parameter of one names the type. SQL Server specific field. |
+| row_policies | [RowPolicyMetadata](#bytebase-v1-RowPolicyMetadata) | repeated | The row_policies is the list of row policies on the tables of a schema. A policy can name a table the database does not have, or every table, so it belongs to the schema and not to a table. ClickHouse specific field. |
 
 
 
@@ -10100,6 +10178,8 @@ For example: project == &#34;projects/{project resource id}&#34; name.contains(&
 | session | [bool](#bool) |  | Whether the sequence belongs to a session rather than to the schema (SESSION). Oracle specific field. |
 | sharded | [bool](#bool) |  | Whether the sequence is sharded (SHARD). Oracle specific field. |
 | unlogged | [bool](#bool) |  | Whether the sequence is UNLOGGED. PostgreSQL specific field. |
+| node_cache_size | [string](#string) |  | The node_cache_size is how many values each node, rather than each session, caches (PER NODE CACHE). Empty when the sequence states none. CockroachDB specific field. |
+| virtual | [bool](#bool) |  | Whether the sequence is VIRTUAL: it draws its values from unique_rowid() rather than counting. CockroachDB specific field. |
 
 
 
@@ -10303,15 +10383,18 @@ TableMetadata is the metadata for tables.
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a table. |
 | has_materialized_view_log | [bool](#bool) | optional | Whether the table has a materialized view log. Unset when the engine does not report it. OceanBase specific field. |
 | unlogged | [bool](#bool) |  | Whether the table is UNLOGGED. PostgreSQL specific field. |
-| row_level_security | [bool](#bool) |  | Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field. |
-| force_row_level_security | [bool](#bool) |  | Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field. |
-| policies | [PolicyMetadata](#bytebase-v1-PolicyMetadata) | repeated | The row-level security policies on the table. PostgreSQL specific field. |
+| row_level_security | [bool](#bool) |  | Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB specific field. |
+| force_row_level_security | [bool](#bool) |  | Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB specific field. |
+| policies | [PolicyMetadata](#bytebase-v1-PolicyMetadata) | repeated | The row-level security policies on the table. PostgreSQL and CockroachDB specific field. |
 | application_period | [PeriodMetadata](#bytebase-v1-PeriodMetadata) |  | The application-time period of the table, PERIOD FOR name (start, end). MariaDB specific field. |
 | system_time | [SystemTimeMetadata](#bytebase-v1-SystemTimeMetadata) |  | The table&#39;s PERIOD FOR SYSTEM_TIME and system versioning. Unset for a table without the period. SQL Server specific field. |
 | data_compression | [string](#string) |  | The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a table with a clustered index, which states its own. SQL Server specific field. |
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the table&#39;s storage parameters, each &#34;name=value&#34;, followed by its TOAST table&#39;s named &#34;toast.name&#34;. PostgreSQL specific field. |
 | column_families | [ColumnFamilyMetadata](#bytebase-v1-ColumnFamilyMetadata) | repeated | The column_families are the table&#39;s column families, in the order the table states them. Empty for a table with one family named primary. CockroachDB specific field. |
 | inherits | [DependencyTable](#bytebase-v1-DependencyTable) | repeated | The inherits is the list of tables a table inherits from with INHERITS, in the order the table names them. PostgreSQL specific field. |
+| locality | [string](#string) |  | The locality is the LOCALITY of a table of a multi-region database, without the keyword, e.g. &#34;REGIONAL BY ROW&#34;. Empty for the default, REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions. CockroachDB specific field. |
+| unique_constraints | [UniqueConstraintMetadata](#bytebase-v1-UniqueConstraintMetadata) | repeated | The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints, which no index of the table backs. CockroachDB specific field. |
+| partition_all_by | [string](#string) |  | The partition_all_by is the PARTITION ALL BY clause, which partitions the table and every index of it. Empty for a table whose PARTITION BY partitions its primary key alone. CockroachDB specific field. |
 
 
 
@@ -10346,6 +10429,7 @@ TablePartitionMetadata is the metadata for table partitions.
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the partition&#39;s storage parameters, as a table&#39;s. PostgreSQL specific field. |
 | placement_policy | [string](#string) |  | The placement_policy is the name of the partition&#39;s PLACEMENT POLICY, empty when the partition follows its table&#39;s. TiDB specific field. |
 | not_null_constraints | [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata) | repeated | The NOT NULL constraints of a partition. On a column the list leaves out, the partition holds its parent&#39;s NOT NULL constraint, if any, under the parent&#39;s name. PostgreSQL 18 and later. |
+| definition | [string](#string) |  | The definition is the statements that give the table this partition, for an engine whose table statement does not state its partitions, separated by a semicolon and a blank line. Empty for a partition without a statement, the one a null value lives in. Hive specific field. |
 
 
 
@@ -10412,6 +10496,26 @@ TessellationConfig defines tessellation parameters for spatial indexes.
 | comment | [string](#string) |  | The comment describing the trigger. |
 | skip_dump | [bool](#bool) |  | Whether to skip this trigger during schema dump operations. |
 | disabled | [bool](#bool) |  | Whether the trigger is disabled and does not fire. |
+
+
+
+
+
+
+<a name="bytebase-v1-UniqueConstraintMetadata"></a>
+
+### UniqueConstraintMetadata
+UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB&#39;s
+UNIQUE WITHOUT INDEX.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of the constraint. |
+| columns | [string](#string) | repeated | The columns are the columns of the constraint. |
+| predicate | [string](#string) |  | The condition of the rows the constraint covers, or empty for all. |
+| not_validated | [bool](#bool) |  | Whether the rows that existed when the constraint was added were not validated (NOT VALID). |
+| comment | [string](#string) |  | The comment is the comment of the constraint. |
 
 
 

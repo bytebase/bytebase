@@ -73,7 +73,7 @@ async function selectDatabase(picker: Locator, page: Page, name: string) {
 test.setTimeout(90_000);
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-  test(`Query database creates a blank worksheet before connecting it at ${viewport.width}px`, async ({ page }, testInfo) => {
+  test(`New query creates a blank worksheet before connecting it at ${viewport.width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     const requests = observeRequests(page);
     const { env, editor } = await openProjectHome(page);

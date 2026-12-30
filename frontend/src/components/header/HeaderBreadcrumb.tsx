@@ -96,7 +96,7 @@ export function HeaderBreadcrumb({
               : "h-[34px] shrink-0 border border-control-border bg-background px-2",
             !inline &&
               (onSelectWorkspace ? "w-48 max-w-full shrink" : "w-full"),
-            open && "border-accent text-accent"
+            open && "border-control-outline bg-control-bg text-main"
           )}
         >
           <span

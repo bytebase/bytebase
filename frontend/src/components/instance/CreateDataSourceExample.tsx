@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { Alert } from "@/components/ui/alert";
 import { CopyButton } from "@/components/ui/copy-button";
+import { cn } from "@/lib/utils";
 import {
   DATASOURCE_ADMIN_USER_NAME,
   DATASOURCE_READONLY_USER_NAME,
@@ -19,6 +20,7 @@ export interface CreateDataSourceExampleProps {
   dataSourceType: DataSourceType;
   authenticationType: DataSource_AuthenticationType;
   createInstanceFlag: boolean;
+  panel?: boolean;
   className?: string;
 }
 
@@ -104,7 +106,7 @@ const getSnowflakeGrantStatement = (
     `GRANT ALL PRIVILEGES ON PIPE {{PIPE_NAME}} IN DATABASE {{YOUR_DB_NAME}} TO ROLE ${role};`,
   ].join("\n");
 
-function getGrantStatement(
+export function getGrantStatement(
   engine: Engine,
   dataSourceType: DataSourceType,
   authenticationType: DataSource_AuthenticationType
@@ -372,6 +374,7 @@ export function CreateDataSourceExample({
   dataSourceType,
   authenticationType,
   createInstanceFlag,
+  panel = false,
   className,
 }: CreateDataSourceExampleProps) {
   const { t } = useTranslation();
@@ -407,6 +410,80 @@ export function CreateDataSourceExample({
       ? t("instance.sentence.create-admin-user-non-sql")
       : t("instance.sentence.create-readonly-user-non-sql");
 
+  if (panel && grantStatement) {
+    const docsSlug: Partial<Record<Engine, string>> = {
+      [Engine.POSTGRES]: "postgresql",
+      [Engine.MYSQL]: "mysql",
+      [Engine.MARIADB]: "mariadb",
+      [Engine.TIDB]: "tidb",
+      [Engine.OCEANBASE]: "oceanbase",
+      [Engine.ORACLE]: "oracle",
+      [Engine.MSSQL]: "sql-server",
+      [Engine.SNOWFLAKE]: "snowflake",
+      [Engine.CLICKHOUSE]: "clickhouse",
+      [Engine.MONGODB]: "mongodb",
+      [Engine.REDIS]: "redis",
+      [Engine.REDSHIFT]: "redshift",
+    };
+    const docsPage = docsSlug[engine];
+    return (
+      <div className={cn("w-full flex flex-col", className)}>
+        <h2 className="text-base font-semibold text-main">
+          {t("instance.before-connect")}
+        </h2>
+        <p className="mt-1.5 text-sm leading-5 text-control-light">
+          {descriptionText}
+        </p>
+        <div className="mt-3 overflow-hidden rounded-sm border border-block-border bg-background">
+          <pre
+            tabIndex={0}
+            aria-label={t("instance.before-connect")}
+            className="max-h-[min(24rem,45dvh)] min-w-0 w-full overflow-auto bg-control-bg/50 px-3.5 py-3 font-mono text-compact leading-5 text-main whitespace-pre-wrap wrap-anywhere focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            {grantStatement}
+          </pre>
+          <div className="flex items-center justify-end border-t border-block-border bg-background px-2.5 py-1.5">
+            <CopyButton
+              content={grantStatement}
+              size="sm"
+              appearance="ghost"
+              label={t("common.copy-sql")}
+            >
+              {t("common.copy")}
+            </CopyButton>
+          </div>
+        </div>
+        {engine === Engine.POSTGRES &&
+        authenticationType === DataSource_AuthenticationType.PASSWORD ? (
+          <p className="mt-3 text-xs leading-4 text-control-light">
+            {t("instance.postgres-setup")}{" "}
+            {docsPage && (
+              <a
+                href={`https://docs.bytebase.com/get-started/connect/${docsPage}?source=console#create-a-user-for-bytebase`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-accent hover:text-main hover:underline"
+              >
+                {t("instance.before-connect-read-guide")}
+              </a>
+            )}
+          </p>
+        ) : (
+          <div className="mt-3 text-xs leading-4 text-control-light">
+            <EngineSpecificDescription
+              engine={engine}
+              authenticationType={authenticationType}
+              userName={userName}
+            />
+            {dataSourceType === DataSourceType.ADMIN && (
+              <EngineSpecificWarning engine={engine} />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={`w-full flex flex-col justify-start ${className ?? ""}`}>
       <p className="w-full text-sm text-control-light">
@@ -422,21 +499,48 @@ export function CreateDataSourceExample({
       </p>
       {showExample && grantStatement && (
         <div className="text-sm text-main">
-          <EngineSpecificDescription
-            engine={engine}
-            authenticationType={authenticationType}
-            userName={userName}
-          />
-          <div className="mt-2 flex flex-row items-start gap-x-2">
-            <pre className="flex-1 min-w-0 w-full inline-flex items-center px-3 py-2 border border-control-border bg-control-bg/50 text-compact whitespace-pre-line rounded-xs font-mono overflow-auto">
-              {grantStatement}
-            </pre>
+          {createInstanceFlag &&
+          engine === Engine.POSTGRES &&
+          authenticationType === DataSource_AuthenticationType.PASSWORD ? (
+            <p className="mt-2 text-control-light">
+              {t("instance.postgres-setup")}
+            </p>
+          ) : (
+            <EngineSpecificDescription
+              engine={engine}
+              authenticationType={authenticationType}
+              userName={userName}
+            />
+          )}
+          <div
+            className={
+              createInstanceFlag
+                ? "relative mt-2"
+                : "mt-2 flex flex-row-reverse items-start gap-x-2"
+            }
+          >
             <CopyButton
               content={grantStatement}
               size="sm"
               label={t("common.copy-sql")}
-              className="shrink-0"
+              className={
+                createInstanceFlag
+                  ? "absolute top-1 right-1 bg-control-bg"
+                  : "shrink-0"
+              }
             />
+            <pre
+              tabIndex={createInstanceFlag ? 0 : undefined}
+              aria-label={
+                createInstanceFlag ? t("instance.before-connect") : undefined
+              }
+              className={cn(
+                "min-w-0 w-full px-3 py-2 border border-control-border bg-control-bg/50 text-compact whitespace-pre-line wrap-anywhere rounded-xs font-mono overflow-auto focus-visible:outline-2 focus-visible:outline-focus",
+                createInstanceFlag ? "max-h-[min(24rem,45dvh)] pr-11" : "flex-1"
+              )}
+            >
+              {grantStatement}
+            </pre>
           </div>
           {dataSourceType === DataSourceType.ADMIN && (
             <EngineSpecificWarning engine={engine} />

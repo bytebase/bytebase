@@ -8,6 +8,7 @@ import { workspaceCacheScope } from "@/utils/storage-keys";
 type ReturnTarget = {
   key: string;
   projectId?: string;
+  projectTitle?: string;
 };
 
 export function useReturnProject(projectId?: string, resume = false) {
@@ -56,6 +57,7 @@ export function useReturnProject(projectId?: string, resume = false) {
         setTarget({
           key,
           projectId: project ? getProjectName(project.name) : undefined,
+          projectTitle: project?.title || undefined,
         });
       },
       () => {
@@ -68,6 +70,7 @@ export function useReturnProject(projectId?: string, resume = false) {
   const current = key && target?.key === key ? target : undefined;
   return {
     projectId: current?.projectId,
+    projectTitle: current?.projectTitle,
     pending: !!key && !current,
     onProjectVisit,
   };

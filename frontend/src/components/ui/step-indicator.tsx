@@ -87,8 +87,8 @@ export function StepIndicator({
       <div
         className={cn(
           "flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
-          isCompleted && "border-success bg-success text-accent-text",
-          isCurrent && "border-accent bg-accent text-accent-text",
+          isCompleted && "border-success bg-success text-primary-text",
+          isCurrent && "border-primary bg-primary text-primary-text",
           !isCompleted &&
             !isCurrent &&
             "border-control-border bg-background text-control-light"
@@ -210,14 +210,14 @@ export function StepIndicator({
     steps.map((step, index) => {
       const isCurrent = index === activeIndex;
       const isCompleted = activeIndex >= 0 && index < activeIndex;
-      // Only the current step is filled with the accent, so the eye finds where it is.
+      // Only the current step is filled with primary, so the eye finds where it is.
       const body = (
         <div className="flex items-center gap-x-2">
           <div
             className={cn(
               "flex size-6 items-center justify-center rounded-full text-xs font-medium",
-              isCurrent && "bg-accent text-accent-text",
-              isCompleted && "bg-accent/10 text-accent",
+              isCurrent && "bg-primary text-primary-text",
+              isCompleted && "bg-success/10 text-success",
               !isCurrent &&
                 !isCompleted &&
                 "bg-control-bg-hover text-control-light"
@@ -237,7 +237,7 @@ export function StepIndicator({
             className={cn(
               "text-sm",
               (isCurrent || measure) && "font-medium",
-              isCurrent && "text-accent",
+              isCurrent && "text-main",
               isCompleted && "text-control",
               !isCurrent && !isCompleted && "text-control-light",
               compact && !isCurrent && "sr-only"
@@ -265,7 +265,7 @@ export function StepIndicator({
               type="button"
               aria-current={index === activeIndex ? "step" : undefined}
               onClick={() => onStepClick(index)}
-              className="rounded-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+              className="rounded-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator"
             >
               {body}
             </button>

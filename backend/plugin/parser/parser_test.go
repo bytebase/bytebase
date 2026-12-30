@@ -253,8 +253,8 @@ func TestGetStatementAccesses(t *testing.T) {
 	accesses, err = GetStatementAccesses(context.Background(), storepb.Engine_MYSQL, request, nil)
 	require.NoError(t, err)
 	require.Nil(t, accesses)
-	require.False(t, ResolvesAccess(storepb.Engine_POSTGRES))
-	_, err = GetStatementAccesses(context.Background(), storepb.Engine_POSTGRES, request, statements)
+	require.False(t, ResolvesAccess(storepb.Engine_COCKROACHDB))
+	_, err = GetStatementAccesses(context.Background(), storepb.Engine_COCKROACHDB, request, statements)
 	require.Error(t, err)
 }
 

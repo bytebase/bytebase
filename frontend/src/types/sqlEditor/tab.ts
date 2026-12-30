@@ -19,8 +19,7 @@ export type DataExplorerState = {
   selectedRowKey?: number;
 };
 export type QueryDataSourceType =
-  | DataSourceType.ADMIN
-  | DataSourceType.READ_ONLY;
+  DataSourceType.ADMIN | DataSourceType.READ_ONLY;
 
 export const getDataSourceTypeI18n = (dsType?: DataSourceType) => {
   switch (dsType) {

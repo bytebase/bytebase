@@ -990,7 +990,7 @@ function SingleResultViewInner({
           columns={columns}
           database={database}
           result={result}
-          statement={result.statement}
+          statement={params.statement}
           getMaskingReason={getMaskingReason}
         />
       )}

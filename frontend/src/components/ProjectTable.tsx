@@ -230,7 +230,7 @@ export function ProjectTable({
           >
             {loading ? (
               <>
-                <div className="animate-spin size-4 border-2 border-accent border-t-transparent rounded-full" />
+                <div className="animate-spin size-4 border-2 border-control border-t-transparent rounded-full" />
                 {t("common.loading")}
               </>
             ) : (

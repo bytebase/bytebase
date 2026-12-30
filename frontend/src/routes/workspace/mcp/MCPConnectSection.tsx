@@ -3,6 +3,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
+import { FormSection } from "@/components/ui/form";
 import { SectionTabs } from "@/components/ui/section-tabs";
 import { TabsPanel } from "@/components/ui/tabs";
 import { useServerState } from "@/hooks/useAppState";
@@ -187,15 +188,14 @@ export function MCPConnectSection() {
   const firstPrompt = t("settings.mcp.first-prompt.example");
 
   return (
-    <div className="flex flex-col gap-y-3">
-      <div className="flex items-center justify-between gap-x-2">
-        <h2 className="text-lg font-semibold">
-          {t("settings.mcp.connect.title")}
-        </h2>
+    <FormSection
+      title={t("settings.mcp.connect.title")}
+      action={
         <GuideLink href={MCP_SETUP_GUIDE_URL}>
           {t("settings.mcp.connect.setup-guide")}
         </GuideLink>
-      </div>
+      }
+    >
       <ol className="flex max-w-3xl flex-col">
         <Step index={1} title={t("settings.mcp.connect.step.add")}>
           <SectionTabs
@@ -224,7 +224,7 @@ export function MCPConnectSection() {
           />
         </Step>
       </ol>
-    </div>
+    </FormSection>
   );
 }
 

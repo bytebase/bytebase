@@ -120,6 +120,7 @@ type FederatedIdentity struct {
 type AuthContext struct {
 	Audit                  bool
 	AllowWithoutCredential bool
+	CredentialType         v1pb.CredentialType
 	Permission             string
 	AuthMethod             AuthMethod
 	// MCPMethodClass is the method's bytebase.v1.mcp_method_class annotation.

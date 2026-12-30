@@ -49,8 +49,12 @@ vi.mock("@/utils", () => {
   };
 });
 
-vi.mock("@/assets/logo-full.svg", () => ({
-  default: "/assets/logo-full.svg",
+vi.mock("@/components/BytebaseLogo", () => ({
+  BytebaseLogo: () => null,
+}));
+
+vi.mock("@/components/auth/AuthFooter", () => ({
+  AuthFooter: () => null,
 }));
 
 vi.mock("react-i18next", () => ({

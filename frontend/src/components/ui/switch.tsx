@@ -63,16 +63,16 @@ function Switch({
       className={cn(
         "relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors",
         sizeClasses.root,
-        "bg-control-light data-[checked]:bg-indicator",
+        "bg-control-border not-data-[checked]:inset-ring not-data-[checked]:inset-ring-control-outline data-[checked]:bg-choice",
         "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         // Base UI exposes disabled state on a span, not a native button.
-        "data-disabled:cursor-not-allowed data-disabled:data-[checked]:bg-indicator/50 data-disabled:not-data-[checked]:opacity-50 data-disabled:[&>span]:bg-control-bg",
+        "data-disabled:cursor-not-allowed data-disabled:data-[checked]:bg-choice/50 data-disabled:not-data-[checked]:opacity-50 data-disabled:[&>span]:bg-control-bg",
         className
       )}
     >
       <BaseSwitch.Thumb
         className={cn(
-          "block rounded-full bg-background transition-transform",
+          "block rounded-full bg-background transition-transform data-[checked]:bg-choice-text not-data-[checked]:ring not-data-[checked]:ring-control-outline",
           sizeClasses.thumb
         )}
       />
