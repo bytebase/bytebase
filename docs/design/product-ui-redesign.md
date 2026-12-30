@@ -316,6 +316,11 @@ Agent [tooltips](#tooltip) at `rounded-xs` (4px).
 - About 60 places in 34 files use `h-9` directly. Check each one. Most sit beside a control and must
   become `h-8`; some are unrelated.
 - Keep the 44px minimum touch area on coarse pointers where it exists today.
+  For bordered, filled, or compact icon buttons, keep the canonical visual
+  height (28px/32px) and expand only the invisible tap area with
+  `touch-ui:hit-area` (with enough gap so adjacent hit areas do not overlap),
+  reserving visible 44px rows for full-width borderless navigation or menu
+  items.
 
 ### 13px text
 

@@ -400,7 +400,7 @@ function ProjectPickerContent({
           variant="error"
           className="mb-2 shrink-0"
           actions={
-            <AlertActions className="max-md:[&_button]:min-h-11">
+            <AlertActions className="touch-ui:[&_button]:hit-area touch-ui:py-1.5">
               <AlertRetryButton
                 onClick={() => {
                   if (isCurrent()) setRecentAttempt((attempt) => attempt + 1);
@@ -456,7 +456,7 @@ function ProjectPickerContent({
             variant="error"
             className="mb-2 shrink-0"
             actions={
-              <AlertActions className="max-md:[&_button]:min-h-11">
+              <AlertActions className="touch-ui:[&_button]:hit-area touch-ui:py-1.5">
                 <AlertRetryButton onClick={retryAll}>
                   {t("common.retry")}
                 </AlertRetryButton>
@@ -488,7 +488,7 @@ function ProjectPickerContent({
                   <Button
                     size="sm"
                     appearance="outline"
-                    className="max-md:min-h-11 max-md:min-w-11"
+                    className="touch-ui:hit-area touch-ui:my-1.5"
                     onClick={() => {
                       if (isCurrent()) setSearchText("");
                     }}
@@ -504,7 +504,7 @@ function ProjectPickerContent({
             onRowClick={handleSelect}
           />
         </div>
-        <div className="mt-2 shrink-0 max-md:[&_button]:min-h-11">
+        <div className="mt-2 shrink-0 touch-ui:[&_button]:hit-area touch-ui:py-1.5">
           <PagedTableFooter
             pageSize={paged.pageSize}
             pageSizeOptions={paged.pageSizeOptions}

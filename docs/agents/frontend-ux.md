@@ -114,8 +114,13 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
   for `xs`/`sm`/`md`/`lg` respectively.
 - Match joined control heights and round only the outside corners. Keep one
   divider between controls and leave keyboard focus visible.
-- Wrap ordinary action groups rather than shrinking controls. Preserve 44px
-  touch targets and keep the compact Agent composer actions on one row.
+- Wrap ordinary action groups rather than shrinking controls. Keep the compact
+  Agent composer actions on one row. On touch viewports (below 768px or coarse
+  pointers), preserve 44px tap targets without inflating bordered, filled, or
+  compact icon buttons to 44px: keep their canonical visual size (28px/32px)
+  and expand the invisible tap area with `touch-ui:hit-area`, leaving unclipped
+  vertical room and enough gap so adjacent hit areas do not overlap. Reserve
+  visible `min-h-11` sizing for full-width borderless navigation or menu rows.
 - `sm` is for dense toolbars, table controls, and repeated row actions.
 - `xs` is for exceptional compact surfaces, not a way to fit too many actions.
 - `lg` is for prominent actions or spacious onboarding flows, not ordinary
