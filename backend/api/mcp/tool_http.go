@@ -252,6 +252,8 @@ func (r *responseRecorder) WriteHeader(status int) {
 // the status until neverReached says what it means.
 type apiRefusal struct {
 	status int
+	// notRun is set for an outage that stopped the request before its handler.
+	notRun bool
 	reason string
 }
 

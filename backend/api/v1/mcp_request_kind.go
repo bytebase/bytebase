@@ -748,6 +748,16 @@ func mcpRowAllowed(ctx context.Context, row mcpRow) bool {
 	return ok && slices.Contains(auth.MCPAllowedRows(settings, mcpGrantScope(ctx)), row)
 }
 
+// approvalRulesError reports approval rules that could not be evaluated. The
+// cause can quote a stored rule, so a session that may not read the rules gets
+// only where they are fixed.
+func approvalRulesError(ctx context.Context, code connect.Code, what string, err error) error {
+	if _, overMCP := mcpSettingsFromContext(ctx); overMCP && !mcpRowAllowed(ctx, mcpRowReadPolicies) {
+		return connect.Errorf(code, "%s: the approval rules could not be evaluated. A workspace admin checks them in the Bytebase console", what).WithCause(err)
+	}
+	return connect.Errorf(code, "%s: %v", what, err).WithCause(err)
+}
+
 // mcpStepName returns what to call for step, and whether the session may.
 func mcpStepName(ctx context.Context, step auth.MCPStep) (string, bool) {
 	settings, ok := mcpSettingsFromContext(ctx)

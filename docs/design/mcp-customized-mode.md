@@ -111,8 +111,12 @@ workspace basics.
     stored one.
   - A filter that matches on it. Listing databases by table tells which tables a database has, so it uses
     "Read database schemas", though database names are workspace basics.
-  - What a create takes from something stored. A new issue takes the title and description it is not sent
-    from its plan, so its reply leaves those two out.
+  - What a create copies from something stored. A new issue copies the title and description it is not
+    sent from its plan, and its approvers and risk level from an approval rule. So its reply keeps only
+    what was sent and the issue's own state.
+  - What a tool or an error says about it, also where the server's gate does not see the read. Without
+    the row, a request nobody can approve is reported as that, with no step or role, and a broken
+    approval rule is not quoted.
   - A reply that is worked out from stored data and is no stored resource itself, which the reply rule
     above cannot cut. Checking a release returns schema and earlier deployments, so it uses both of those
     read rows. For a versioned release it also has the database estimate any SQL it is sent, which is
@@ -120,7 +124,7 @@ workspace basics.
 
   A **warning is not a read.** It says what else the change does, as a count or a yes: "Stops 3 active
   access grants at once." The user needs it to decide, so no switch takes it away. Neither is a refusal
-  that says why this request cannot be done, such as an issue that is not approved. But a request that
+  that says why this request cannot be done, such as an issue that is not approved or a limit it is over. But a request that
   always asks is held to the row of its form first: no refusal then sends the agent to fix something that
   would not help.
 - **R3. Without "Run DML and DDL statements", every statement is held to reads,** exactly as under
@@ -171,8 +175,7 @@ workspace basics.
   - **Was anything saved?** Only a confirmed write saves. After it is sent, a server failure may have
     saved some of it, and says so. The gate marks an outage that stopped the request before its handler,
     so that one says that nothing ran. A write that gets no answer in time is a server failure too.
-    Until the write is sent, every failure says that
-    nothing was saved: a failed read, a refused check or connection test, or a database that no longer
+    Until the write is sent, every failure says that nothing was saved: a failed read, a refused check or connection test, or a database that no longer
     matches. A request that the policy, an outage or a permission stopped says that, not that the
     request or the connection is wrong. So a failed response keeps its status until the one place that
     names it (`neverReached`), and no step on the way turns it into text.
@@ -232,10 +235,11 @@ only keeps it from changing unnoticed.
 | R2, reads | Every stored resource in the reply of every read, however deep (`TestMCPReadsUseTheRowOfWhatTheyReturn`), and every field a list filter matches on (`TestMCPFiltersMatchOnlyOnWhatTheirRowReads`) |
 | R2, forms | Every read in the code of a form or a warning (`TestMCPFormsReadNothingWithoutItsRow`), and every handler that asks has the row in the table (`TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow`). That each checks it is tried for a rollout (`TestMCPRollsNothingOutWhereThePlanMayNotBeRead`) and for access and role requests (`TestMCPRetryOfAnAccessOrRoleRequest`) |
 | R2, replies | Every write: its stored resources are cut (`TestMCPWriteRepliesWithNothingTheSessionMayNotRead`), what it works out has a row (`TestMCPComputedRepliesUseTheRowsTheyRead`), and every create is named with whether it takes something from storage (`TestMCPCreatesReplyWithWhatTheyWereSent`) |
+| R2, past the gate | Everything a tool reads from the store itself (`TestToolsReadTheStoreOnlyForThese`), and every error of the approval rules (`TestMCPApprovalRuleErrorsQuoteNoRule`). Errors about anything else stored were read by hand |
 | R2, R3, SQL | Every place in the API package that connects to a database itself (`TestMCPMethodsThatOpenADatabase`); a helper in another package that does so is not seen |
-| R4, R6 | Every confirming tool with each of its rows off (`TestToolsRunWithTheirRowsOnly`, `TestConfirmedToolsRefuseARowThatIsOffBeforeAsking`) |
-| R7, next steps | Every tool, row and answer (`TestNoResultNamesAStepTheSessionMayNotTake`, `TestNoRefusalNamesAStepTheSessionMayNotTake`) |
-| R7, failures | Every confirming tool, with each request before, at and after its write failing in turn, and the write getting no answer (`TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile`) |
+| R4, R6 | Every confirming tool with each of its rows off, where nobody is asked before the refusal (`TestToolsRunWithTheirRowsOnly`, `TestConfirmedToolsRefuseARowThatIsOffBeforeAsking`) |
+| R7, next steps | Every tool, row and answer (`TestNoResultNamesAStepTheSessionMayNotTake`, `TestNoRefusalNamesAStepTheSessionMayNotTake`), and that the table of next steps has every row of its operations (`TestMCPStepsNeedTheRowsOfTheirOperation`) |
+| R7, failures | Every confirming tool, with each request before, at and after its write failing in turn, and the write getting no answer (`TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile`). Filing a change and rolling out have a test of their own for what a failure left (`TestProposeDatabaseChangeSaysWhatAFailedStepLeft`, `TestARolloutReportsWhatItsFailureMeans`) |
 
 No test proves that an agent reads a text as it was meant. That is tried in a real AI tool
 (`docs/agents/mcp-testing.md`).

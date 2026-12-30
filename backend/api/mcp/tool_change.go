@@ -559,7 +559,7 @@ func (s *Server) createRollout(ctx context.Context, run *rolloutRun) (string, er
 
 func (s *Server) createdRollout(ctx context.Context, resp *apiResponse, plan string) (string, error) {
 	if resp.Status >= http.StatusBadRequest {
-		return "", s.failedRollout(ctx, resp, s.consoleLink(ctx, plan))
+		return "", s.failedRollout(ctx, resp, s.consoleLink(ctx, plan), false)
 	}
 	return resourceNameIn(resp, "create rollouts", "bb.rollouts.create")
 }
@@ -668,7 +668,7 @@ func checkAPIResponse(resp *apiResponse, operation, permission string) error {
 		return &toolError{Code: "PERMISSION_DENIED", Message: message}
 	}
 	if resp.Status >= 400 {
-		return &apiRefusal{status: resp.Status, reason: fmt.Sprintf("%s failed: HTTP %d: %s", operation, resp.Status, parseError(resp.Body))}
+		return &apiRefusal{status: resp.Status, notRun: resp.Headers.Get(auth.MCPNotRunHeader) != "", reason: fmt.Sprintf("%s failed: HTTP %d: %s", operation, resp.Status, parseError(resp.Body))}
 	}
 	return nil
 }
@@ -695,7 +695,9 @@ func formatChangeStepError(err error, defaultCode string, partialRefs map[string
 	}
 	suggestion := "check the error and retry"
 	// A failure, unlike a refusal, can follow a write that was saved.
-	if refused := (*apiRefusal)(nil); errors.As(err, &refused) && refused.status >= http.StatusInternalServerError {
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) && refused.notRun {
+		defaultCode, suggestion = "CEILING_UNAVAILABLE", "this step did not run, so retry it later"
+	} else if refused != nil && refused.status >= http.StatusInternalServerError {
 		suggestion = "the server failed and may have saved this, " + checkSaved
 	}
 	return formatChangeError(&changeError{

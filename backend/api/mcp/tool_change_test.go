@@ -17,6 +17,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/labstack/echo/v5"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -1319,9 +1320,40 @@ func TestARolloutReportsWhatItsFailureMeans(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _, _ := connectToGatedServer(t, newRolloutAPI(), newCustomizedStore(tc.off...), nil)
-			err := s.failedRollout(withWorkspaceID(context.Background(), "ws-test"), &apiResponse{Status: tc.status, Headers: tc.header, Body: json.RawMessage(`{"message":"broken"}`)}, link)
+			err := s.failedRollout(withWorkspaceID(context.Background(), "ws-test"), &apiResponse{Status: tc.status, Headers: tc.header, Body: json.RawMessage(`{"message":"broken"}`)}, link, false)
 			require.Equal(t, &tc.want, err)
 		})
+	}
+}
+
+// Each step of filing a change is a write of its own, so its failure says whether
+// that step may have been saved.
+func TestProposeDatabaseChangeSaysWhatAFailedStepLeft(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		header http.Header
+		code   string
+		says   string
+	}{
+		"the gate could not read the policy": {http.StatusServiceUnavailable, http.Header{auth.MCPNotRunHeader: {"true"}}, "CEILING_UNAVAILABLE", "did not run"},
+		"the handler was unavailable":        {http.StatusServiceUnavailable, nil, "STEP_FAILED", "may have saved this"},
+		"the server failed":                  {http.StatusInternalServerError, nil, "STEP_FAILED", "may have saved this"},
+		"the server did not answer":          {http.StatusGatewayTimeout, nil, "STEP_FAILED", "may have saved this"},
+		"the request is wrong":               {http.StatusBadRequest, nil, "STEP_FAILED", "check the error and retry"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := checkAPIResponse(&apiResponse{Status: tc.status, Headers: tc.header, Body: json.RawMessage(`{"message":"broken"}`)}, "create sheets", "bb.sheets.create")
+			failed := &changeError{}
+			require.NoError(t, json.Unmarshal([]byte(resultText(t, formatChangeStepError(errors.Wrap(err, "failed"), "STEP_FAILED", nil))), failed))
+			require.Equal(t, tc.code, failed.Code)
+			require.Contains(t, failed.Suggestion, tc.says)
+		})
+	}
+}
+
+func TestGetSchemaBlamesNoDatabaseNameForAServerFailure(t *testing.T) {
+	for status, says := range map[int]string{http.StatusGatewayTimeout: "try again later", http.StatusBadRequest: "check the database name"} {
+		require.Contains(t, resultText(t, formatToolError(translateMetadataError(&apiResponse{Status: status}))), says)
 	}
 }
 

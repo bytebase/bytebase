@@ -5,9 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -250,7 +256,7 @@ func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 			want: "Requested projects/hr/accessGrants/g1: run the statement on projects/hr/instances/prod/databases/hr, unmasked for 4 hours from approval. " +
 				"No other person can approve it: step 1 of its approval flow needs roles/projectOwner, which no other active workspace member holds, and this project does not allow self-approval.\n" +
 				"Issue: https://bb.example.com/projects/hr/issues/7\n" +
-				"An approver can be added only in the Bytebase console, by granting someone that role. " +
+				"An approver can be added only in the Bytebase console, by granting someone the role it needs. " +
 				"If the statement already runs for you with the values masked, a project owner can grant a masking exemption with grant_masking_exemption to read them without this request.",
 		},
 		"no person holds the role": {
@@ -258,7 +264,7 @@ func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 			want: "Requested projects/hr/accessGrants/g1: run the statement on projects/hr/instances/prod/databases/hr for 4 hours from approval. " +
 				"No person can approve it: step 2 of its approval flow needs roles/workspaceDBA, which no active workspace member holds.\n" +
 				"Issue: https://bb.example.com/projects/hr/issues/7\n" +
-				"An approver can be added only in the Bytebase console, by granting someone that role.",
+				"An approver can be added only in the Bytebase console, by granting someone the role it needs.",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -279,6 +285,67 @@ func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 			require.Equal(t, tt.want, output["message"])
 		})
 	}
+}
+
+func TestRequestAccessGrantNamesNoApproverItMayNotRead(t *testing.T) {
+	for _, creatorHoldsRole := range []bool{true, false} {
+		mock := &accessGrantMock{project: "projects/hr"}
+		s, _, session := connectToGatedServer(t, mock, newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES), nil)
+		s.findUnapprovableStep = func(context.Context, string, string) (*review.UnapprovableStep, error) {
+			return &review.UnapprovableStep{Position: 2, Role: "roles/payrollOwner", CreatorHoldsRole: creatorHoldsRole}, nil
+		}
+		text := resultText(t, callRequestAccessGrant(t, session, map[string]any{
+			"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "a look", "durationHours": 4,
+		}))
+		require.Contains(t, text, "person can approve it")
+		require.NotContains(t, text, "payrollOwner")
+		require.NotContains(t, text, "step 2")
+	}
+}
+
+// TestToolsReadTheStoreOnlyForThese lists what the tools read past the server's
+// gate, which holds no row there. A new one needs a reason, or a row of its own.
+func TestToolsReadTheStoreOnlyForThese(t *testing.T) {
+	want := []string{
+		// The session, the policy and the audit log.
+		"GetWorkspaceID", "GetMCPSettings", "DeleteOAuth2RefreshTokensByUserAndClient", "WebSessionActive", "CreateAuditLog",
+		// The console's address, and whether granted roles have to end.
+		"GetWorkspaceProfileSetting",
+		// Warnings: whether access is given at once, and what data a role changes.
+		"GetWorkspaceApprovalSetting", "DataChangeWarning",
+		// describeUnapprovableStep holds what it names to the row that reads issues.
+		"FindUnapprovableStep",
+	}
+	// serverStore is all of the store that a tool sees, and NewServer the only
+	// place that hands one more.
+	got := map[string]bool{}
+	seen := reflect.TypeFor[serverStore]()
+	for i := range seen.NumMethod() {
+		got[seen.Method(i).Name] = true
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), "server.go", nil, 0)
+	require.NoError(t, err)
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "NewServer" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if called, ok := call.Fun.(*ast.SelectorExpr); ok {
+				receiver := types.ExprString(called.X)
+				passed := slices.ContainsFunc(call.Args, func(argument ast.Expr) bool { return types.ExprString(argument) == "stores" })
+				if receiver == "stores" || receiver == "roles" || passed && receiver != "iam" {
+					got[called.Sel.Name] = true
+				}
+			}
+			return true
+		})
+	}
+	require.ElementsMatch(t, want, slices.Collect(maps.Keys(got)))
 }
 
 func TestRequestAccessGrantSaysWhenItAppliesAtOnce(t *testing.T) {

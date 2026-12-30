@@ -850,8 +850,13 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 			t.Helper()
 			stores := newCustomizedStore()
 			stores.rows = rows
-			_, _, session := connectToGatedServer(t, tool.api, stores, &asker{answer: tool.accept()})
-			return callConfirmedTool(t, session, tool.call)
+			user := &asker{answer: tool.accept()}
+			_, _, session := connectToGatedServer(t, tool.api, stores, user)
+			res := callConfirmedTool(t, session, tool.call)
+			if res.IsError {
+				require.Zero(t, user.asked.Load(), "nobody is asked about what is then refused")
+			}
+			return res
 		}
 		for _, off := range worksWith[tool.row] {
 			t.Run(fmt.Sprintf("%s/without %s", tool.name, auth.MCPRowLabel(off)), func(t *testing.T) {
@@ -1740,6 +1745,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 		{http.StatusBadRequest, false}, {http.StatusInternalServerError, false}, {http.StatusGatewayTimeout, false},
 		{http.StatusForbidden, false}, {http.StatusServiceUnavailable, false},
 		{http.StatusUnauthorized, true}, {http.StatusForbidden, true}, {http.StatusServiceUnavailable, true},
+		{http.StatusInternalServerError, true}, {http.StatusGatewayTimeout, true},
 	} {
 		status := tc.status
 		t.Run(fmt.Sprintf("a request before the write fails with %d/before the form %t", status, tc.atStart), func(t *testing.T) {
@@ -1767,10 +1773,11 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 					// These learn whether to ask by sending the write itself, so a failure
 					// can follow what it saved.
 					sentUnasked := !asking.Load() && *failed == tool.procedure && slices.Contains([]string{
-						"query_database write", "administer_workspace rollout", "administer_workspace tasks", "administer_workspace request rules", "administer_workspace catalog",
+						"query_database write", "request_access_grant", "administer_workspace rollout", "administer_workspace request rules", "administer_workspace catalog",
 					}, tool.name)
 					if !failing.wrote.Load() && !sentUnasked {
 						assert.True(t, res.IsError, "%s, request %d", tool.name, n)
+						assert.NotContains(t, allText(res), "may have", "%s, request %d", tool.name, n)
 						if !tc.atStart {
 							assert.Contains(t, allText(res), tool.notDone, "%s, request %d", tool.name, n)
 						}

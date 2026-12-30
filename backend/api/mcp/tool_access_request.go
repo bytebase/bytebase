@@ -13,6 +13,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/review"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -131,7 +132,7 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 	approval, next := "A person approves it in Bytebase before it takes effect.", "Once it is approved, "+use
 	if step := s.unapprovableStep(ctx, grant.Issue); step != nil {
 		exempt, _ := s.nextStep(ctx, auth.MCPStepGrantExemption)
-		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask, exempt)
+		approval, next = s.describeUnapprovableStep(ctx, step), wayAroundUnapprovableStep(input.Unmask, exempt)
 	}
 	output.Message = fmt.Sprintf(
 		"Requested %s: %s for %s from approval. %s\nIssue: %s\n%s",
@@ -150,7 +151,15 @@ func (s *Server) unapprovableStep(ctx context.Context, issue string) *review.Una
 	return step
 }
 
-func describeUnapprovableStep(step *review.UnapprovableStep) string {
+// describeUnapprovableStep names the step and its role only to a session that may
+// read the issue they are on. That nobody can approve it is a warning for all.
+func (s *Server) describeUnapprovableStep(ctx context.Context, step *review.UnapprovableStep) string {
+	if named, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_READ_CHANGES); err != nil || !named {
+		if step.CreatorHoldsRole {
+			return "No other person can approve it, and this project does not allow self-approval."
+		}
+		return "No person can approve it: no active workspace member holds the role it needs."
+	}
 	if step.CreatorHoldsRole {
 		return fmt.Sprintf("No other person can approve it: step %d of its approval flow needs %s, which no other active workspace member holds, and this project does not allow self-approval.", step.Position, step.Role)
 	}
@@ -161,7 +170,7 @@ func describeUnapprovableStep(step *review.UnapprovableStep) string {
 // covers every issue type in the project, not only this request. exempt is the
 // tool that grants an exemption, or "" when the session may not use it.
 func wayAroundUnapprovableStep(unmask bool, exempt string) string {
-	way := "An approver can be added only in the Bytebase console, by granting someone that role."
+	way := "An approver can be added only in the Bytebase console, by granting someone the role it needs."
 	if unmask {
 		with := "in the Bytebase console"
 		if exempt != "" {

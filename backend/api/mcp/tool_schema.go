@@ -421,10 +421,14 @@ func translateMetadataError(resp *apiResponse) error {
 		if errMsg == "" {
 			errMsg = fmt.Sprintf("HTTP %d", resp.Status)
 		}
+		suggestion := "check the database name and try again"
+		if resp.Status >= http.StatusInternalServerError {
+			suggestion = "the server failed, so try again later"
+		}
 		return &toolError{
 			Code:       "SCHEMA_FETCH_ERROR",
 			Message:    errMsg,
-			Suggestion: "check the database name and try again",
+			Suggestion: suggestion,
 		}
 	}
 }

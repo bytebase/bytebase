@@ -218,14 +218,14 @@ func methodOf(procedure string) (protoreflect.MethodDescriptor, error) {
 // leaveOutUnreadable keeps only the name of each stored resource in the reply to
 // a write that this session may not read. A write replies with the whole
 // resource, however little of it the request set. A create replies with what the
-// request itself made, but for what it took from a stored plan. It returns the
+// request itself made, but for a new issue's copies of what is stored. It returns the
 // note that tells the agent, if any.
 func leaveOutUnreadable(ctx context.Context, procedure string, request any, reply proto.Message) string {
 	if class, _, err := auth.MCPAnnotationsOfProcedure(procedure); err == nil && class == v1pb.MCPMethodClass_READ {
 		return ""
 	}
 	if procedure == v1connect.IssueServiceCreateIssueProcedure {
-		return leaveOutPlanTexts(ctx, messageAs[*v1pb.CreateIssueRequest](request), messageAs[*v1pb.Issue](reply))
+		return leaveOutCopied(ctx, messageAs[*v1pb.CreateIssueRequest](request), messageAs[*v1pb.Issue](reply))
 	}
 	// A plan's rollout may be there already.
 	if mcpCreates(procedure) && procedure != v1connect.RolloutServiceCreateRolloutProcedure {
@@ -248,23 +248,36 @@ func leaveOutUnreadable(ctx context.Context, procedure string, request any, repl
 	return fmt.Sprintf("This reply shows only the name of what the request changes. Reading the rest uses %s, which this workspace's MCP access policy does not allow.", strings.Join(hidden, " and "))
 }
 
-// leaveOutPlanTexts clears the texts of a new issue that its plan gave it, where
-// this session may not read the plan.
-func leaveOutPlanTexts(ctx context.Context, request *v1pb.CreateIssueRequest, issue *v1pb.Issue) string {
+// newIssueFields are what a new issue has of its own: what the request sent in
+// another form, and the state of the issue itself. Anything else that the request
+// did not send was copied from its plan or from an approval rule.
+var newIssueFields = []protoreflect.Name{
+	"name", "type", "status", "creator", "create_time", "update_time", "plan", "role_grant", "approval_status",
+}
+
+// leaveOutCopied clears what a new issue holds that its request did not send,
+// where this session may not read issues.
+func leaveOutCopied(ctx context.Context, request *v1pb.CreateIssueRequest, issue *v1pb.Issue) string {
 	if issue == nil || mcpRowAllowed(ctx, mcpRowReadChanges) {
 		return ""
 	}
-	sent := request.GetIssue()
-	if issue.Title == sent.GetTitle() && issue.Description == sent.GetDescription() {
+	sent, created, cleared := request.GetIssue().ProtoReflect(), issue.ProtoReflect(), false
+	created.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		same := value.Equal(sent.Get(field))
+		if field.Kind() == protoreflect.StringKind && !field.IsList() {
+			// The server trims what it stores.
+			same = value.String() == strings.TrimSpace(sent.Get(field).String())
+		}
+		if !same && !slices.Contains(newIssueFields, field.Name()) {
+			created.Clear(field)
+			cleared = true
+		}
+		return true
+	})
+	if !cleared {
 		return ""
 	}
-	if issue.Title != sent.GetTitle() {
-		issue.Title = ""
-	}
-	if issue.Description != sent.GetDescription() {
-		issue.Description = ""
-	}
-	return fmt.Sprintf("This reply leaves out the title or description that the issue took from its plan. Reading them uses %q, which this workspace's MCP access policy does not allow.", auth.MCPRowLabel(mcpRowReadChanges))
+	return fmt.Sprintf("This reply leaves out what the request did not send, such as what comes from a plan or an approval rule. Reading it uses %q, which this workspace's MCP access policy does not allow.", auth.MCPRowLabel(mcpRowReadChanges))
 }
 
 func mcpCreates(procedure string) bool {

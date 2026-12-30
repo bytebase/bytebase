@@ -566,7 +566,7 @@ func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssue
 func (s *IssueService) settleMCPRoleRequest(ctx context.Context, project *store.ProjectMessage, issue *store.IssueMessage, requested *v1pb.RoleGrant, procedure string, request proto.Message) error {
 	approval, riskLevel, err := review.EvaluateRoleGrantApproval(ctx, s.store, s.licenseService, project, issue)
 	if err != nil {
-		return connect.Errorf(connect.CodeFailedPrecondition, "failed to evaluate the approval rules for this role request, so it was not filed: %v", err).WithCause(err)
+		return approvalRulesError(ctx, connect.CodeFailedPrecondition, "failed to evaluate the approval rules for this role request, so it was not filed", err)
 	}
 	expression := requested.GetCondition().GetExpression()
 	ends, err := roleEndText(expression)
@@ -891,7 +891,7 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	if err != nil {
 		// Surface the underlying cause (e.g. CEL error in the workspace
 		// approval rule) so the operator can fix it.
-		return nil, connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+		return nil, approvalRulesError(ctx, connect.CodeFailedPrecondition, "approval finding still failing", err)
 	}
 	review.DispatchApprovalEvents(ctx, s.store, s.webhookManager, approvalResult)
 
@@ -971,7 +971,7 @@ func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.
 	case storepb.Issue_ROLE_GRANT:
 		approval, _, err := review.EvaluateRoleGrantApproval(ctx, s.store, s.licenseService, project, issue)
 		if err != nil {
-			return connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+			return approvalRulesError(ctx, connect.CodeFailedPrecondition, "approval finding still failing", err)
 		}
 		grant, err := roleGrantWithEnd(issue)
 		if err != nil {
@@ -989,7 +989,7 @@ func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.
 		}
 		approval, _, err := review.EvaluateAccessGrantApproval(ctx, s.store, project, grant.Payload)
 		if err != nil {
-			return connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+			return approvalRulesError(ctx, connect.CodeFailedPrecondition, "approval finding still failing", err)
 		}
 		if s.licenseService.IsFeatureEnabled(ctx, project.Workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW) != nil {
 			// The retry then finds that no approval is needed.

@@ -1514,7 +1514,7 @@ func TestMCPWriteRepliesWithNothingTheSessionMayNotRead(t *testing.T) {
 			continue
 		}
 		shortened = append(shortened, strings.TrimPrefix(method.procedure, "/bytebase.v1."))
-		require.Regexp(t, "shows only the name|leaves out the title or description", note, method.procedure)
+		require.Regexp(t, "shows only the name|leaves out what the request did not send", note, method.procedure)
 		text := prototext.Format(reply)
 		if method.procedure == v1connect.IssueServiceCreateIssueProcedure {
 			// The rest is what the server made of the new issue.
@@ -1559,16 +1559,57 @@ func TestMCPCreatesReplyWithWhatTheyWereSent(t *testing.T) {
 		"ReviewConfigService/CreateReviewConfig", "RevisionService/BatchCreateRevisions", "RoleService/CreateRole",
 		"SavedQueryService/CreateSavedQuery", "ServiceAccountService/CreateServiceAccount", "SheetService/BatchCreateSheets",
 		"SheetService/CreateSheet", "WorkloadIdentityService/CreateWorkloadIdentity",
-		// These take something from their plan.
+		// These take something from their plan, or from the approval rule they match.
 		"IssueService/CreateIssue", "RolloutService/CreateRollout",
 	}, got)
 
 	without := withMCPSettings(context.Background(), customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting)
 	request := &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Title: "mine", Plan: "projects/hr/plans/101"}}
-	issue := &v1pb.Issue{Name: "projects/hr/issues/1", Title: "mine", Description: "the plan's", ApprovalStatus: v1pb.ApprovalStatus_PENDING}
+	issue := &v1pb.Issue{
+		Name: "projects/hr/issues/1", Title: "mine", Description: "the plan's", ApprovalStatus: v1pb.ApprovalStatus_PENDING, RiskLevel: v1pb.RiskLevel_HIGH,
+		ApprovalTemplate: &v1pb.ApprovalTemplate{Title: "a rule", Flow: &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceDBA"}}},
+	}
+	want := &v1pb.Issue{Name: "projects/hr/issues/1", Title: "mine", ApprovalStatus: v1pb.ApprovalStatus_PENDING}
 	require.Contains(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, request, issue), auth.MCPRowLabel(mcpRowReadChanges))
-	require.True(t, proto.Equal(&v1pb.Issue{Name: "projects/hr/issues/1", Title: "mine", ApprovalStatus: v1pb.ApprovalStatus_PENDING}, issue), issue)
-	require.Empty(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, request, &v1pb.Issue{Title: "mine"}), "all of it was sent")
+	require.True(t, proto.Equal(want, issue), issue)
+	sent := &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Title: " mine ", Labels: []string{"a"}}}
+	require.Empty(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, sent, &v1pb.Issue{Title: "mine", Labels: []string{"a"}}), "all of it was sent")
+}
+
+// TestMCPApprovalRuleErrorsQuoteNoRule finds every place of this package that
+// evaluates approval rules, since the error can quote a stored rule.
+func TestMCPApprovalRuleErrorsQuoteNoRule(t *testing.T) {
+	t.Parallel()
+	evaluates := regexp.MustCompile(`review\.(Evaluate\w+Approval|FindAndApplyApprovalTemplate)\(`)
+	found := 0
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, name := range files {
+		// issue_hook.go only logs it.
+		if strings.HasSuffix(name, "_test.go") || name == "issue_hook.go" {
+			continue
+		}
+		source, err := os.ReadFile(name)
+		require.NoError(t, err)
+		calls := len(evaluates.FindAll(source, -1))
+		require.Equal(t, calls, strings.Count(string(source), "approvalRulesError(ctx, connect."), name)
+		found += calls
+	}
+	require.NotZero(t, found)
+
+	cause := errors.New(`undeclared reference: resource.secret_factor == "payroll-db"`)
+	for name, tc := range map[string]struct {
+		ctx    context.Context
+		quotes bool
+	}{
+		"in the console":        {context.Background(), true},
+		"the rules may be read": {withMCPSettings(context.Background(), customizedCeiling(everyMCPRow()...).setting), true},
+		"they may not":          {withMCPSettings(context.Background(), customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting), false},
+	} {
+		err := approvalRulesError(tc.ctx, connect.CodeFailedPrecondition, "not filed", cause)
+		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), name)
+		require.Equal(t, tc.quotes, strings.Contains(err.Error(), "secret_factor"), name)
+	}
 }
 
 // TestMCPRowsThatStoredDataSettles covers the requests the gate serves because

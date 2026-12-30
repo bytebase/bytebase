@@ -264,13 +264,19 @@ func unaskedRollout(link string) unaskedWrite {
 	return unaskedWrite{tool: "administer_workspace", notDone: "nothing ran", inConsole: "roll it out signed in to the Bytebase console: " + link}
 }
 
-// failedRollout reports a rollout that the server answered with an error.
-func (s *Server) failedRollout(ctx context.Context, resp *apiResponse, link string) error {
-	if stopped := stoppedWrite(resp, unaskedRollout(link)); stopped != nil {
+// failedRollout reports a rollout that the server answered with an error. onlyAsked
+// is set for a request that the server runs in no case before the user confirms.
+func (s *Server) failedRollout(ctx context.Context, resp *apiResponse, link string, onlyAsked bool) error {
+	unasked := unaskedRollout(link)
+	stopped := stoppedWrite(resp, unasked)
+	if onlyAsked {
+		stopped = neverReached(resp.Status, unasked.failed(resp), unasked)
+	}
+	if stopped != nil {
 		return stopped
 	}
 	outcome := "nothing ran"
-	if resp.Status >= http.StatusInternalServerError {
+	if !onlyAsked && resp.Status >= http.StatusInternalServerError {
 		outcome = "the server failed and may have started some of this, so the user checks the plan in the Bytebase console before you retry"
 		if _, ok := s.nextStep(ctx, auth.MCPStepListTaskRuns); ok {
 			outcome = "the server failed and may have started some of this, so read the rollout and its task runs before you retry"
@@ -287,7 +293,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 	}
 	run := &rolloutRun{procedure: procedure, plan: plan, body: input.Body}
 	link := s.consoleLink(ctx, run.plan)
-	unasked := unaskedRollout(link)
+	unasked, confirmed := unaskedRollout(link), false
 
 	if canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
@@ -313,7 +319,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 			case answer.confirmed == nil:
 				return textResult(fmt.Sprintf("Not rolled out: %s, so nothing ran. Do not retry unless the user asks.\nPlan: %s", answer.why, link)), nil, nil
 			default:
-				ctx = answer.confirmed
+				ctx, confirmed = answer.confirmed, true
 			}
 		}
 	}
@@ -329,7 +335,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 		return result, nil, nil
 	}
 	if resp.Status >= http.StatusBadRequest {
-		return formatToolError(s.failedRollout(ctx, resp, link)), nil, nil
+		return formatToolError(s.failedRollout(ctx, resp, link, !confirmed && procedure == v1connect.RolloutServiceBatchRunTasksProcedure)), nil, nil
 	}
 	text := "Created the rollout."
 	if procedure == v1connect.RolloutServiceBatchRunTasksProcedure {

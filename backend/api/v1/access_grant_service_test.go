@@ -551,6 +551,14 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, untouched.Payload.GetApproval().GetApprovalFindingDone())
 
+	setRules(roleRule(`resource.secret_factor == "payroll-db"`, "roles/projectOwner"))
+	broken := unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/alice@example.com"}})
+	_, err = service.RetryIssueApproval(mcpCtx, broken)
+	require.ErrorContains(t, err, "secret_factor")
+	_, err = service.RetryIssueApproval(withMCPSettings(mcpCtx, customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting), broken)
+	require.ErrorContains(t, err, "the approval rules could not be evaluated")
+	require.NotContains(t, err.Error(), "secret_factor")
+
 	setRules(roleRule("true", "roles/projectOwner"))
 	waiting := unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/alice@example.com"}})
 	retried, err := service.RetryIssueApproval(mcpCtx, waiting)
