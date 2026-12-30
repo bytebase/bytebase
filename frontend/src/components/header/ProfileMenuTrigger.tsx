@@ -402,7 +402,7 @@ export function ProfileMenuTrigger({
                     {workspaceTitle &&
                       (linkWorkspace ? (
                         <DropdownMenuItem
-                          className="min-w-0 flex-1 py-1.5"
+                          className="w-auto! min-w-0 flex-1 py-1.5"
                           render={
                             <RouterLink
                               to={{ name: WORKSPACE_ROUTE_LANDING }}
@@ -449,7 +449,7 @@ export function ProfileMenuTrigger({
                               ref={switchRef}
                               closeOnClick={false}
                               aria-label={t("common.switch-workspace")}
-                              className="size-8 shrink-0 justify-center p-0 text-control-light hover:text-main max-md:min-h-11 max-md:min-w-11"
+                              className="size-8! shrink-0 justify-center p-0! text-control-light hover:text-main max-md:min-h-11! max-md:min-w-11!"
                               onClick={() => setChoosing(true)}
                             />
                           }
