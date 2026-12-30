@@ -2,13 +2,16 @@ import { Check, X } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+export const multiSelectRowClassName =
+  "data-selected:bg-choice-bg aria-selected:bg-choice-bg";
+
 // The option owns the selection and keyboard interaction. The square is decorative.
 export function MultiSelectIndicator() {
   return (
     <span
       aria-hidden
       data-slot="multi-select-indicator"
-      className="flex size-4 shrink-0 items-center justify-center rounded-xs border border-control-outline group-aria-selected/option:border-indicator group-aria-selected/option:bg-indicator group-aria-selected/option:text-indicator-text"
+      className="flex size-4 shrink-0 items-center justify-center rounded-xs border border-control-outline group-aria-selected/option:border-choice group-aria-selected/option:bg-choice group-aria-selected/option:text-choice-text"
     >
       <Check className="invisible size-3 group-aria-selected/option:visible" />
     </span>

@@ -17,6 +17,16 @@ describe("table primitives", () => {
     expect(TableRow({}).props.className).toContain("border-b");
   });
 
+  test("selected rows keep their leading edge while hovered", () => {
+    expect(TableRow({}).props.className.split(" ")).toEqual(
+      expect.arrayContaining([
+        "data-[state=selected]:!bg-choice-bg",
+        "data-[state=selected]:hover:!bg-choice-hover",
+        "data-[state=selected]:[&>td:first-child]:inset-shadow-choice",
+      ])
+    );
+  });
+
   test("optional stripes leave hovered rows to the row interaction styles", () => {
     const element = TableBody({ striped: true });
     expect(element.props.className).toContain("nth-child(even):not(:hover)");

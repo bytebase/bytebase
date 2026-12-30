@@ -111,7 +111,7 @@ function SelectionCheckbox({ selected }: { selected: boolean }) {
       className={cn(
         "size-4 rounded-xs border flex items-center justify-center shrink-0",
         selected
-          ? "bg-indicator border-indicator text-indicator-text"
+          ? "bg-choice border-choice text-choice-text"
           : "border-control-outline"
       )}
     >
@@ -142,7 +142,7 @@ function SpecialAccountOption({
     <div
       className={cn(
         "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-        selected && "bg-accent/5"
+        selected && "bg-choice-bg hover:bg-choice-hover"
       )}
       onClick={onToggle}
     >
@@ -603,7 +603,8 @@ export function AccountMultiSelect({
               <div
                 className={cn(
                   "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-                  selectedFullnames.has(ALL_USERS_USER_EMAIL) && "bg-accent/5"
+                  selectedFullnames.has(ALL_USERS_USER_EMAIL) &&
+                    "bg-choice-bg hover:bg-choice-hover"
                 )}
                 onClick={() => toggle(ALL_USERS_USER_EMAIL)}
               >
@@ -639,7 +640,7 @@ export function AccountMultiSelect({
                       key={user.name}
                       className={cn(
                         "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-                        selected && "bg-accent/5"
+                        selected && "bg-choice-bg hover:bg-choice-hover"
                       )}
                       onClick={() => toggle(fullname)}
                     >
@@ -694,7 +695,7 @@ export function AccountMultiSelect({
                       tabIndex={0}
                       className={cn(
                         "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-                        selected && "bg-accent/5"
+                        selected && "bg-choice-bg hover:bg-choice-hover"
                       )}
                       onClick={() => toggle(group.name)}
                       onKeyDown={(event) => {
@@ -800,7 +801,7 @@ export function AccountMultiSelect({
                   "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
                   selectedFullnames.has(
                     `users/${visibleArbitraryEmailMatch}`
-                  ) && "bg-accent/5"
+                  ) && "bg-choice-bg hover:bg-choice-hover"
                 )}
                 onClick={() => toggle(`users/${visibleArbitraryEmailMatch}`)}
               >

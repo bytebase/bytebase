@@ -35,11 +35,7 @@ import {
   useEnvironmentTitle,
   useRowEnvironmentOptions,
 } from "./NeonRowSheet";
-import {
-  CHECKBOX_HIT_AREA,
-  CHECKBOX_HIT_AREA_DENSE,
-  NEON_CHILD_ROW_CLASS,
-} from "./NeonSelectStep";
+import { CHECKBOX_HIT_AREA, CHECKBOX_HIT_AREA_DENSE } from "./NeonSelectStep";
 import {
   branchKey,
   countOverrides,
@@ -390,7 +386,6 @@ export function NeonConfigureStep({
                   return (
                     <TableRow
                       key={key}
-                      className={NEON_CHILD_ROW_CLASS}
                       data-state={checked.has(key) ? "selected" : undefined}
                     >
                       <TableCell className="align-top">

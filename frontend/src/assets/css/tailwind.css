@@ -293,6 +293,11 @@
     --color-primary-disabled: 241 243 245; /* #f1f3f5 */
     --color-primary-disabled-text: var(--color-control-light);
 
+    --color-choice: var(--color-primary);
+    --color-choice-text: var(--color-primary-text);
+    --color-choice-bg: 240 241 241; /* 6% primary on background */
+    --color-choice-hover: 231 231 231; /* 10% primary on background */
+
     --color-selected: var(--color-control-bg-hover);
     --color-selected-hover: 219 230 250; /* #dbe6fa */
     --color-selected-text: var(--color-link);

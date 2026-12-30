@@ -12,7 +12,11 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
-import { MultiSelectIndicator, SelectionChip } from "./selection";
+import {
+  MultiSelectIndicator,
+  multiSelectRowClassName,
+  SelectionChip,
+} from "./selection";
 import {
   type ControlSize,
   controlSize,
@@ -299,6 +303,7 @@ function SelectItem({
       className={cn(
         stylexProps.className,
         menuRowStateClassName,
+        multiple && multiSelectRowClassName,
         "group/option data-highlighted:inset-ring data-highlighted:inset-ring-indicator",
         className
       )}

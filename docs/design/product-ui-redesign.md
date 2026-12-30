@@ -26,8 +26,8 @@ and its finish line, so a person or an agent can pick one up without reading the
 
 1. **Quiet by default.** Near-black, blue-gray and white cover almost every page. Other colors
    appear only when something has a status.
-2. **One color, one job.** Today indigo `#4f46e5` is the main button, links, tabs, switches and
-   badges. In the new design near-black is the main action, and blue means link, selected or focus.
+2. **Separate choice from focus.** Near-black marks the main action and the values people
+   picked. Blue identifies links, active modes, navigation and keyboard focus.
 3. **Nothing appears twice.** A page name, a status or an error shows once.
 4. **Familiar beats clever.** Where GitHub, Linear, Supabase or Tailscale already have a known
    pattern, use it.
@@ -95,8 +95,8 @@ cycle, so that no release ships half of the new look. Pages can follow at any pa
 **Night with soft states.** Primary actions use white labels on Night (`#0b110f`),
 changing to `#2d3535` on hover and press. Disabled actions use `#5a6369` on
 `#f1f3f5` at full opacity. Selected modes use Ocean on `#e9eef9` (`#dbe6fa`
-on hover) so they don't compete with the primary action. Cobalt remains the focus
-and check color. Dark and custom SQL Editor themes derive these pairs from their
+on hover) so they don't compete with the primary action. Checked boxes use Night;
+focus keeps Cobalt. Dark and custom SQL Editor themes derive these pairs from their
 own palettes without adding stored tokens.
 
 ### The palette
@@ -105,8 +105,9 @@ own palettes without adding stored tokens.
 | --- | --- | --- |
 | Night (near-black) | `#0b110f` `#2d3535` | Titles, main button, body text |
 | Quiet gray | `#5a6369` | Secondary text: captions, placeholders, icons, sidebar group labels |
-| Slate (blue-gray) | `#f5f6ff` `#e9eef9` `#dbe0ea` `#cfd5e0` | Soft fills, selected rows, borders |
-| **Cobalt and Ocean (blue, the one theme color)** | `#2b66ff` `#1c49be` | Focus, checked, current tab · link text |
+| Neutral choice | `#0b110f` `#f0f1f1` `#e7e7e7` | Choice mark, selected surface, selected table row on hover |
+| Slate (blue-gray) | `#f5f6ff` `#e9eef9` `#dbe0ea` `#cfd5e0` | Soft fills, active modes, borders |
+| **Cobalt and Ocean (blue, the one theme color)** | `#2b66ff` `#1c49be` | Focus, current tab, link text |
 | Green | `#2f660a` | Done, passed |
 | Amber | `#95450f` | Needs a look |
 | Red | `#b8261e` | Failed, high risk, destructive |
@@ -168,8 +169,8 @@ are derived here to match.
    and disabled pairs. In the light theme, `primary` and `primary-hover` reference `main`
    and `main-hover`. Dark SQL Editor themes use a light fill with a dark label.
    Default `ghost` uses `text-control hover:bg-control-bg`.
-2. **Link text uses Ocean, not Cobalt.** Cobalt is only 4.1:1 on a selected row. `text-accent`
-   uses `--color-link`, which defaults to Ocean. Fills, borders and rings keep Cobalt. In SQL Editor,
+2. **Link text uses Ocean, not Cobalt.** Cobalt is only 4.1:1 on `#e9eef9`. `text-accent`
+   uses `--color-link`, which defaults to Ocean. Focus rings keep Cobalt. In SQL Editor,
    the theme picks the more legible accent shade and adjusts it if necessary for contrast on
    plain, tinted and selected rows. Link and button label colors are computed at render time,
    not stored as new tokens in saved themes. Links that change color
@@ -197,7 +198,14 @@ A saved theme would not have it.
 
 ### After the swap, look at every `bg-accent`
 
-Keep accent on checked boxes, progress dots and drag handles. Mode toggles and expiration
+**Selected values.** Use `choice` and `choice-text` for on switches, checked or mixed
+checkboxes, radios and multi-select checks. The mark follows the theme's primary fill,
+adjusted for contrast. Use a subtle `choice-bg` behind selected multi-select options,
+choice cards and table rows. Reinforce it with a card border or a 3px leading row line;
+on row hover use `choice-hover`. Moving keyboard focus keeps the mark visible. The
+component illustrations below show layout; use these tokens for selection colors.
+
+Keep accent on focus, single-select checks, progress dots and drag handles. Mode toggles and expiration
 chips on the Members page use the shared `selected` appearance. Segmented controls use the
 same opaque selection tint so the underlying border doesn't darken their background.
 
@@ -224,8 +232,8 @@ visible alongside focus, and mark selection with a line or check as well as tint
 White on `#2b66ff` is 4.7. Status text on its own 10% tint, as in a badge, is at least 5.3. Today's
 placeholder is 2.6 and warning text is 2.2.
 
-**Contract:** use `primary` for actions, `main` for text, `selected` for
-active modes and `accent` for focus, checks and links.
+**Contract:** use `primary` for actions, `main` for text, `choice` for selected
+values and `selected` for active modes. Keep focus and links in the accent family.
 
 **Done when:** `git grep -i 4f46e5 -- frontend/src` finds only the cases above that keep it on
 purpose, and the SQL Editor has been checked in the default light theme, the dark theme, Solarized
@@ -534,7 +542,7 @@ what the tabs represent, not the width of the screen.
 | [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with a 2px indicator. Use [More for sections and chevrons for sequences](#tabs). |
 | [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |
 | `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
-| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Use `control-light` for the off track and `indicator` for the on track. See [Switch patterns](#switch-patterns) for placement. |
+| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Outline the off track and thumb. Use a solid `choice` track when on. See [Switch patterns](#switch-patterns) for placement. |
 | [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Keep the neutral outline with the bot icon and "Agent". On narrow screens, keep the outline and use the icon alone. See [Agent controls](../agents/frontend-ux.md#agent-controls). |
 | [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own logo for a named instance or database. See [Badge and Icon](#badge-and-icon) for the category and resource examples. |
 
