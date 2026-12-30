@@ -2147,6 +2147,7 @@ func TestMCPStepsNeedTheRowsOfTheirOperation(t *testing.T) {
 		v1connect.RolloutServiceListTaskRunsProcedure:          auth.MCPStepListTaskRuns,
 		v1connect.DatabaseServiceSyncDatabaseProcedure:         auth.MCPStepSyncDatabase,
 		v1connect.IssueServiceCreateIssueProcedure:             auth.MCPStepCreateIssue,
+		v1connect.RolloutServiceCreateRolloutProcedure:         auth.MCPStepCreateRollout,
 		v1connect.DatabaseServiceGetDatabaseMetadataProcedure:  auth.MCPStepGetSchema,
 		v1connect.AccessGrantServiceCreateAccessGrantProcedure: auth.MCPStepRequestAccess,
 	} {

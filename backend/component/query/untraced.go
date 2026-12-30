@@ -140,13 +140,13 @@ func (m *queryMasker) withholdUntraced(ctx context.Context, known *lineage) (mas
 	}
 	refusal = &maskingRefusal{reason: v1pb.QueryResult_MaskingRefusal_UNTRACED_COLUMNS}
 	if known.afterUntraced {
-		refusal.message = "Bytebase cannot trace the columns that an earlier statement of this script reads, so it cannot check whether the conditions of this one use masked data. " +
-			"Run this statement by itself, or request access to the unmasked data."
+		refusal.message = fmt.Sprintf("Bytebase cannot trace the columns that an earlier statement of this script reads, so it cannot check whether the conditions of this one use masked data. "+
+			"Run this statement by itself, or request access to the unmasked data%s.", AccessPlace(ctx))
 		return true, refusal, nil
 	}
 	refusal.objects = m.untracedObjects(untraced)
 	refusal.message = fmt.Sprintf("Bytebase cannot trace the columns %s, so it cannot check whether the conditions use masked data. "+
-		"Check the names and sync the database if its schema has changed, remove the conditions to see the result fully masked, or request access to the unmasked data.", m.untracedSource(untraced))
+		"Check the names and sync the database%s if its schema has changed, remove the conditions to see the result fully masked, or request access to the unmasked data%s.", m.untracedSource(untraced), SyncPlace(ctx), AccessPlace(ctx))
 	return true, refusal, nil
 }
 

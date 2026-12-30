@@ -26,6 +26,7 @@ var (
 	MCPStepSetJIT        = newMCPStep("set_just_in_time_access", storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES)
 	MCPStepListTaskRuns  = newMCPStep("RolloutService/ListTaskRuns", storepb.MCPSetting_Customized_READ_CHANGES)
 	MCPStepSyncDatabase  = newMCPStep("DatabaseService/SyncDatabase", storepb.MCPSetting_Customized_MANAGE_DATABASES)
+	MCPStepCreateRollout = newMCPStep("administer_workspace with RolloutService/CreateRollout", storepb.MCPSetting_Customized_ROLL_OUT_CHANGES)
 	MCPStepCreateIssue   = newMCPStep("IssueService/CreateIssue", storepb.MCPSetting_Customized_PROPOSE_CHANGES)
 
 	MCPStepGrantExemption  = newMCPStep("grant_masking_exemption", storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS, storepb.MCPSetting_Customized_READ_POLICIES)

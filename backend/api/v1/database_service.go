@@ -24,6 +24,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -1006,7 +1007,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *v1pb.DiffMetada
 		return nil, connect.Errorf(connect.CodeInternal, "failed to get database schema: %v", err).WithCause(err)
 	}
 	if sourceDBSchema == nil {
-		return nil, connect.Errorf(connect.CodeNotFound, "schema not found for database %q; sync the database first", request.Name)
+		return nil, connect.Errorf(connect.CodeNotFound, "schema not found for database %q; sync the database%s first", request.Name, query.SyncPlace(ctx))
 	}
 
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)

@@ -249,6 +249,9 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 	}
 	if planChecks != nil && planChecks.Status == planCheckUnreadable {
 		warnings = append(warnings, "the plan check results could not be read: "+planChecks.Reason)
+		if output.NextAction == nextActionCreateRollout {
+			output.NextAction = nextActionAwaitUser
+		}
 	}
 	switch {
 	case !input.CreateRollout:
@@ -258,9 +261,6 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 		output.NextAction = nextActionWaitPlanCheck
 	case planChecks != nil && planChecks.Status == planCheckUnreadable:
 		output.RolloutDeferredReason = rolloutPlanCheckUnreadable
-		if output.NextAction == nextActionCreateRollout {
-			output.NextAction = nextActionAwaitUser
-		}
 	case planChecksHaveErrors(planChecks):
 		output.RolloutDeferredReason = rolloutPlanCheckError
 		output.NextAction = nextActionFixSQLRetry
@@ -305,8 +305,11 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 	// An older client answers one form per call.
 	if _, answered := elicitedDatabaseChoice(req); answered {
 		output.RolloutDeferredReason = rolloutNotConfirmed
-		*warnings = append(*warnings, fmt.Sprintf(
-			"the rollout needs the user's confirmation, and this call already asked which database to use: call administer_workspace with RolloutService/CreateRollout and the body {\"parent\": %q} to ask", output.Plan))
+		warning := "the rollout needs the user's confirmation, and this call already asked which database to use"
+		if ask, ok := s.askAboutRolloutStep(ctx, output.Plan); ok {
+			warning += ": " + ask + " to ask"
+		}
+		*warnings = append(*warnings, warning)
 		return nil
 	}
 	result, err := s.askToRollOutProposal(ctx, &filedProposal{Output: output, Warnings: *warnings}, required)

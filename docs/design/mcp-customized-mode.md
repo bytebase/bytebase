@@ -108,7 +108,8 @@ workspace basics.
   - **A fixed text**, such as a tool's description or a note of search_api, is the same for every session.
     Where it names a step that a row can turn off, it says that the policy has to allow it.
 
-  Advice to read something again counts as a step, also where it names no tool.
+  Advice counts as a step also where it names no tool, such as to read something again, to sync a
+  database or to request access to data. An answer that comes back later checks the policy again.
 
   Tests hold this for every tool, operation and row, so a new text is covered without a case of its own.
   A project's members change under "Manage service accounts and workload identities" only as part of

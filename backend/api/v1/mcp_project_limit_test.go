@@ -1132,6 +1132,19 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			never := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "msdb", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{SyncStatus: status}}
 			require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(mcpCtx(without), instance("shared"), never, query.SpanAccesses(spans)), want)
 			require.NotContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), never, query.SpanAccesses(spans)).Error(), "console")
+
+			// Without a project limit, resolving the statement reports it.
+			unsyncedIn := func(ctx context.Context) error {
+				none := func(context.Context, *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) { return nil, nil }
+				_, err := query.BuildSpans(ctx, in.store, none, &store.InstanceMessage{ResourceID: "shared", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}, never, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM t"}}, "")
+				return err
+			}
+			require.ErrorContains(t, unsyncedIn(mcpCtx(without)), want)
+			require.ErrorContains(t, unsyncedIn(mcpCtx(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY})), want)
+			for _, may := range []context.Context{allProjects, console} {
+				require.ErrorContains(t, unsyncedIn(may), "sync the database")
+				require.NotContains(t, unsyncedIn(may).Error(), "console")
+			}
 		}
 		// A sync would not let these through.
 		write := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("msdb")}}

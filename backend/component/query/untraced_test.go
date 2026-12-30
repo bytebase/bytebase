@@ -825,6 +825,11 @@ func TestUntracedStatementInAScript(t *testing.T) {
 	require.Contains(t, got[0].Error, "an earlier statement of this script reads")
 	require.Equal(t, v1pb.QueryResult_MaskingRefusal_UNTRACED_COLUMNS, got[0].GetMaskingRefusal().GetReason())
 	require.Empty(t, got[0].GetMaskingRefusal().GetObjects(), "this statement's own tables may be traced")
+	require.Contains(t, got[0].Error, "or request access to the unmasked data.")
+
+	got, err = filtered.run(WithConsoleOnly(ctx, ConsoleOnly{RequestAccess: true}))
+	require.NoError(t, err)
+	require.Contains(t, got[0].Error, "or request access to the unmasked data in the Bytebase console.")
 }
 
 func TestFailuresThatAreNotTheStatements(t *testing.T) {
@@ -837,7 +842,7 @@ func TestFailuresThatAreNotTheStatements(t *testing.T) {
 	}{
 		"canceled":       {canceled, errors.New("canceled")},
 		"schema store":   {context.Background(), errors.Wrap(&catalogError{err: errors.New("connection lost")}, "failed to get database")},
-		"first sync due": {context.Background(), UnsyncedDatabaseError(&store.DatabaseMessage{DatabaseName: "app"}, "")},
+		"first sync due": {context.Background(), UnsyncedDatabaseError(context.Background(), &store.DatabaseMessage{DatabaseName: "app"})},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

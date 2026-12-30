@@ -347,6 +347,13 @@ func (s *Server) askToRollOutProposal(ctx context.Context, proposal *filedPropos
 	return result, nil
 }
 
+// askAboutRolloutStep returns the call that asks the user to roll out plan, and
+// whether the session may make it.
+func (s *Server) askAboutRolloutStep(ctx context.Context, plan string) (string, bool) {
+	step, ok := s.nextStep(ctx, auth.MCPStepCreateRollout)
+	return fmt.Sprintf("call %s and the body {\"parent\": %q}", step, plan), ok
+}
+
 // answeredProposal acts on the answer to askToRollOutProposal's form. It
 // returns nil when the call carries no such answer.
 func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, any) {
@@ -376,7 +383,9 @@ func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest)
 		case answer.revise:
 			next = "Ask them what to change."
 		case answer.expired:
-			next = fmt.Sprintf("To ask them again, call administer_workspace with RolloutService/CreateRollout and the body {\"parent\": %q}.", output.Plan)
+			if ask, ok := s.askAboutRolloutStep(ctx, output.Plan); ok {
+				next = "To ask them again, " + ask + "."
+			}
 		default:
 		}
 		return s.changeResult(ctx, output, append(slices.Clone(proposal.Warnings), "the change is filed and was not rolled out: "+answer.why+". "+next))

@@ -22,6 +22,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/query"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -458,7 +459,7 @@ func (s *ReleaseService) checkDeclarativeFiles(ctx context.Context, instance *st
 			return errors.Wrap(err, "failed to get database schema")
 		}
 		// The DROP warnings are about the whole migration, so they go to the first file.
-		sdlAdvices[0] = append(sdlAdvices[0], releaseSDLDropAdvices(engine, targetSDL.String(), syntaxAdvices, schema, instance.Metadata.GetVersion())...)
+		sdlAdvices[0] = append(sdlAdvices[0], releaseSDLDropAdvices(engine, targetSDL.String(), syntaxAdvices, schema, instance.Metadata.GetVersion(), query.SyncPlace(ctx))...)
 	}
 	aiAdvices := s.lintReleaseFiles(ctx, database, files, customRules)
 
@@ -505,7 +506,7 @@ func releaseSyntaxAdvices(engine storepb.Engine, files []*v1pb.Release_File) [][
 // from current. It adds nothing when a file has a syntax error, since that
 // error is already reported, and reports a schema change it cannot compute as
 // an error because rollout computes the same migration and would fail.
-func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvices [][]*storepb.Advice, current *store.DatabaseMetadata, engineVersion string) []*storepb.Advice {
+func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvices [][]*storepb.Advice, current *store.DatabaseMetadata, engineVersion, syncPlace string) []*storepb.Advice {
 	if slices.ContainsFunc(syntaxAdvices, func(advices []*storepb.Advice) bool { return len(advices) > 0 }) {
 		return nil
 	}
@@ -514,7 +515,7 @@ func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvice
 			Status:  storepb.Advice_WARNING,
 			Code:    int32(code.Internal),
 			Title:   "DROP check skipped",
-			Content: "Bytebase has not synced this database yet. Sync it, then run the check again.",
+			Content: fmt.Sprintf("Bytebase has not synced this database yet. Sync it%s, then run the check again.", syncPlace),
 		}}
 	}
 	advices, err := parser.SDLDropAdvices(engine, targetSDL, current, engineVersion)

@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -88,7 +89,9 @@ var stepNeeds = map[string][]auth.MCPRow{
 	"grant_masking_exemption":      auth.MCPStepGrantExemption.Rows(),
 	"revoke_masking_exemption":     auth.MCPStepChangeExemption.Rows(),
 	"RolloutService/ListTaskRuns":  auth.MCPStepListTaskRuns.Rows(),
-	"RolloutService/CreateRollout": {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
+	"RolloutService/CreateRollout": auth.MCPStepCreateRollout.Rows(),
+	"RolloutService/BatchRunTasks": {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
+	"SQLService/Query":             auth.MCPStepQuery.Rows(),
 	"SettingService/GetSetting":    {storepb.MCPSetting_Customized_READ_POLICIES},
 	"OrgPolicyService/GetPolicy":   {storepb.MCPSetting_Customized_READ_POLICIES},
 	"ProjectService/SetIamPolicy":  {storepb.MCPSetting_Customized_MANAGE_USERS},
@@ -99,6 +102,8 @@ var stepNeeds = map[string][]auth.MCPRow{
 	nextActionWaitPlanCheck:        {storepb.MCPSetting_Customized_READ_CHANGES},
 	// Named only to say that call_api refuses it.
 	"IssueService/ApproveIssue": nil,
+	// Named only in the refusal of another request that the same row allowed.
+	"InstanceService/AddDataSource": nil, "OrgPolicyService/UpdatePolicy": nil,
 	// These work with every row off, and refuse a request by its own row.
 	"administer_workspace": nil, "call_api": nil, "search_api": nil, "reauthorize": nil,
 	"DatabaseService/ListDatabases": nil, "DatabaseService/SearchDatabases": nil, "DatabaseGroupService/ListDatabaseGroups": nil,
@@ -110,6 +115,8 @@ var (
 	refusedProcedure = regexp.MustCompile(`/bytebase\.v1\.[A-Za-z]+/[A-Za-z]+`)
 	// unnamedRead is advice to read what is stored, whichever call does so.
 	unnamedRead = regexp.MustCompile(`\bread (?:(?:it|them) (?:again|first)|what is stored)\b`)
+	// unnamedStep is advice that the place to follow it has to come after.
+	unnamedStep = regexp.MustCompile(`(?i)\bsync (?:it|the database|database %q)|\brequest access to the unmasked data`)
 	jsonEscape  = regexp.MustCompile(`\\+(?:u[0-9a-f]{4}|.)`)
 )
 
@@ -813,9 +820,8 @@ func TestOnlyFixedTextsSpellOutAStep(t *testing.T) {
 	// the server instructions, whose first line names the policy, and the refusal
 	// that says how to open the step.
 	allowed := map[string][]string{
-		"server.go":                   {"query_database", "get_schema", "propose_database_change", "RolloutService/CreateRollout"},
-		"tool_change.go":              {"RolloutService/CreateRollout"},
-		"tool_rollout.go":             {"RolloutService/CreateRollout"},
+		"server.go":                   {"query_database", "get_schema", "propose_database_change", "RolloutService/CreateRollout", "RolloutService/BatchRunTasks"},
+		"tool_call.go":                {"SQLService/Query"},
 		"tool_administer.go":          {"SettingService/GetSetting"},
 		"tool_administer_masking.go":  {"OrgPolicyService/GetPolicy"},
 		"tool_administer_identity.go": {"get_gitops_workflow"},
@@ -859,8 +865,18 @@ func TestOnlyFixedTextsSpellOutAStep(t *testing.T) {
 					continue
 				}
 				for _, word := range stepWord.FindAllString(line, -1) {
-					if len(stepNeeds[word]) > 0 && !slices.Contains(own, word) {
+					needs, known := stepNeeds[word]
+					if !known && strings.Contains(word, "Service/") {
+						t.Errorf("%s names %s, which stepNeeds does not list\n%s", file, word, line)
+					}
+					if len(needs) > 0 && !slices.Contains(own, word) {
 						t.Errorf("%s spells out %s: take the name from auth.MCPStepName, or say that the MCP access policy has to allow it\n%s", file, word, line)
+					}
+				}
+				for _, at := range unnamedStep.FindAllStringIndex(line, -1) {
+					said := strings.HasSuffix(line[:at[0]], "could not ")
+					if !said && !strings.HasPrefix(line[at[1]:], "%s") {
+						t.Errorf("%s advises %q and not where: put query.SyncPlace or query.AccessPlace after it\n%s", file, line[at[0]:at[1]], line)
 					}
 				}
 			}
@@ -998,23 +1014,25 @@ func TestToolDescriptionsNameAnotherToolOnlyWhereThePolicyAllowsIt(t *testing.T)
 func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 	const off = `"Read plans, rollouts, issues and access grants", which this workspace's MCP access policy does not allow`
 	stores := newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES)
-	t.Run("propose_database_change", func(t *testing.T) {
-		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-		changes := newChangeMock(employeeDatabase())
-		_, _, session := connectToGatedServer(t, changes.handler(), stores, user)
+	for createRollout, deferred := range map[bool]string{true: rolloutPlanCheckUnreadable, false: rolloutNotRequested} {
+		t.Run(fmt.Sprintf("propose_database_change/createRollout %t", createRollout), func(t *testing.T) {
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			changes := newChangeMock(employeeDatabase())
+			_, _, session := connectToGatedServer(t, changes.handler(), stores, user)
 
-		res := callConfirmedTool(t, session, &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{
-			"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c", "createRollout": true,
-		}})
-		require.False(t, res.IsError, resultText(t, res))
-		require.NotNil(t, changes.getCapturedIssue(), "the change is filed")
-		require.Nil(t, changes.getCapturedRollout())
-		require.Contains(t, resultText(t, res), off)
-		require.Contains(t, resultText(t, res), "deferred (PLAN_CHECK_UNREADABLE)")
-		require.NotContains(t, resultText(t, res), planCheckRunning)
-		require.Contains(t, resultText(t, res), "Next action: AWAIT_USER_REQUEST")
-		require.Zero(t, user.asked.Load())
-	})
+			res := callConfirmedTool(t, session, &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{
+				"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c", "createRollout": createRollout,
+			}})
+			require.False(t, res.IsError, resultText(t, res))
+			require.NotNil(t, changes.getCapturedIssue(), "the change is filed")
+			require.Nil(t, changes.getCapturedRollout())
+			require.Contains(t, resultText(t, res), off)
+			require.Contains(t, resultText(t, res), "deferred ("+deferred+")")
+			require.NotContains(t, resultText(t, res), planCheckRunning)
+			require.Contains(t, resultText(t, res), "Next action: AWAIT_USER_REQUEST")
+			require.Zero(t, user.asked.Load())
+		})
+	}
 	t.Run("query_database files an issue", func(t *testing.T) {
 		mock := newConfirmingQueryMock(employeeDatabase())
 		mock.changes = newChangeMock(employeeDatabase())
@@ -1026,6 +1044,39 @@ func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 		require.Contains(t, resultText(t, res), off)
 		require.NotContains(t, resultText(t, res), "still running")
 	})
+}
+
+func TestALateAnswerAboutAProposalNamesTheRolloutOnlyWhereItIsAllowed(t *testing.T) {
+	const plan = "projects/hr/plans/1"
+	for name, tc := range map[string]struct {
+		off   []auth.MCPRow
+		again bool
+	}{
+		"rolling out is allowed":                        {nil, true},
+		"rolling out was turned off while they thought": {[]auth.MCPRow{storepb.MCPSetting_Customized_ROLL_OUT_CHANGES}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := confirmAnswer(confirmChoiceApply)
+			s, _, session := connectToGatedServer(t, http.NotFoundHandler(), newCustomizedStore(tc.off...), &asker{answer: answer})
+			encoded, err := json.Marshal(&filedProposal{Output: &ChangeOutput{Plan: plan, NextAction: nextActionCreateRollout}})
+			require.NoError(t, err)
+			filed := base64.RawURLEncoding.EncodeToString(encoded)
+			alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
+			state := s.signConfirmationState(alice, proposedRollout(plan, filed), []byte("as shown"), time.Now().Add(-confirmationLifetime-time.Minute))
+
+			res := callConfirmedTool(t, session, &mcp.CallToolParams{
+				Name:           "propose_database_change",
+				Arguments:      map[string]any{"database": "employee_db", "sql": "SELECT 1", "title": "Read"},
+				InputResponses: mcp.InputResponseMap{confirmDecisionRequestID: answer},
+				RequestState:   filed + filedStateSeparator + state,
+			})
+			text := resultText(t, res)
+			require.False(t, res.IsError, text)
+			require.Contains(t, text, "the user was asked more than 10 minutes ago")
+			require.Equal(t, tc.again, strings.Contains(text, "To ask them again, call administer_workspace with RolloutService/CreateRollout"), text)
+			require.Equal(t, !tc.again, strings.Contains(text, auth.MCPRowLabel(storepb.MCPSetting_Customized_ROLL_OUT_CHANGES)), text)
+		})
+	}
 }
 
 func TestNoToolAsksWhichDatabaseForARowThatIsOff(t *testing.T) {

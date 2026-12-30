@@ -125,13 +125,10 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		}
 	}
 	if unplaced {
-		console := ""
-		if _, ok := mcpStepName(ctx, auth.MCPStepSyncDatabase); !ok {
-			console = " in the Bytebase console"
-		}
+		place := query.SyncPlace(ctx)
 		newTable := ""
 		if database != nil && slices.ContainsFunc(accesses, reportsNoTable) {
-			newTable = fmt.Sprintf(" If it reads a new table, sync database %q%s and try again.", database.DatabaseName, console)
+			newTable = fmt.Sprintf(" If it reads a new table, sync database %q%s and try again.", database.DatabaseName, place)
 		}
 		// A sync would let these reads be placed.
 		if database != nil && readsTables(accesses) {
@@ -140,12 +137,12 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 				return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 			}
 			if schema == nil {
-				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(database, console))
+				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(ctx, database))
 			}
 			if missesSyncedObject(accesses, database.DatabaseName, schema) {
 				return permissionDeniedError(ctx, errors.Errorf(
 					"This statement reads a table or column that is not in Bytebase's synced schema of database %q. If it exists, sync the database%s and try again",
-					database.DatabaseName, console))
+					database.DatabaseName, place))
 			}
 		}
 		readSchema := ""

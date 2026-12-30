@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -32,7 +33,10 @@ type mcpSettingsReader interface {
 type mcpSettingsContextKey struct{}
 
 func withMCPSettings(ctx context.Context, settings *storepb.MCPSetting) context.Context {
-	return context.WithValue(ctx, mcpSettingsContextKey{}, settings)
+	ctx = context.WithValue(ctx, mcpSettingsContextKey{}, settings)
+	_, maySync := mcpStepName(ctx, auth.MCPStepSyncDatabase)
+	_, mayRequestAccess := mcpStepName(ctx, auth.MCPStepRequestAccess)
+	return query.WithConsoleOnly(ctx, query.ConsoleOnly{Sync: !maySync, RequestAccess: !mayRequestAccess})
 }
 
 // mcpGrantIsReadOnly reports whether this request came over an MCP connection
