@@ -6,9 +6,11 @@
 - [v1/annotation.proto](#v1_annotation-proto)
     - [AuditBehavior](#bytebase-v1-AuditBehavior)
     - [AuthMethod](#bytebase-v1-AuthMethod)
+    - [CredentialType](#bytebase-v1-CredentialType)
     - [MCPDenialReason](#bytebase-v1-MCPDenialReason)
     - [MCPMethodClass](#bytebase-v1-MCPMethodClass)
   
+    - [File-level Extensions](#v1_annotation-proto-extensions)
     - [File-level Extensions](#v1_annotation-proto-extensions)
     - [File-level Extensions](#v1_annotation-proto-extensions)
     - [File-level Extensions](#v1_annotation-proto-extensions)
@@ -919,6 +921,18 @@ Authorization method for RPC calls.
 
 
 
+<a name="bytebase-v1-CredentialType"></a>
+
+### CredentialType
+Type of credential an RPC accepts.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| CREDENTIAL_TYPE_UNSPECIFIED | 0 | Any type of credential. |
+| END_USER_CREDENTIAL | 1 | The credential of an end user. Service accounts and workload identities are refused. |
+
+
+
 <a name="bytebase-v1-MCPDenialReason"></a>
 
 ### MCPDenialReason
@@ -988,6 +1002,7 @@ product promises as well as what it serves.
 | allow_without_credential | bool | .google.protobuf.MethodOptions | 100000 | Whether the method allows access without authentication credentials. |
 | audit | bool | .google.protobuf.MethodOptions | 100003 | Whether to audit calls to this method. |
 | auth_method | AuthMethod | .google.protobuf.MethodOptions | 100002 | The authorization method to use for this RPC. |
+| credential_type | CredentialType | .google.protobuf.MethodOptions | 100007 | Which type of credential the method accepts. |
 | mcp_denial_reason | MCPDenialReason | .google.protobuf.MethodOptions | 100005 | Why an MCP session may not call the method. Meaningful only alongside mcp_method_class = FORBIDDEN or EXCLUDED, and required on both: the denial names it so the agent, and the operator reading the audit row, learn why rather than just that it was refused, and an exclusion whose reason nobody wrote down is one nobody can revisit.
 
 100006 was mcp_exclusion_reason, folded into mcp_denial_reason above. Do not reuse the number: an extend block cannot carry a `reserved` statement, so this comment is the only marker, and a binary built before the merge reads 100006 as the old enum — giving that number a new meaning would let it read a confident wrong answer instead of nothing. |
@@ -5556,7 +5571,7 @@ AIService provides AI chat capabilities for the page agent.
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
-| Chat | [AIChatRequest](#bytebase-v1-AIChatRequest) | [AIChatResponse](#bytebase-v1-AIChatResponse) | Chat sends a conversation with tool definitions to the configured AI provider and returns the AI response. |
+| Chat | [AIChatRequest](#bytebase-v1-AIChatRequest) | [AIChatResponse](#bytebase-v1-AIChatResponse) | Chat sends a conversation with tool definitions to the configured AI provider and returns the AI response. Permissions required: None (caller must be an end user, not a service account or workload identity) |
 
  
 

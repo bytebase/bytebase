@@ -188,6 +188,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.CredentialType"><span class="badge">E</span>CredentialType</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.MCPDenialReason"><span class="badge">E</span>MCPDenialReason</a>
                 </li>
               
@@ -195,6 +199,10 @@
                   <a href="#bytebase.v1.MCPMethodClass"><span class="badge">E</span>MCPMethodClass</a>
                 </li>
               
+              
+                <li>
+                  <a href="#v1%2fannotation.proto-extensions"><span class="badge">X</span>File-level Extensions</a>
+                </li>
               
                 <li>
                   <a href="#v1%2fannotation.proto-extensions"><span class="badge">X</span>File-level Extensions</a>
@@ -3620,6 +3628,29 @@ Unlike SENSITIVE it says nothing about the API contract.</p></td>
           </tbody>
         </table>
       
+        <h3 id="bytebase.v1.CredentialType">CredentialType</h3>
+        <p>Type of credential an RPC accepts.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>CREDENTIAL_TYPE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p>Any type of credential.</p></td>
+              </tr>
+            
+              <tr>
+                <td>END_USER_CREDENTIAL</td>
+                <td>1</td>
+                <td><p>The credential of an end user. Service accounts and workload identities are refused.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
         <h3 id="bytebase.v1.MCPDenialReason">MCPDenialReason</h3>
         <p>Why an MCP session may not call an RPC. The mechanism, not the wording: each</p><p>value names what its methods actually do, and the serving side turns that</p><p>into a sentence. A denial whose stated reason has drifted from the mechanism</p><p>is worse than a bare refusal, because it is the thing the next reader trusts</p><p>— so a method changing what it does changes its reason here.</p><p>One enum covers both refused classes, and every value belongs to exactly one</p><p>of them: values 1-6 name a mechanism that breaks the MCP boundary, which is</p><p>what FORBIDDEN means, and the others name a scope decision, which is what</p><p>EXCLUDED means. CI checks that a reason belongs to the class it is used on.</p>
         <table class="enum-table">
@@ -3801,6 +3832,14 @@ a database, and lists of other people&#39;s SQL.</p></td>
                 <td><a href="#google.protobuf.MethodOptions">.google.protobuf.MethodOptions</a></td>
                 <td>100002</td>
                 <td><p>The authorization method to use for this RPC.</p></td>
+              </tr>
+            
+              <tr>
+                <td>credential_type</td>
+                <td><a href="#bytebase.v1.CredentialType">CredentialType</a></td>
+                <td><a href="#google.protobuf.MethodOptions">.google.protobuf.MethodOptions</a></td>
+                <td>100007</td>
+                <td><p>Which type of credential the method accepts.</p></td>
               </tr>
             
               <tr>
@@ -16198,7 +16237,9 @@ Frontend must echo this back unchanged when sending tool results. </p></td>
                 <td><a href="#bytebase.v1.AIChatRequest">AIChatRequest</a></td>
                 <td><a href="#bytebase.v1.AIChatResponse">AIChatResponse</a></td>
                 <td><p>Chat sends a conversation with tool definitions to the configured AI provider
-and returns the AI response.</p></td>
+and returns the AI response.
+Permissions required: None (caller must be an end user, not a service
+account or workload identity)</p></td>
               </tr>
             
           </tbody>

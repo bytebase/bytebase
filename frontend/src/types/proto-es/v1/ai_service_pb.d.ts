@@ -346,6 +346,8 @@ export declare const AIService: GenService<{
   /**
    * Chat sends a conversation with tool definitions to the configured AI provider
    * and returns the AI response.
+   * Permissions required: None (caller must be an end user, not a service
+   * account or workload identity)
    *
    * @generated from rpc bytebase.v1.AIService.Chat
    */

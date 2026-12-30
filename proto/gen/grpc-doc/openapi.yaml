@@ -161,6 +161,8 @@ paths:
       description: |-
         Chat sends a conversation with tool definitions to the configured AI provider
          and returns the AI response.
+         Permissions required: None (caller must be an end user, not a service
+         account or workload identity)
       operationId: AIService_Chat
       requestBody:
         content:
@@ -31664,6 +31666,13 @@ components:
       description: |-
         One proof that the caller currently controls a credential on the account.
          Exactly one field must be set; enforced in the handler.
+    bytebase.v1.CredentialType:
+      type: string
+      title: CredentialType
+      enum:
+        - CREDENTIAL_TYPE_UNSPECIFIED
+        - END_USER_CREDENTIAL
+      description: Type of credential an RPC accepts.
     bytebase.v1.DataClassificationSetting:
       type: object
       properties:
