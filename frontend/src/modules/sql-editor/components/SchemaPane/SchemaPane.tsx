@@ -438,7 +438,9 @@ function SchemaPaneInner() {
                     icon={MoreHorizontal}
                     appearance="outline"
                     size="sm"
-                    aria-label={t("common.more")}
+                    aria-label={t("common.more-actions", {
+                      name: t("common.schema"),
+                    })}
                   />
                 }
               />
@@ -446,6 +448,9 @@ function SchemaPaneInner() {
                 {availableActions.map((action) => (
                   <DropdownMenuItem
                     key={action.view}
+                    aria-current={
+                      panelViewState?.view === action.view ? "true" : undefined
+                    }
                     onClick={() => {
                       openNewTab({
                         title: `[${

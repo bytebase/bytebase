@@ -107,7 +107,7 @@ export class SqlEditorPage {
     this.page = page;
     this.baseURL = baseURL;
     this.codeEditor = page.getByRole("code");
-    this.runButton = page.getByRole("button", { name: /limit \d+/i });
+    this.runButton = page.getByRole("button", { name: "Run", exact: true });
   }
 
   async gotoWithDb(projectId: string, instanceId: string, dbName: string) {

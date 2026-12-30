@@ -10,6 +10,7 @@ export class SqlEditorPage {
   readonly runButton: Locator;
   readonly saveButton: Locator;
   readonly moreActionsButton: Locator;
+  readonly schemaMoreActionsButton: Locator;
   readonly adminModeMenuItem: Locator;
   readonly gutterSavedQueryTab: Locator;
   readonly gutterSchemaTab: Locator;
@@ -34,7 +35,13 @@ export class SqlEditorPage {
     this.runButton = page.locator("button").filter({ has: page.locator("svg.lucide-play") }).first();
     this.saveButton = page.getByRole("button", { name: "Save", exact: true });
     // Toolbar overflow menu (`⋯`) holds Upload SQL and Admin mode.
-    this.moreActionsButton = page.getByRole("button", { name: "More", exact: true });
+    this.moreActionsButton = page
+      .locator(".action-right")
+      .getByRole("button", { name: "More", exact: true });
+    this.schemaMoreActionsButton = page.getByRole("button", {
+      name: "More actions for Schema",
+      exact: true,
+    });
     this.adminModeMenuItem = page.getByRole("menuitem", {
       name: "Admin mode",
       exact: true,
