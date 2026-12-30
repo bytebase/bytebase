@@ -3518,6 +3518,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "Agrega una base de datos de una instancia existente a este proyecto",
+    "back-to": "Volver a {{project}}",
     "batch": {
       "archive": {
         "description": "Esto archivará los proyectos seleccionados. Podrás restaurarlos más tarde si lo necesitas.",

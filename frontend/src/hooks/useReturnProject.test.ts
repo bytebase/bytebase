@@ -117,6 +117,7 @@ test("only verifies the visited ID when recent projects share a title", async ()
   const view = renderHook(() => useReturnProject());
   act(() => view.result.current.onProjectVisit("projects/two"));
   await waitFor(() => expect(view.result.current.projectId).toBe("two"));
+  expect(view.result.current.projectTitle).toBe("Orders");
   expect(app.searchProjects.mock.calls[0][0]).toMatchObject({
     pageSize: 1,
     filter: expect.stringContaining("two"),

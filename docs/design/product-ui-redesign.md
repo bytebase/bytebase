@@ -677,22 +677,25 @@ page. Use `bg-sidebar`, one `block-border` line on the right and 10px side inset
    to the project visited in this tab after verifying access in this workspace.
    Fall back to the project chooser if none is available. Keep the hide button
    separate. The editor logo is not a link.
-2. Keep the [project switcher](#shared-scope-picker) directly below the logo in
-   both the desktop sidebar and the mobile drawer. Use the same bordered,
-   single-line trigger with up/down chevrons (34px desktop, 44px phone).
-   Show **Select project** in workspace navigation and the project name in
-   project navigation. Omit the trigger on the dedicated project chooser.
+2. Reserve the row directly below the logo in both the desktop sidebar and the
+   mobile drawer (34px desktop, 44px phone). In project navigation show the
+   bordered, single-line [project switcher](#shared-scope-picker) with the
+   project name and up/down chevrons. In workspace navigation show a bordered
+   **Back to `<project>`** link when this tab has a verified last-visited
+   project; otherwise show the project switcher with **Select project**. Omit
+   this row on the dedicated project chooser.
    The first destination below it is the house icon and the workspace name
    (links to /landing) or **Home** (links to the project). This keeps both
    rows in place when changing context. Truncate long names visually and
    expose the full name and Workspace home description on the link.
 3. Scroll the destinations independently. Keep the switcher and footer in reach on short screens.
 4. Pin the person's avatar, name and workspace at the bottom with the existing
-   [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include Want help
-   on the Free plan. In a project, put **My Issues** directly above the account, outside the menu.
-   Keep the project sidebar and highlight My Issues on /issues, but keep the page
-   cross-project. Opening an issue adopts its owning project. Use workspace navigation
-   if no project is available. **Issues** near the top only covers the current project.
+   [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include
+   **My Issues** in the account menu (opening in a new tab from SQL Editor) and
+   Want help on the Free plan. On /issues, keep the project sidebar when a
+   verified project is retained while keeping the page cross-project. Opening an
+   issue adopts its owning project. Use workspace navigation if no project is
+   available. **Issues** near the top only covers the current project.
 
 | State | Look |
 | --- | --- |
@@ -705,12 +708,11 @@ page. Use `bg-sidebar`, one `block-border` line on the right and 10px side inset
 | Project | Lucide icon | | Workspace | Lucide icon |
 | --- | --- | --- | --- | --- |
 | Home | `house` | | Workspace name | `house` |
-| Issues | `circle-dot` | | My Issues | `inbox` |
-| **CI/CD** | `workflow` | | **Resources** | `boxes` |
-| **Database** | `database` | | **IAM & Admin** | `users` |
-| **Data Access** | `shield-check` | | **CI/CD** | `workflow` |
-| **Manage** | `users` | | **Data Access** | `shield-check` |
-| | | | **Integration** | `link` |
+| Issues | `circle-dot` | | **Resources** | `boxes` |
+| **CI/CD** | `workflow` | | **IAM & Admin** | `users` |
+| **Database** | `database` | | **CI/CD** | `workflow` |
+| **Data Access** | `shield-check` | | **Data Access** | `shield-check` |
+| **Manage** | `users` | | **Integration** | `link` |
 | | | | **Settings** | `settings` |
 
 **Expand by default, then follow the user.** On desktop and phone, expand every visible

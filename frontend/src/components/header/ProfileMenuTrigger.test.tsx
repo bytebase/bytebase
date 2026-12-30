@@ -3,7 +3,10 @@ import type { ComponentProps, ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
+import {
+  WORKSPACE_ROUTE_LANDING,
+  WORKSPACE_ROUTE_MY_ISSUES,
+} from "@/app/router";
 import { getLayerRoot } from "@/components/ui/layer";
 import { BASIC_WORKSPACE_PERMISSIONS } from "@/types/iam";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
@@ -53,6 +56,7 @@ vi.mock("react-i18next", () => ({
       ({
         "common.language": "Language",
         "common.license": "License",
+        "issue.my-issues": "My Issues",
         "workspace-setup-guide.getting-started": "Getting started",
         "common.logout": "Logout",
         "settings.general.workspace.default-landing-page.go-to-sql-editor":
@@ -127,6 +131,7 @@ vi.mock("@/app/router", () => ({
   isSqlEditorRouteName: (name?: string) => name?.startsWith("sql-editor"),
   AUTH_SIGNIN_MODULE: "auth.signin",
   WORKSPACE_ROUTE_LANDING: "workspace.landing",
+  WORKSPACE_ROUTE_MY_ISSUES: "workspace.my-issues",
   ACCOUNT_ROUTE: "account",
   SQL_EDITOR_DATABASE_MODULE: "sql-editor.database",
   SQL_EDITOR_HOME_MODULE: "sql-editor.home",
@@ -310,6 +315,44 @@ describe("ProfileMenuTrigger", () => {
       expect(window.open).not.toHaveBeenCalled();
     } finally {
       view.unmount();
+    }
+  });
+
+  test("offers My Issues in the profile menu for both dashboard and SQL Editor", () => {
+    localStorage.clear();
+    mocks.currentRoute.name = WORKSPACE_ROUTE_MY_ISSUES;
+    const dashboardView = renderIntoContainer(<ProfileMenuTrigger sidebar />);
+    try {
+      dashboardView.render();
+      const menu = within(
+        within(dashboardView.container).getByTestId("profile-menu-content")
+      );
+      const myIssues = menu.getByRole("link", { name: "My Issues" });
+      expect(myIssues).toHaveAttribute("href", `/${WORKSPACE_ROUTE_MY_ISSUES}`);
+      expect(myIssues).not.toHaveAttribute("target");
+      act(() => myIssues.click());
+      expect(mocks.push).toHaveBeenCalledWith({
+        name: WORKSPACE_ROUTE_MY_ISSUES,
+      });
+      expect(localStorage.getItem("bb.components.MY_ISSUES.id")).not.toBeNull();
+    } finally {
+      dashboardView.unmount();
+    }
+
+    mocks.currentRoute.name = "sql-editor.home";
+    const editorView = renderIntoContainer(<ProfileMenuTrigger />);
+    try {
+      editorView.render();
+      const menu = within(
+        within(editorView.container).getByTestId("profile-menu-content")
+      );
+      const myIssues = menu.getByRole("link", { name: "My Issues" });
+      expect(myIssues).toHaveAttribute("href", `/${WORKSPACE_ROUTE_MY_ISSUES}`);
+      expect(myIssues).toHaveAttribute("target", "_blank");
+      expect(myIssues).toHaveAttribute("rel", "noopener noreferrer");
+      expect(myIssues).toHaveAccessibleDescription("sql-editor.open-in-new-tab");
+    } finally {
+      editorView.unmount();
     }
   });
 

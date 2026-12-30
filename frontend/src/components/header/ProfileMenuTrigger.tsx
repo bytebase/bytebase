@@ -4,10 +4,12 @@ import {
   Check,
   ChevronRight,
   Ellipsis,
+  Inbox,
   MessagesSquare,
 } from "lucide-react";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { v4 as uuidv4 } from "uuid";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
 import { DashboardSwitchContext } from "@/app/dashboard-shell";
@@ -17,6 +19,7 @@ import {
   useCurrentRoute,
   useNavigate,
   WORKSPACE_ROUTE_LANDING,
+  WORKSPACE_ROUTE_MY_ISSUES,
 } from "@/app/router";
 import { RouterLink } from "@/components/RouterLink";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
@@ -53,6 +56,7 @@ import { useAppStore } from "@/stores/app";
 import { BASIC_WORKSPACE_PERMISSIONS } from "@/types/iam";
 import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { STORAGE_KEY_MY_ISSUES_TAB } from "@/utils/storage-keys";
 import { isDev } from "@/utils/util";
 import { HEADER_LANGUAGE_OPTIONS, setAppLocale } from "./common";
 import { VersionMenuItem } from "./VersionMenuItem";
@@ -338,6 +342,48 @@ export function ProfileMenuTrigger({
                   </p>
                 </div>
               </BlockTooltip>
+
+              <DropdownMenuItem
+                aria-current={
+                  !isInSQLEditor && route.name === WORKSPACE_ROUTE_MY_ISSUES
+                    ? "page"
+                    : undefined
+                }
+                render={
+                  <RouterLink
+                    to={{ name: WORKSPACE_ROUTE_MY_ISSUES }}
+                    target={isInSQLEditor ? "_blank" : undefined}
+                    rel={isInSQLEditor ? "noopener noreferrer" : undefined}
+                    aria-description={
+                      isInSQLEditor
+                        ? t("sql-editor.open-in-new-tab")
+                        : undefined
+                    }
+                    onClick={() => {
+                      setOpen(false);
+                      try {
+                        localStorage.setItem(
+                          STORAGE_KEY_MY_ISSUES_TAB,
+                          uuidv4()
+                        );
+                      } catch {
+                        // Navigation does not depend on storage access.
+                      }
+                    }}
+                  >
+                    <Inbox className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {t("issue.my-issues")}
+                    </span>
+                    {isInSQLEditor && (
+                      <ArrowUpRight
+                        className="size-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </RouterLink>
+                }
+              />
 
               <DropdownMenuSeparator className="mx-0" />
 

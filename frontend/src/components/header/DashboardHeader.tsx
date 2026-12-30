@@ -131,7 +131,9 @@ function PageLocation({
       ? t("common.workspace-settings")
       : name === ACCOUNT_ROUTE
         ? t("settings.account.self")
-        : destination?.title;
+        : name === WORKSPACE_ROUTE_MY_ISSUES
+          ? t("issue.my-issues")
+          : destination?.title;
   const scopeId =
     (params.projectId as string | undefined) ||
     (name === WORKSPACE_ROUTE_MY_ISSUES ? previous : undefined);

@@ -3518,6 +3518,7 @@
   },
   "project": {
     "add-database-empty-placeholder": "Add a database in an existing instance to this project",
+    "back-to": "Back to {{project}}",
     "batch": {
       "archive": {
         "description": "This will archive the selected projects. You can restore them later if needed.",
