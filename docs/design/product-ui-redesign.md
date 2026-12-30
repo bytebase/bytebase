@@ -1203,13 +1203,19 @@ and workspace pages.
 | ![Sign in](product-ui-redesign/sign-in.webp) | ![Sign in, custom logo](product-ui-redesign/sign-in-custom-logo.webp) |
 
 **Files:** `SigninPage.tsx`, `SignupPage.tsx` and the other pages in `routes/auth/`,
-`SplashLayout.tsx`.
+`SplashLayout.tsx`, `AuthCard.tsx`, `AuthFooter.tsx`.
 
-- Standard: the form on the left, all on one left edge, and the website's headline and tiles on the
-  right. On phones the artwork goes away.
-- With a custom logo: their logo over a plain centered form. No Bytebase headline, artwork or "New to
-  Bytebase?". The logo decides, not the plan.
-- Languages move into one menu.
+- Standard: a centered framed white card (`bg-background`, `border-block-border`) on a soft tinted
+  canvas (`bg-control-bg`, not pure white), with the logo inside the card above the heading, SSO
+  providers, divider, email/password form, and "New to Bytebase? Sign up". No right-side
+  illustration artwork for now.
+- With a custom logo: the same centered framed white card on `bg-control-bg` with the workspace's
+  logo inside the card; omit "New to Bytebase?" and the Bytebase copyright line. The logo decides,
+  not the plan.
+- Languages move into one dropdown menu below the card in normal document flow.
+- Other auth routes (`SignupPage`, `PasswordForgotPage`, `PasswordResetPage`, `MultiFactorPage`,
+  `OAuthCallbackPage`) share the same tinted canvas and framed card; `WorkspaceSetupPage` keeps its
+  two-column wizard layout.
 
 **Keep:** every provider in its current order, show password, forgot password and sign up.
 
@@ -1222,7 +1228,7 @@ Each one blocks only the work in the last column.
 | 1 | What color is production by default? Environment colors are stored, and today's default is saved as `#4f46e5`, so existing workspaces hold it. | For an environment whose color is empty or still `#4f46e5`: violet `#681b92` when it is marked as protected, neutral otherwise. Never touch a color an admin picked. | Violet badges. Everything else in A can land. |
 | 2 | Should Home show Agent to self-hosted workspaces that set up AI? It's limited to Cloud on purpose today. | Yes, but as a product decision in its own PR. | That case in F5 |
 | 3 | Are issue labels round, so a team's own labels look different from Bytebase's status? The contract bans round text badges. | Yes, with one named component as the exception in `check-ui-guideline.mjs`. | Labels in F1 and F2 |
-| 4 | Does the copyright line go away on a sign-in page with a custom logo? | Yes | One line in F9 |
+| 4 | Does the copyright line go away on a sign-in page with a custom logo? | Yes (decided in F9) | Implemented in F9 |
 | 5 | Does Admin mode belong in the ⋯ menu, or on the toolbar with its name? | ⋯ menu, as drawn | F6 |
 | 6 | Does the SQL Editor keep the green dot for a live connection? | Show it only when the connection drops. | F6 |
 

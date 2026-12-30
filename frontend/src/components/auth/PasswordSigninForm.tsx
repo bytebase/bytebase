@@ -6,6 +6,7 @@ import { router } from "@/app/router";
 import { AUTH_PASSWORD_FORGOT_MODULE } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
 import { Button } from "@/components/ui/button";
+import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { resolveWorkspaceName } from "@/lib/workspace";
 import {
@@ -60,16 +61,13 @@ export function PasswordSigninForm({
   };
 
   return (
-    <form className="flex flex-col gap-y-6 px-1" onSubmit={trySignin}>
-      <div>
-        <label
-          htmlFor={credentialFieldID}
-          className="block text-sm font-medium leading-5 text-control"
-        >
-          {credentialLabel ?? t("common.email")}
-          <span className="text-error ml-0.5">*</span>
-        </label>
-        <div className="mt-1 rounded-xs">
+    <form onSubmit={trySignin}>
+      <FormFieldGroup density="compact">
+        <FormField>
+          <FormLabel htmlFor={credentialFieldID}>
+            {credentialLabel ?? t("common.email")}
+            <span className="text-error ml-0.5">*</span>
+          </FormLabel>
           <Input
             id={credentialFieldID}
             type={credentialInputType}
@@ -79,67 +77,59 @@ export function PasswordSigninForm({
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
           />
-        </div>
-      </div>
+        </FormField>
 
-      <div>
-        <label
-          htmlFor="password"
-          className="flex justify-between text-sm font-medium leading-5 gap-4 text-control"
-        >
-          <div>
-            {t("common.password")}
-            <span className="text-error ml-0.5">*</span>
-          </div>
-          {showForgotPassword && (
-            <RouterLink
-              to={{
-                name: AUTH_PASSWORD_FORGOT_MODULE,
-                query: { hint: router.currentRoute.value.query.hint },
-              }}
-              className="text-sm font-normal text-control-light hover:underline focus:outline-hidden"
-              tabIndex={-1}
-            >
-              {t("auth.sign-in.forget-password")}
-            </RouterLink>
-          )}
-        </label>
-        <div className="relative flex flex-row items-center mt-1 rounded-xs">
-          <Input
-            id="password"
-            type={showPassword ? "text" : "password"}
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <Button
-            type="button"
-            appearance="secondary"
-            size="xs"
-            className="absolute right-3 text-control-light hover:text-control"
-            onClick={() => setShowPassword((v) => !v)}
-            aria-label="Toggle password visibility"
-          >
-            {showPassword ? (
-              <Eye className="w-4 h-4" />
-            ) : (
-              <EyeOff className="w-4 h-4" />
+        <FormField>
+          <div className="flex items-center justify-between gap-4">
+            <FormLabel htmlFor="password">
+              {t("common.password")}
+              <span className="text-error ml-0.5">*</span>
+            </FormLabel>
+            {showForgotPassword && (
+              <RouterLink
+                to={{
+                  name: AUTH_PASSWORD_FORGOT_MODULE,
+                  query: { hint: router.currentRoute.value.query.hint },
+                }}
+                className="rounded-xs text-sm font-normal text-accent hover:underline focus-visible:outline-2 focus-visible:outline-indicator"
+              >
+                {t("auth.sign-in.forget-password")}
+              </RouterLink>
             )}
+          </div>
+          <div className="relative flex flex-row items-center">
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <Button
+              type="button"
+              appearance="secondary"
+              size="xs"
+              className="absolute right-2.5 text-control-light hover:text-control"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label="Toggle password visibility"
+            >
+              {showPassword ? <Eye /> : <EyeOff />}
+            </Button>
+          </div>
+        </FormField>
+
+        <div className="w-full pt-1">
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={!allowSignin || loading}
+          >
+            {t("common.sign-in")}
           </Button>
         </div>
-      </div>
-
-      <div className="w-full">
-        <Button
-          type="submit"
-          size="lg"
-          className="w-full"
-          disabled={!allowSignin || loading}
-        >
-          {t("common.sign-in")}
-        </Button>
-      </div>
+      </FormFieldGroup>
     </form>
   );
 }
