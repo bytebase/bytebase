@@ -502,6 +502,9 @@ describe("AuditLogTable", () => {
     const input = await openActorMenu(container);
     await act(async () => {
       fireEvent.change(input, { target: { value } });
+      await vi.advanceTimersByTimeAsync(DEBOUNCE_SEARCH_DELAY);
+    });
+    await act(async () => {
       fireEvent.keyDown(input, { key: "Enter" });
       await Promise.resolve();
     });
@@ -649,7 +652,7 @@ describe("AuditLogTable", () => {
     expect(container.textContent).toContain("jordan@example.com");
     expect(container.textContent).toContain("Query");
     expect(container.textContent).toContain("hr_prod_us");
-    expect(container.textContent).toContain("Instance: hr-primary");
+    expect(container.textContent).toContain("audit-log.target.instance-meta");
     expect(container.textContent).not.toContain("203.0.113.24");
 
     const expandButton = container.querySelector(
@@ -663,6 +666,72 @@ describe("AuditLogTable", () => {
     expect(container.textContent).toContain("203.0.113.24");
     expect(container.textContent).toContain("SELECT * FROM salary LIMIT 100;");
     expect(container.textContent).toContain("permission denied");
+
+    unmount();
+  });
+
+  test("commits the matched actor option rather than raw display-name text on Enter", async () => {
+    vi.useFakeTimers();
+    seedActors();
+    mocks.searchAuditLogs.mockResolvedValue({ auditLogs: [], nextPageToken: "" });
+
+    const { container, render, unmount } = renderIntoContainer(
+      <AuditLogTable parent="projects/-" canExport={false} />
+    );
+    await render();
+
+    const input = await openActorMenu(container);
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "Alice" } });
+      await vi.advanceTimersByTimeAsync(DEBOUNCE_SEARCH_DELAY);
+    });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+      await Promise.resolve();
+    });
+
+    expect(mocks.searchAuditLogs.mock.lastCall?.[0].filter).toContain(
+      'actor == "users/alice@example.com"'
+    );
+
+    unmount();
+  });
+
+  test("replaces stale rows with an error alert when a subsequent query fails", async () => {
+    mocks.searchAuditLogs
+      .mockResolvedValueOnce({
+        auditLogs: [
+          create(AuditLogSchema, {
+            name: "projects/orders/auditLogs/1",
+            method: "/bytebase.v1.SQLService/Query",
+            actor: "users/jordan@example.com",
+          }),
+        ],
+        nextPageToken: "",
+      })
+      .mockRejectedValueOnce(new Error("backend unavailable"));
+
+    const { container, render, unmount } = renderIntoContainer(
+      <AuditLogTable parent="projects/-" canExport={false} />
+    );
+    await render();
+    expect(container.textContent).toContain("jordan@example.com");
+
+    await act(async () => {
+      (
+        mocks.onTimeRangeParamsChange.value as (params: {
+          query: string;
+          scopes: Array<{ id: string; value: string }>;
+        }) => void
+      )({
+        query: "",
+        scopes: [{ id: "created", value: "1000,2000" }],
+      });
+    });
+
+    expect(container.textContent).toContain("backend unavailable");
+    expect(container.textContent).not.toContain("jordan@example.com");
+    expect(container.querySelector('[data-testid="paged-table-footer"]')).toBeNull();
 
     unmount();
   });

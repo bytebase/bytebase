@@ -76,39 +76,43 @@ export function formatAuditAction(method: string): string {
     .join(" ");
 }
 
+export const AUDIT_TARGET_COLLECTION_KEYS = {
+  databases: "audit-log.target.type.database",
+  instances: "audit-log.target.type.instance",
+  projects: "audit-log.target.type.project",
+  plans: "audit-log.target.type.plan",
+  issues: "audit-log.target.type.issue",
+  releases: "audit-log.target.type.release",
+  rollouts: "audit-log.target.type.rollout",
+  users: "audit-log.target.type.user",
+  groups: "audit-log.target.type.group",
+  roles: "audit-log.target.type.role",
+  environments: "audit-log.target.type.environment",
+  settings: "audit-log.target.type.setting",
+  webhooks: "audit-log.target.type.webhook",
+  serviceAccounts: "audit-log.target.type.service-account",
+  workloadIdentities: "audit-log.target.type.workload-identity",
+  identityProviders: "audit-log.target.type.identity-provider",
+  databaseGroups: "audit-log.target.type.database-group",
+  changelists: "audit-log.target.type.changelist",
+  sheets: "audit-log.target.type.sheet",
+  policies: "audit-log.target.type.policy",
+  accessGrants: "audit-log.target.type.access-grant",
+  maskingExemptions: "audit-log.target.type.masking-exemption",
+  auditLogs: "audit-log.target.type.audit-log",
+} as const;
+
+export type AuditTargetTypeKey =
+  (typeof AUDIT_TARGET_COLLECTION_KEYS)[keyof typeof AUDIT_TARGET_COLLECTION_KEYS];
+
 export interface ParsedAuditTarget {
-  typeLabel?: string;
+  typeKey?: AuditTargetTypeKey;
+  fallbackTypeLabel?: string;
   primary: string;
-  secondary?: string;
+  secondary?: { kind: "instance" | "id"; value: string };
   rawResource?: string;
   projectId?: string;
 }
-
-const COLLECTION_LABELS: Record<string, string> = {
-  databases: "Database",
-  instances: "Instance",
-  projects: "Project",
-  plans: "Plan",
-  issues: "Issue",
-  releases: "Release",
-  rollouts: "Rollout",
-  users: "User",
-  groups: "Group",
-  roles: "Role",
-  environments: "Environment",
-  settings: "Setting",
-  webhooks: "Webhook",
-  serviceAccounts: "Service account",
-  workloadIdentities: "Workload identity",
-  identityProviders: "Identity provider",
-  databaseGroups: "Database group",
-  changelists: "Changelist",
-  sheets: "Sheet",
-  policies: "Policy",
-  accessGrants: "Access grant",
-  maskingExemptions: "Masking exemption",
-  auditLogs: "Audit log",
-};
 
 function parseJsonSafe(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
@@ -159,8 +163,29 @@ export function extractProjectIdFromAuditLog(
   return undefined;
 }
 
+function resolveRawResource(
+  log: AuditLog,
+  request: Record<string, unknown> | null,
+  response: Record<string, unknown> | null
+): string {
+  const responseName =
+    typeof response?.name === "string" ? response.name.trim() : "";
+  const requestName =
+    typeof request?.name === "string" ? request.name.trim() : "";
+
+  // For Create* RPCs, the backend records the parent project as log.resource
+  // while response.name holds the created child resource path.
+  if (
+    responseName &&
+    (!log.resource || responseName.startsWith(`${log.resource}/`))
+  ) {
+    return responseName;
+  }
+  return log.resource || responseName || requestName;
+}
+
 /**
- * Extracts target display info strictly from the audit log event itself
+ * Extracts target display metadata strictly from the audit log event itself
  * (resource path + its own request/response payload). Never fetches live
  * resource names.
  */
@@ -168,27 +193,27 @@ export function extractAuditTarget(log: AuditLog): ParsedAuditTarget {
   const request = parseJsonSafe(log.request);
   const response = parseJsonSafe(log.response);
 
-  const rawResource =
-    log.resource ||
-    (typeof response?.name === "string" ? response.name : "") ||
-    (typeof request?.name === "string" ? request.name : "");
-
+  const rawResource = resolveRawResource(log, request, response);
   const projectId = extractProjectIdFromAuditLog(log);
   if (!rawResource) {
     return { primary: "-", projectId };
   }
 
   const segments = rawResource.split("/").filter(Boolean);
-  // Find the last collection/id pair.
   if (segments.length >= 2) {
     const id = segments[segments.length - 1];
     const collection = segments[segments.length - 2];
-    const typeLabel =
-      COLLECTION_LABELS[collection] ??
-      collection.charAt(0).toUpperCase() + collection.slice(1);
+    const typeKey =
+      collection in AUDIT_TARGET_COLLECTION_KEYS
+        ? AUDIT_TARGET_COLLECTION_KEYS[
+            collection as keyof typeof AUDIT_TARGET_COLLECTION_KEYS
+          ]
+        : undefined;
+    const fallbackTypeLabel = typeKey
+      ? undefined
+      : collection.charAt(0).toUpperCase() + collection.slice(1);
     const recordedTitle = extractRecordedTitle(request, response);
 
-    // Special case: database path includes instance context.
     const instIdx = segments.indexOf("instances");
     const instanceId =
       instIdx >= 0 && instIdx + 1 < segments.length
@@ -197,9 +222,10 @@ export function extractAuditTarget(log: AuditLog): ParsedAuditTarget {
 
     if (collection === "databases" && instanceId) {
       return {
-        typeLabel,
+        typeKey,
+        fallbackTypeLabel,
         primary: id,
-        secondary: `Instance: ${instanceId}`,
+        secondary: { kind: "instance", value: instanceId },
         rawResource,
         projectId,
       };
@@ -207,16 +233,18 @@ export function extractAuditTarget(log: AuditLog): ParsedAuditTarget {
 
     if (recordedTitle && recordedTitle !== id) {
       return {
-        typeLabel,
+        typeKey,
+        fallbackTypeLabel,
         primary: recordedTitle,
-        secondary: `ID: ${id}`,
+        secondary: { kind: "id", value: id },
         rawResource,
         projectId,
       };
     }
 
     return {
-      typeLabel,
+      typeKey,
+      fallbackTypeLabel,
       primary: id,
       rawResource,
       projectId,
@@ -251,6 +279,21 @@ export function extractAuditResult(log: AuditLog): AuditResultKind {
               )))
       );
       if (hasDenied) return "denied";
+
+      const hasResultError = response.results.some(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>).error === "string" &&
+          ((item as Record<string, unknown>).error as string).trim().length > 0
+      );
+      if (hasResultError) return "error";
+    }
+    if (
+      typeof response.error === "string" &&
+      response.error.trim().length > 0
+    ) {
+      return /permission denied/i.test(response.error) ? "denied" : "error";
     }
   }
 

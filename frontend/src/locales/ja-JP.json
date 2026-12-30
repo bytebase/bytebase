@@ -683,6 +683,35 @@
       "service-data": "サービスデータ",
       "status": "ステータス",
       "target": "対象"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "インスタンス: {{value}}",
+      "type": {
+        "access-grant": "アクセス許可",
+        "audit-log": "監査ログ",
+        "changelist": "変更リスト",
+        "database": "データベース",
+        "database-group": "データベースグループ",
+        "environment": "環境",
+        "group": "グループ",
+        "identity-provider": "ID プロバイダー",
+        "instance": "インスタンス",
+        "issue": "イシュー",
+        "masking-exemption": "マスキング除外",
+        "plan": "プラン",
+        "policy": "ポリシー",
+        "project": "プロジェクト",
+        "release": "リリース",
+        "role": "ロール",
+        "rollout": "ロールアウト",
+        "service-account": "サービスアカウント",
+        "setting": "設定",
+        "sheet": "シート",
+        "user": "ユーザー",
+        "webhook": "Webhook",
+        "workload-identity": "ワークロード ID"
+      }
     }
   },
   "auth": {

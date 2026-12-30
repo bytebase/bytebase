@@ -183,8 +183,19 @@ func convertToAuditLog(l *store.AuditLog) *v1pb.AuditLog {
 		Status:            l.Payload.Status,
 		Latency:           l.Payload.Latency,
 		ServiceData:       l.Payload.ServiceData,
+		RequestMetadata:   convertToRequestMetadata(l.Payload.RequestMetadata),
 		McpDelegation:     convertToMCPDelegation(l.Payload.McpDelegation),
 		FederatedIdentity: convertToFederatedIdentity(l.Payload.FederatedIdentity),
+	}
+}
+
+func convertToRequestMetadata(m *storepb.RequestMetadata) *v1pb.RequestMetadata {
+	if m == nil {
+		return nil
+	}
+	return &v1pb.RequestMetadata{
+		CallerIp:                m.CallerIp,
+		CallerSuppliedUserAgent: m.CallerSuppliedUserAgent,
 	}
 }
 

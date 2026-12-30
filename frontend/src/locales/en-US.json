@@ -683,6 +683,35 @@
       "service-data": "Service Data",
       "status": "Status",
       "target": "Target"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Instance: {{value}}",
+      "type": {
+        "access-grant": "Access grant",
+        "audit-log": "Audit log",
+        "changelist": "Changelist",
+        "database": "Database",
+        "database-group": "Database group",
+        "environment": "Environment",
+        "group": "Group",
+        "identity-provider": "Identity provider",
+        "instance": "Instance",
+        "issue": "Issue",
+        "masking-exemption": "Masking exemption",
+        "plan": "Plan",
+        "policy": "Policy",
+        "project": "Project",
+        "release": "Release",
+        "role": "Role",
+        "rollout": "Rollout",
+        "service-account": "Service account",
+        "setting": "Setting",
+        "sheet": "Sheet",
+        "user": "User",
+        "webhook": "Webhook",
+        "workload-identity": "Workload identity"
+      }
     }
   },
   "auth": {

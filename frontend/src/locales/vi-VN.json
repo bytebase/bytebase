@@ -683,6 +683,35 @@
       "service-data": "Dữ liệu Dịch vụ",
       "status": "Trạng thái",
       "target": "Đối tượng"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Phiên bản: {{value}}",
+      "type": {
+        "access-grant": "Cấp quyền truy cập",
+        "audit-log": "Nhật ký kiểm toán",
+        "changelist": "Danh sách thay đổi",
+        "database": "Cơ sở dữ liệu",
+        "database-group": "Nhóm cơ sở dữ liệu",
+        "environment": "Môi trường",
+        "group": "Nhóm",
+        "identity-provider": "Nhà cung cấp danh tính",
+        "instance": "Phiên bản",
+        "issue": "Vấn đề",
+        "masking-exemption": "Miễn trừ che dữ liệu",
+        "plan": "Kế hoạch",
+        "policy": "Chính sách",
+        "project": "Dự án",
+        "release": "Phát hành",
+        "role": "Vai trò",
+        "rollout": "Triển khai",
+        "service-account": "Tài khoản dịch vụ",
+        "setting": "Cài đặt",
+        "sheet": "Tệp SQL",
+        "user": "Người dùng",
+        "webhook": "Webhook",
+        "workload-identity": "Danh tính tải công việc"
+      }
     }
   },
   "auth": {

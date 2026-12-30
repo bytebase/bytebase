@@ -450,6 +450,7 @@ function ActionFilterMenu({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -459,6 +460,10 @@ function ActionFilterMenu({
       return label.includes(q) || m.toLowerCase().includes(q);
     });
   }, [query]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, open]);
 
   return (
     <Popover
@@ -490,6 +495,22 @@ function ActionFilterMenu({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("audit-log.filter.search-action")}
               className="pl-8"
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && filtered.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex((idx) => (idx + 1) % filtered.length);
+                } else if (e.key === "ArrowUp" && filtered.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex(
+                    (idx) => (idx - 1 + filtered.length) % filtered.length
+                  );
+                } else if (e.key === "Enter" && filtered.length > 0) {
+                  e.preventDefault();
+                  const chosen = filtered[activeIndex] ?? filtered[0];
+                  onChange(chosen === value ? undefined : chosen);
+                  setOpen(false);
+                }
+              }}
             />
           </div>
         </div>
@@ -511,16 +532,19 @@ function ActionFilterMenu({
               {t("common.no-data")}
             </div>
           ) : (
-            filtered.map((method) => {
+            filtered.map((method, idx) => {
               const selected = method === value;
+              const active = idx === activeIndex;
               return (
                 <button
                   key={method}
                   type="button"
                   className={cn(
                     "flex w-full items-start justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left hover:bg-control-bg-hover",
+                    active && !selected && "bg-control-bg-hover",
                     selected && "bg-selected text-selected-text"
                   )}
+                  onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => {
                     onChange(selected ? undefined : method);
                     setOpen(false);
@@ -550,6 +574,20 @@ function ActionFilterMenu({
   );
 }
 
+function isExplicitActorInput(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const lowered = trimmed.toLowerCase();
+  if (
+    ACTOR_NAME_PREFIXES.some((prefix) =>
+      lowered.startsWith(prefix.toLowerCase())
+    )
+  ) {
+    return true;
+  }
+  return isValidEmail(trimmed);
+}
+
 function ActorFilterMenu({
   value,
   onSearch,
@@ -564,6 +602,7 @@ function ActorFilterMenu({
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<ValueOption[]>([]);
   const [loading, setLoading] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const seqRef = useRef(0);
 
   useEffect(() => {
@@ -573,7 +612,10 @@ function ActorFilterMenu({
     const timer = setTimeout(() => {
       void onSearch(query)
         .then((res) => {
-          if (seq === seqRef.current) setOptions(res);
+          if (seq === seqRef.current) {
+            setOptions(res);
+            setActiveIndex(0);
+          }
         })
         .finally(() => {
           if (seq === seqRef.current) setLoading(false);
@@ -587,7 +629,10 @@ function ActorFilterMenu({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setQuery("");
+        if (!next) {
+          setQuery("");
+          setActiveIndex(0);
+        }
       }}
     >
       <PopoverTrigger
@@ -613,10 +658,24 @@ function ActorFilterMenu({
               placeholder={t("audit-log.filter.search-actor")}
               className="pl-8"
               onKeyDown={(e) => {
-                if (e.key === "Enter" && query.trim()) {
+                if (e.key === "ArrowDown" && options.length > 0) {
                   e.preventDefault();
-                  onChange(query.trim());
-                  setOpen(false);
+                  setActiveIndex((idx) => (idx + 1) % options.length);
+                } else if (e.key === "ArrowUp" && options.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex(
+                    (idx) => (idx - 1 + options.length) % options.length
+                  );
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (!loading && options.length > 0) {
+                    const chosen = options[activeIndex] ?? options[0];
+                    onChange(chosen.value === value ? undefined : chosen.value);
+                    setOpen(false);
+                  } else if (isExplicitActorInput(query)) {
+                    onChange(query.trim());
+                    setOpen(false);
+                  }
                 }
               }}
             />
@@ -644,16 +703,19 @@ function ActorFilterMenu({
               {t("common.no-data")}
             </div>
           ) : (
-            options.map((opt) => {
+            options.map((opt, idx) => {
               const selected = opt.value === value;
+              const active = idx === activeIndex;
               return (
                 <button
                   key={opt.value}
                   type="button"
                   className={cn(
                     "flex w-full items-center justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left text-compact hover:bg-control-bg-hover",
+                    active && !selected && "bg-control-bg-hover",
                     selected && "bg-selected text-selected-text"
                   )}
+                  onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => {
                     onChange(selected ? undefined : opt.value);
                     setOpen(false);
@@ -1080,14 +1142,25 @@ const AuditLogRowView = memo(function AuditLogRowView({
         <TableCell className="min-w-56 align-top overflow-hidden">
           <div className="min-w-0">
             <div className="truncate">
-              {target.typeLabel && (
-                <span className="text-control-light">{target.typeLabel}: </span>
+              {(target.typeKey || target.fallbackTypeLabel) && (
+                <span className="text-control-light">
+                  {target.typeKey
+                    ? t(target.typeKey)
+                    : target.fallbackTypeLabel}
+                  :{" "}
+                </span>
               )}
               <span className="font-medium text-main">{target.primary}</span>
             </div>
             {target.secondary && (
               <div className="truncate text-xs text-control-light">
-                {target.secondary}
+                {target.secondary.kind === "instance"
+                  ? t("audit-log.target.instance-meta", {
+                      value: target.secondary.value,
+                    })
+                  : t("audit-log.target.id-meta", {
+                      value: target.secondary.value,
+                    })}
               </div>
             )}
           </div>
@@ -1276,6 +1349,9 @@ export function AuditLogTable({
         const message =
           (e as { message?: string }).message || tRef.current("common.failed");
         if (isRefresh) {
+          setAuditLogs([]);
+          nextPageTokenRef.current = "";
+          setHasMore(false);
           setFetchError(message);
         } else {
           pushNotification({
@@ -1501,7 +1577,7 @@ export function AuditLogTable({
       {/* Table */}
       {hasAuditLogFeature ? (
         <div>
-          {fetchError && auditLogs.length === 0 ? (
+          {fetchError ? (
             <Alert
               variant="error"
               title={t("common.failed")}
@@ -1520,92 +1596,94 @@ export function AuditLogTable({
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-sm border border-block-border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-control-bg">
-                    <TableHead className="w-10 pr-0">
-                      <span className="sr-only">
-                        {t("common.view-details")}
-                      </span>
-                    </TableHead>
-                    <TableHead
-                      className="w-40 text-main whitespace-nowrap"
-                      sortable
-                      sortActive={sortKey === "create_time"}
-                      sortDir={sortOrder}
-                      onSort={() => toggleSort("create_time")}
-                    >
-                      {t("audit-log.table.created-ts")}
-                    </TableHead>
-                    <TableHead className="text-main whitespace-nowrap">
-                      {t("audit-log.table.actor")}
-                    </TableHead>
-                    {isWorkspaceScope && (
-                      <TableHead className="text-main whitespace-nowrap">
-                        {t("common.project")}
+            <>
+              <div className="overflow-x-auto rounded-sm border border-block-border">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-control-bg">
+                      <TableHead className="w-10 pr-0">
+                        <span className="sr-only">
+                          {t("common.view-details")}
+                        </span>
                       </TableHead>
+                      <TableHead
+                        className="w-40 text-main whitespace-nowrap"
+                        sortable
+                        sortActive={sortKey === "create_time"}
+                        sortDir={sortOrder}
+                        onSort={() => toggleSort("create_time")}
+                      >
+                        {t("audit-log.table.created-ts")}
+                      </TableHead>
+                      <TableHead className="text-main whitespace-nowrap">
+                        {t("audit-log.table.actor")}
+                      </TableHead>
+                      {isWorkspaceScope && (
+                        <TableHead className="text-main whitespace-nowrap">
+                          {t("common.project")}
+                        </TableHead>
+                      )}
+                      <TableHead className="text-main whitespace-nowrap">
+                        {t("audit-log.table.action")}
+                      </TableHead>
+                      <TableHead className="text-main whitespace-nowrap">
+                        {t("audit-log.table.target")}
+                      </TableHead>
+                      <TableHead className="w-28 text-right text-main whitespace-nowrap">
+                        {t("audit-log.table.result")}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {loading && auditLogs.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={colSpan}
+                          className="py-8 text-center text-control-placeholder"
+                        >
+                          {t("common.loading")}
+                        </TableCell>
+                      </TableRow>
+                    ) : auditLogs.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={colSpan}
+                          className="py-8 text-center text-control-placeholder"
+                        >
+                          {t("common.no-data")}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      auditLogs.map((log, idx) => {
+                        const rowKey = log.name || String(idx);
+                        return (
+                          <AuditLogRowView
+                            key={rowKey}
+                            log={log}
+                            showProject={isWorkspaceScope}
+                            expanded={expandedKeys.has(rowKey)}
+                            onToggle={() => toggleExpanded(rowKey)}
+                          />
+                        );
+                      })
                     )}
-                    <TableHead className="text-main whitespace-nowrap">
-                      {t("audit-log.table.action")}
-                    </TableHead>
-                    <TableHead className="text-main whitespace-nowrap">
-                      {t("audit-log.table.target")}
-                    </TableHead>
-                    <TableHead className="w-28 text-right text-main whitespace-nowrap">
-                      {t("audit-log.table.result")}
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading && auditLogs.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={colSpan}
-                        className="py-8 text-center text-control-placeholder"
-                      >
-                        {t("common.loading")}
-                      </TableCell>
-                    </TableRow>
-                  ) : auditLogs.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={colSpan}
-                        className="py-8 text-center text-control-placeholder"
-                      >
-                        {t("common.no-data")}
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    auditLogs.map((log, idx) => {
-                      const rowKey = log.name || String(idx);
-                      return (
-                        <AuditLogRowView
-                          key={rowKey}
-                          log={log}
-                          showProject={isWorkspaceScope}
-                          expanded={expandedKeys.has(rowKey)}
-                          onToggle={() => toggleExpanded(rowKey)}
-                        />
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+                  </TableBody>
+                </Table>
+              </div>
 
-          {/* Pagination footer */}
-          <div className="mt-4">
-            <PagedTableFooter
-              pageSize={pageSize}
-              pageSizeOptions={pageSizeOptions}
-              onPageSizeChange={setPageSize}
-              hasMore={hasMore}
-              isFetchingMore={isFetchingMore || loading}
-              onLoadMore={loadMore}
-            />
-          </div>
+              {/* Pagination footer */}
+              <div className="mt-4">
+                <PagedTableFooter
+                  pageSize={pageSize}
+                  pageSizeOptions={pageSizeOptions}
+                  onPageSizeChange={setPageSize}
+                  hasMore={hasMore}
+                  isFetchingMore={isFetchingMore || loading}
+                  onLoadMore={loadMore}
+                />
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <div className="flex items-center justify-center rounded-sm border py-12 text-control-placeholder">

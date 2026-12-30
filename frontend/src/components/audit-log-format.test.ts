@@ -34,37 +34,45 @@ describe("formatAuditAction", () => {
 });
 
 describe("extractAuditTarget", () => {
-  test("shows database and instance for database resources", () => {
+  test("returns structured database and instance metadata", () => {
     const log = create(AuditLogSchema, {
       resource: "projects/orders/instances/hr-primary/databases/hr_prod_us",
     });
     expect(extractAuditTarget(log)).toEqual({
-      typeLabel: "Database",
+      typeKey: "audit-log.target.type.database",
+      fallbackTypeLabel: undefined,
       primary: "hr_prod_us",
-      secondary: "Instance: hr-primary",
+      secondary: { kind: "instance", value: "hr-primary" },
       rawResource: "projects/orders/instances/hr-primary/databases/hr_prod_us",
       projectId: "orders",
     });
   });
 
-  test("uses title recorded in the event payload and falls back to ID", () => {
-    const withTitle = create(AuditLogSchema, {
-      resource: "projects/orders/plans/112",
-      response: JSON.stringify({ title: "Record shipment carrier" }),
+  test("resolves created child resource from response.name over parent project resource", () => {
+    const createdPlan = create(AuditLogSchema, {
+      resource: "projects/orders",
+      response: JSON.stringify({
+        name: "projects/orders/plans/112",
+        title: "Record shipment carrier",
+      }),
     });
-    expect(extractAuditTarget(withTitle)).toEqual({
-      typeLabel: "Plan",
+    expect(extractAuditTarget(createdPlan)).toEqual({
+      typeKey: "audit-log.target.type.plan",
+      fallbackTypeLabel: undefined,
       primary: "Record shipment carrier",
-      secondary: "ID: 112",
+      secondary: { kind: "id", value: "112" },
       rawResource: "projects/orders/plans/112",
       projectId: "orders",
     });
+  });
 
+  test("falls back to ID when no title was recorded", () => {
     const withoutTitle = create(AuditLogSchema, {
       resource: "projects/orders/plans/101",
     });
     expect(extractAuditTarget(withoutTitle)).toEqual({
-      typeLabel: "Plan",
+      typeKey: "audit-log.target.type.plan",
+      fallbackTypeLabel: undefined,
       primary: "101",
       rawResource: "projects/orders/plans/101",
       projectId: "orders",
@@ -87,6 +95,22 @@ describe("extractAuditResult", () => {
       }),
     });
     expect(extractAuditResult(sqlDenied)).toBe("denied");
+  });
+
+  test("treats non-denial SQL result errors and response errors as error", () => {
+    const sqlSyntaxError = create(AuditLogSchema, {
+      severity: AuditLog_Severity.INFO,
+      response: JSON.stringify({
+        results: [{ error: 'syntax error at or near "FORM"' }],
+      }),
+    });
+    expect(extractAuditResult(sqlSyntaxError)).toBe("error");
+
+    const topLevelError = create(AuditLogSchema, {
+      severity: AuditLog_Severity.INFO,
+      response: JSON.stringify({ error: "connection timeout" }),
+    });
+    expect(extractAuditResult(topLevelError)).toBe("error");
   });
 
   test("detects error from non-zero status or error severity and defaults to ok", () => {

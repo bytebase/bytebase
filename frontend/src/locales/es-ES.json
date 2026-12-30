@@ -683,6 +683,35 @@
       "service-data": "Datos de Servicio",
       "status": "Estado",
       "target": "Objetivo"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Instancia: {{value}}",
+      "type": {
+        "access-grant": "Permiso de acceso",
+        "audit-log": "Registro de auditoría",
+        "changelist": "Lista de cambios",
+        "database": "Base de datos",
+        "database-group": "Grupo de bases de datos",
+        "environment": "Entorno",
+        "group": "Grupo",
+        "identity-provider": "Proveedor de identidad",
+        "instance": "Instancia",
+        "issue": "Incidencia",
+        "masking-exemption": "Exención de enmascaramiento",
+        "plan": "Plan",
+        "policy": "Política",
+        "project": "Proyecto",
+        "release": "Lanzamiento",
+        "role": "Rol",
+        "rollout": "Despliegue",
+        "service-account": "Cuenta de servicio",
+        "setting": "Configuración",
+        "sheet": "Hoja",
+        "user": "Usuario",
+        "webhook": "Webhook",
+        "workload-identity": "Identidad de carga de trabajo"
+      }
     }
   },
   "auth": {

@@ -683,6 +683,35 @@
       "service-data": "服务数据",
       "status": "状态",
       "target": "目标"
+    },
+    "target": {
+      "id-meta": "ID：{{value}}",
+      "instance-meta": "实例：{{value}}",
+      "type": {
+        "access-grant": "访问授权",
+        "audit-log": "审计日志",
+        "changelist": "变更列表",
+        "database": "数据库",
+        "database-group": "数据库组",
+        "environment": "环境",
+        "group": "用户组",
+        "identity-provider": "身份提供商",
+        "instance": "实例",
+        "issue": "工单",
+        "masking-exemption": "脱敏豁免",
+        "plan": "变更计划",
+        "policy": "策略",
+        "project": "项目",
+        "release": "发布",
+        "role": "角色",
+        "rollout": "上线",
+        "service-account": "服务账号",
+        "setting": "设置",
+        "sheet": "脚本",
+        "user": "用户",
+        "webhook": "Webhook",
+        "workload-identity": "工作负载身份"
+      }
     }
   },
   "auth": {
