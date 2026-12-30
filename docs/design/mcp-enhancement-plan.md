@@ -3,8 +3,9 @@
 Status: proposal · 2026-12-16
 
 This plan covers setting up an AI tool over MCP, what an admin may limit, what a person agrees to when
-they connect one, what gets recorded, and upkeep. For each of those it gives the current state,
-what comparable products do, the problem, and what we will build or leave out. Each enhancement gets
+they connect one, what gets recorded, upkeep, and how adoption is measured. For each of those it gives
+the current state, what comparable products do, the problem, and what we will build or leave out. Each
+enhancement gets
 its own design doc, which settles its details. **An MCP call may do only what the workspace's mode,
 its project list, the connection's choices and the user's own permissions all allow. Each limit can only
 narrow the others, and each is checked on every call.**
@@ -99,6 +100,7 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
   What hurts the experience badly, or may come to block, is P1.
 - **Priority belongs to each enhancement,** not to a group of them.
+- **A funnel on PostHog for MCP adoption and use is P0.**
 
 Everything else about the screens below is a recommendation and is not decided yet.
 
@@ -124,6 +126,7 @@ one of its sub-issues.
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
 | Wider Read-write | Change and approve | P0 | MCP refuses 103 of the 223 API methods in every mode. A customer's agent could not classify columns across many tables, and no setting allows it |
 | Customized mode ([BYT-10829](https://linear.app/bytebase/issue/BYT-10829)) | Admin allows it | P0 | Wider Read-write adds many actions to every workspace on Read-write, and an admin cannot allow only some of them. Agents also cannot propose changes unless the admin allows direct writes |
+| Adoption funnel on PostHog | Every step | P0 | Nothing shows how many workspaces set MCP up, connect and keep using it, or where they stop, so no enhancement here can be checked after it ships |
 | Docs for wider Read-write and Customized | Admin allows it | P1 | The MCP settings page links to the docs table of what each mode allows, and that table is from before wider Read-write |
 | Antigravity plugin and server list ([BYT-10828](https://linear.app/bytebase/issue/BYT-10828)) | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
 | Short consent page ([BYT-10827](https://linear.app/bytebase/issue/BYT-10827)) | Sign in | P1 | The page is long, the buttons can be off screen, the AI tool's name is easy to miss, and the user cannot ask for less than the workspace allows |
@@ -739,6 +742,41 @@ work that needs the same handler. Whichever lands first builds it.
 - **Remove the `bb.oauth2.access` audience** (P2). First confirm that no supported upgrade path runs a
   release that mints it beside a new one.
 
+## Measuring adoption
+
+**Today.** On Bytebase Cloud, the audit log marks every recorded call that came through MCP, so the
+workspaces and people who ran a query or made a change through MCP can be counted by week. A sign-in
+is stored only while it is valid, so sign-ins have no history. PostHog receives page visits and a few
+named clicks from the console, and a weekly export of activity counts from Cloud. Neither has a step
+for MCP. A self-hosted server reports nothing about MCP.
+
+**Problem.** Nobody can see how many workspaces open the MCP settings page, connect an AI tool, make a
+first call and come back, or at which step they stop. Use that only reads a schema or searches the API
+leaves no record at all. So the priorities above rest on walking the journey by hand and on what
+customers report, and no enhancement can be checked after it ships.
+
+**Plan.** One enhancement, P0.
+
+### Adoption funnel on PostHog (P0)
+
+The Cloud usage dashboard on PostHog gains a funnel for MCP and the trends beside it.
+
+- **The steps.** A workspace opens the MCP settings page, approves a connection on the consent page,
+  makes its first call, and makes a call in a later week. Each step counts workspaces and people.
+- **The trends.** Workspaces and people active through MCP each week, new and returning, split by AI
+  tool, by mode and by the kind of call: a query, a proposed change, an approval or an administration
+  change.
+- **Where the steps come from.** The two page steps come from the console, which needs named events
+  for approving and cancelling on the consent page. The call steps come from the audit log's MCP mark,
+  through the weekly export. Sign-ins are exported each week too, since they are not kept.
+- **What is never sent.** No SQL, no name of a database or project, and no email address. A workspace
+  is sent as a keyed hash, as the export sends it today.
+- **Where the work lands.** Mostly in the dashboard's own repository, which holds the export and the
+  charts. This repository gets the consent page events.
+
+Its design doc settles the event names, what use that only reads should record, and whether a
+self-hosted server reports anything.
+
 ## Pull requests
 
 Each enhancement is one pull request: its design doc, backend and pages.
@@ -751,6 +789,7 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 17 | Wider Read-write: design doc with a row and a confirmation rule for every newly served method, then the method classes, confirmations, project-limit rules and page rows | P0 | Design doc: now |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | Design doc: now. Build: 2, 6 and 17 |
 | 9 | Customized: design doc, row table, enforcement, settings page and consent page | P0 | 2, 6 and 17 |
+| 19 | Adoption funnel: design doc, consent page events, the export of MCP steps and the dashboard charts | P0 | Any time |
 | 18 | Docs: what each mode allows, the actions that ask, the consent page picture and Customized, and the `bytebase-mcp` repository where needed | P1 | 17 and 9 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
@@ -769,7 +808,8 @@ final once the design doc of 17 is. Customized follows wider Read-write at once,
 allow only part of what it adds. The docs (18) follow wider Read-write and Customized, and change the
 docs site and the `bytebase-mcp` repository, not this one. Setup (8) and connection choices (11) follow
 Customized. The "via MCP"
-label (15) needs none of the others. The access change note (16) follows allowed projects (2).
+label (15) needs none of the others. The access change note (16) follows allowed projects (2). The
+adoption funnel (19) needs none of the others, and most of it lands in the dashboard's own repository.
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
 trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
