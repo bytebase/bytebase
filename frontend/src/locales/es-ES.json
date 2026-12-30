@@ -1799,6 +1799,7 @@
     "authentication": "Autenticación",
     "authentication-database": "Base de datos de autenticación",
     "before-connect": "Antes de conectarse",
+    "before-connect-read-guide": "Leer la guía",
     "cloud-sql-ip-type": {
       "description": "Usa IP privada cuando la instancia no tiene IP pública y Bytebase se ejecuta en la misma VPC.",
       "label": "Tipo de IP de Cloud SQL",
@@ -1825,6 +1826,7 @@
       "network": {
         "description-saas": "Confirma que el host y el puerto sean accesibles desde Bytebase Cloud. Revisa reglas de firewall, listas de permitidos, proxies, túneles y si la base de datos solo acepta tráfico de red privada.",
         "description-self-hosted": "Confirma que el host y el puerto sean accesibles desde tu despliegue de Bytebase. Revisa el firewall, las rutas de red, los proxies, los túneles y si la base de datos solo acepta tráfico de otra red.",
+        "host-not-found-title": "Error en la prueba de conexión: host no encontrado",
         "refused": "Conexión rechazada",
         "steps": {
           "address": "Verifica que el host o socket y el puerto coincidan con el endpoint de la base de datos.",
@@ -1843,6 +1845,7 @@
         },
         "title": "Revisar permisos de base de datos"
       },
+      "show-full-error": "Mostrar error completo",
       "timeout": {
         "description-saas": "La prueba de conexión no se completó a tiempo. Revisa reglas de firewall, configuración de puertos, rutas de red y si la base de datos permite conexiones desde Bytebase Cloud.",
         "description-self-hosted": "La prueba de conexión no se completó a tiempo. Revisa las reglas de firewall, los puertos, las rutas de red y si la base de datos permite conexiones desde tu despliegue de Bytebase.",
@@ -1946,6 +1949,7 @@
     "delete-active-confirmation": "La instancia \"{{name}}\" está activa. Bytebase la archivará primero y luego la eliminará permanentemente. Esta acción no se puede deshacer. Escribe el ID de la instancia \"{{id}}\" para confirmar.",
     "delete-confirmation": "Esto eliminará permanentemente la instancia \"{{name}}\". Esta acción no se puede deshacer. Escribe el ID de la instancia \"{{id}}\" para confirmar.",
     "endpoint": "Punto final",
+    "environment-hint": "Define las reglas de aprobación y despliegue",
     "external-id": "ID externo",
     "external-id-description": "ID externo para seguridad adicional al asumir el rol (opcional)",
     "external-id-placeholder": "ID externo opcional",
@@ -2531,6 +2535,9 @@
     "no-params-yet-add-above": "No hay parámetros configurados todavía. \nAgregue parámetros usando el formulario anterior.",
     "open-data-source": "Abra esta fuente de datos para ver qué necesita.",
     "options": {
+      "none": "Ninguno",
+      "off": "Desactivado",
+      "on": "Activado",
       "title": "Más opciones"
     },
     "parameter-name-placeholder": "Nombre de parámetro",
@@ -2577,7 +2584,8 @@
     },
     "section": {
       "basic-info": "Información básica",
-      "connection": "Conexión"
+      "connection": "Conexión",
+      "name-and-environment": "Nombre y entorno"
     },
     "select-database-user": "Seleccionar usuario de base de datos",
     "selected-n-instances_one": "{{count}} instancia seleccionada",

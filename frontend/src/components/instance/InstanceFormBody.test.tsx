@@ -331,10 +331,13 @@ test("places general Agent help beside the connection section heading", () => {
 
   expect(headingRow?.contains(askAgentButton)).toBe(true);
   expect(headingRow?.contains(importUrlButton)).toBe(true);
-  expect(importUrlButton).toHaveClass("h-7", "bg-control-bg", "text-control");
-  expect(importUrlButton).not.toHaveClass("border");
+  expect(importUrlButton).toHaveClass(
+    "h-7",
+    "border",
+    "border-control-border",
+    "text-control"
+  );
   expect(importUrlButton.querySelector(".lucide-link")).not.toBeNull();
-  expect(askAgentButton).toHaveClass("ml-auto");
   expect(
     importUrlButton.compareDocumentPosition(askAgentButton) &
       Node.DOCUMENT_POSITION_FOLLOWING

@@ -894,10 +894,10 @@ function ConnectionStringImportPopover({
         render={
           <Button
             type="button"
-            appearance="soft"
+            appearance="outline"
             size="sm"
             disabled={disabled}
-            className="group relative gap-1.5 pl-2 pr-2.5 @min-[560px]:order-first transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.97] data-[popup-open]:bg-control-bg-hover data-[popup-open]:text-control-hover after:absolute after:-inset-y-2 after:inset-x-0 motion-reduce:transition-none"
+            className="group relative gap-1.5 pl-2 pr-2.5 transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.97] data-[popup-open]:bg-control-bg-hover data-[popup-open]:text-control-hover after:absolute after:-inset-y-2 after:inset-x-0 motion-reduce:transition-none"
           />
         }
       >
@@ -1124,6 +1124,7 @@ interface InstanceFormBodyProps {
   hideEngine?: boolean;
   hostNotFound?: boolean;
   setupGuide?: ReactNode;
+  hasSideGuide?: boolean;
   feedbackRef?: (element: HTMLDivElement | null) => void;
 }
 
@@ -1143,6 +1144,7 @@ export function InstanceFormBody({
   hideEngine = false,
   hostNotFound = false,
   setupGuide,
+  hasSideGuide = false,
   feedbackRef,
 }: InstanceFormBodyProps) {
   const { t } = useTranslation();
@@ -1585,11 +1587,7 @@ export function InstanceFormBody({
           </FormLabel>
         )}
         <FormField
-          className={
-            isCreating
-              ? "shrink-0 grid-cols-[auto_5rem]! gap-x-2!"
-              : "w-20 shrink-0"
-          }
+          className={isCreating ? "w-24 shrink-0" : "w-20 shrink-0"}
           validationField="port"
           title={
             isCreating ? (
@@ -1600,7 +1598,7 @@ export function InstanceFormBody({
           <Input
             id="port"
             value={connectionDataSource.port}
-            className="w-20 shrink-0"
+            className={isCreating ? "w-full" : "w-20 shrink-0"}
             placeholder={defaultPort}
             disabled={!allowEdit || !allowEditPort}
             onChange={handlePortChange}
@@ -1628,10 +1626,7 @@ export function InstanceFormBody({
   const engineSelection = (
     <>
       {isCreating && (
-        <FormField
-          title={t("database.engine")}
-          className={pairHosting ? "@min-[900px]:items-center!" : undefined}
-        >
+        <FormField title={t("database.engine")}>
           <CollapsibleTilePicker
             label={t("database.engine")}
             value={String(basicInfo.engine)}
@@ -1668,18 +1663,11 @@ export function InstanceFormBody({
         </FormField>
       )}
       {isCreating && basicInfo.engine === Engine.POSTGRES && (
-        <FormField
-          title={t("instance.vendor.self")}
-          className={
-            pairHosting
-              ? "@min-[900px]:grid-cols-[auto_minmax(0,1fr)]! @min-[900px]:items-center!"
-              : undefined
-          }
-        >
+        <FormField title={t("instance.vendor.self")}>
           <RadioGroup
             aria-label={t("instance.vendor.self")}
             value={isNeon ? "neon" : "generic"}
-            className="grid grid-cols-1 items-stretch gap-x-2 gap-y-3 @min-[344px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
+            className="grid grid-cols-1 items-stretch gap-x-2 gap-y-3 @min-[344px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
             disabled={!allowEdit || disabled}
             onValueChange={(value) =>
               changeVendor(
@@ -1704,7 +1692,7 @@ export function InstanceFormBody({
         className={cn(
           "grid w-full min-w-0 grid-cols-1 gap-4",
           pairHosting &&
-            "@min-[900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @min-[900px]:gap-6"
+            "@min-[560px]:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] @min-[560px]:items-start"
         )}
       >
         {engineSelection}
@@ -1714,7 +1702,7 @@ export function InstanceFormBody({
 
   return (
     <ValidationProvider
-      className="flex flex-col pb-2"
+      className={cn("flex flex-col", !isCreating && "pb-2")}
       errors={{
         ...ctx.getDataSourceErrors(connectionDataSource),
         ...(!basicInfo.title.trim() ? { title: "required" } : {}),
@@ -1723,65 +1711,86 @@ export function InstanceFormBody({
       <div className="w-full max-w-5xl flex flex-col">
         <FormSection
           layout="stacked"
-          title={t("instance.section.basic-info")}
+          padding={isCreating ? "none" : "default"}
+          title={
+            isCreating
+              ? t("instance.section.name-and-environment")
+              : t("instance.section.basic-info")
+          }
           className={
             isCreating
-              ? "pt-2! @max-[560px]:pt-1! @max-[560px]:pb-3!"
+              ? "border-b border-block-border px-6 py-5 max-md:px-4 max-md:py-4"
               : undefined
           }
         >
           <div className="flex flex-col gap-4">
             {!hideEngine && engineSelection}
 
-            {/* Instance Name */}
-            <FormField
-              validationField="title"
-              data-instance-metadata="resourceId"
+            <div
+              className={
+                isCreating
+                  ? "grid grid-cols-1 items-start gap-4 @min-[560px]:grid-cols-2"
+                  : "flex flex-col gap-4"
+              }
             >
-              <FormLabel htmlFor="name" className="flex flex-row items-center">
-                {t("instance.instance-name")}
-                <span className="ml-0.5 text-error">*</span>
-              </FormLabel>
-              <Input
-                id="name"
-                value={basicInfo.title}
-                required
-                className="w-full"
-                disabled={!allowEdit}
-                maxLength={200}
-                onChange={(e) => updateBasicInfo({ title: e.target.value })}
-              />
-              <ResourceIdField
-                ref={ctx.resourceIdFieldRef}
-                suffix
-                value={resourceId}
-                resourceName={t("common.instance")}
-                resourceTitle={basicInfo.title}
-                readonly={!isCreating}
-                validate={validateInstanceId}
-                onGenerated={(id) => ctx.setGeneratedName(instanceName(id))}
-                onChange={(id) => updateBasicInfo({ name: instanceName(id) })}
-                onValidationChange={setResourceIdValidated}
-              />
-            </FormField>
+              {/* Instance Name */}
+              <FormField
+                validationField="title"
+                data-instance-metadata="resourceId"
+              >
+                <FormLabel
+                  htmlFor="name"
+                  className="flex flex-row items-center"
+                >
+                  {t("instance.instance-name")}
+                  <span className="ml-0.5 text-error">*</span>
+                </FormLabel>
+                <Input
+                  id="name"
+                  value={basicInfo.title}
+                  required
+                  className="w-full"
+                  disabled={!allowEdit}
+                  maxLength={200}
+                  onChange={(e) => updateBasicInfo({ title: e.target.value })}
+                />
+                <ResourceIdField
+                  ref={ctx.resourceIdFieldRef}
+                  suffix
+                  value={resourceId}
+                  resourceName={t("common.instance")}
+                  resourceTitle={basicInfo.title}
+                  readonly={!isCreating}
+                  validate={validateInstanceId}
+                  onGenerated={(id) => ctx.setGeneratedName(instanceName(id))}
+                  onChange={(id) => updateBasicInfo({ name: instanceName(id) })}
+                  onValidationChange={setResourceIdValidated}
+                />
+              </FormField>
 
-            {/* Environment */}
-            <FormField title={t("common.environment")}>
-              <EnvironmentSelect
-                className="w-full"
-                value={
-                  isValidEnvironmentName(
-                    `${environmentNamePrefix}${environment.id}`
-                  )
-                    ? `${environmentNamePrefix}${environment.id}`
-                    : ""
-                }
-                disabled={!allowEdit}
-                onChange={(value) =>
-                  handleSelectEnvironment(value || undefined)
-                }
-              />
-            </FormField>
+              {/* Environment */}
+              <FormField title={t("common.environment")}>
+                <EnvironmentSelect
+                  className="w-full"
+                  value={
+                    isValidEnvironmentName(
+                      `${environmentNamePrefix}${environment.id}`
+                    )
+                      ? `${environmentNamePrefix}${environment.id}`
+                      : ""
+                  }
+                  disabled={!allowEdit}
+                  onChange={(value) =>
+                    handleSelectEnvironment(value || undefined)
+                  }
+                />
+                {isCreating && (
+                  <p className="text-xs leading-4 text-control-light">
+                    {t("instance.environment-hint")}
+                  </p>
+                )}
+              </FormField>
+            </div>
 
             {!isCreating && labels}
 
@@ -1873,19 +1882,27 @@ export function InstanceFormBody({
         <FormSection
           ref={connectionSectionRef}
           layout="stacked"
-          className={isCreating ? "@max-[560px]:pt-2!" : undefined}
+          padding={isCreating ? "none" : "default"}
+          className={
+            isCreating
+              ? "border-b border-block-border px-6 py-5 max-md:px-4 max-md:py-4"
+              : undefined
+          }
           title={t("instance.section.connection")}
           action={
             (isCreating && supportsConnectionString(basicInfo.engine)) ||
             showAskAgent ||
             setupGuide ? (
-              <div className="contents @min-[560px]:flex @min-[560px]:flex-wrap @min-[560px]:items-center @min-[560px]:gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 {setupGuide && (
                   <Button
                     type="button"
                     size="sm"
                     appearance="ghost"
-                    className="relative ml-auto after:absolute after:inset-x-0 after:-inset-y-2"
+                    className={cn(
+                      "relative after:absolute after:inset-x-0 after:-inset-y-2",
+                      hasSideGuide && "@min-[960px]:hidden"
+                    )}
                     aria-expanded={guideOpen}
                     aria-controls={guideId}
                     onClick={() => setGuideOpen((open) => !open)}
@@ -1897,32 +1914,26 @@ export function InstanceFormBody({
                     />
                   </Button>
                 )}
-                <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 @min-[560px]:contents">
-                  {isCreating && supportsConnectionString(basicInfo.engine) && (
-                    <ConnectionStringImportPopover
-                      key={`${basicInfo.engine}-${basicInfo.vendor}`}
-                      engine={basicInfo.engine}
-                      vendor={basicInfo.vendor}
-                      disabled={!allowEdit || disabled}
-                      resolvePasswordInput={resolvePasswordInput}
-                      resolveHostInput={resolveHostInput}
-                      onParsed={fillFromConnectionString}
-                    />
-                  )}
-                  {showAskAgent && (
-                    <AgentHelpButton
-                      type="button"
-                      size="sm"
-                      className={cn(
-                        "ml-auto",
-                        setupGuide && "@min-[560px]:ml-0"
-                      )}
-                      onClick={() => onAskAgent()}
-                    >
-                      {t("instance.ask-agent")}
-                    </AgentHelpButton>
-                  )}
-                </div>
+                {isCreating && supportsConnectionString(basicInfo.engine) && (
+                  <ConnectionStringImportPopover
+                    key={`${basicInfo.engine}-${basicInfo.vendor}`}
+                    engine={basicInfo.engine}
+                    vendor={basicInfo.vendor}
+                    disabled={!allowEdit || disabled}
+                    resolvePasswordInput={resolvePasswordInput}
+                    resolveHostInput={resolveHostInput}
+                    onParsed={fillFromConnectionString}
+                  />
+                )}
+                {showAskAgent && (
+                  <AgentHelpButton
+                    type="button"
+                    size="sm"
+                    onClick={() => onAskAgent()}
+                  >
+                    {t("instance.ask-agent")}
+                  </AgentHelpButton>
+                )}
               </div>
             ) : undefined
           }
@@ -1931,8 +1942,9 @@ export function InstanceFormBody({
             {setupGuide && (
               <div
                 id={guideId}
+                data-testid="instance-inline-guide"
                 hidden={!guideOpen}
-                className="min-w-0 @min-[560px]:ml-60"
+                className={cn("min-w-0", hasSideGuide && "@min-[960px]:hidden")}
               >
                 {setupGuide}
               </div>
@@ -2045,6 +2057,11 @@ export function InstanceFormBody({
                         />
                         {!isCreating && portField}
                       </div>
+                      {isCreating && hostNotFound && (
+                        <FormError id="host-lookup-error">
+                          {t("instance.host-not-found")}
+                        </FormError>
+                      )}
                       {connectionDataSource.authenticationType ===
                         DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM && (
                         <p className="text-xs text-control-light">
@@ -2257,53 +2274,51 @@ export function InstanceFormBody({
               </div>
             </DataSourceSection>
 
-            {feedbackRef && (
-              <div
-                ref={feedbackRef}
-                className="empty:hidden @min-[560px]:ml-60"
-              />
-            )}
-            <InstanceOptions>
-              {basicInfo.engine !== Engine.DYNAMODB && editingDataSource && (
-                <DataSourceForm
-                  dataSource={editingDataSource}
-                  optionsOnly
-                  tlsWithAuth={isCreating}
-                  onDataSourceChange={handleDataSourceChange}
-                  onOpenInfoPanel={onOpenInfoPanel}
-                />
-              )}
-
-              {basicInfo.engine !== Engine.DYNAMODB &&
-                connectionDataSource.type === DataSourceType.ADMIN && (
-                  <SyncDatabases
-                    isCreating={isCreating}
-                    showLabel
-                    allowEdit={
-                      isCreating ? allowEdit && !!allowCreate : allowEdit
-                    }
-                    disabledReason={
-                      isCreating && allowEdit && !allowCreate
-                        ? !adminDataSource.host &&
-                          ![
-                            Engine.SPANNER,
-                            Engine.BIGQUERY,
-                            Engine.DYNAMODB,
-                          ].includes(basicInfo.engine)
-                          ? t("instance.sync-databases.hostname-required")
-                          : t("instance.sync-databases.required-fields")
-                        : undefined
-                    }
-                    projectName={parent}
-                    onOpenInfoPanel={onOpenInfoPanel}
-                    syncDatabases={basicInfo.syncDatabases}
-                    onSyncDatabasesChange={handleChangeSyncDatabases}
-                  />
-                )}
-              {isCreating && labels}
-            </InstanceOptions>
+            {feedbackRef && <div ref={feedbackRef} className="empty:hidden" />}
           </FormFieldGroup>
         </FormSection>
+
+        <div className={isCreating ? "px-6 py-4 max-md:px-4" : undefined}>
+          <InstanceOptions>
+            {basicInfo.engine !== Engine.DYNAMODB && editingDataSource && (
+              <DataSourceForm
+                dataSource={editingDataSource}
+                optionsOnly
+                tlsWithAuth={isCreating}
+                onDataSourceChange={handleDataSourceChange}
+                onOpenInfoPanel={onOpenInfoPanel}
+              />
+            )}
+
+            {basicInfo.engine !== Engine.DYNAMODB &&
+              connectionDataSource.type === DataSourceType.ADMIN && (
+                <SyncDatabases
+                  isCreating={isCreating}
+                  showLabel
+                  allowEdit={
+                    isCreating ? allowEdit && !!allowCreate : allowEdit
+                  }
+                  disabledReason={
+                    isCreating && allowEdit && !allowCreate
+                      ? !adminDataSource.host &&
+                        ![
+                          Engine.SPANNER,
+                          Engine.BIGQUERY,
+                          Engine.DYNAMODB,
+                        ].includes(basicInfo.engine)
+                        ? t("instance.sync-databases.hostname-required")
+                        : t("instance.sync-databases.required-fields")
+                      : undefined
+                  }
+                  projectName={parent}
+                  onOpenInfoPanel={onOpenInfoPanel}
+                  syncDatabases={basicInfo.syncDatabases}
+                  onSyncDatabasesChange={handleChangeSyncDatabases}
+                />
+              )}
+            {isCreating && labels}
+          </InstanceOptions>
+        </div>
       </div>
     </ValidationProvider>
   );

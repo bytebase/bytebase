@@ -1799,6 +1799,7 @@
     "authentication": "認証",
     "authentication-database": "認証データベース",
     "before-connect": "接続する前に",
+    "before-connect-read-guide": "ガイドを読む",
     "cloud-sql-ip-type": {
       "description": "インスタンスにパブリック IP がなく、Bytebase が同じ VPC 内で実行されている場合は、プライベート IP を使用してください。",
       "label": "Cloud SQL IP タイプ",
@@ -1825,6 +1826,7 @@
       "network": {
         "description-saas": "ホストとポートが Bytebase Cloud から到達可能か確認してください。ファイアウォールルール、許可リスト、プロキシ、トンネル、およびデータベースがプライベートネットワーク接続のみを許可していないかを確認してください。",
         "description-self-hosted": "ホストとポートが Bytebase のデプロイ環境から到達可能か確認してください。ファイアウォールルール、ネットワークルーティング、プロキシ、トンネル、およびデータベースが別のネットワークからの通信のみを許可していないかを確認してください。",
+        "host-not-found-title": "接続テストに失敗しました：ホストが見つかりません",
         "refused": "接続が拒否されました",
         "steps": {
           "address": "ホストまたはソケットとポートがデータベースエンドポイントと一致していることを確認してください。",
@@ -1843,6 +1845,7 @@
         },
         "title": "データベース権限を確認"
       },
+      "show-full-error": "完全なエラーを表示",
       "timeout": {
         "description-saas": "接続テストが時間内に完了しませんでした。ファイアウォールルール、ポート設定、ネットワークルーティング、および Bytebase Cloud からの接続が許可されているかを確認してください。",
         "description-self-hosted": "接続テストが時間内に完了しませんでした。ファイアウォールルール、ポート設定、ネットワークルーティング、および Bytebase のデプロイ環境からの接続が許可されているかを確認してください。",
@@ -1946,6 +1949,7 @@
     "delete-active-confirmation": "インスタンス「{{name}}」はアクティブです。Bytebase はまずアーカイブしてから完全に削除します。この操作は元に戻せません。確認するにはインスタンス ID「{{id}}」を入力してください。",
     "delete-confirmation": "インスタンス「{{name}}」を完全に削除します。この操作は元に戻せません。確認するにはインスタンス ID「{{id}}」を入力してください。",
     "endpoint": "エンドポイント",
+    "environment-hint": "承認ルールとデプロイルールを設定します",
     "external-id": "外部 ID",
     "external-id-description": "ロールを引き受ける際の追加セキュリティ用の外部 ID（オプション）",
     "external-id-placeholder": "オプションの外部 ID",
@@ -2531,6 +2535,9 @@
     "no-params-yet-add-above": "まだ構成されていません。\n上記のフォームを使用してパラメーターを追加します。",
     "open-data-source": "このデータソースを開いて、何が必要か確認してください。",
     "options": {
+      "none": "なし",
+      "off": "オフ",
+      "on": "オン",
       "title": "その他のオプション"
     },
     "parameter-name-placeholder": "パラメーター名",
@@ -2577,7 +2584,8 @@
     },
     "section": {
       "basic-info": "基本情報",
-      "connection": "接続"
+      "connection": "接続",
+      "name-and-environment": "名前と環境"
     },
     "select-database-user": "データベースユーザーの選択",
     "selected-n-instances_one": "{{count}} 個のインスタンスが選択されました",

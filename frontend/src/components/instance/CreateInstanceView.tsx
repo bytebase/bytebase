@@ -346,6 +346,15 @@ function CreateInstanceFormInner({
       authenticationType={adminDataSource.authenticationType}
     />
   );
+  const sideGuide = hasGuide && (
+    <CreateDataSourceExample
+      createInstanceFlag
+      panel
+      engine={currentEngine}
+      dataSourceType={adminDataSource.type}
+      authenticationType={adminDataSource.authenticationType}
+    />
+  );
 
   const sampleActionDisabled =
     isPreparingSampleProjectInstance ||
@@ -394,8 +403,9 @@ function CreateInstanceFormInner({
           className="flex-1 min-h-0 overflow-auto"
         >
           <ResponsiveFormLayout
+            layout="vertical"
             density="compact"
-            className="mx-auto flex w-full max-w-5xl flex-col gap-y-4 px-page py-4"
+            className="mx-auto flex w-full max-w-5xl flex-col gap-y-4 px-page py-6 max-md:py-4"
           >
             <div className="@container flex min-w-0 flex-col gap-4 max-md:gap-2">
               {canPrepareSampleProjectInstance && !hideNeonEntryHeader && (
@@ -429,118 +439,160 @@ function CreateInstanceFormInner({
                 />
               )}
               <div
-                hidden={hideNeonEntryHeader}
-                className="flex w-full flex-col gap-4"
+                className={
+                  sideGuide && !showNeonImport
+                    ? "grid grid-cols-1 items-start gap-8 @min-[960px]:grid-cols-[minmax(0,1fr)_18.5rem]"
+                    : "flex w-full flex-col gap-4"
+                }
               >
-                <InstanceFormBody
-                  engineOnly
-                  disabled={neonBusy || state.isRequesting}
-                />
-                {isNeon && (
-                  <>
-                    <FormField title={t("instance.neon.method.title")}>
-                      <RadioGroup
-                        aria-label={t("instance.neon.method.title")}
-                        value={method}
-                        disabled={neonBusy || state.isRequesting}
-                        onValueChange={(value) =>
-                          setMethod(value === "manual" ? "manual" : "discover")
-                        }
-                        className="grid w-full grid-cols-1 items-stretch gap-3 sm:grid-cols-2"
-                      >
-                        <ChoiceCard
-                          value="discover"
-                          title={t("instance.neon.method.discover")}
-                          description={t("instance.neon.method.discover-help")}
-                        />
-                        <ChoiceCard
-                          value="manual"
-                          title={t("instance.neon.method.manual")}
-                          description={t("instance.neon.method.manual-help")}
-                        />
-                      </RadioGroup>
-                    </FormField>
-                    {neonCapacity === 0 && (
-                      <NeonWarning {...neonLimitWarning(t)} />
+                <div
+                  className={
+                    showNeonImport
+                      ? "flex min-w-0 flex-col gap-4"
+                      : "min-w-0 rounded-sm border border-block-border bg-background"
+                  }
+                >
+                  <div
+                    hidden={hideNeonEntryHeader}
+                    className={
+                      showNeonImport
+                        ? "flex w-full flex-col gap-4"
+                        : "flex w-full flex-col gap-4 px-6 py-5 max-md:px-4 max-md:py-4"
+                    }
+                  >
+                    <InstanceFormBody
+                      engineOnly
+                      disabled={neonBusy || state.isRequesting}
+                    />
+                    {isNeon && (
+                      <>
+                        <FormField title={t("instance.neon.method.title")}>
+                          <RadioGroup
+                            aria-label={t("instance.neon.method.title")}
+                            value={method}
+                            disabled={neonBusy || state.isRequesting}
+                            onValueChange={(value) =>
+                              setMethod(
+                                value === "manual" ? "manual" : "discover"
+                              )
+                            }
+                            className="grid w-full grid-cols-1 items-stretch gap-3 sm:grid-cols-2"
+                          >
+                            <ChoiceCard
+                              value="discover"
+                              title={t("instance.neon.method.discover")}
+                              description={t(
+                                "instance.neon.method.discover-help"
+                              )}
+                            />
+                            <ChoiceCard
+                              value="manual"
+                              title={t("instance.neon.method.manual")}
+                              description={t(
+                                "instance.neon.method.manual-help"
+                              )}
+                            />
+                          </RadioGroup>
+                        </FormField>
+                        {neonCapacity === 0 && (
+                          <NeonWarning {...neonLimitWarning(t)} />
+                        )}
+                      </>
                     )}
-                  </>
-                )}
-                <Separator />
-                {showNeonImport && (
-                  <>
-                    <NeonStepIndicator step={0} />
-                    <h1 data-step-heading tabIndex={-1} className="sr-only">
-                      {t("instance.neon.steps.connect")}
-                    </h1>
-                  </>
-                )}
-              </div>
-              <div hidden={showNeonImport} inert={state.isRequesting}>
-                <AttemptedFields.Provider value={attempted}>
-                  <InstanceFormBody
-                    hideEngine
-                    hostNotFound={hostNotFound}
-                    setupGuide={guide}
-                    feedbackRef={setFeedbackSlot}
-                    onOpenInfoPanel={handleOpenInfoPanel}
-                    onAskAgent={() => handleAskAgent()}
-                  />
-                </AttemptedFields.Provider>
-              </div>
-              {(isNeon || neonVisited) && (
-                <div hidden={!showNeonImport} inert={state.isRequesting}>
-                  <NeonImportForm
-                    parent={parent}
-                    project={project}
-                    active={showNeonImport && !created}
-                    hasManualDraft={valueChanged || state.isRequesting}
-                    footerContainer={footerSlot}
-                    actionBarContainer={actionBarSlot}
-                    onDismiss={() => onDismiss?.()}
-                    onStepChange={setNeonStep}
-                    onBusyChange={setNeonBusy}
-                    onDirtyChange={setNeonDirty}
-                  />
+                    {showNeonImport && (
+                      <>
+                        <Separator />
+                        <NeonStepIndicator step={0} />
+                        <h1 data-step-heading tabIndex={-1} className="sr-only">
+                          {t("instance.neon.steps.connect")}
+                        </h1>
+                      </>
+                    )}
+                  </div>
+                  {!showNeonImport && !hideNeonEntryHeader && <Separator />}
+                  <div hidden={showNeonImport} inert={state.isRequesting}>
+                    <AttemptedFields.Provider value={attempted}>
+                      <InstanceFormBody
+                        hideEngine
+                        hostNotFound={hostNotFound}
+                        setupGuide={guide}
+                        hasSideGuide={!!sideGuide}
+                        feedbackRef={setFeedbackSlot}
+                        onOpenInfoPanel={handleOpenInfoPanel}
+                        onAskAgent={() => handleAskAgent()}
+                      />
+                    </AttemptedFields.Provider>
+                  </div>
+                  {!showNeonImport && (
+                    <InstanceFormButtons
+                      inCard
+                      feedbackContainer={feedbackSlot}
+                      onInvalid={setAttempted}
+                      onHostNotFound={setHostNotFound}
+                      onReviewField={(field) => {
+                        const selector = {
+                          host: "#host",
+                          authentication: [
+                            "[data-connection-auth]:not(:disabled, [data-disabled])",
+                            '[data-connection-primary-secret] input:enabled:not([type="hidden"])',
+                            '[data-connection-default-credentials] [role="switch"]:not([data-disabled])',
+                          ].join(", "),
+                          tls: "[data-connection-tls]",
+                          ssh: '[data-connection-ssh] [role="switch"]',
+                        }[field];
+                        const control =
+                          scrollRef.current?.querySelector<HTMLElement>(
+                            selector
+                          );
+                        const options = control?.closest("details");
+                        if (options) options.open = true;
+                        control?.scrollIntoView({ block: "center" });
+                        control?.focus({ preventScroll: true });
+                      }}
+                      onCreated={setCreated}
+                      onAskAgent={handleAskAgent}
+                    />
+                  )}
+                  {(isNeon || neonVisited) && (
+                    <div hidden={!showNeonImport} inert={state.isRequesting}>
+                      <NeonImportForm
+                        parent={parent}
+                        project={project}
+                        active={showNeonImport && !created}
+                        hasManualDraft={valueChanged || state.isRequesting}
+                        footerContainer={footerSlot}
+                        actionBarContainer={actionBarSlot}
+                        onDismiss={() => onDismiss?.()}
+                        onStepChange={setNeonStep}
+                        onBusyChange={setNeonBusy}
+                        onDirtyChange={setNeonDirty}
+                      />
+                    </div>
+                  )}
                 </div>
-              )}
+                {sideGuide && !showNeonImport && (
+                  <aside
+                    aria-label={t("instance.before-connect")}
+                    className="hidden min-w-0 @min-[960px]:sticky @min-[960px]:top-6 @min-[960px]:block"
+                  >
+                    {sideGuide}
+                  </aside>
+                )}
+              </div>
             </div>
           </ResponsiveFormLayout>
         </div>
 
-        <div ref={actionsRef} className="max-w-full shrink-0">
+        <div
+          ref={actionsRef}
+          className="max-w-full shrink-0"
+          hidden={!showNeonImport}
+        >
           <div
             ref={setActionBarSlot}
             className="relative mx-auto w-full max-w-5xl"
           />
           <div ref={setFooterSlot} inert={state.isRequesting} />
-          {!showNeonImport && (
-            <InstanceFormButtons
-              feedbackContainer={feedbackSlot}
-              onInvalid={setAttempted}
-              onHostNotFound={setHostNotFound}
-              onReviewField={(field) => {
-                const selector = {
-                  host: "#host",
-                  authentication: [
-                    "[data-connection-auth]:not(:disabled, [data-disabled])",
-                    '[data-connection-primary-secret] input:enabled:not([type="hidden"])',
-                    '[data-connection-default-credentials] [role="switch"]:not([data-disabled])',
-                  ].join(", "),
-                  tls: "[data-connection-tls]",
-                  ssh: '[data-connection-ssh] [role="switch"]',
-                }[field];
-                const control =
-                  scrollRef.current?.querySelector<HTMLElement>(selector);
-                const options = control?.closest("details");
-                if (options) options.open = true;
-                control?.scrollIntoView({ block: "center" });
-                control?.focus({ preventScroll: true });
-              }}
-              contentClassName="mx-auto w-full max-w-5xl"
-              onCreated={setCreated}
-              onAskAgent={handleAskAgent}
-            />
-          )}
         </div>
       </div>
 
