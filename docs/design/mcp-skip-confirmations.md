@@ -1,7 +1,7 @@
 # MCP: skipping confirmations
 
 Status: proposed · 2026-12-30 · [BYT-10559](https://linear.app/bytebase/issue/BYT-10559) · part of the
-[MCP enhancement plan](https://github.com/bytebase/bytebase/pull/22430), pull request 4 · builds on
+[MCP enhancement plan](https://github.com/bytebase/bytebase/pull/22430), row 4 · builds on
 [wider Read-write](mcp-wider-read-write.md) and
 [Customized mode](https://github.com/bytebase/bytebase/pull/22549), which merges first
 
@@ -12,8 +12,9 @@ confirmation only when the admin's list and the connection's approval both name 
 question goes away: everything else that decides the action still applies, and the audit log records
 that Bytebase did not ask.**
 
-This pull request adds the admin's setting, the choice on the consent page, the check on every call,
-and the audit record. Mock-ups are in the pull request description.
+The enhancement adds the admin's setting, the choice on the consent page, the check on every call, and
+the audit record. It ships as [seven pull requests](#scope), after this doc. Mock-ups are in the
+description of this doc's pull request.
 
 ## Problem
 
@@ -79,7 +80,8 @@ A name is skipped for a call when it is in all of these:
 | The rows this connection may use | The policy and the connection's permission | The same read (`MCPAllowedRows`) |
 | The approval | The person, on the consent page | From the access token, which the grant mints |
 
-One function in `backend/api/auth` computes the skipped names, and leaves out the one that always asks.
+One function in `backend/api/auth` computes the skipped names, and leaves out the one that always asks
+and any that this release cannot skip yet ([Scope](#scope)).
 A question that names no action is never skipped.
 
 ### The server decides, and the tool passes facts
@@ -273,7 +275,7 @@ it** (Peter Zhu).
   a tag moves focus to the next one.
 - **The picker** has a search field and a checkbox for each action, under the three category names.
   Each action has a line for the risk that skipping it opens (Risk, below). At its end, "Always asks"
-  names the action that cannot be added.
+  names each action that cannot be added.
 - **Only actions the policy allows are offered.** Under Customized the list follows the switches of
   "What this policy allows", and a choice for a row now off is kept and comes back with it. The fold
   is absent when no action that can be skipped is allowed, as in Disabled and Read-only.
@@ -437,7 +439,7 @@ approvals and starts the approval flow again, over MCP as in the console (`Workf
 approval sent after the new flow is ready counts toward it, even if the approver read the old SQL. The
 form narrows that gap, since it shows the person the change as it stands then. A skipped decision has
 the whole gap, as the console does. It is tracked for both in
-[BYT-10869](https://linear.app/bytebase/issue/BYT-10869), and this pull request does not change it.
+[BYT-10869](https://linear.app/bytebase/issue/BYT-10869), and this enhancement does not change it.
 
 ## Existing connections and rolling upgrades
 
@@ -527,38 +529,80 @@ Decided by Peter Zhu:
 - "Manage policies for data access" always asks for now.
 - "Approve or reject issues" is one confirmation, for database changes, access requests and role
   requests. Requesting access is its own.
-- The skips use the names of wider Read-write. Customized is built first.
+- The skips use the names of wider Read-write. Customized is built first, then a refactor of the MCP tools
+  that ask, then this.
 - Admins on the Free plan may allow skips too, though that plan has no audit log.
 - An approval of SQL that changed after it was read is a gap the console has too, tracked on its own.
-- This enhancement is one pull request: this doc, the backend and the pages.
+- Each pull request is a slice that works on its own. It is never cut by line count, and a page never
+  ships apart from the server work behind it.
 
 ## Scope
 
-- **The list.** `setting.proto`, `setting_service.proto`, `setting_service_mcp.go` and its converters,
-  `actuator_service.go`.
-- **The approval.** `oauth2.proto`, `backend/api/oauth2/`, and the claim in `backend/api/auth`, on the
-  internal credential too.
-- **The decision.** The skipped names in `backend/api/auth`. In `backend/api/v1`, the four checks that
-  stop an unconfirmed request today, and `createAsConfirmed`: the gate (`mcp_request_kind.go`), the
-  general form (`mcp_confirm.go`, which access and role requests use too), rollouts (`mcp_rollout.go`) and
-  queries (`mcp_sql_write.go`).
-- **The tools.** `backend/api/mcp`: every tool that asks or says that the person confirms, `userRequest`,
-  the instructions, `call_api`, and the session's fingerprint and marks.
-- **The record.** `audit_log.proto`, `audit_log_service.proto`, the audit interceptor, stream and filter.
-- **Pages.** `frontend/src/routes/workspace/mcp/`, `frontend/src/routes/auth/`,
-  `frontend/src/components/AuditLogTable.tsx`, the locales.
-- **Docs.** [mcp-capability-ladder.md](mcp-capability-ladder.md): what it says is confirmed first adds
-  "unless the connection skips it", and approval is still required. Its rule for warnings says that
-  Claude Code's prompt cannot carry one, so the result does.
-  [mcp-consent-layout.md](mcp-consent-layout.md): the new fold.
-  [mcp-testing.md](../agents/mcp-testing.md): the prompt test, its script and when to run it.
-  [mcp-wider-read-write.md](mcp-wider-read-write.md): its rule W5 no longer runs a rollout nobody asked
-  for in a client without forms.
+This doc merges alone. [Customized mode](https://github.com/bytebase/bytebase/pull/22549) comes next, then
+a refactor that gives the MCP tools that ask one confirmation path and changes no behavior. The paths below
+are today's, and the refactor may move some.
 
-Not in this pull request:
+Then come seven pull requests, in this order. They share files, so one is in review at a time. Each can be
+released without the next:
+
+- **A name can be skipped from the slice that adds it,** in every tool that asks under it. Until then it is
+  treated like the one that always asks: the settings page lists it under "Always asks", the API refuses
+  it, and it asks.
+- **Slice 2 builds the pages in full.** A later slice adds its names and their risk lines to them.
+- **Each slice changes the agent texts, the tests and the docs of what it adds.** The rows named are those
+  of the [test plan](#test-plan). For each name, [mcp-capability-ladder.md](mcp-capability-ladder.md) says
+  "unless the connection skips it" where it says the action is confirmed first, and that approval is still
+  required.
+
+1. **The audit log says how a write was confirmed.** `CONFIRMED` and `NOT_ASKED`, in the API, the stream,
+   the search and the page, and a question leaves no entry. Nothing can be skipped yet.
+   - Files: `audit_log.proto`, `audit_log_service.proto`, the audit interceptor, stream and filter, the
+     mark on the requests of a tool that asks, `frontend/src/components/AuditLogTable.tsx`.
+   - Tests: Audit; the audit search in Components.
+2. **The first skip, from end to end: `decide_issues`.** An admin allows it, a person picks it, the server
+   decides, the entry says `SKIPPED`, and the issue's comment says that nobody was asked. An agent can
+   then approve with nobody there. This is the largest slice, since no part of it does anything alone.
+   - Files: `setting.proto`, `setting_service.proto`, `setting_service_mcp.go` and its converters,
+     `actuator_service.go`; `oauth2.proto`, `backend/api/oauth2/`; the claim, the internal credential and
+     the skipped names in `backend/api/auth`; the gate (`mcp_request_kind.go`) in `backend/api/v1`;
+     `tool_decide.go`, `tool_confirm.go` and the session's fingerprint in `backend/api/mcp`;
+     `frontend/src/routes/workspace/mcp/`, `frontend/src/routes/auth/`; `SKIPPED` in the files of slice 1.
+     Docs: [mcp-consent-layout.md](mcp-consent-layout.md).
+   - Tests: Names, Setting, Sign-in; the gate in The decision; `decide_issue` in Tools; `SKIPPED` in Audit;
+     the two folds in Components; the approval in End to end.
+3. **Rollouts: `roll_out_changes`.** A rollout nobody asked for waits in every AI tool, whoever skips
+   what, and one the user asked for can be skipped. With slice 2 this covers the [problem](#problem).
+   - Files: `mcp_rollout.go`, `tool_rollout.go`, `propose_database_change`, `call_api`, the instructions
+     for a client without forms, and `user_request` in the files of slice 1. Docs:
+     [mcp-wider-read-write.md](mcp-wider-read-write.md), whose rule W5 changes.
+   - Tests: the rollout table in The decision; rollouts and `call_api` in Tools; the rollout in End to end.
+     By hand, a sign-in with two skips, and an agent asked only for a change that does not roll it out.
+4. **Workspace administration: the ten names of that category.**
+   - Files: `administer_workspace` (`tool_administer*.go`), and in `backend/api/v1` the general form
+     (`mcp_confirm.go`) and the checks a save makes under its lock, such as `createAsConfirmed` and
+     `settingAsConfirmed`.
+   - Tests: a request under one of several names, in Names; the general form, and a create in place of an
+     update, in The decision; the tested instance and the new workload identity, in Tools.
+5. **Data access: `request_access` and `manage_data_access`.** The two tools that Claude Code prompts for
+   leave out their mark for a connection that skips them.
+   - Files: `access_grant_service.go`, `role_grant_request.go`, `tool_access_request.go`,
+     `tool_exemption.go`, and the marks in `server.go`.
+   - Tests: these tools in Tools; a project's first masking exemption, in The decision; a skip that ends in
+     an open session, in Claude Code's prompt.
+6. **Direct writes: `run_dml_ddl`.**
+   - Files: `mcp_sql_write.go`, `tool_query_confirm.go`, and the instructions for a client without forms.
+   - Tests: queries in The decision and Tools; the instruction and the refusal in Agent text.
+7. **[Claude Code's own prompt](#claude-codes-own-prompt) in place of the form.** It
+   needs slices 1 and 5, the second of which settles when the marks are there.
+   - Files: `tool_access_request.go`, `tool_exemption.go` with `noLimitOn`, `server.go`. Docs:
+     [mcp-testing.md](../agents/mcp-testing.md) gains the prompt test, its script and when to run it, and
+     the ladder's rule for warnings says that the prompt cannot carry one, so the result does.
+   - Tests: the rest of Claude Code's prompt; by hand, the prompt test, and that each marked tool asks once.
+
+Not in this enhancement:
 
 - **The Terraform provider and the docs site,** each a change of its own. The docs site's says the
-  same as the ladder, in the same release.
+  same as the ladder, in the release of each slice.
 - **What an AI tool that cannot show the question should do about the other actions.** Today DML and DDL
   run, and the agent is only told to ask in chat. Making it ask first, and offering an issue instead,
   belongs with confirming in Claude Desktop
