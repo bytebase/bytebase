@@ -1942,6 +1942,7 @@ export function InstanceFormBody({
             {setupGuide && (
               <div
                 id={guideId}
+                data-testid="instance-inline-guide"
                 hidden={!guideOpen}
                 className={cn("min-w-0", hasSideGuide && "@min-[960px]:hidden")}
               >

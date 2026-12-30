@@ -315,8 +315,17 @@ for (const width of [390, 1440]) {
       if (width < 960) {
         await page.getByRole("button", { name: "Setup guide" }).click();
       }
-      const preview = page.locator("pre").filter({ hasText: "ACCOUNTADMIN" });
-      const copy = page.getByRole("button", { name: "Copy SQL", exact: true });
+      const guideContainer =
+        width < 960
+          ? page.getByTestId("instance-inline-guide")
+          : page.getByRole("complementary", { name: "Before you connect" });
+      const preview = guideContainer
+        .locator("pre")
+        .filter({ hasText: "ACCOUNTADMIN" });
+      const copy = guideContainer.getByRole("button", {
+        name: "Copy SQL",
+        exact: true,
+      });
       await expect(preview).toBeVisible();
       await copy.scrollIntoViewIfNeeded();
       const top = (await copy.boundingBox())!.y;

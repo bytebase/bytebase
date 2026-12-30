@@ -119,9 +119,12 @@ for (const width of [1440, 960, 390, 320]) {
       } else {
         expect(b.y).toBeGreaterThan(a.y + a.height);
       }
-      const example = page.locator("pre").filter({ hasText: "CREATE USER" });
       if (width === 1440) {
         // Desktop renders "Before you connect" in the persistent right-side panel.
+        const example = page
+          .getByRole("complementary", { name: INSTANCE["before-connect"] })
+          .locator("pre")
+          .filter({ hasText: "CREATE USER" });
         await expect(example).toBeVisible();
         const preview = (await example.boundingBox())!;
         expect(preview.x).toBeGreaterThan(b.x + b.width);
@@ -129,6 +132,10 @@ for (const width of [1440, 960, 390, 320]) {
         const guide = page.getByRole("button", {
           name: INSTANCE["setup-guide"],
         });
+        const example = page
+          .getByTestId("instance-inline-guide")
+          .locator("pre")
+          .filter({ hasText: "CREATE USER" });
         await expect(guide).toHaveAttribute("aria-expanded", "false");
         await expect(example).toBeHidden();
         await guide.press("Enter");

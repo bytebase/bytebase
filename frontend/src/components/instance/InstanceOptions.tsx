@@ -24,10 +24,15 @@ export function InstanceOptions({ children }: { children: ReactNode }) {
   const items: { label: string; value: string }[] = [];
   if (source && basicInfo.engine !== Engine.DYNAMODB) {
     if (!hideAdvancedFeatures && source.type === DataSourceType.ADMIN) {
-      const syncCount = basicInfo.syncDatabases?.databases.length ?? 0;
+      const syncDatabases = basicInfo.syncDatabases;
       items.push({
         label: t("instance.sync-databases.self"),
-        value: syncCount > 0 ? String(syncCount) : t("common.all"),
+        value:
+          syncDatabases === undefined
+            ? t("common.all")
+            : syncDatabases.databases.length > 0
+              ? String(syncDatabases.databases.length)
+              : t("instance.options.none"),
       });
     }
     if (specs.showDatabase) {
