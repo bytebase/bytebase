@@ -239,10 +239,17 @@ vi.mock("@/utils/v1/sql", () => ({
 }));
 
 vi.mock("./DetailPanel", () => ({
-  DetailPanel: ({ result }: { result: { rows: unknown[] } }) => (
+  DetailPanel: ({
+    result,
+    statement,
+  }: {
+    result: { rows: unknown[] };
+    statement?: string;
+  }) => (
     <div
       data-testid="detail-panel"
       data-result-row-count={result.rows.length}
+      data-statement={statement}
     />
   ),
 }));
@@ -1297,6 +1304,29 @@ const rowsResult = (statement = "SELECT * FROM t") =>
       }),
     ],
   });
+
+describe("SingleResultView detail panel", () => {
+  test("gets the statement the user ran, not the one the driver executed", () => {
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{
+          ...params,
+          engine: Engine.POSTGRES,
+          statement: "SELECT * FROM t",
+        }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={rowsResult("SELECT * FROM t LIMIT 1000")}
+        showExport={false}
+      />
+    );
+
+    expect(screen.getByTestId("detail-panel")).toHaveAttribute(
+      "data-statement",
+      "SELECT * FROM t"
+    );
+  });
+});
 
 describe("SingleResultView plan view", () => {
   beforeEach(() => {
