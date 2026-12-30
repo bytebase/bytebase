@@ -85,6 +85,28 @@ type credentialWrite struct {
 	identity string
 	write    func(ctx context.Context, f *credentialWriteFixture) error
 	cleared  storepb.LoginAttemptKind
+	saved    func(ctx context.Context, t *testing.T, f *credentialWriteFixture) bool
+}
+
+func passwordSaved(ctx context.Context, t *testing.T, f *credentialWriteFixture) bool {
+	t.Helper()
+	user, err := f.stores.GetUserByID(ctx, f.user.ID)
+	require.NoError(t, err)
+	return user.PasswordHash == "new-hash"
+}
+
+func mfaSaved(ctx context.Context, t *testing.T, f *credentialWriteFixture) bool {
+	t.Helper()
+	user, err := f.stores.GetUserByID(ctx, f.user.ID)
+	require.NoError(t, err)
+	return user.MFAConfig.GetOtpSecret() != "OLD"
+}
+
+func serviceKeySaved(ctx context.Context, t *testing.T, f *credentialWriteFixture) bool {
+	t.Helper()
+	service, err := f.stores.GetServiceAccountByEmail(ctx, lockedServiceEmail)
+	require.NoError(t, err)
+	return service.ServiceKeyHash == "new-hash"
 }
 
 var credentialWrites = []credentialWrite{
@@ -96,6 +118,7 @@ var credentialWrites = []credentialWrite{
 			return err
 		},
 		cleared: storepb.LoginAttemptKind_PASSWORD,
+		saved:   passwordSaved,
 	},
 	{
 		name:     "MFA config",
@@ -105,6 +128,7 @@ var credentialWrites = []credentialWrite{
 			return err
 		},
 		cleared: storepb.LoginAttemptKind_MFA,
+		saved:   mfaSaved,
 	},
 	{
 		name:     "confirmed MFA enrollment",
@@ -114,6 +138,7 @@ var credentialWrites = []credentialWrite{
 			return err
 		},
 		cleared: storepb.LoginAttemptKind_MFA,
+		saved:   mfaSaved,
 	},
 	{
 		name:     "service key",
@@ -123,6 +148,7 @@ var credentialWrites = []credentialWrite{
 			return err
 		},
 		cleared: storepb.LoginAttemptKind_PASSWORD,
+		saved:   serviceKeySaved,
 	},
 	{
 		name:     "service key with a check on the replaced account",
@@ -135,6 +161,7 @@ var credentialWrites = []credentialWrite{
 			return err
 		},
 		cleared: storepb.LoginAttemptKind_PASSWORD,
+		saved:   serviceKeySaved,
 	},
 }
 
@@ -206,7 +233,7 @@ func TestCredentialWriteClearsTheLockoutOfTheCurrentEmail(t *testing.T) {
 	require.Equal(t, credentialKinds, f.lockedKinds(ctx, t, lockedUserEmail))
 }
 
-func TestCredentialWriteFailsWhenItsLockoutCannotBeCleared(t *testing.T) {
+func TestCredentialWriteSurvivesAFailureToClearItsLockout(t *testing.T) {
 	t.Parallel()
 	for _, tc := range credentialWrites {
 		t.Run(tc.name, func(t *testing.T) {
@@ -215,20 +242,13 @@ func TestCredentialWriteFailsWhenItsLockoutCannotBeCleared(t *testing.T) {
 			_, err := f.db.ExecContext(ctx, "ALTER TABLE login_attempt RENAME TO login_attempt_unavailable")
 			require.NoError(t, err)
 
-			require.Error(t, tc.write(ctx, f))
-
-			user, err := f.stores.GetUserByID(ctx, f.user.ID)
-			require.NoError(t, err)
-			require.Equal(t, "old-hash", user.PasswordHash)
-			require.Equal(t, "OLD", user.MFAConfig.GetOtpSecret())
-			service, err := f.stores.GetServiceAccountByEmail(ctx, lockedServiceEmail)
-			require.NoError(t, err)
-			require.Equal(t, "old-hash", service.ServiceKeyHash)
+			require.NoError(t, tc.write(ctx, f))
+			require.True(t, tc.saved(ctx, t, f))
 		})
 	}
 }
 
-func TestCredentialWriteWaitsForAnAttemptInFlight(t *testing.T) {
+func TestCredentialWriteIsSavedBeforeItsLockoutIsCleared(t *testing.T) {
 	t.Parallel()
 	for _, tc := range credentialWrites {
 		t.Run(tc.name, func(t *testing.T) {
@@ -240,9 +260,13 @@ func TestCredentialWriteWaitsForAnAttemptInFlight(t *testing.T) {
 			_, err = attempt.ExecContext(ctx, "UPDATE login_attempt SET attempts = attempts + 1 WHERE identity = $1 AND kind = $2", tc.identity, tc.cleared.String())
 			require.NoError(t, err)
 
+			callerCtx, hangUp := context.WithCancel(ctx)
+			defer hangUp()
 			written := make(chan error, 1)
-			go func() { written <- tc.write(ctx, f) }()
+			go func() { written <- tc.write(callerCtx, f) }()
 			waitForTransactionBlock(ctx, t, f.db, attempt)
+			require.True(t, tc.saved(ctx, t, f))
+			hangUp()
 			require.NoError(t, attempt.Commit())
 			require.NoError(t, <-written)
 

@@ -450,12 +450,10 @@ func (s *Store) UpdateUserMFAConfigIfPending(ctx context.Context, userID int, ex
 		}
 		return nil, errors.Wrapf(err, "failed to update mfa config")
 	}
-	if err := clearLoginAttempt(ctx, tx, updatedUser.Email, storepb.LoginAttemptKind_MFA); err != nil {
-		return nil, err
-	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.clearReplacedCredentialAttempts(ctx, updatedUser.Email, storepb.LoginAttemptKind_MFA)
 
 	return updatedUser, nil
 }
@@ -732,16 +730,6 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 				return nil, errors.Wrapf(err, "failed to delete sessions from %s", table)
 			}
 		}
-		if patch.MFAConfig != nil {
-			if err := clearLoginAttempt(ctx, tx, updated.Email, storepb.LoginAttemptKind_MFA); err != nil {
-				return nil, err
-			}
-		}
-		if patch.PasswordHash != nil {
-			if err := clearLoginAttempt(ctx, tx, updated.Email, storepb.LoginAttemptKind_PASSWORD); err != nil {
-				return nil, err
-			}
-		}
 		// The user may have been deactivated since the caller read them.
 		if patch.NewSession != nil && !updated.MemberDeleted {
 			session := *patch.NewSession
@@ -770,6 +758,12 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 		return nil, err
 	}
 
+	if patch.PasswordHash != nil {
+		s.clearReplacedCredentialAttempts(ctx, updatedUser.Email, storepb.LoginAttemptKind_PASSWORD)
+	}
+	if patch.MFAConfig != nil {
+		s.clearReplacedCredentialAttempts(ctx, updatedUser.Email, storepb.LoginAttemptKind_MFA)
+	}
 	return updatedUser, nil
 }
 

@@ -237,13 +237,7 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 	}
 
 	const columns = "deleted, email, name, workspace, service_key_hash, project, created_at"
-	var clearLockout func(tx *sql.Tx, updated *ServiceAccountMessage) error
-	if patch.ServiceKeyHash != nil {
-		clearLockout = func(tx *sql.Tx, updated *ServiceAccountMessage) error {
-			return clearLoginAttempt(ctx, tx, updated.Email, storepb.LoginAttemptKind_PASSWORD)
-		}
-	}
-	return replaceRowThen(ctx, s,
+	updated, err := replaceRow(ctx, s,
 		qb.Q().Space("SELECT "+columns+" FROM service_account WHERE email = ? AND workspace = ?", sa.Email, sa.Workspace),
 		qb.Q().Space("UPDATE service_account SET ? WHERE email = ? AND workspace = ? RETURNING "+columns, set, sa.Email, sa.Workspace),
 		func(row *sql.Row) (*ServiceAccountMessage, error) {
@@ -264,7 +258,14 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 				account.Project = &project.String
 			}
 			return account, nil
-		}, patch.ValidateReplaced, clearLockout)
+		}, patch.ValidateReplaced)
+	if err != nil {
+		return nil, err
+	}
+	if patch.ServiceKeyHash != nil {
+		s.clearReplacedCredentialAttempts(ctx, updated.Email, storepb.LoginAttemptKind_PASSWORD)
+	}
+	return updated, nil
 }
 
 // DeleteServiceAccount soft-deletes a service account.

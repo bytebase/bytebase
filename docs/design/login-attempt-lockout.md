@@ -88,12 +88,14 @@ Every kind shares one limit: `N` = 5 attempts, `D` = 10 minutes.
 2. **The counter forgets after `D` of quiet.** A claim more than `D` after the latest attempt
    restarts at one. Locked attempts do not claim, so a lock lasts exactly `D` from the `N`th.
 3. **Success deletes the row.**
-4. **Replacing a live credential deletes its row, in the same transaction.** A row counts guesses
-   against one credential, so it cannot outlive that credential: a user who was just given a new
-   password, key, or factor must be able to use it. The store does this where it writes the
-   credential, not each caller, so no path can miss it, clear the wrong email, or save the
-   credential and keep the lock. Only the row of the credential that changed goes: a new password
-   does not touch `MFA`.
+4. **Replacing a live credential deletes its row, once the credential is saved.** A row counts
+   guesses against one credential, so it should not outlive it: a user who was just given a new
+   password, key, or factor should be able to use it. The store does this where it writes the
+   credential, not each caller, so no path can miss it or clear the wrong email. Only the row of
+   the credential that changed goes: a new password does not touch `MFA`.
+
+   The credential comes first. Deleting the row can never fail, delay past a few seconds, or undo
+   the change: a failure is retried once and logged, and the lock then ends on its own within `D`.
 
 The `identity` is the globally-unique subject of the attack, resolved by the server so a caller
 cannot merge two identities into one bucket or split one across buckets (G1):
@@ -143,8 +145,7 @@ unreachable LDAP directory) is not refunded — during such an outage login fail
 the residual lock expires on its own within `D`.
 
 The store exposes exactly three operations: claim an attempt, clear on success, purge stale rows. A
-claim commits on its own before the check, so a refused request still counts; only the rule 4 delete
-joins another transaction.
+claim commits on its own before the check, so a refused request still counts.
 
 ### Where the claims happen
 
@@ -155,9 +156,8 @@ when switching workspaces — claims `MFA` for the email inside the signed temp 
 request carrying no code at all before claiming, since nothing is compared. The three
 audit-counting checks they replace are deleted.
 
-Rule 4 needs no call site: these store writes delete the row themselves, in a separate statement after
-the credential write. One statement would not do: it could miss attempts made on the old credential
-while it waited for the account's row.
+Rule 4 needs no call site: these store writes delete the row themselves, after they commit. That
+also covers attempts made on the old credential while the write waited for the account's row.
 
 | Store write | Deletes | Reached by |
 |---|---|---|
@@ -175,8 +175,8 @@ These deliberately leave the row:
 - **Giving an email to an account**, by creating the account or changing its address. Attempts
   already made on that email stand, and expire within `D`.
 
-The recovery CLI also clears `PASSWORD` when the password it is given is already the current one,
-since it then writes no credential.
+The recovery CLI also clears `PASSWORD` itself: it writes no credential when the password it is given
+is already the current one, and it tells the operator when the lock could not be cleared.
 
 ### `email_verification_code`
 

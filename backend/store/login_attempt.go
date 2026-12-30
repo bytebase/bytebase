@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"time"
 
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
@@ -71,15 +73,6 @@ func (s *Store) ClaimAttempt(ctx context.Context, identity string, kind storepb.
 // ClearLoginAttempt forgets the identity's failed attempts after a successful
 // verification by deleting the row. Clearing an unknown identity is a no-op.
 func (s *Store) ClearLoginAttempt(ctx context.Context, identity string, kind storepb.LoginAttemptKind) error {
-	return clearLoginAttempt(ctx, s.GetDB(), identity, kind)
-}
-
-// clearLoginAttempt also runs in the transaction that replaces a credential, as
-// its own statement after that write: sharing the write's statement would miss
-// attempts committed while the write waited for its row lock.
-func clearLoginAttempt(ctx context.Context, db interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}, identity string, kind storepb.LoginAttemptKind) error {
 	q := qb.Q().Space(`
 		DELETE FROM login_attempt WHERE identity = ? AND kind = ?
 	`, identity, kind.String())
@@ -88,10 +81,26 @@ func clearLoginAttempt(ctx context.Context, db interface {
 	if err != nil {
 		return err
 	}
-	if _, err := db.ExecContext(ctx, query, args...); err != nil {
+	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
 		return errors.Wrap(err, "failed to clear login attempts")
 	}
 	return nil
+}
+
+// clearReplacedCredentialAttempts forgets the attempts made on a credential that
+// was just replaced. Call it after the new one is committed: it returns no error
+// because a saved credential stands even when its lockout cannot be cleared, and
+// it outlives the caller's request for the same reason.
+func (s *Store) clearReplacedCredentialAttempts(ctx context.Context, email string, kind storepb.LoginAttemptKind) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err := s.ClearLoginAttempt(ctx, email, kind)
+	if err != nil {
+		err = s.ClearLoginAttempt(ctx, email, kind)
+	}
+	if err != nil {
+		slog.Error("failed to clear the login attempts of a replaced credential", slog.String("kind", kind.String()), log.BBError(err))
+	}
 }
 
 // DeleteStaleLoginAttempts deletes rows whose latest attempt is older than
