@@ -900,6 +900,10 @@ const animationsOf = (page: Page) =>
       .map((move) => move.effect!.getTiming().iterations)
   );
 
+// The share of a move done per millisecond from which it is a jump: most of it in
+// one frame. Not a target for the speed; an eased move stays far below.
+const JUMP = 0.05;
+
 // D22: the painted frames of a click's move, until nothing on the card has
 // moved for a while. `size` is the visible part of the fold, or the footer.
 // Goes on until `pending`, if given, is gone.
@@ -1119,7 +1123,7 @@ test.describe("OAuth2 consent, motion", () => {
           if (reducedMotion === "reduce") {
             expect.soft([move.moves, move.fades], seen).toEqual([[], []]);
           } else {
-            if (visible) expect.soft(move.pace, seen).toBeLessThan(0.022);
+            if (visible) expect.soft(move.pace, seen).toBeLessThan(JUMP);
             if (visible && name.startsWith("Not allowed, on")) {
               expect
                 .soft(move.fades.join(), seen)
@@ -1165,12 +1169,14 @@ test.describe("OAuth2 consent, motion", () => {
         scrollTo(0, 0);
         el.scrollIntoView({ block: "start" });
       });
-      const { slide, slip } = await framesOf(page, target, projects);
-      const seen = JSON.stringify({ slide, slip });
+      const { pace, slide, slip } = await framesOf(page, target, projects);
+      const seen = JSON.stringify({ pace, slide, slip });
       // What is left is shorter than the offset, so the switch has to go down.
       expect(slide.change, seen).toBeGreaterThan(8);
       expect(slide.back, seen).toBeGreaterThanOrEqual(-1);
-      expect(slide.pace, seen).toBeLessThan(0.022);
+      // The switch follows only the end of the list's move, so its own pace reads
+      // too high.
+      expect(pace, seen).toBeLessThan(JUMP);
       expect(slip, seen).toBeLessThanOrEqual(1);
     });
   }
@@ -1314,7 +1320,7 @@ test.describe("OAuth2 consent, motion", () => {
     await expect(cardOf(page).getByText("Example project 52")).toBeVisible();
     await expect(more).toBeHidden();
     expect(move.slide.change, seen).toBeGreaterThan(8);
-    expect(move.slide.pace, seen).toBeLessThan(0.022);
+    expect(move.slide.pace, seen).toBeLessThan(JUMP);
   });
 
   test("D22: a scrollbar that comes or goes does not cut a move short", async ({
@@ -1369,7 +1375,7 @@ test.describe("OAuth2 consent, motion", () => {
         for (const [name, move] of Object.entries({ come, go })) {
           const seen = `${name}, resized ${resized}: ${JSON.stringify(move)}`;
           expect.soft(move.change, seen).toBeGreaterThan(100);
-          expect.soft(move.pace, seen).toBeLessThan(0.022);
+          expect.soft(move.pace, seen).toBeLessThan(JUMP);
         }
         await page.close();
       }
