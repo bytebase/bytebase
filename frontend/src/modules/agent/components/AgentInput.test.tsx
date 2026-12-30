@@ -4504,13 +4504,14 @@ describe("AgentInput", () => {
       const page = { path: "/projects/orders", title: "Orders" };
       const chat = store.createChat({ context: "projects/orders", page });
       store.addMessage({ chatId: chat.id, role: "user", content: "Inspect this project." });
+      // A draft-only change syncs from storage on a timer; the status change below cancels it.
+      store.setDraft(chat.id, { text: "My next question" });
       if (kind === "error") {
         store.finishChatRun(chat.id, { status: "error", lastError: "Connection failed" });
       } else {
         store.startChatRun(chat.id, page, { runId: "stopped-run" });
         store.interruptChatRun(chat.id);
       }
-      store.setDraft(chat.id, { text: "My next question" });
       mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, totalTokensUsed: 0 });
       return { store, chat };
     };
