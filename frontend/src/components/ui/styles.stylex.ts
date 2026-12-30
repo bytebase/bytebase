@@ -218,12 +218,15 @@ export function controlMinHeightStyle(
   ];
 }
 
-// The group owns the two outer border pixels, even when segments wrap.
+// The recessed track adds 4px vertical padding (`p-0.5`), so each segment
+// subtracts 4px to keep the outer control height on the canonical size tier.
+export const segmentTrackPaddingY = 4;
+
 const segmentStyles = stylex.create({
-  xs: { minHeight: controlSize.xs.minHeight - 2 },
-  sm: { minHeight: controlSize.sm.minHeight - 2 },
-  md: { minHeight: controlSize.md.minHeight - 2 },
-  lg: { minHeight: controlSize.lg.minHeight - 2 },
+  xs: { minHeight: controlSize.xs.minHeight - segmentTrackPaddingY },
+  sm: { minHeight: controlSize.sm.minHeight - segmentTrackPaddingY },
+  md: { minHeight: controlSize.md.minHeight - segmentTrackPaddingY },
+  lg: { minHeight: controlSize.lg.minHeight - segmentTrackPaddingY },
 });
 
 export function segmentStyle(size: ControlSize) {

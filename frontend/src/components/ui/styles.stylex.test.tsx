@@ -34,6 +34,7 @@ import {
   menuRowStyle,
   overlaySurfaceClassName,
   segmentStyle,
+  segmentTrackPaddingY,
   stickyActionFooterContentStyle,
   stickyActionFooterRightStyle,
   stickyActionFooterSideStyle,
@@ -191,6 +192,10 @@ describe("StyleX common UI style contracts", () => {
       segmentedControl.container.querySelector("label")?.className,
       stylex.props(segmentStyle("lg")).className ?? ""
     );
+    expect(segmentTrackPaddingY).toBe(4);
+    expect(
+      segmentedControl.container.querySelector('[role="radiogroup"]')?.className
+    ).toContain("p-0.5");
     expectClasses(
       select.container.querySelector("button")?.className,
       stylex.props(controlSizeStyle("lg", { gap: true })).className ?? ""
