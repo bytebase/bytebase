@@ -142,6 +142,8 @@ Labels are values from fixed lists, never free text:
   and by mode are reliable from the week the export first runs.
 - **`reason`**, on `mcp_call_failed`: a class from the row's status code, by one fixed table: refused
   for permission, bad request, not found, server error, other. The message is never exported.
+- **`seen`**, on `mcp_connected`: `sign_in` when the export found a sign-in before the unit's first
+  call, and `call` when the call is the first sign of the connection.
 
 The kind of a call comes from its method alone, through one table in the export:
 
@@ -154,22 +156,29 @@ The kind of a call comes from its method alone, through one table in the export:
   that are audited. The export's weekly report lists a method it has not seen before.
 
 A call succeeded when its row has no status, which is the dashboard's rule, so `mcp_query` and the
-`query` mark compare like with like. A query the server ran whose statement returned an error is still
-a served call in both. The row for a decision that `decide_issue` refuses carries the decision's method
-and a refusal status, so it counts as `mcp_call` and `mcp_call_failed`.
+`query` mark compare like with like. A query request the server answered counts in both even when a
+statement in it returned an error or was denied: that is inside the answer, which the export does not
+read. Two kinds of row with a status need a rule:
+
+- The row for a decision that `decide_issue` refuses carries the decision's method and a refusal
+  status. It counts as `mcp_call` and `mcp_call_failed`.
+- A row whose status carries the confirmation detail (`auth.MCPConfirmationReason`) asks the user to
+  confirm a write. It is a step of that write, not a failure. It counts as `mcp_call` and is left out
+  of `mcp_call_failed`.
 
 ### Connected
 
 A unit is connected from the earlier of two records: its first `mcp_call`, because a call needs a
 token and a token needs an approved consent, and the first valid sign-in the export finds for it. A
-refused consent or connection is neither. `mcp_connected` is timed at the earlier of that sign-in's
-`created_at` and the first `mcp_call`. Where the call is the only record, it is timed just before the
-call, so the order below always holds.
+refused consent or connection is neither. `mcp_connected` is timed at the sign-in's `created_at`
+when that is earlier than the first `mcp_call`, and just before the first call otherwise, so the
+order below always holds.
 
 - **It needs no change to Bytebase.** Both records exist today.
 - **Its day is approximate for a unit that has not called.** The sign-in's `created_at` is its last
-  refresh. After the export's first run the week is right, because the export runs every week and a
-  sign-in lives 30 days. At the first run, a unit already signed in is dated by its last refresh.
+  refresh. After the export's first run it is at most a week late, because the export runs every
+  week and a sign-in lives 30 days. At the first run, a unit already signed in is dated by its last
+  refresh.
 - **A client without the refresh grant is seen only through its calls.** It leaves no sign-in row, so
   a unit that connected such a client and made no audited call is not counted as connected.
 - **Sign-ins do not backfill.** A week's sign-ins cannot be read again later. So `mcp_signed_in`, and
@@ -204,10 +213,10 @@ first mark of the kind, for the units whose first step falls in the dashboard's 
   `mcp_page_opened` is shown beside the funnel instead. The export reads the `page session` the
   console already sends back from PostHog and turns it into the mark, as it does for the setup event
   today, so the count has the same units and leaves out internal workspaces like every other.
-- **History.** Steps 2 and 3 backfill from the first marked row. Before the export's first run a
-  unit is known only by its calls, so every such unit passes from step 1 to step 2 by construction.
-  The share that goes from step 1 to step 2 means something only for the units that connect from
-  that week on.
+- **History.** Steps 2 and 3 backfill from the first marked row. A unit whose `mcp_connected` is
+  `seen` by a call passes from step 1 to step 2 by construction: every unit before the export's
+  first run, and after it a unit whose client keeps no sign-in. The share that goes from step 1 to
+  step 2 is read over the units `seen` by a sign-in.
 
 ## The trends
 
@@ -245,11 +254,12 @@ sign of whether the gap is worth a change to Bytebase. If it is, the usage recor
 would make. It holds no SQL and no name of a database, project or instance: only who, which day,
 which client, which MCP tool, whether the call was served, refused or failed, and how many. The
 middleware sees every tool call on a connection the server admitted, so it also records the calls
-that are refused before a handler, which nothing stores today. The outcome is not read from the
-tool's result, which does not carry it. It is read from the status of the API requests the tool call
-made, at the one place every tool sends them (`backend/api/mcp/tool_http.go`): refused when any
-request was denied for permission, failed on any other error, served otherwise. A connection the mode
-refuses never reaches the middleware and stays `mcp_connection_refused`. The export would then add three kinds: `mcp_tool_use`, labeled
+that are refused before a handler, which nothing stores today. Each tool call records one outcome,
+and the tool sets it where it is decided, because neither the tool's result nor the status of its API
+requests carries it: a tool can refuse a write without sending a request, and a question that asks
+the user to confirm arrives as an error status inside a served call. How each tool sets it is designed
+with that slice. A connection the mode refuses never reaches the middleware and stays
+`mcp_connection_refused`. The export would then add three kinds: `mcp_tool_use`, labeled
 with the tool's name from the server's fixed tool list, `mcp_tool_returned`, which is `mcp_returned`
 read from `mcp_tool_use`, and `mcp_call_refused`. A new funnel chart would take steps 2 and 3 from the
 two tool kinds, and `mcp_call` and `mcp_returned` keep their definitions.
@@ -282,7 +292,7 @@ each is a separate decision.
 ## What is sent
 
 **The marks** hold a hashed workspace, a hashed person, a kind, a day, a week, and the labels `tool`,
-`mode` and `reason`. Both hashes are HMAC-SHA256 under a key that is used for nothing else and is
+`mode`, `reason` and `seen`. Both hashes are HMAC-SHA256 under a key that is used for nothing else and is
 never rotated, and events are sent without a PostHog person profile, as `cloud_workspace_v1` is today.
 The dashboard already sends one funnel's stages per person under a keyed hash.
 
@@ -341,8 +351,9 @@ Everything else in this doc is a proposal.
 2. **Use that only reads.** Leave it and show the visible part first, and decide on the usage record
    once that number is known?
 3. **Self-hosted.** Which of the four options, and under which ID?
-4. **What PostHog holds per person.** As proposed, `cloud_person_v1` holds marks only for people who
-   signed in or called through MCP, and everyone else stays in weekly counts. The other lines: no
+4. **What PostHog holds per person.** As proposed, `cloud_person_v1` holds marks only for people
+   with an MCP record: a sign-in, a call, a refusal, or a visit to the MCP settings page. Everyone
+   else stays in weekly counts. The other lines: no
    person stream, where the export sends people as weekly counts only and PostHog can draw no funnel
    per person; or marks for every active person, where the benchmark sits in the same stream at the
    cost of a hashed mark for every Cloud user.
@@ -371,7 +382,7 @@ Later, each only after its own decision:
 | 5 | dashboard | `mcp_connected` read from the approval entry, under a new name, and approvals per week | Connections have their exact day | 4 on Cloud |
 | 6 | bytebase | The three console events | The events are in PostHog for the export to read, and nothing else changes | A decision to add them |
 | 7 | dashboard | Connections that follow a recorded page visit, and the consent outcome chart | Two charts beside the funnel show who opened the page first, and where consents end | 6 on Cloud |
-| 8 | bytebase | The usage record: table, write path and retention | Every tool call on an admitted connection is counted, reads and refusals included | Open question 2 |
+| 8 | bytebase | The usage record: table, write path, each tool's outcome and retention | Every tool call on an admitted connection is counted, reads and refusals included | Open question 2, and its own design of the outcome each tool sets |
 | 9 | dashboard | `mcp_tool_use`, `mcp_tool_returned` and `mcp_call_refused`, the funnel on tool use, and refused calls in the failure chart | The funnel no longer misses use that only reads | 8 on Cloud |
 
 - **Tests.** Every dashboard slice: one case per row of the tables in [The marks](#the-marks), the
@@ -380,8 +391,9 @@ Later, each only after its own decision:
   is sent. Slice 4: an approval writes one entry with the client and scope, a refusal still writes
   its own, and a cancel writes none. Slice 6: each entry event is sent once per page load, and
   Cancel sends its event before the form is posted. Slice 8: one count per key however many calls
-  arrive, two keys that collide on every part but one stay apart, and a failed write never fails the
-  tool call.
+  arrive, two keys that collide on every part but one stay apart, a write a tool refuses without a
+  request is counted as refused, a confirmation question is not counted as failed, and a failed write
+  of the record never fails the tool call.
 - **Order of a dashboard release.** Export first, then the charts, as that repository's sync already
   requires: it refuses a chart whose data was never exported.
 - **This doc merges alone.** No slice starts before it is approved.
