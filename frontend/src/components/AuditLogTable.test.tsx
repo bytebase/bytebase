@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { anyPack, timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { fireEvent, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { act } from "react";
@@ -25,6 +26,14 @@ interface ListActorParams {
 
 const mocks = vi.hoisted(() => ({
   searchAuditLogs: vi.fn(),
+  fetchProjectList: vi.fn(async () => ({
+    projects: [{ name: "projects/orders", title: "Order processing" }],
+    nextPageToken: "",
+  })),
+  getOrFetchProjectByName: vi.fn(async (name: string) => ({
+    name,
+    title: "Order processing",
+  })),
   exportAuditLogs: vi.fn(),
   useTranslation: vi.fn(() => ({ t: (key: string) => key })),
   pushNotification: vi.fn(),
@@ -72,13 +81,14 @@ vi.mock("@/stores", () => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: (selector: (state: unknown) => unknown) =>
-    selector({
-      listUsers: mocks.listUsers,
-      listServiceAccounts: mocks.listServiceAccounts,
-      listWorkloadIdentities: mocks.listWorkloadIdentities,
-    }),
+  useAppStore: Object.assign(
+    (selector: (state: unknown) => unknown) => selector(mocks),
+    { getState: () => mocks }
+  ),
 }));
+
+vi.mock("@/stores/app/utils", () => ({ listCallOptions: () => ({}) }));
+vi.mock("@/lib/toast", () => ({ pushNotification: mocks.pushNotification }));
 
 vi.mock("@/hooks/useAppState", () => ({
   usePlanFeature: mocks.usePlanFeature,
@@ -128,10 +138,6 @@ vi.mock("@/components/FeatureAttention", () => ({
   FeatureAttention: () => null,
 }));
 
-vi.mock("@/hooks/usePagedData", () => ({
-  PagedTableFooter: () => <div data-testid="paged-table-footer" />,
-}));
-
 vi.mock("@/hooks/useSessionPageSize", () => ({
   getPageSizeOptions: () => [10],
   useSessionPageSize: () => [10, vi.fn()],
@@ -143,10 +149,12 @@ vi.mock("@/api/methods", () => ({
 
 vi.mock("@/utils", () => ({
   getDefaultPagination: () => 1000,
+  extractProjectResourceName: (name: string) => name.slice("projects/".length),
   humanizeDurationV1: () => "0ms",
 }));
 
 vi.mock("@/types", () => ({
+  isValidProjectName: (name: string) => name.startsWith("projects/"),
   getTimeForPbTimestampProtoEs: () => new Date("2026-04-27T00:00:00Z").getTime(),
 }));
 
@@ -693,7 +701,119 @@ describe("AuditLogTable", () => {
     expect(mocks.searchAuditLogs.mock.lastCall?.[0].filter).toContain(
       'actor == "users/alice@example.com"'
     );
+    const reopened = await openActorMenu(container);
+    expect((reopened as HTMLInputElement).value).toBe("");
+    expect(screen.getByText(ACTORS.serviceAccount.name)).toBeInstanceOf(
+      HTMLElement
+    );
 
+    unmount();
+  });
+
+  test("filters workspace logs by a fetched project and clears back to all projects", async () => {
+    mocks.searchAuditLogs.mockResolvedValue({
+      auditLogs: [],
+      nextPageToken: "",
+    });
+    const { container, render, unmount } = renderIntoContainer(
+      <AuditLogTable parent="projects/-" canExport={false} />
+    );
+    await render();
+    expect(mocks.fetchProjectList).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filter: { query: "", excludeDefault: false },
+      })
+    );
+    const picker = screen.getByLabelText("audit-log.filter.all-projects");
+    await act(async () => {
+      fireEvent.click(picker);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText("Order processing"));
+    });
+    expect(mocks.searchAuditLogs.mock.lastCall?.[0].parent).toBe(
+      "projects/orders"
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByText("common.clear"));
+    });
+    expect(mocks.searchAuditLogs.mock.lastCall?.[0].parent).toBe("projects/-");
+    expect(container.textContent).toContain("audit-log.filter.all-projects");
+    unmount();
+  });
+
+  test("ignores late failures from a superseded search", async () => {
+    let rejectFirst!: (error: Error) => void;
+    mocks.searchAuditLogs
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectFirst = reject;
+          })
+      )
+      .mockResolvedValueOnce({
+        auditLogs: [
+          create(AuditLogSchema, {
+            name: "projects/orders/auditLogs/1",
+            actor: "users/current@example.com",
+          }),
+        ],
+        nextPageToken: "",
+      });
+    const { container, render, unmount } = renderIntoContainer(
+      <AuditLogTable parent="projects/orders" canExport={false} />
+    );
+    await render();
+    expect(mocks.fetchProjectList).not.toHaveBeenCalled();
+    await act(async () => {
+      (mocks.onTimeRangeParamsChange.value as (params: unknown) => void)({
+        query: "",
+        scopes: [{ id: "created", value: "1000,2000" }],
+      });
+    });
+    expect(container.textContent).toContain("current@example.com");
+    await act(async () => {
+      rejectFirst(new Error("outdated"));
+    });
+    expect(container.textContent).toContain("current@example.com");
+    expect(container.textContent).not.toContain("list.load-failed");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("retries a failed page with the same token but clears logs on permission loss", async () => {
+    mocks.searchAuditLogs
+      .mockResolvedValueOnce({
+        auditLogs: [
+          create(AuditLogSchema, {
+            name: "projects/orders/auditLogs/1",
+            actor: "users/current@example.com",
+          }),
+        ],
+        nextPageToken: "page-two",
+      })
+      .mockRejectedValueOnce(new Error("temporary"))
+      .mockRejectedValueOnce(new ConnectError("denied", Code.PermissionDenied));
+    const { container, render, unmount } = renderIntoContainer(
+      <AuditLogTable parent="projects/orders" canExport={false} />
+    );
+    await render();
+    const more = screen.getByText("common.load-more");
+    await act(async () => {
+      fireEvent.click(more);
+    });
+    expect(container.textContent).toContain("current@example.com");
+    expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fireEvent.click(more);
+    });
+    expect(
+      mocks.searchAuditLogs.mock.calls.map(([req]) => req.pageToken)
+    ).toEqual(["", "page-two", "page-two"]);
+    expect(container.textContent).toContain("common.access-denied");
+    expect(container.textContent).not.toContain("common.retry");
+    expect(container.textContent).not.toContain("current@example.com");
+    expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
     unmount();
   });
 
@@ -729,9 +849,10 @@ describe("AuditLogTable", () => {
       });
     });
 
-    expect(container.textContent).toContain("backend unavailable");
+    expect(container.textContent).toContain("list.load-failed");
     expect(container.textContent).not.toContain("jordan@example.com");
-    expect(container.querySelector('[data-testid="paged-table-footer"]')).toBeNull();
+    expect(container.querySelector("table")).toBeNull();
+    expect(container.textContent).toContain("common.retry");
 
     unmount();
   });

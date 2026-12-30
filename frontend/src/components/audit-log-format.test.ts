@@ -66,6 +66,31 @@ describe("extractAuditTarget", () => {
     });
   });
 
+  test("doesn't label a parent project with the requested plan title", () => {
+    const log = create(AuditLogSchema, {
+      resource: "projects/orders",
+      request: JSON.stringify({ plan: { title: "Add carrier" } }),
+      status: create(StatusSchema, { code: 7 }),
+    });
+    expect(extractAuditTarget(log)).toMatchObject({
+      typeKey: "audit-log.target.type.project",
+      primary: "orders",
+    });
+  });
+
+  test("resolves the project and matching request title when only the response identifies the child", () => {
+    const log = create(AuditLogSchema, {
+      name: "projects/-/auditLogs/1",
+      response: JSON.stringify({ name: "projects/orders/issues/1" }),
+      request: JSON.stringify({ issue: { title: "Add carrier" } }),
+    });
+    expect(extractAuditTarget(log)).toMatchObject({
+      typeKey: "audit-log.target.type.issue",
+      primary: "Add carrier",
+      projectId: "orders",
+    });
+  });
+
   test("falls back to ID when no title was recorded", () => {
     const withoutTitle = create(AuditLogSchema, {
       resource: "projects/orders/plans/101",
@@ -81,6 +106,21 @@ describe("extractAuditTarget", () => {
 });
 
 describe("extractAuditResult", () => {
+  test.each(["postgresError", "syntaxError", "commandError"])(
+    "recognizes %s without a text error and prioritizes denial",
+    (key) => {
+      const result = { [key]: { message: "query failed" } };
+      const log = create(AuditLogSchema, {
+        response: JSON.stringify({ results: [{}, result] }),
+      });
+      expect(extractAuditResult(log)).toBe("error");
+      log.response = JSON.stringify({
+        results: [result, { permissionDenied: {} }],
+      });
+      expect(extractAuditResult(log)).toBe("denied");
+    }
+  );
+
   test("detects denied from gRPC status code 7 or SQL response permissionDenied", () => {
     const grpcDenied = create(AuditLogSchema, {
       status: create(StatusSchema, { code: 7, message: "permission denied" }),

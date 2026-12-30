@@ -114,7 +114,7 @@ export interface ParsedAuditTarget {
   projectId?: string;
 }
 
-function parseJsonSafe(raw: string): Record<string, unknown> | null {
+export function parseAuditPayload(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
@@ -127,21 +127,14 @@ function parseJsonSafe(raw: string): Record<string, unknown> | null {
 }
 
 function extractRecordedTitle(
+  collection: string,
   request: Record<string, unknown> | null,
   response: Record<string, unknown> | null
 ): string | undefined {
-  const candidates: unknown[] = [
-    response?.title,
-    request?.title,
-    (request?.plan as Record<string, unknown> | undefined)?.title,
-    (request?.issue as Record<string, unknown> | undefined)?.title,
-    (request?.release as Record<string, unknown> | undefined)?.title,
-    (request?.project as Record<string, unknown> | undefined)?.title,
-    (request?.instance as Record<string, unknown> | undefined)?.title,
-    (request?.role as Record<string, unknown> | undefined)?.title,
-    (request?.group as Record<string, unknown> | undefined)?.title,
-    (request?.environment as Record<string, unknown> | undefined)?.title,
-  ];
+  // A failed Create RPC can record only the parent, not the requested child.
+  const field = collection.replace(/ies$/, "y").replace(/s$/, "");
+  const nested = request?.[field] as Record<string, unknown> | undefined;
+  const candidates = [response?.title, request?.title, nested?.title];
   for (const candidate of candidates) {
     if (typeof candidate === "string" && candidate.trim().length > 0) {
       return candidate.trim();
@@ -150,10 +143,11 @@ function extractRecordedTitle(
   return undefined;
 }
 
-export function extractProjectIdFromAuditLog(
-  log: AuditLog
+function extractProjectIdFromAuditLog(
+  log: AuditLog,
+  rawResource: string
 ): string | undefined {
-  for (const candidate of [log.resource, log.name]) {
+  for (const candidate of [rawResource, log.name]) {
     if (!candidate) continue;
     const match = candidate.match(/^projects\/([^/]+)/);
     if (match && match[1] !== "-") {
@@ -190,11 +184,11 @@ function resolveRawResource(
  * resource names.
  */
 export function extractAuditTarget(log: AuditLog): ParsedAuditTarget {
-  const request = parseJsonSafe(log.request);
-  const response = parseJsonSafe(log.response);
+  const request = parseAuditPayload(log.request);
+  const response = parseAuditPayload(log.response);
 
   const rawResource = resolveRawResource(log, request, response);
-  const projectId = extractProjectIdFromAuditLog(log);
+  const projectId = extractProjectIdFromAuditLog(log, rawResource);
   if (!rawResource) {
     return { primary: "-", projectId };
   }
@@ -212,7 +206,7 @@ export function extractAuditTarget(log: AuditLog): ParsedAuditTarget {
     const fallbackTypeLabel = typeKey
       ? undefined
       : collection.charAt(0).toUpperCase() + collection.slice(1);
-    const recordedTitle = extractRecordedTitle(request, response);
+    const recordedTitle = extractRecordedTitle(collection, request, response);
 
     const instIdx = segments.indexOf("instances");
     const instanceId =
@@ -264,38 +258,24 @@ export function extractAuditResult(log: AuditLog): AuditResultKind {
   // gRPC PERMISSION_DENIED = 7
   if (log.status?.code === 7) return "denied";
 
-  const response = parseJsonSafe(log.response);
-  if (response) {
-    if (response.permissionDenied) return "denied";
-    if (Array.isArray(response.results)) {
-      const hasDenied = response.results.some(
-        (item) =>
-          item &&
-          typeof item === "object" &&
-          ("permissionDenied" in item ||
-            (typeof (item as Record<string, unknown>).error === "string" &&
-              /permission denied/i.test(
-                (item as Record<string, unknown>).error as string
-              )))
-      );
-      if (hasDenied) return "denied";
-
-      const hasResultError = response.results.some(
-        (item) =>
-          item &&
-          typeof item === "object" &&
-          typeof (item as Record<string, unknown>).error === "string" &&
-          ((item as Record<string, unknown>).error as string).trim().length > 0
-      );
-      if (hasResultError) return "error";
-    }
+  const response = parseAuditPayload(log.response);
+  const results = Array.isArray(response?.results) ? response.results : [];
+  let failed = false;
+  for (const result of [response, ...results]) {
+    if (!result || typeof result !== "object") continue;
+    const error = typeof result.error === "string" ? result.error.trim() : "";
+    if (result.permissionDenied || /permission denied/i.test(error))
+      return "denied";
     if (
-      typeof response.error === "string" &&
-      response.error.trim().length > 0
+      error ||
+      result.postgresError ||
+      result.syntaxError ||
+      result.commandError
     ) {
-      return /permission denied/i.test(response.error) ? "denied" : "error";
+      failed = true;
     }
   }
+  if (failed) return "error";
 
   if (log.status && log.status.code !== 0) return "error";
   if (
