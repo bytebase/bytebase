@@ -78,15 +78,21 @@ func (s *Store) AddAIUsage(ctx context.Context, request *AIRequestMessage) error
 }
 
 // DeleteExpiredAIUsage deletes the records older than retention, in deleted
-// workspaces too. Returns the number of deleted rows.
+// workspaces too. It skips records that another transaction has locked, which a
+// later call deletes. Returns the number of deleted rows.
 func (s *Store) DeleteExpiredAIUsage(ctx context.Context, retention time.Duration) (int64, error) {
-	// The primary key is the only index and starts with the workspace, so the join
-	// lets the delete use it instead of reading the whole table.
+	// An email change locks a user's records in no fixed order, so waiting for one
+	// here could deadlock. The join lets the query use the primary key, the only
+	// index, which starts with the workspace.
 	q := qb.Q().Space(`
 		DELETE FROM ai_usage
-		USING workspace
-		WHERE ai_usage.workspace = workspace.resource_id
-			AND ai_usage.hour < now() - make_interval(secs => ?)
+		WHERE ctid = ANY (ARRAY(
+			SELECT ai_usage.ctid
+			FROM workspace
+			JOIN ai_usage ON ai_usage.workspace = workspace.resource_id
+			WHERE ai_usage.hour < now() - make_interval(secs => ?)
+			FOR UPDATE OF ai_usage SKIP LOCKED
+		))
 	`, retention.Seconds())
 
 	query, args, err := q.ToSQL()

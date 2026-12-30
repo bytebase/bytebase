@@ -247,6 +247,45 @@ func TestDeleteExpiredAIUsage(t *testing.T) {
 	require.ElementsMatch(t, kept, listAIUsage(t, db))
 }
 
+func TestDeleteExpiredAIUsageSkipsLockedRecords(t *testing.T) {
+	t.Parallel()
+	db, s := setupAIUsage(t)
+	const day = 24 * time.Hour
+	expired := time.Now().Add(-91 * day)
+	before, held, after := newAIRequest(), newAIRequest(), newAIRequest()
+	before.StartTime, held.StartTime, after.StartTime = expired, expired, expired
+	before.Session, held.Session, after.Session = "session-1", "session-2", "session-3"
+	addAIUsage(t, s, before, held, after)
+
+	tx, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	// Locks the workspace too, as an insert's foreign key check does. That must not
+	// make the cleanup skip the other records.
+	_, err = tx.ExecContext(t.Context(), `
+		SELECT 1
+		FROM ai_usage
+		JOIN workspace ON workspace.resource_id = ai_usage.workspace
+		WHERE ai_usage.session = 'session-2'
+		FOR KEY SHARE
+	`)
+	require.NoError(t, err)
+
+	// A cleanup that waits for the held record fails with a timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), maintenanceLockWait)
+	defer cancel()
+	deleted, err := s.DeleteExpiredAIUsage(ctx, 90*day)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, deleted)
+	require.Equal(t, []aiUsageRecord{recordOf(held, 1)}, listAIUsage(t, db))
+
+	require.NoError(t, tx.Rollback())
+	deleted, err = s.DeleteExpiredAIUsage(t.Context(), 90*day)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, deleted)
+	require.Empty(t, listAIUsage(t, db))
+}
+
 func TestUpdateUserEmailMovesAIUsage(t *testing.T) {
 	t.Parallel()
 	db, s := setupAIUsage(t)
