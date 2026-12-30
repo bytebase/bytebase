@@ -134,6 +134,7 @@ function getDataQuery(call: ToolObservation) {
           "syntaxError",
           "permissionDenied",
           "commandError",
+          "maskingRefusal",
         ].every((field) => result[field] == null) &&
         (result.queryPlan == null ||
           (isRecord(result.queryPlan) &&

@@ -12,7 +12,8 @@
 //   - L6 ACCESS gutter tab appears only while JIT is on.
 //   - L7 masked-cell popover explains WHY a cell is masked and, only
 //     while JIT is on, offers "Request unmask" → grant drawer with the
-//     Unmask capability pre-checked (Export not).
+//     Unmask capability pre-checked (Export not). A statement masking
+//     refused for its conditions offers the same drawer, filled in.
 //   - H1 Gutter tab count flips between 3 (no JIT) and 4 (with JIT).
 //
 // Deferred (out of this batch):
@@ -464,6 +465,44 @@ test.describe("L7 — masked-cell popover offers Request unmask", () => {
 
     await adminPage.keyboard.press("Escape");
     await adminPage.waitForTimeout(300);
+  });
+
+  const REFUSED_STATEMENT = `SELECT id FROM ${SCHEMA}.${TABLE} WHERE ${COLUMN} = 'x';`;
+
+  async function runRefusedStatement(jit: boolean): Promise<void> {
+    await env.api.updateProjectSettings(env.project, {
+      allowJustInTimeAccess: jit,
+    });
+    await adminEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
+    await adminEditor.runPreparedQuery(REFUSED_STATEMENT);
+    await expect(
+      adminPage.getByText("Using sensitive columns in query conditions"),
+    ).toBeVisible({ timeout: 10_000 });
+  }
+
+  test("with JIT off, a condition on a masked column points to an admin", async () => {
+    await runRefusedStatement(false);
+    await expect(
+      adminPage.getByText("Access grants are not available in this project."),
+    ).toBeVisible();
+    await expect(adminEditor.requestUnmaskButton).toHaveCount(0);
+  });
+
+  test("with JIT on, a condition on a masked column offers a filled-in unmask request", async () => {
+    await runRefusedStatement(true);
+    await adminEditor.requestUnmaskButton.click();
+
+    const drawer = adminEditor.accessGrantDrawer;
+    await expect(drawer).toBeVisible({ timeout: 10_000 });
+    await expect(
+      drawer.getByRole("code").getByText(REFUSED_STATEMENT, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      drawer.getByRole("checkbox", { name: "See unmasked sensitive data" }),
+    ).toBeChecked();
+    await expect(drawer.getByRole("textbox", { name: "Reason" })).toHaveValue(
+      `Bytebase refused this query because its conditions use masked columns: ${env.databaseId}.${SCHEMA}.${TABLE}.${COLUMN}.`,
+    );
   });
 });
 

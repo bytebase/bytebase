@@ -2722,7 +2722,7 @@
       "expired-at": "Expiró el",
       "export-results-to-file": "Exportar resultados a un archivo",
       "this-grant-allows": "Esta concesión permite",
-      "unmask-data-in-results": "Desenmascarar datos sensibles en los resultados"
+      "unmask-data-statement-reads": "Desenmascarar todos los datos sensibles que lee esta sentencia"
     },
     "advanced-search": {
       "filter": "Filtrar",
@@ -5109,6 +5109,14 @@
     "loading-data": "Cargando datos...",
     "loading-databases": "Cargando bases de datos...",
     "manage-connections": "Gestionar las conexiones",
+    "masking-refusal": {
+      "contact-admin": "Las concesiones de acceso no están disponibles en este proyecto. Contacta con un propietario del proyecto o un administrador del espacio de trabajo para acceder a los datos sin enmascarar.",
+      "masked-columns": "Bytebase rechazó esta consulta porque sus condiciones usan columnas enmascaradas: {{columns}}.",
+      "masked-data": "Bytebase rechazó esta consulta porque sus condiciones usan datos enmascarados.",
+      "run-by-itself": "Para solicitar una concesión de acceso, ejecuta esta consulta por separado, con valores en lugar de variables. Las concesiones de acceso solo cubren consultas de solo lectura.",
+      "untraced-objects": "Bytebase rechazó esta consulta porque no puede rastrear las columnas de {{objects}}, por lo que las condiciones podrían usar datos enmascarados.",
+      "untraced-query": "Bytebase rechazó esta consulta porque no puede rastrear las columnas que lee, por lo que las condiciones podrían usar datos enmascarados."
+    },
     "next-row": "Siguiente fila",
     "no-access-grants": "No hay concesiones de acceso",
     "no-data-available": "No hay datos disponibles",

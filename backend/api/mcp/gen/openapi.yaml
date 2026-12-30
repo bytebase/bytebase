@@ -20554,6 +20554,13 @@ components:
           title: command_error
         - type: object
           properties:
+            maskingRefusal:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.QueryResult.MaskingRefusal'
+              title: masking_refusal
+          title: masking_refusal
+        - type: object
+          properties:
             permissionDenied:
               allOf:
                 - $ref: '#/components/schemas/bytebase.v1.PermissionDeniedDetail'
@@ -20580,6 +20587,8 @@ components:
               - required:
                   - commandError
               - required:
+                  - maskingRefusal
+              - required:
                   - permissionDenied
               - required:
                   - postgresError
@@ -20589,6 +20598,8 @@ components:
               oneOf:
                 - required:
                     - commandError
+                - required:
+                    - maskingRefusal
                 - required:
                     - permissionDenied
                 - required:
@@ -20674,6 +20685,49 @@ components:
         - DDL
         - DML
         - NON_READ_ONLY
+    bytebase.v1.QueryResult.MaskingRefusal:
+      type: object
+      properties:
+        reason:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.QueryResult.MaskingRefusal.Reason'
+          title: reason
+        objects:
+          type: array
+          items:
+            type: string
+          title: objects
+          description: |-
+            The masked columns the conditions use, or the tables and views whose
+             columns cannot be traced: dot-separated names to show, not to parse.
+             Empty when Bytebase cannot name them, and always for document databases,
+             where the error of the result names the field.
+        databases:
+          type: array
+          items:
+            type: string
+          title: databases
+          description: |-
+            The databases an access grant for the statement must target: the one it
+             runs on, then the others it names in the same project. This is not every
+             database it reads: those of other projects and those Bytebase does not
+             manage are left out. Empty when no grant can cover the statement as it
+             ran: a grant takes read-only statements alone, and one that ran after
+             others of its script may read something else by itself.
+             Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+      title: MaskingRefusal
+      additionalProperties: false
+      description: |-
+        Data masking refuses the statement, since the rows its conditions select
+         would tell about masked values. An access grant that unmasks lifts it,
+         unless databases is empty.
+    bytebase.v1.QueryResult.MaskingRefusal.Reason:
+      type: string
+      title: Reason
+      enum:
+        - REASON_UNSPECIFIED
+        - MASKED_CONDITION
+        - UNTRACED_COLUMNS
     bytebase.v1.QueryResult.Message:
       type: object
       properties:

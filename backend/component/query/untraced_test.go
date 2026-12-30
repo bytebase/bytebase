@@ -4,14 +4,17 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/testing/protocmp"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -345,6 +348,10 @@ func TestUntracedStatementWithConditionsIsRefused(t *testing.T) {
 	results, err := f.run(ctx)
 	require.NoError(t, err)
 	require.Contains(t, results[0].Error, want)
+	detail := &v1pb.QueryResult_MaskingRefusal{
+		Reason: v1pb.QueryResult_MaskingRefusal_UNTRACED_COLUMNS, Objects: []string{"app.dbo.opaque"}, Databases: []string{"instances/inst-1/databases/app"},
+	}
+	require.Empty(t, cmp.Diff(detail, results[0].GetMaskingRefusal(), protocmp.Transform()))
 	require.False(t, f.driver.called, "it is refused before it runs")
 	_, err = f.export(ctx)
 	require.ErrorContains(t, err, want)
@@ -355,6 +362,7 @@ func TestUntracedStatementWithConditionsIsRefused(t *testing.T) {
 	results, err = f.run(ctx)
 	require.NoError(t, err)
 	require.Contains(t, results[0].Error, want)
+	require.Empty(t, cmp.Diff(detail, results[0].GetMaskingRefusal(), protocmp.Transform()))
 	require.Empty(t, results[0].Rows)
 	sink, err := f.export(ctx, resultOf([]string{"ssn"}, "111-11-1111"))
 	require.ErrorContains(t, err, want)
@@ -456,6 +464,8 @@ func TestUntracedStatementInAScript(t *testing.T) {
 	got, err = filtered.run(ctx)
 	require.NoError(t, err)
 	require.Contains(t, got[0].Error, "an earlier statement of this script reads")
+	require.Equal(t, v1pb.QueryResult_MaskingRefusal_UNTRACED_COLUMNS, got[0].GetMaskingRefusal().GetReason())
+	require.Empty(t, got[0].GetMaskingRefusal().GetObjects(), "this statement's own tables may be traced")
 }
 
 func TestFailuresThatAreNotTheStatements(t *testing.T) {
@@ -538,4 +548,54 @@ func TestUntracedSourceNamesWhatTheStatementNames(t *testing.T) {
 	require.Equal(t, "this query reads", untracedSource([]StatementAccess{{StatementAccess: omnianalysis.StatementAccess{
 		Tables: omnianalysis.ColumnSet{opaqueView: true}, TablesBehindViews: omnianalysis.ColumnSet{behind: true}, Unexpanded: omnianalysis.ColumnSet{behind: true},
 	}}}), "a table behind a view is not named")
+}
+
+func TestRefusalNamesTheDatabasesAGrantCanTarget(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('proj-1', 'default', 'One'), ('proj-2', 'default', 'Two');
+		INSERT INTO instance (resource_id, workspace) VALUES ('inst-1', 'default'), ('inst-2', 'default');
+		INSERT INTO db (instance, name, project, deleted) VALUES
+			('inst-1', 'app', 'proj-1', FALSE), ('inst-1', 'crm', 'proj-1', FALSE), ('inst-1', 'billing', 'proj-1', FALSE),
+			('inst-1', 'unread', 'proj-1', FALSE), ('inst-1', 'dropped', 'proj-1', TRUE), ('inst-1', 'foreign', 'proj-2', FALSE),
+			('inst-2', 'elsewhere', 'proj-1', FALSE);
+	`)
+	require.NoError(t, err)
+	reads := func(tables ...omnianalysis.ColumnResource) StatementAccess {
+		access := StatementAccess{StatementAccess: omnianalysis.StatementAccess{Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{}}}
+		for _, table := range tables {
+			access.Tables[table] = true
+		}
+		return access
+	}
+	script := []StatementAccess{
+		reads(omnianalysis.ColumnResource{Database: "crm", Schema: "dbo", Table: "a"}, omnianalysis.ColumnResource{Database: "crm", Schema: "dbo", Table: "b"}, opaqueView),
+		reads(omnianalysis.ColumnResource{Database: "billing", Table: "t"}, omnianalysis.ColumnResource{Database: "foreign", Table: "t"}, omnianalysis.ColumnResource{Database: "missing", Table: "t"},
+			omnianalysis.ColumnResource{Database: "dropped", Table: "t"}, omnianalysis.ColumnResource{Database: "elsewhere", Table: "t"}, omnianalysis.ColumnResource{Server: "srv", Database: "unread", Table: "t"}),
+	}
+	database := &store.DatabaseMessage{ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "app"}
+	for _, tc := range []struct {
+		name     string
+		instance *store.InstanceMessage
+		accesses []StatementAccess
+		want     []string
+	}{
+		{"its own database", &store.InstanceMessage{ResourceID: "inst-1"}, script[:0], []string{"instances/inst-1/databases/app"}},
+		{"others of the project", &store.InstanceMessage{ResourceID: "inst-1"}, script, []string{"instances/inst-1/databases/app", "instances/inst-1/databases/billing", "instances/inst-1/databases/crm"}},
+		{"an instance of the project", &store.InstanceMessage{ResourceID: "inst-1", ProjectID: new("proj-1")}, script[:1], []string{"projects/proj-1/instances/inst-1/databases/app", "projects/proj-1/instances/inst-1/databases/crm"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := Env{Store: stores}.newRequest(nil, tc.instance, database, nil, db.QueryContext{}, nil)
+			results, err := r.refusedResults(ctx, tc.accesses, &maskingRefusal{message: "refused"}, "SELECT 1")
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			require.Equal(t, "refused", results[0].Error)
+			require.Equal(t, "SELECT 1", results[0].Statement)
+			require.Equal(t, tc.want, results[0].GetMaskingRefusal().GetDatabases())
+		})
+	}
 }

@@ -2722,7 +2722,7 @@
       "expired-at": "Hết hạn lúc",
       "export-results-to-file": "Xuất kết quả ra tệp",
       "this-grant-allows": "Cấp quyền này cho phép",
-      "unmask-data-in-results": "Hiển thị dữ liệu nhạy cảm trong kết quả"
+      "unmask-data-statement-reads": "Bỏ che toàn bộ dữ liệu nhạy cảm mà câu lệnh này đọc"
     },
     "advanced-search": {
       "filter": "Bộ lọc",
@@ -5109,6 +5109,14 @@
     "loading-data": "Đang tải Dữ liệu...",
     "loading-databases": "Đang tải Cơ sở dữ liệu...",
     "manage-connections": "Quản lý kết nối",
+    "masking-refusal": {
+      "contact-admin": "Dự án này không hỗ trợ cấp quyền truy cập. Hãy liên hệ chủ sở hữu dự án hoặc quản trị viên không gian làm việc để truy cập dữ liệu chưa che.",
+      "masked-columns": "Bytebase đã từ chối truy vấn này vì điều kiện của nó sử dụng các cột bị che: {{columns}}.",
+      "masked-data": "Bytebase đã từ chối truy vấn này vì điều kiện của nó sử dụng dữ liệu bị che.",
+      "run-by-itself": "Để yêu cầu quyền truy cập, hãy chạy riêng truy vấn này và thay các biến bằng giá trị cụ thể. Quyền truy cập chỉ áp dụng cho truy vấn chỉ đọc.",
+      "untraced-objects": "Bytebase đã từ chối truy vấn này vì không thể truy vết các cột của {{objects}}, nên điều kiện có thể sử dụng dữ liệu bị che.",
+      "untraced-query": "Bytebase đã từ chối truy vấn này vì không thể truy vết các cột mà truy vấn đọc, nên điều kiện có thể sử dụng dữ liệu bị che."
+    },
     "next-row": "Dòng tiếp theo",
     "no-access-grants": "Chưa có quyền truy cập nào được cấp",
     "no-data-available": "Không có dữ liệu",

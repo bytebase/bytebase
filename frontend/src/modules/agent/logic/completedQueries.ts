@@ -48,6 +48,7 @@ function successfulPreview(result: AgentMessage, operationId: string) {
             "syntaxError",
             "permissionDenied",
             "commandError",
+            "maskingRefusal",
           ].every((key) => value[key] == null)
       )
     )

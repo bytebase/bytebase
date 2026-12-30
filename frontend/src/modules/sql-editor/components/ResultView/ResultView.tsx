@@ -21,9 +21,11 @@ import { isDisallowChangeDatabaseError } from "@/hooks/useExecuteSQL";
 import { cn } from "@/lib/utils";
 import { RequestExportButton } from "@/modules/sql-editor/components/RequestExportButton";
 import { RequestQueryButton } from "@/modules/sql-editor/components/RequestQueryButton";
+import { RequestUnmaskButton } from "@/modules/sql-editor/components/RequestUnmaskButton";
 import { sharePointExportDatabaseLabel } from "@/modules/sql-editor/components/sharePointExportLabel";
 import { useExportDestination } from "@/modules/sql-editor/components/useExportDestination";
 import { useExportGrantBypass } from "@/modules/sql-editor/components/useExportGrantBypass";
+import { useAccessGrantsAvailable } from "@/modules/sql-editor/hooks/useAccessGrantsAvailable";
 import {
   useSQLEditorDatabasesWithExport,
   useSQLEditorQueryDataPolicy,
@@ -95,6 +97,7 @@ export function ResultView({
   const { t } = useTranslation();
   const project = useSQLEditorEditorState((s) => s.project);
   const queryDataPolicy = useSQLEditorQueryDataPolicy(project);
+  const accessGrantsAvailable = useAccessGrantsAvailable(project);
   // Env-level data-query policy via the app store. Subscribe to the
   // derived `QueryDataPolicy` directly — the slice returns a stable empty
   // singleton when nothing is cached, so this is safe for
@@ -360,7 +363,10 @@ export function ResultView({
     }
   };
 
-  const recoveryAction = (statement?: string): ReactNode => {
+  const recoveryAction = (
+    statement: string | undefined,
+    result: QueryResult | undefined
+  ): ReactNode => {
     if (permissionDeniedError) {
       return (
         <RequestQueryButton
@@ -371,12 +377,39 @@ export function ResultView({
       );
     }
     if (
+      result?.detailedError.case === "maskingRefusal" &&
+      result.detailedError.value.databases.length > 0 &&
+      accessGrantsAvailable
+    ) {
+      // The refused statement rather than the script it is in: a grant takes no
+      // script that also writes.
+      return (
+        <RequestUnmaskButton
+          statement={result.statement}
+          schema={executeParams.connection.schema ?? ""}
+          container={executeParams.connection.table ?? ""}
+          refusal={result.detailedError.value}
+        />
+      );
+    }
+    if (
       viewMode === "ERROR" &&
       resultSet?.error.includes("resource not found")
     ) {
       return <SyncDatabaseButton database={database} />;
     }
     return null;
+  };
+
+  const recoveryHint = (result: QueryResult) => {
+    if (result.detailedError.case !== "maskingRefusal") return undefined;
+    if (accessGrantsAvailable === false) {
+      return t("sql-editor.masking-refusal.contact-admin");
+    }
+    return accessGrantsAvailable &&
+      result.detailedError.value.databases.length === 0
+      ? t("sql-editor.masking-refusal.run-by-itself")
+      : undefined;
   };
 
   return (
@@ -393,7 +426,11 @@ export function ResultView({
               <ErrorView
                 executeParams={executeParams}
                 result={resultSet.results[0]}
-                recoveryAction={recoveryAction(executeParams.statement)}
+                recoveryAction={recoveryAction(
+                  executeParams.statement,
+                  resultSet.results[0]
+                )}
+                hint={recoveryHint(resultSet.results[0])}
                 onDiagnose={diagnoseResult(resultSet.results[0], 0)}
               />
             ) : (
@@ -510,7 +547,8 @@ export function ResultView({
                     <ErrorView
                       executeParams={executeParams}
                       result={result}
-                      recoveryAction={recoveryAction(result.statement)}
+                      recoveryAction={recoveryAction(result.statement, result)}
+                      hint={recoveryHint(result)}
                       onDiagnose={diagnoseResult(
                         result,
                         resultSet.results.indexOf(result)
@@ -545,7 +583,10 @@ export function ResultView({
               error={resultSet.error}
               executeParams={executeParams}
               resultSet={resultSet}
-              recoveryAction={recoveryAction(resultSet.results[0]?.statement)}
+              recoveryAction={recoveryAction(
+                resultSet.results[0]?.statement,
+                resultSet.results[0]
+              )}
             />
           )}
         </>
