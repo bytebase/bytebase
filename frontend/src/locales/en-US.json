@@ -1799,6 +1799,7 @@
     "authentication": "Authentication",
     "authentication-database": "Authentication Database",
     "before-connect": "Before you connect",
+    "before-connect-read-guide": "Read the guide",
     "cloud-sql-ip-type": {
       "description": "Use Private IP when the instance has no public IP and Bytebase runs in the same VPC.",
       "label": "Cloud SQL IP type",
@@ -1825,6 +1826,7 @@
       "network": {
         "description-saas": "Confirm the host and port are reachable from Bytebase Cloud. Check firewall rules, allowlists, proxies, tunnels, and whether the database only accepts private network traffic.",
         "description-self-hosted": "Confirm the host and port are reachable from your Bytebase deployment. Check firewall rules, network routing, proxies, tunnels, and whether the database only accepts traffic from another network.",
+        "host-not-found-title": "Connection test failed: host not found",
         "refused": "Connection refused",
         "steps": {
           "address": "Verify the host or socket and port match the database endpoint.",
@@ -1843,6 +1845,7 @@
         },
         "title": "Check database permissions"
       },
+      "show-full-error": "Show full error",
       "timeout": {
         "description-saas": "The connection test did not complete in time. Check firewall rules, port settings, network routing, and whether the database allows connections from Bytebase Cloud.",
         "description-self-hosted": "The connection test did not complete in time. Check firewall rules, port settings, network routing, and whether the database allows connections from your Bytebase deployment.",
@@ -1946,6 +1949,7 @@
     "delete-active-confirmation": "Instance \"{{name}}\" is active. Bytebase will archive it first, then permanently delete it. This action cannot be undone. Type the instance ID \"{{id}}\" to confirm.",
     "delete-confirmation": "This will permanently delete instance \"{{name}}\". This action cannot be undone. Type the instance ID \"{{id}}\" to confirm.",
     "endpoint": "Endpoint",
+    "environment-hint": "Sets the approval and deploy rules",
     "external-id": "External ID",
     "external-id-description": "External ID for additional security when assuming role (optional)",
     "external-id-placeholder": "optional-external-id",
@@ -2531,6 +2535,9 @@
     "no-params-yet-add-above": "No parameters configured yet. Add parameters using the form above.",
     "open-data-source": "Open this data source to see what it needs.",
     "options": {
+      "none": "None",
+      "off": "Off",
+      "on": "On",
       "title": "More options"
     },
     "parameter-name-placeholder": "Parameter name",
@@ -2577,7 +2584,8 @@
     },
     "section": {
       "basic-info": "Basic Info",
-      "connection": "Connection"
+      "connection": "Connection",
+      "name-and-environment": "Name and environment"
     },
     "select-database-user": "Select database user",
     "selected-n-instances_one": "{{count}} instance selected",

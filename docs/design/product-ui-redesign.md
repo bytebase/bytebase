@@ -1138,32 +1138,34 @@ before removing it.
 **Files:** `components/instance/`, mainly `InstanceFormBody.tsx`, `DataSourceForm.tsx`,
 `InstanceFormButtons.tsx`, `ConnectionRecovery.tsx`, `CreateDataSourceExample.tsx`.
 
-- Keep the full form width available for connection details. Align the form
-  and footer without an enclosing card or a permanent help column. Use
-  horizontal labels on desktop and stacked labels on phones. Give instance
-  name, environment, username and password their own rows.
-- Start with the selected engine. Expand the engine grid on request, up to
-  three columns on desktop and one on phones. Keep both PostgreSQL **Hosted
-  on** choices visible, alongside the collapsed engine selector when they fit.
-  Align the bordered radio choices with the 32px Engine trigger on desktop
-  and use the same compact appearance on phones. Keep the 44px tap area
-  independent of the visible border. Stack choices when space is limited.
-- At **Connection**, open the engine-specific **Setup guide** in place
-  above the fields. The SQL example scrolls independently while Copy stays
-  visible at the top right. Omit the disclosure for engines without examples.
-- Keep TLS visible alongside authentication when space permits. Group host
-  and port together. **More options** lists available settings such as SSH
-  tunnel, connection database, sync scope, parameters and labels. Once set,
-  summarize only configured options, using counts for collections.
-- The button says **Add instance**.
-- A failed test shows one actionable message after the connection fields,
-  before **More options**. A direct DNS failure marks the host and links it
-  to that message. Offer **Review host** for network failures and **Set up
-  SSH tunnel** where available. Open the options and focus the switch, without
-  enabling SSH. Authentication and TLS failures point back to their respective
-  controls. Keep technical details redacted and available on demand.
-  Do not add a second notification. Creating
-  after a failed preflight still requires explicit confirmation.
+- Frame the form in a bordered card (`rounded-sm border-block-border`) with
+  internal section dividers and an attached tinted footer bar (`Cancel` on
+  the left; outlined `Test connection` with plug icon and solid `Add
+  instance` on the right). Use top-aligned labels in two-column rows on
+  desktop (`>= 560px` container width) and single-column stacked rows on
+  narrow screens.
+- Start with the collapsed `Engine` selector paired beside PostgreSQL
+  **Hosted on** choices (`Any host or cloud`, `Neon`). Expand the engine grid
+  on request, up to three columns on desktop and one on phones.
+- Pair **Name** (with editable ID below) and **Environment** (with rule
+  hint below) in **Name and environment**. In **Connection**, pair
+  **Authentication** + **TLS** (when TLS is disabled), **Host** + **Port**,
+  and **Username** + **Password** (for plain password auth). Complex auth,
+  TLS, IAM, and secret-manager fieldsets take full width.
+- Show **Before you connect** in a sticky right-hand panel on desktop
+  (`>= 960px` container width) with the SQL grant snippet, bottom `Copy` bar,
+  and guide link. Below `960px`, fold it into an inline **Setup guide**
+  disclosure at the Connection heading. Omit both for engines without
+  examples or during Neon discovery.
+- Summarize **More options** with live key-value defaults (`Databases to sync
+  All`, `Connection database Default`, `SSH tunnel Off`, `Labels None`,
+  `Parameters None`) and an outlined **Show** / **Hide** toggle.
+- On a failed connection test, show an inline `Host not found` error under
+  the red-bordered `Host` input for direct DNS lookup failures, and a single
+  error alert (`variant="error"`) before **More options** with plain-English
+  diagnosis, recovery actions (`Set up SSH tunnel`, `Ask Agent`, `Connection
+  guide`), and `Show full error` below the actions. Preserve explicit
+  confirmation before creating after a failed preflight.
 
 **Keep:** the order of engine, name, connection; all engines; Neon import; pasting a connection URL;
 secret managers; Ask Agent. Follow the [creation guidelines](../agents/frontend-ux.md#add-instance)

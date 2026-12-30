@@ -362,10 +362,17 @@ describe("InstanceFormButtons", () => {
       await act(async () => root.render(<InstanceFormButtons onHostNotFound={onHostNotFound} onReviewField={vi.fn()} />));
       await act(async () => within(container).getByText("instance.test-connection").click());
       expect(onHostNotFound).toHaveBeenLastCalledWith(missing);
-      expect(within(container).queryAllByText("instance.host-not-found")).toHaveLength(missing ? 1 : 0);
-      for (const action of ["instance.review-host", "instance.set-up-ssh-tunnel"]) {
-        expect(within(container).queryAllByText(action)).toHaveLength(reviewHost ? 1 : 0);
-      }
+      expect(
+        within(container).queryAllByText(
+          "instance.connection-recovery.network.host-not-found-title"
+        )
+      ).toHaveLength(missing ? 1 : 0);
+      expect(
+        within(container).queryAllByText("instance.review-host")
+      ).toHaveLength(reviewHost && !missing ? 1 : 0);
+      expect(
+        within(container).queryAllByText("instance.set-up-ssh-tunnel")
+      ).toHaveLength(reviewHost ? 1 : 0);
       if (!reviewHost) {
         expect(within(container).getByText("instance.connection-recovery.unknown.title")).toBeTruthy();
         expect(within(container).getByText(message)).toBeTruthy();

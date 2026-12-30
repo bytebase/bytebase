@@ -1799,6 +1799,7 @@
     "authentication": "Xác thực",
     "authentication-database": "Cơ sở dữ liệu xác thực",
     "before-connect": "Trước khi kết nối",
+    "before-connect-read-guide": "Đọc hướng dẫn",
     "cloud-sql-ip-type": {
       "description": "Dùng IP riêng khi instance không có IP công khai và Bytebase chạy trong cùng một VPC.",
       "label": "Loại IP Cloud SQL",
@@ -1825,6 +1826,7 @@
       "network": {
         "description-saas": "Xác nhận host và port có thể truy cập từ Bytebase Cloud. Kiểm tra firewall, allowlist, proxy, tunnel và liệu cơ sở dữ liệu có chỉ nhận lưu lượng mạng riêng hay không.",
         "description-self-hosted": "Xác nhận host và port có thể truy cập từ môi trường triển khai Bytebase. Kiểm tra firewall, định tuyến mạng, proxy, tunnel và liệu cơ sở dữ liệu có chỉ nhận lưu lượng từ mạng khác hay không.",
+        "host-not-found-title": "Kiểm tra kết nối thất bại: không tìm thấy máy chủ",
         "refused": "Kết nối bị từ chối",
         "steps": {
           "address": "Xác minh host hoặc socket và port khớp với endpoint cơ sở dữ liệu.",
@@ -1843,6 +1845,7 @@
         },
         "title": "Kiểm tra quyền cơ sở dữ liệu"
       },
+      "show-full-error": "Hiển thị lỗi đầy đủ",
       "timeout": {
         "description-saas": "Kiểm tra kết nối không hoàn tất kịp thời. Kiểm tra firewall, cấu hình port, định tuyến mạng và liệu cơ sở dữ liệu có cho phép kết nối từ Bytebase Cloud hay không.",
         "description-self-hosted": "Kiểm tra kết nối không hoàn tất kịp thời. Kiểm tra firewall, cấu hình port, định tuyến mạng và liệu cơ sở dữ liệu có cho phép kết nối từ môi trường triển khai Bytebase hay không.",
@@ -1946,6 +1949,7 @@
     "delete-active-confirmation": "Instance \"{{name}}\" đang hoạt động. Bytebase sẽ lưu trữ instance này trước, sau đó xóa vĩnh viễn. Không thể hoàn tác hành động này. Nhập ID instance \"{{id}}\" để xác nhận.",
     "delete-confirmation": "Thao tác này sẽ xóa vĩnh viễn instance \"{{name}}\". Không thể hoàn tác hành động này. Nhập ID instance \"{{id}}\" để xác nhận.",
     "endpoint": "Điểm cuối",
+    "environment-hint": "Thiết lập quy tắc phê duyệt và triển khai",
     "external-id": "ID bên ngoài",
     "external-id-description": "ID bên ngoài để bảo mật bổ sung khi đảm nhận vai trò (tùy chọn)",
     "external-id-placeholder": "ID bên ngoài tùy chọn",
@@ -2531,6 +2535,9 @@
     "no-params-yet-add-above": "Chưa có thông số nào được cấu hình. \nThêm tham số bằng cách sử dụng biểu mẫu trên.",
     "open-data-source": "Mở nguồn dữ liệu này để xem nó cần gì.",
     "options": {
+      "none": "Không có",
+      "off": "Tắt",
+      "on": "Bật",
       "title": "Tùy chọn khác"
     },
     "parameter-name-placeholder": "Tên tham số",
@@ -2577,7 +2584,8 @@
     },
     "section": {
       "basic-info": "Thông tin cơ bản",
-      "connection": "Kết nối"
+      "connection": "Kết nối",
+      "name-and-environment": "Tên và môi trường"
     },
     "select-database-user": "Chọn người dùng cơ sở dữ liệu",
     "selected-n-instances_one": "{{count}} phiên bản đã chọn",

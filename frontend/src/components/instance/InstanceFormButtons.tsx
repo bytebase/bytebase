@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
+import { Plug } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -70,6 +71,7 @@ interface InstanceFormButtonsProps {
   onReviewField?: (field: "host" | "authentication" | "tls" | "ssh") => void;
   onInvalid?: (fields: ReadonlySet<string>) => void;
   feedbackContainer?: HTMLDivElement | null;
+  inCard?: boolean;
   allowCancel?: boolean;
   onCreated?: (instance: Instance) => void;
   onUpdated?: (instance: Instance) => void;
@@ -145,6 +147,7 @@ const getSafeConnectFailureCode = (error: unknown) => {
 
 export function InstanceFormButtons({
   feedbackContainer,
+  inCard = false,
   onHostNotFound,
   onReviewField,
   onInvalid,
@@ -795,7 +798,7 @@ export function InstanceFormButtons({
           }
           actions={
             <>
-              {networkFailure && onReviewField && (
+              {networkFailure && !hostNotFound && onReviewField && (
                 <Button
                   size="sm"
                   appearance="outline"
@@ -833,7 +836,7 @@ export function InstanceFormButtons({
               )}
               {onAskAgent && (
                 <AgentHelpButton
-                  size="md"
+                  size={isCreating ? "sm" : "md"}
                   onClick={() =>
                     askAgentAboutFailure(
                       "connection test",
@@ -982,62 +985,72 @@ export function InstanceFormButtons({
         {createFailureFeedback}
       </div>
     );
+    const cancelButton = allowCancel && (
+      <Button
+        appearance={inCard ? "ghost" : "outline"}
+        disabled={state.isRequesting || state.isTestingConnection}
+        onClick={() => onDismiss?.()}
+      >
+        {t("common.cancel")}
+      </Button>
+    );
+    const primaryActions = (
+      <>
+        <Button
+          appearance={inCard ? "outline" : "secondary"}
+          disabled={busy || (!allowTestConnection && !canReviewConnection)}
+          onClick={
+            allowTestConnection
+              ? testConnectionForCurrentEditingDS
+              : () => reviewFields(false)
+          }
+        >
+          {inCard && <Plug className="size-4 shrink-0" aria-hidden="true" />}
+          {state.isTestingConnection
+            ? t("instance.testing-connection")
+            : t("instance.test-connection")}
+        </Button>
+        <Button
+          disabled={
+            busy || hasInvalidSecretInputs || (!allowCreate && !canReviewCreate)
+          }
+          onClick={allowCreate ? tryCreate : () => reviewFields(true)}
+        >
+          {state.isRequesting
+            ? parent
+              ? t("instance.connecting-database-to-project")
+              : t("common.creating")
+            : t("common.add-instance")}
+        </Button>
+      </>
+    );
     return (
       <>
         {connectionFailureDialog}
         {feedbackContainer
           ? createPortal(feedback, feedbackContainer)
           : feedback}
-        <StickyActionFooter
-          className={className}
-          contentClassName={contentClassName}
-          left={
-            <>
-              {allowCancel && (
-                <Button
-                  appearance="outline"
-                  disabled={state.isRequesting || state.isTestingConnection}
-                  onClick={() => onDismiss?.()}
-                >
-                  {t("common.cancel")}
-                </Button>
-              )}
-            </>
-          }
-          right={
-            <>
-              <Button
-                appearance="secondary"
-                disabled={
-                  busy || (!allowTestConnection && !canReviewConnection)
-                }
-                onClick={
-                  allowTestConnection
-                    ? testConnectionForCurrentEditingDS
-                    : () => reviewFields(false)
-                }
-              >
-                {state.isTestingConnection
-                  ? t("instance.testing-connection")
-                  : t("instance.test-connection")}
-              </Button>
-              <Button
-                disabled={
-                  busy ||
-                  hasInvalidSecretInputs ||
-                  (!allowCreate && !canReviewCreate)
-                }
-                onClick={allowCreate ? tryCreate : () => reviewFields(true)}
-              >
-                {state.isRequesting
-                  ? parent
-                    ? t("instance.connecting-database-to-project")
-                    : t("common.creating")
-                  : t("common.add-instance")}
-              </Button>
-            </>
-          }
-        />
+        {inCard ? (
+          <div
+            data-slot="instance-card-footer"
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-2 rounded-b-sm border-t border-block-border bg-control-bg/50 px-6 py-4 max-md:px-4",
+              className
+            )}
+          >
+            <div className="flex items-center gap-2">{cancelButton}</div>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {primaryActions}
+            </div>
+          </div>
+        ) : (
+          <StickyActionFooter
+            className={className}
+            contentClassName={contentClassName}
+            left={<>{cancelButton}</>}
+            right={primaryActions}
+          />
+        )}
       </>
     );
   }

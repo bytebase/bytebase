@@ -1192,26 +1192,29 @@ See the [field mockups](../design/product-ui-redesign.md#input-and-textarea).
   fill. Allow longer labels to wrap. Preserve 44px touch targets without
   enlarging the visible border; leave at least 12px between stacked options
   so their targets do not overlap.
-- Align the unframed form and sticky actions within the same `max-w-5xl`
-  wrapper. Follow [Dense Horizontal Forms](#dense-horizontal-forms) on desktop;
-  stack labels above controls below 560px of available form width. Give name,
-  environment, username and password separate full control rows. Keep host
-  and port together. Pair simple authentication and TLS when they fit;
-  stack complex fields. Keep supported TLS modes outside **More options**.
-- Offer **Setup guide** at the Connection heading only when an example is
-  available. Expand it inline above the connection fields, aligned with the
-  controls. Keep Copy at the top right of the bounded, keyboard-scrollable
-  SQL preview, clear of the text. Copy the full statement.
-- Summarize **More options** with the names of supported settings until
-  configured, then show only configured settings (SSH state, connection
-  database and counts). Omit parameter values and credentials. Preserve
-  collapsed drafts. Open the options before focusing an invalid field.
-- Show the Test Connection result once in the form. Offer a direct way back
-  to the host for network errors. Associate the host with the single diagnosis
-  before **More options** only for a direct host lookup failure. Offer SSH
-  setup when supported. Recovery actions focus the relevant control (host,
-  SSH, authentication or TLS) without changing it. Preserve confirmation
-  before creating an instance after a failed connection check.
+- Frame the Add instance creation form inside a bordered card (`rounded-sm
+  border-block-border`) with an attached footer bar (`Cancel`, `Test
+  connection`, `Add instance`) within a `max-w-5xl` container. Use
+  top-aligned vertical labels (`layout="vertical"`) and two-column field
+  pairs (`Engine` + `Hosted on`, `Name` + `Environment`, `Authentication` +
+  `TLS`, `Host` + `Port`, `Username` + `Password`) at `>= 560px`, stacking to
+  one column on narrow screens. Complex auth, TLS certificate, IAM, and
+  secret-manager fieldsets take full width.
+- Show **Before you connect** in a sticky right-hand panel beside the card at
+  `>= 960px` container width when an engine example exists, with a bottom
+  `Copy` bar and guide link. Below `960px`, offer it via an inline **Setup
+  guide** disclosure at the Connection heading.
+- Summarize **More options** with live key-value pairs (`All`, `Default`,
+  `Off`/`On`, `None`, or counts/values) and an outlined **Show** / **Hide**
+  toggle. Omit parameter values and credentials. Preserve collapsed drafts
+  and open the options before focusing an invalid field.
+- Show the Test Connection failure once before **More options** using an
+  error alert with recovery actions and `Show full error` below the actions.
+  For a direct host lookup failure, also render inline `Host not found`
+  validation text (`#host-lookup-error`) directly beneath the `Host` input.
+  Offer SSH setup when supported and targeted review actions for auth, TLS,
+  or non-DNS network errors. Preserve confirmation before creating an
+  instance after a failed connection check.
 
 ### Dense Horizontal Forms
 

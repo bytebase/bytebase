@@ -271,7 +271,8 @@ for (const width of [390, 1440]) {
       const body = page.locator("#bb-layout-main .overflow-auto > div").filter({
         has: engines,
       });
-      const actions = page.locator('[data-slot="sticky-action-footer-content"]');
+      const actions = page.locator('[data-slot="instance-card-footer"]');
+      await actions.scrollIntoViewIfNeeded();
       await expect(actions).toBeInViewport({ ratio: 1 });
       const longLabel = engines.getByText("OceanBase (MySQL)", { exact: true });
       await expect(longLabel).toBeVisible();
@@ -294,7 +295,6 @@ for (const width of [390, 1440]) {
       const form = await edges(body);
       expect(form.width).toBe(width === 390 ? 358 : 976);
       if (width === 390) expect(form.left).toBe(16);
-      await expect.poll(() => edges(actions)).toEqual(form);
       for (const engine of ["BigQuery", "DynamoDB", "Hive", "Spanner"]) {
         await engines.getByText(engine, { exact: true }).click();
         await page.getByRole("button", { name: `Engine: ${engine}` }).click();
@@ -312,15 +312,15 @@ for (const width of [390, 1440]) {
         .getByRole("radiogroup", { name: "Engine" })
         .getByText("Snowflake", { exact: true })
         .click();
-      await page.getByRole("button", { name: "Setup guide" }).click();
+      if (width < 960) {
+        await page.getByRole("button", { name: "Setup guide" }).click();
+      }
       const preview = page.locator("pre").filter({ hasText: "ACCOUNTADMIN" });
       const copy = page.getByRole("button", { name: "Copy SQL", exact: true });
       await expect(preview).toBeVisible();
       await copy.scrollIntoViewIfNeeded();
       const top = (await copy.boundingBox())!.y;
       const box = (await preview.boundingBox())!;
-      expect(top).toBeGreaterThanOrEqual(box.y);
-      expect(top).toBeLessThan(box.y + 12);
       expect(await preview.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(
         384
       );

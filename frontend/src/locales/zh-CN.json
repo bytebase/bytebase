@@ -1799,6 +1799,7 @@
     "authentication": "身份验证",
     "authentication-database": "认证数据库",
     "before-connect": "连接前准备",
+    "before-connect-read-guide": "阅读指南",
     "cloud-sql-ip-type": {
       "description": "当实例没有公共 IP 且 Bytebase 运行在同一 VPC 内时，请使用私有 IP。",
       "label": "Cloud SQL IP 类型",
@@ -1825,6 +1826,7 @@
       "network": {
         "description-saas": "请确认 Bytebase Cloud 可以访问主机和端口。检查防火墙规则、允许列表、代理、隧道，以及数据库是否只接受私有网络流量。",
         "description-self-hosted": "请确认部署 Bytebase 的网络可以访问主机和端口。检查防火墙规则、网络路由、代理、隧道，以及数据库是否只接受来自其他网络的流量。",
+        "host-not-found-title": "连接测试失败：找不到主机",
         "refused": "连接被拒绝",
         "steps": {
           "address": "确认主机或 Socket、端口与数据库端点一致。",
@@ -1843,6 +1845,7 @@
         },
         "title": "检查数据库权限"
       },
+      "show-full-error": "查看完整错误",
       "timeout": {
         "description-saas": "连接测试未能在规定时间内完成。请检查防火墙规则、端口设置、网络路由，以及数据库是否允许来自 Bytebase Cloud 的连接。",
         "description-self-hosted": "连接测试未能在规定时间内完成。请检查防火墙规则、端口设置、网络路由，以及数据库是否允许来自 Bytebase 部署网络的连接。",
@@ -1946,6 +1949,7 @@
     "delete-active-confirmation": "实例“{{name}}”当前处于活动状态。Bytebase 将先归档该实例，然后永久删除它。此操作无法撤销。请输入实例 ID “{{id}}” 以确认。",
     "delete-confirmation": "这将永久删除实例“{{name}}”。此操作无法撤销。请输入实例 ID “{{id}}” 以确认。",
     "endpoint": "端点",
+    "environment-hint": "用于设置审批与部署规则",
     "external-id": "外部 ID",
     "external-id-description": "承担角色时用于额外安全性的外部 ID（可选）",
     "external-id-placeholder": "可选的外部 ID",
@@ -2531,6 +2535,9 @@
     "no-params-yet-add-above": "尚未配置参数。\n使用上面的形式添加参数。",
     "open-data-source": "打开该数据源，查看还需要什么。",
     "options": {
+      "none": "无",
+      "off": "关闭",
+      "on": "开启",
       "title": "更多选项"
     },
     "parameter-name-placeholder": "参数名称",
@@ -2577,7 +2584,8 @@
     },
     "section": {
       "basic-info": "基本信息",
-      "connection": "连接"
+      "connection": "连接",
+      "name-and-environment": "名称与环境"
     },
     "select-database-user": "选择数据库用户",
     "selected-n-instances_one": "已选择 {{count}} 个实例",

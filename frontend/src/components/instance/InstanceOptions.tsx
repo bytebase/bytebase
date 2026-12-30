@@ -10,7 +10,7 @@ import {
 import { useInstanceFormContext } from "./InstanceFormContext";
 
 export function InstanceOptions({ children }: { children: ReactNode }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const {
     isCreating,
     basicInfo,
@@ -21,64 +21,87 @@ export function InstanceOptions({ children }: { children: ReactNode }) {
   } = useInstanceFormContext();
   if (!isCreating) return children;
 
-  const options: string[] = [];
-  const configured: string[] = [];
-  const add = (label: string, value?: string | number) => {
-    options.push(label);
-    if (value) configured.push(`${label}: ${value}`);
-  };
+  const items: { label: string; value: string }[] = [];
   if (source && basicInfo.engine !== Engine.DYNAMODB) {
+    if (!hideAdvancedFeatures && source.type === DataSourceType.ADMIN) {
+      const syncCount = basicInfo.syncDatabases?.databases.length ?? 0;
+      items.push({
+        label: t("instance.sync-databases.self"),
+        value: syncCount > 0 ? String(syncCount) : t("common.all"),
+      });
+    }
+    if (specs.showDatabase) {
+      items.push({
+        label: t("instance.connection-database"),
+        value: source.database?.trim() || t("common.default"),
+      });
+    }
     if (
       !hideAdvancedFeatures &&
       specs.showSSH &&
       source.authenticationType === DataSource_AuthenticationType.PASSWORD
     ) {
-      add(
-        t("data-source.ssh-connection"),
-        (source.sshEnabled ?? !!source.sshHost)
-          ? t("common.enabled")
-          : undefined
-      );
-    }
-    if (specs.showDatabase) {
-      add(t("instance.connection-database"), source.database);
-    }
-    if (!hideAdvancedFeatures && source.type === DataSourceType.ADMIN) {
-      add(
-        t("instance.sync-databases.self"),
-        basicInfo.syncDatabases?.databases.length
-      );
-    }
-    if (specs.hasExtraParameters) {
-      add(
-        t("data-source.extra-params.self"),
-        Object.keys(source.extraConnectionParameters ?? {}).length
-      );
+      items.push({
+        label: t("data-source.ssh-connection"),
+        value:
+          (source.sshEnabled ?? !!source.sshHost)
+            ? t("instance.options.on")
+            : t("instance.options.off"),
+      });
     }
   }
-  add(t("common.labels"), labelKVList.length);
-  const summary = new Intl.ListFormat(i18n?.language).format(
-    configured.length ? configured : options
-  );
+  items.push({
+    label: t("common.labels"),
+    value:
+      labelKVList.length > 0
+        ? String(labelKVList.length)
+        : t("instance.options.none"),
+  });
+  if (
+    source &&
+    basicInfo.engine !== Engine.DYNAMODB &&
+    specs.hasExtraParameters
+  ) {
+    const paramCount = Object.keys(
+      source.extraConnectionParameters ?? {}
+    ).length;
+    items.push({
+      label: t("data-source.extra-params.self"),
+      value: paramCount > 0 ? String(paramCount) : t("instance.options.none"),
+    });
+  }
 
   return (
-    <details
-      data-instance-options
-      className="group/options min-w-0 border-t border-block-border pt-3"
-    >
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xs focus-visible:outline-2 focus-visible:outline-focus">
-        <span className="grid min-w-0 flex-1 gap-y-1 @min-[560px]:grid-cols-[14rem_minmax(0,1fr)] @min-[560px]:gap-x-4">
-          <span className="text-sm font-medium">
+    <details data-instance-options className="group/options min-w-0">
+      <summary className="flex min-h-11 cursor-pointer list-none items-start justify-between gap-4 rounded-xs focus-visible:outline-2 focus-visible:outline-focus">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-main">
             {t("instance.options.title")}
           </span>
-          <span className="text-compact text-control-light wrap-anywhere @min-[560px]:text-sm">
-            {summary}
+          <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-4 text-control-light">
+            {items.map((item) => (
+              <span
+                key={item.label}
+                className="inline-flex items-baseline gap-1"
+              >
+                <span>{item.label}</span>
+                <span className="font-medium text-main wrap-anywhere">
+                  {item.value}
+                </span>
+              </span>
+            ))}
           </span>
         </span>
-        <ChevronDown
-          aria-hidden="true"
-          className="size-4 shrink-0 group-open/options:rotate-180"
-        />
+        <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-xs border border-control-border bg-background px-2.5 text-xs font-medium text-control transition-colors hover:bg-control-bg-hover hover:text-control-hover">
+          <span className="group-open/options:hidden">{t("common.show")}</span>
+          <span className="hidden group-open/options:inline">
+            {t("common.hide")}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-3.5 shrink-0 transition-transform group-open/options:rotate-180"
+          />
+        </span>
       </summary>
       <FormFieldGroup density="compact" className="mt-4">
         {children}
