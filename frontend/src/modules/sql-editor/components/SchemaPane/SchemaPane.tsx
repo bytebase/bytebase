@@ -1,5 +1,10 @@
 import { uniq, without } from "lodash-es";
-import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  MoreHorizontal,
+} from "lucide-react";
 import {
   type CSSProperties,
   useCallback,
@@ -12,6 +17,13 @@ import { useTranslation } from "react-i18next";
 import { EngineIcon } from "@/components/EngineIcon";
 import { TableSchemaViewer } from "@/components/TableSchemaViewer";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tree, type TreeDataNode } from "@/components/ui/tree";
 import { cn } from "@/lib/utils";
@@ -272,7 +284,7 @@ function SchemaPaneInner() {
     useContainerHeight();
 
   // ---- Click discriminator (single vs double) -----------------------------
-  const { selectAllFromTableOrView } = useSchemaActionsForClick();
+  const { selectAllFromTableOrView, openNewTab } = useSchemaActionsForClick();
 
   const toggleNode = useCallback(
     (node: SchemaTreeNode) => {
@@ -414,8 +426,50 @@ function SchemaPaneInner() {
             className="w-full"
           />
         </div>
-        <div className="shrink-0 flex items-center">
+        <div className="shrink-0 flex items-center gap-1">
           <SyncSchemaButton />
+          {isValidDatabaseName(database.name) && availableActions.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <IconButton
+                    tooltip
+                    type="button"
+                    icon={MoreHorizontal}
+                    appearance="outline"
+                    size="sm"
+                    aria-label={t("common.more-actions-for", {
+                      name: t("common.schema"),
+                    })}
+                  />
+                }
+              />
+              <DropdownMenuContent align="end" sideOffset={4}>
+                {availableActions.map((action) => (
+                  <DropdownMenuItem
+                    key={action.view}
+                    aria-current={
+                      panelViewState?.view === action.view ? "true" : undefined
+                    }
+                    onClick={() => {
+                      openNewTab({
+                        title: `[${
+                          extractDatabaseResourceName(database.name)
+                            .databaseName
+                        }] ${action.title}`,
+                        view: action.view,
+                      });
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-x-2">
+                      {action.icon}
+                      {action.title}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
       </div>
 

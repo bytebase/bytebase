@@ -5146,7 +5146,6 @@
     "previous-row": "Fila anterior",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "No se permite realizar consultas a la fuente de datos del administrador.",
-      "limit": "límite",
       "settings": "Configuración de la consulta"
     },
     "query-history-not-found": "Historial de consultas no encontrado o ya no accesible",

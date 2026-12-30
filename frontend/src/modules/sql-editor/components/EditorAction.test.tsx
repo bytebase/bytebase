@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   getSavedQueryByName: vi.fn<(name: string) => unknown>(),
   useSavedQueryAndTab: vi.fn(),
   useConnectionOfCurrentSQLEditorTab: vi.fn(),
+  allowAdmin: true,
   isSavedQueryWritableV1: vi.fn(() => true),
   canCreateSavedQueryInProject: vi.fn(() => true),
   keyboardShortcutStr: vi.fn((s: string) => s),
@@ -60,6 +61,7 @@ vi.mock("@/hooks/useSavedQueryAndTab", () => ({
 
 vi.mock("@/modules/sql-editor/hooks/useSQLEditorState", () => ({
   useConnectionOfCurrentSQLEditorTab: mocks.useConnectionOfCurrentSQLEditorTab,
+  useSQLEditorAllowAdmin: () => mocks.allowAdmin,
 }));
 
 vi.mock("@/modules/sql-editor/store/tab", () => ({
@@ -81,6 +83,7 @@ vi.mock("@/utils", () => ({
   keyboardShortcutStr: mocks.keyboardShortcutStr,
   instanceV1AllowsExplain: (engine: Engine) => engine !== Engine.REDIS,
   isDev: () => true,
+  MAX_UPLOAD_FILE_SIZE_MB: 100,
 }));
 
 vi.mock("@/utils/iam/permission", () => ({
@@ -145,8 +148,46 @@ vi.mock("@/components/ui/popover", () => ({
   ),
 }));
 
-vi.mock("./AdminModeButton", () => ({
-  AdminModeButton: () => <div data-testid="admin-mode-button" />,
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="dropdown-menu">{children}</div>
+  ),
+  DropdownMenuTrigger: ({ render }: { render?: React.ReactElement }) => (
+    <div data-testid="dropdown-menu-trigger">{render}</div>
+  ),
+  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="dropdown-menu-content">{children}</div>
+  ),
+  DropdownMenuItem: ({
+    children,
+    disabled,
+    onClick,
+  }: {
+    children: React.ReactNode;
+    disabled?: boolean;
+    onClick?: () => void;
+  }) => (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  ),
+}));
+
+vi.mock("@/components/ui/input", () => ({
+  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
+    <input data-testid="file-input" {...props} />
+  ),
+}));
+
+vi.mock("./StandardPanel/FileContentPreviewModal", () => ({
+  FileContentPreviewModal: () => (
+    <div data-testid="file-content-preview-modal" />
+  ),
 }));
 vi.mock("./ChooserGroup", () => ({
   ChooserGroup: () => <div data-testid="chooser-group" />,
@@ -276,6 +317,7 @@ beforeEach(async () => {
   });
   mocks.isSavedQueryWritableV1.mockReturnValue(true);
   mocks.canCreateSavedQueryInProject.mockReturnValue(true);
+  mocks.allowAdmin = true;
   mocks.canExplain = true;
   ({ EditorAction } = await import("./EditorAction"));
 });
@@ -292,10 +334,11 @@ describe("EditorAction", () => {
 
     const runButton = Array.from(
       container.querySelectorAll("[data-testid='button']")
-    ).find((el) => el.textContent?.includes("limit")) as
+    ).find((el) => el.textContent?.includes("common.run")) as
       | HTMLButtonElement
       | undefined;
     expect(runButton).toHaveTextContent("common.run");
+    expect(runButton?.textContent).not.toContain("limit");
     expect(runButton?.disabled).toBe(false);
 
     act(() => {
@@ -376,7 +419,7 @@ describe("EditorAction", () => {
 
     const runButton = Array.from(
       container.querySelectorAll("[data-testid='button']")
-    ).find((el) => el.textContent?.includes("limit")) as
+    ).find((el) => el.textContent?.includes("common.run")) as
       | HTMLButtonElement
       | undefined;
     expect(runButton?.disabled).toBe(true);
@@ -459,7 +502,7 @@ describe("EditorAction", () => {
     // No Run button
     const runButton = Array.from(
       container.querySelectorAll("[data-testid='button']")
-    ).find((el) => el.textContent?.includes("limit"));
+    ).find((el) => el.textContent?.includes("common.run"));
     expect(runButton).toBeUndefined();
 
     act(() => {
@@ -538,5 +581,87 @@ describe("EditorAction", () => {
     expect(shareBtn?.disabled).toBe(true);
 
     unmount();
+  });
+
+  test("6. Toolbar places connection chooser beside Run and puts Upload SQL + Admin mode in More menu", () => {
+    const { updateCurrentTab } = setup();
+    const { container, render, unmount } = renderIntoContainer(
+      <EditorAction onExecute={vi.fn()} />
+    );
+    render();
+
+    const actionLeft = container.querySelector(".action-left")!;
+    const actionRight = container.querySelector(".action-right")!;
+    expect(
+      actionLeft.querySelector("[data-testid='chooser-group']")
+    ).not.toBeNull();
+    expect(
+      actionRight.querySelector("[data-testid='openai-button']")
+    ).not.toBeNull();
+    expect(
+      actionRight.querySelector('[aria-label="common.more"]')
+    ).not.toBeNull();
+
+    const menuItems = Array.from(
+      actionRight.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    );
+    const uploadItem = menuItems.find((el) =>
+      el.textContent?.includes("sql-editor.upload-file")
+    );
+    const adminItem = menuItems.find((el) =>
+      el.textContent?.includes("sql-editor.admin-mode.self")
+    );
+    expect(uploadItem?.disabled).toBe(false);
+    expect(adminItem).toBeDefined();
+    expect(adminItem?.disabled).toBe(false);
+
+    act(() => {
+      adminItem?.click();
+    });
+    expect(updateCurrentTab).toHaveBeenCalledWith({ mode: "ADMIN" });
+
+    unmount();
+  });
+
+  test("Upload SQL is disabled for a read-only saved query", () => {
+    setup({ savedQuery: "projects/p1/savedQueries/q1" });
+    mocks.useSavedQueryAndTab.mockReturnValue({ isReadOnly: true });
+    const { container, render, unmount } = renderIntoContainer(
+      <EditorAction onExecute={vi.fn()} />
+    );
+    render();
+    const upload = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    ).find((item) => item.textContent?.includes("sql-editor.upload-file"));
+    expect(upload?.disabled).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
+    unmount();
+  });
+
+  test("7. Admin mode menu item is hidden without permission and disabled when disconnected", () => {
+    mocks.allowAdmin = false;
+    setup();
+    const hiddenView = renderIntoContainer(<EditorAction onExecute={vi.fn()} />);
+    hiddenView.render();
+    expect(
+      Array.from(
+        hiddenView.container.querySelectorAll('[role="menuitem"]')
+      ).find((el) => el.textContent?.includes("sql-editor.admin-mode.self"))
+    ).toBeUndefined();
+    hiddenView.unmount();
+
+    mocks.allowAdmin = true;
+    setup({ isDisconnected: true });
+    const disconnectedView = renderIntoContainer(
+      <EditorAction onExecute={vi.fn()} />
+    );
+    disconnectedView.render();
+    const adminItem = Array.from(
+      disconnectedView.container.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]'
+      )
+    ).find((el) => el.textContent?.includes("sql-editor.admin-mode.self"));
+    expect(adminItem?.disabled).toBe(true);
+    disconnectedView.unmount();
   });
 });

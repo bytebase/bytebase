@@ -5146,7 +5146,6 @@
     "previous-row": "前の行",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "管理者データ ソースはクエリできません。",
-      "limit": "上限",
       "settings": "クエリ設定"
     },
     "query-history-not-found": "クエリ履歴が見つからないか、アクセスできなくなりました",

@@ -9,7 +9,9 @@ export class SqlEditorPage {
   readonly codeEditor: Locator;
   readonly runButton: Locator;
   readonly saveButton: Locator;
-  readonly adminModeButton: Locator;
+  readonly moreActionsButton: Locator;
+  readonly schemaMoreActionsButton: Locator;
+  readonly adminModeMenuItem: Locator;
   readonly gutterSavedQueryTab: Locator;
   readonly gutterSchemaTab: Locator;
   readonly gutterHistoryTab: Locator;
@@ -32,22 +34,18 @@ export class SqlEditorPage {
     this.codeEditor = page.getByRole("code");
     this.runButton = page.locator("button").filter({ has: page.locator("svg.lucide-play") }).first();
     this.saveButton = page.getByRole("button", { name: "Save", exact: true });
-    // AdminModeButton has a lucide-wrench icon and renders only when
-    // editorStore.allowAdmin && currentTab.mode === "SAVED_QUERY".
-    //
-    // Scoping note: the workspace-level "Bytebase has not configured
-    // --external-url" banner (frontend/src/components/BannersWrapper.tsx)
-    // ALSO renders a button with a lucide-wrench icon ("Configure now").
-    // The framework's seed-test-data fixture silences that banner by
-    // setting an external URL during setup, but we still anchor by the
-    // editor's own warning-color class (`border-warning`, applied in
-    // frontend/src/components/sql-editor/AdminModeButton.tsx:53)
-    // so the locator stays correct even if a future build re-introduces
-    // the banner.
-    this.adminModeButton = page
-      .locator("button.border-warning")
-      .filter({ has: page.locator("svg.lucide-wrench") })
-      .first();
+    // Toolbar overflow menu (`⋯`) holds Upload SQL and Admin mode.
+    this.moreActionsButton = page
+      .locator(".action-right")
+      .getByRole("button", { name: "More", exact: true });
+    this.schemaMoreActionsButton = page.getByRole("button", {
+      name: "More actions for Schema",
+      exact: true,
+    });
+    this.adminModeMenuItem = page.getByRole("menuitem", {
+      name: "Admin mode",
+      exact: true,
+    });
     this.gutterSavedQueryTab = page.getByRole("button", {
       name: "Saved queries",
       exact: true,
@@ -103,6 +101,17 @@ export class SqlEditorPage {
       name: "Request access grant",
       exact: true,
     });
+  }
+
+  async openMoreMenu() {
+    await expect(this.moreActionsButton).toBeVisible({ timeout: 10_000 });
+    await this.moreActionsButton.click();
+  }
+
+  async enterAdminMode() {
+    await this.openMoreMenu();
+    await expect(this.adminModeMenuItem).toBeVisible({ timeout: 10_000 });
+    await this.adminModeMenuItem.click();
   }
 
   async gotoHome(projectId?: string) {

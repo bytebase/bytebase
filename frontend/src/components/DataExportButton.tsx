@@ -567,7 +567,7 @@ export function DataExportButton({
 
   const triggerButton = (
     <Button
-      variant="default"
+      appearance="outline"
       size={SIZE_TO_BUTTON[size]}
       disabled={disabled || isRequesting || exportUnavailable}
       onClick={(e) => {
@@ -588,7 +588,7 @@ export function DataExportButton({
         <DropdownMenuTrigger
           render={
             <Button
-              variant="default"
+              appearance="outline"
               size={SIZE_TO_BUTTON[size]}
               disabled={disabled || isRequesting || exportUnavailable}
               className={cn("gap-x-1", className)}

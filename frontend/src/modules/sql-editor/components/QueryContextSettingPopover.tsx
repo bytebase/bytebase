@@ -149,7 +149,7 @@ export function QueryContextSettingPopover({
       />
       <PopoverContent
         side="bottom"
-        align="end"
+        align="start"
         aria-label={t("sql-editor.query-context.settings")}
       >
         <div className="flex flex-col gap-1">

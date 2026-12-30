@@ -23,8 +23,8 @@ import {
  * gating for Sequences / External Tables / Packages, plus the trailing
  * Diagram.
  *
- * Lives in its own module so the AsidePanel `ActionBar` and the SchemaPane
- * right-click menu can share a single source of truth.
+ * Lives in its own module so the SchemaPane header menu and right-click
+ * context menu share a single source of truth.
  */
 export function useAvailableActions(): AvailableAction[] {
   const { t } = useTranslation();

@@ -29,39 +29,56 @@ test.afterAll(async () => {
   await sharedContext?.close();
 });
 
-test("schema rail commands are square, named and expose the current view", async ({ page }) => {
+test("schema views menu is square, named, keyboard-navigable and tracks the current view", async ({ page }) => {
   const editor = new SqlEditorPage(page, env.baseURL);
   await editor.gotoWithDb(env.project.split("/").pop()!, env.instanceId, env.databaseId);
   await editor.gutterSchemaTab.click();
-  const rail = page.getByRole("group", { name: "Schema", exact: true });
-  const tables = rail.getByRole("button", { name: "Tables", exact: true });
-  await expect(tables).toBeVisible();
-  await expect(rail.getByRole("button", { name: "", exact: true })).toHaveCount(0);
-  for (const command of await rail.getByRole("button").all()) {
-    await expect(command).toHaveCSS("width", "28px");
-    await expect(command).toHaveCSS("height", "28px");
-    await expect(command).toHaveCSS("padding-inline-start", "0px");
-    await expect(command).toHaveCSS("padding-inline-end", "0px");
-    const glyph = command.locator(':scope > [aria-hidden="true"]');
-    await expect(glyph).toBeVisible();
-    await expect(glyph).toHaveCSS("width", "16px");
-    await expect(glyph).toHaveCSS("height", "16px");
-  }
-  await rail.getByRole("button", { name: "Info", exact: true }).press("Tab");
-  await expect(tables).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveText("Tables");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toBeHidden();
-  await expect(tables).toBeFocused();
-  await expect(tables).toHaveAccessibleName("Tables");
+
+  const trigger = editor.schemaMoreActionsButton;
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveCSS("width", "28px");
+  await expect(trigger).toHaveCSS("height", "28px");
+  await expect(trigger).toHaveCSS("padding-inline-start", "0px");
+  await expect(trigger).toHaveCSS("padding-inline-end", "0px");
+  const glyph = trigger.locator(':scope > [aria-hidden="true"]');
+  await expect(glyph).toBeVisible();
+  await expect(glyph).toHaveCSS("width", "16px");
+  await expect(glyph).toHaveCSS("height", "16px");
+
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(tables).toHaveAttribute("aria-current", "true");
-  const views = rail.getByRole("button", { name: "Views", exact: true });
-  await views.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Views");
-  await views.click();
-  await expect(views).toHaveAttribute("aria-current", "true");
-  await expect(tables).not.toHaveAttribute("aria-current");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Info", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Tables", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Views", exact: true })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await menu.getByRole("menuitem", { name: "Tables", exact: true }).click();
+  await expect(menu).toBeHidden();
+
+  await trigger.click();
+  await expect(menu.getByRole("menuitem", { name: "Tables", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true"
+  );
+  await menu.getByRole("menuitem", { name: "Views", exact: true }).click();
+  await expect(menu).toBeHidden();
+
+  await trigger.click();
+  await expect(menu.getByRole("menuitem", { name: "Views", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true"
+  );
+  await expect(menu.getByRole("menuitem", { name: "Tables", exact: true })).not.toHaveAttribute(
+    "aria-current"
+  );
+  await page.keyboard.press("Escape");
 });
 
 test.describe("Schema Diagram fits all table cards into the viewport on mount", () => {

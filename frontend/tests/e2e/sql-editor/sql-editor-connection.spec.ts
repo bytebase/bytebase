@@ -299,11 +299,13 @@ test.describe("SQL Editor entry from the database page connects the tab (BYT-961
       timeout: 15_000,
     });
 
-    // (3) Admin mode (the wrench) is reachable — it was unavailable pre-fix.
+    // (3) Admin mode is reachable in the More menu — it was unavailable pre-fix.
+    await popupEditor.openMoreMenu();
     await expect(
-      popupEditor.adminModeButton,
-      "admin-mode wrench must be available on the database-page-opened tab",
+      popupEditor.adminModeMenuItem,
+      "admin mode must be available on the database-page-opened tab",
     ).toBeVisible({ timeout: 10_000 });
+    await expect(popupEditor.adminModeMenuItem).toBeEnabled();
 
     await popup.close();
   });

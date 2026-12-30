@@ -185,25 +185,26 @@ test.describe("Admin-mode wrench is hidden for projectDeveloper users", () => {
     // we actually landed on the editor and the page isn't still
     // loading). Wrench is the per-permission element under test.
     await expect(rc.sqlEditor.saveButton).toBeVisible({ timeout: 10_000 });
-    // The wrench locator filters by `lucide-wrench` SVG. For a user
-    // without bb.sql.admin, that SVG should be absent from the
-    // editor toolbar entirely.
-    await expect(rc.sqlEditor.adminModeButton).toHaveCount(0);
+    await rc.sqlEditor.openMoreMenu();
+    await expect(rc.sqlEditor.adminModeMenuItem).toHaveCount(0);
+    await rc.page.keyboard.press("Escape");
   });
 });
 
 // I10 — sqlEditorUser has bb.sql.select + bb.sql.update + bb.sql.delete
-// but not bb.sql.admin. Same wrench-absence assertion as I1, different
+// but not bb.sql.admin. Same admin-mode absence assertion as I1, different
 // role — the two roles are checked separately because they each
 // represent a real user persona ops gives out.
-test.describe("Admin-mode wrench is hidden for sqlEditorUser users", () => {
-  test("opening a connected DB as a sqlEditorUser shows the toolbar without a wrench", async () => {
+test.describe("Admin-mode menu item is hidden for sqlEditorUser users", () => {
+  test("opening a connected DB as a sqlEditorUser hides Admin mode in the More menu", async () => {
     const rc = roleContexts.get(SQL_EDITOR_USER.email)!;
     await rc.sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
     await rc.page.waitForTimeout(1500);
 
     await expect(rc.sqlEditor.saveButton).toBeVisible({ timeout: 10_000 });
-    await expect(rc.sqlEditor.adminModeButton).toHaveCount(0);
+    await rc.sqlEditor.openMoreMenu();
+    await expect(rc.sqlEditor.adminModeMenuItem).toHaveCount(0);
+    await rc.page.keyboard.press("Escape");
   });
 });
 

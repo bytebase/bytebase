@@ -64,7 +64,7 @@ and its finish line, so a person or an agent can pick one up without reading the
 | **F3** | [Deploy](#f3-deploy) | F2 | `plan-detail/components/deploy/` |
 | **F4** | [Releases](#f4-releases) | F1; F3 for the detail page | `ProjectReleaseDashboardPage.tsx`, `plan-detail/components/release/` |
 | **F5** | [Home](#f5-home) | D, E | `LandingPage.tsx`, `ProjectHomePage.tsx`, `workspace-setup-guide/`, `LandingAgentComposer.tsx` |
-| **F6** | [SQL Editor](#f6-sql-editor) | D | `modules/sql-editor/components/` |
+| **F6** | [SQL Editor](#f6-sql-editor) (Stage 3.5 presentation implemented; catalog masking mark deferred) | D | `modules/sql-editor/components/` |
 | **F7** | [Add instance](#f7-add-instance) | D, E | `components/instance/` |
 | **F8** | [Audit logs](#f8-audit-logs) | F1 | `AuditLogTable.tsx` |
 | **F9** | [Sign in](#f9-sign-in) | D | `routes/auth/` |

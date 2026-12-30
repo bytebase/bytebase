@@ -1,4 +1,4 @@
-import { ChevronRight, Database, SquareStack } from "lucide-react";
+import { Database, SquareStack } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
@@ -65,28 +65,36 @@ export function DatabaseChooser({ disabled = false }: DatabaseChooserProps) {
       className="overflow-hidden"
     >
       {hasProject && isConnected ? (
-        <div className="flex flex-row items-center text-control truncate">
+        <div className="flex flex-row items-center gap-1.5 text-main truncate">
           {isInBatchMode && (
             <Tooltip content={t("sql-editor.batch-query.batch")}>
-              <SquareStack className="size-4 mr-1 text-accent" />
+              <SquareStack className="size-4 text-control-light" />
             </Tooltip>
           )}
           <EnvironmentLabel environmentName={environment.name} />
-          <ChevronRight className="size-4 shrink-0 text-control-light" />
-          <div className="flex items-center gap-1">
-            <EngineIcon engine={instance.engine} className="size-4" />
+          <span aria-hidden="true" className="text-control-light">
+            /
+          </span>
+          <div className="flex items-center gap-1 min-w-0">
+            <EngineIcon engine={instance.engine} className="size-4 shrink-0" />
             <span className="truncate">{instance.title}</span>
           </div>
-          <ChevronRight className="size-4 shrink-0 text-control-light" />
-          <div className="flex items-center gap-1 truncate">
-            <Database className="size-4 shrink-0" />
-            <span className="truncate">{databaseName}</span>
+          <span aria-hidden="true" className="text-control-light">
+            /
+          </span>
+          <div className="flex items-center gap-1 min-w-0 truncate">
+            <Database className="size-3.5 shrink-0 text-control-light" />
+            <span className="truncate font-medium">{databaseName}</span>
           </div>
         </div>
       ) : hasProject ? (
-        <span>{t("sql-editor.select-a-database-to-start")}</span>
+        <span className="text-control">
+          {t("sql-editor.select-a-database-to-start")}
+        </span>
       ) : (
-        <span>{t("sql-editor.select-a-project-to-choose-a-database")}</span>
+        <span className="text-control">
+          {t("sql-editor.select-a-project-to-choose-a-database")}
+        </span>
       )}
     </ConnectionChooserButton>
   );
