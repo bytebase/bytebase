@@ -1134,13 +1134,14 @@ describe("MembersPage workspace role grant drawer", () => {
 describe("MembersPage member drawer", () => {
   const member = "user:dev1@example.com";
 
-  async function openMemberDrawer(): Promise<void> {
+  async function openMemberDrawer(binding = member): Promise<void> {
+    const email = binding.replace(/^user:/, "");
     memberBindingList.value = [
       {
         type: "users",
         title: "Dev One",
-        binding: member,
-        user: { email: "dev1@example.com", name: "users/dev1@example.com" },
+        binding,
+        user: { email, name: `users/${email}` },
         workspaceLevelRoles: new Set(),
         projectRoleBindings: projectIamPolicy.bindings,
       },
@@ -1154,6 +1155,43 @@ describe("MembersPage member drawer", () => {
     });
     await flush();
   }
+
+  it.each(["allUsers", "user:allUsers", member])(
+    "warns about shared access only for an All users role removal: %s",
+    async (principal) => {
+      projectIamPolicy.bindings = [
+        { role: "roles/sqlEditorUser", members: [principal] },
+      ];
+      await openMemberDrawer(principal);
+      act(() => container.querySelector<HTMLButtonElement>(
+        "button[aria-label='common.delete-target']"
+      )!.click());
+      await flush();
+      const popup = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(popup).toHaveTextContent("project.members.revoke-role-from-member");
+      expect(popup).not.toHaveTextContent("settings.members.revoke-access-alert");
+      const warning = "settings.members.revoke-allusers-role-alert";
+      if (principal === member) {
+        expect(popup).not.toHaveTextContent(warning);
+      } else {
+        expect(popup).toHaveTextContent(warning);
+      }
+    }
+  );
+
+  it("does not revoke from an open member drawer after losing permission", async () => {
+    projectIamPolicy.bindings = [{ role: "roles/projectDeveloper", members: [member] }];
+    await openMemberDrawer();
+    const revoke = (parent: ParentNode) =>
+      Array.from(parent.querySelectorAll("button")).find(
+        (button) => button.textContent === "settings.members.revoke-access"
+      )!;
+    act(() => revoke(container.querySelector('[data-testid="sheet"]')!).click());
+    await flush();
+    owner.projectPermission = false;
+    await act(async () => revoke(document.querySelector('[role="dialog"]')!).click());
+    expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
+  });
 
   it("shows each binding's expiration once, in its card header, not as a column", async () => {
     projectIamPolicy.bindings = [

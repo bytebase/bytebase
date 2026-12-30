@@ -123,7 +123,7 @@ function ServiceAccountTable({
   const [deactivating, setDeactivating] = useState<ServiceAccount>();
   const [isDeactivating, setIsDeactivating] = useState(false);
   const handleDeactivate = async () => {
-    if (!deactivating) return false;
+    if (!deactivating || !can("bb.serviceAccounts.delete")) return false;
     setIsDeactivating(true);
     try {
       await deleteServiceAccount(deactivating.name);
@@ -196,6 +196,7 @@ function ServiceAccountTable({
     create(ServiceAccountSchema, { ...sa, serviceKey: "" });
 
   const handleResetKey = async (sa: ServiceAccount) => {
+    if (!can("bb.serviceAccounts.update")) return false;
     setIsResetting(true);
     try {
       const updated = await updateServiceAccount(

@@ -2966,7 +2966,8 @@
     "projects-refresh-failed": "Could not refresh projects. Showing previous results.",
     "refresh-failed": "{{resource}}: Could not refresh. Showing previous results.",
     "revisions": "Revisions",
-    "select-loaded": "Select all eligible loaded rows ({{n}})"
+    "select-loaded": "Select all eligible loaded rows ({{n}})",
+    "workload-identity-detail-failed": "Could not load this workload identity."
   },
   "masking": {
     "algorithms": {
@@ -4638,6 +4639,7 @@
       "revoke-access": "Revoke Access",
       "revoke-access-alert": "This removes all directly assigned roles.",
       "revoke-allusers-alert": "Everyone will lose the roles granted through All users in this scope.",
+      "revoke-allusers-role-alert": "Revoking this role from All users affects everyone in this scope.",
       "revoke-member-title": "Revoke access for {{name}}?",
       "revoke-selected-title": "Revoke access ({{count}})?",
       "revoked": "Revoked",

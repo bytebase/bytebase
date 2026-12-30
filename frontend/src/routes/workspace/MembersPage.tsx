@@ -199,6 +199,20 @@ function ReviewedMembers({ members }: { members: readonly string[] }) {
   );
 }
 
+function canRevokeAccess(projectName?: string) {
+  if (!projectName)
+    return hasWorkspacePermissionV2("bb.workspaces.setIamPolicy");
+  const app = useAppStore.getState();
+  const project = app.getProjectByName(projectName);
+  return (
+    project.name === projectName &&
+    !!app.projectPoliciesByName[projectName] &&
+    !isDefaultProject(projectName) &&
+    project.state !== State.DELETED &&
+    hasProjectPermissionV2(project, "bb.projects.setIamPolicy")
+  );
+}
+
 function MemberActionConfirmation({
   projectName,
   members,
@@ -235,9 +249,16 @@ function MemberActionConfirmation({
         </>
       }
       confirmLabel={t("settings.members.revoke-access")}
-      onConfirm={onConfirm}
+      onConfirm={() => canRevokeAccess(projectName) && onConfirm()}
       trigger={trigger}
     />
+  );
+}
+
+function isAllUsersBinding(binding: string) {
+  return (
+    binding === ALL_USERS_USER_EMAIL ||
+    binding === `${userBindingPrefix}${ALL_USERS_USER_EMAIL}`
   );
 }
 
@@ -246,8 +267,7 @@ function memberRevocationDescription(
   t: (key: string) => string
 ) {
   return t(
-    binding === ALL_USERS_USER_EMAIL ||
-      binding === `${userBindingPrefix}${ALL_USERS_USER_EMAIL}`
+    isAllUsersBinding(binding)
       ? "settings.members.revoke-allusers-alert"
       : "settings.members.revoke-access-alert"
   );
@@ -1947,6 +1967,13 @@ function EditMemberRoleDrawer({
                                 member: memberIdentifier(member.binding),
                               }
                             )}
+                            description={
+                              isAllUsersBinding(member.binding)
+                                ? t(
+                                    "settings.members.revoke-allusers-role-alert"
+                                  )
+                                : undefined
+                            }
                             onConfirm={() => handleDeleteRole(binding)}
                             trigger={
                               <IconButton
@@ -2347,16 +2374,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
     }
     const app = useAppStore.getState();
     if (review.projectName) {
-      const currentProject = app.getProjectByName(review.projectName);
       const currentPolicy = app.projectPoliciesByName[review.projectName];
-      if (
-        currentProject.name !== review.projectName ||
-        isDefaultProject(currentProject.name) ||
-        currentProject.state === State.DELETED ||
-        !hasProjectPermissionV2(currentProject, "bb.projects.setIamPolicy") ||
-        !currentPolicy
-      )
-        return false;
+      if (!currentPolicy) return false;
       const policy = structuredClone(currentPolicy);
       for (const binding of policy.bindings) {
         binding.members = binding.members.filter(
@@ -2366,7 +2385,6 @@ export function MembersPage({ projectId }: { projectId?: string }) {
       policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
       await app.updateProjectIamPolicy(review.projectName, policy);
     } else {
-      if (!hasWorkspacePermissionV2("bb.workspaces.setIamPolicy")) return false;
       await app.patchWorkspaceIamPolicy(
         review.members.map((m) => ({ member: m, roles: [] }))
       );
@@ -2481,12 +2499,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                       count: reviewedMembers.length,
                     })}
                     description={
-                      reviewedMembers.some(
-                        (member) =>
-                          member === ALL_USERS_USER_EMAIL ||
-                          member ===
-                            `${userBindingPrefix}${ALL_USERS_USER_EMAIL}`
-                      )
+                      reviewedMembers.some(isAllUsersBinding)
                         ? t("settings.members.revoke-allusers-alert")
                         : t("settings.members.revoke-access-alert")
                     }

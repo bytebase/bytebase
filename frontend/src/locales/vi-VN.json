@@ -2966,7 +2966,8 @@
     "projects-refresh-failed": "Không thể làm mới dự án. Đang hiển thị kết quả trước đó.",
     "refresh-failed": "{{resource}}: Không làm mới được. Đang hiển thị kết quả trước đó.",
     "revisions": "Bản sửa đổi",
-    "select-loaded": "Chọn tất cả các hàng đã tải đủ điều kiện ({{n}})"
+    "select-loaded": "Chọn tất cả các hàng đã tải đủ điều kiện ({{n}})",
+    "workload-identity-detail-failed": "Không thể tải danh tính khối lượng công việc này."
   },
   "masking": {
     "algorithms": {
@@ -4638,6 +4639,7 @@
       "revoke-access": "Thu hồi Quyền truy cập",
       "revoke-access-alert": "Tất cả vai trò được cấp trực tiếp cho các tài khoản đã chọn trong phạm vi này sẽ bị xóa.",
       "revoke-allusers-alert": "Mọi người sẽ mất các vai trò được cấp qua “Tất cả người dùng” trong phạm vi này.",
+      "revoke-allusers-role-alert": "Thu hồi vai trò này của “Tất cả người dùng” sẽ ảnh hưởng đến mọi người trong phạm vi này.",
       "revoke-member-title": "Thu hồi quyền truy cập của {{name}}?",
       "revoke-selected-title": "Thu hồi quyền truy cập của thành viên đã chọn ({{count}})?",
       "revoked": "Đã thu hồi",

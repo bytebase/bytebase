@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { KeyRound, Plus } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import githubIcon from "@/assets/git/github.svg";
 import gitlabIcon from "@/assets/git/gitlab.svg";
@@ -216,7 +216,7 @@ function WorkloadIdentityTable({
   const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null);
   const [isDeactivating, setIsDeactivating] = useState(false);
   const handleDeactivate = async () => {
-    if (!deactivating) return false;
+    if (!deactivating || !can("bb.workloadIdentities.delete")) return false;
     setIsDeactivating(true);
     try {
       await deleteWorkloadIdentity(
@@ -445,10 +445,23 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
   // Only the latest click may open the sheet, so a slow fetch for an earlier
   // row cannot replace a later one.
   const selectSeqRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      selectSeqRef.current++;
+    };
+  }, [parent]);
   const handleSelected = async (wi: WorkloadIdentity) => {
     const seq = ++selectSeqRef.current;
     const full = await fetchWorkloadIdentity(wi.email, true);
-    if (seq !== selectSeqRef.current || !full) return;
+    if (seq !== selectSeqRef.current) return;
+    if (!full) {
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("list.workload-identity-detail-failed"),
+      });
+      return;
+    }
     setEditingWI(full);
     setShowDrawer(true);
   };
@@ -459,6 +472,7 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
       hasProjectPermissionV2(project, "bb.workloadIdentities.create")
     : hasWorkspacePermissionV2("bb.workloadIdentities.create");
   const openCreate = () => {
+    selectSeqRef.current++;
     setEditingWI(undefined);
     setShowDrawer(true);
   };

@@ -2966,7 +2966,8 @@
     "projects-refresh-failed": "无法刷新项目。当前显示的是之前的结果。",
     "refresh-failed": "{{resource}}：刷新失败，显示之前的结果。",
     "revisions": "修订版本",
-    "select-loaded": "选择所有已加载且可选的行（{{n}} 行）"
+    "select-loaded": "选择所有已加载且可选的行（{{n}} 行）",
+    "workload-identity-detail-failed": "无法加载此工作负载标识。"
   },
   "masking": {
     "algorithms": {
@@ -4638,6 +4639,7 @@
       "revoke-access": "撤销访问权限",
       "revoke-access-alert": "将移除在此范围内直接授予所选账号的所有角色。",
       "revoke-allusers-alert": "所有人都将失去在此范围内通过“全部用户”授予的角色。",
+      "revoke-allusers-role-alert": "撤销“全部用户”的此角色将影响此范围内的所有人。",
       "revoke-member-title": "撤销 {{name}} 的访问权限？",
       "revoke-selected-title": "撤销所选成员的访问权限（{{count}}）？",
       "revoked": "已撤销",

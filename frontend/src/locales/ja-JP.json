@@ -2966,7 +2966,8 @@
     "projects-refresh-failed": "プロジェクトを更新できませんでした。前回の結果を表示しています。",
     "refresh-failed": "{{resource}}：更新できませんでした。前の結果を表示しています。",
     "revisions": "リビジョン",
-    "select-loaded": "読み込み済みの選択可能な行をすべて選択（{{n}} 件）"
+    "select-loaded": "読み込み済みの選択可能な行をすべて選択（{{n}} 件）",
+    "workload-identity-detail-failed": "このワークロード ID を読み込めませんでした。"
   },
   "masking": {
     "algorithms": {
@@ -4638,6 +4639,7 @@
       "revoke-access": "アクセスを取り消す",
       "revoke-access-alert": "この範囲で選択したアカウントに直接付与されたすべてのロールが削除されます。",
       "revoke-allusers-alert": "この範囲で「すべてのユーザー」を通じて付与されたロールが全員から削除されます。",
+      "revoke-allusers-role-alert": "「すべてのユーザー」からこのロールを取り消すと、この範囲の全員に影響します。",
       "revoke-member-title": "{{name}} のアクセスを取り消しますか？",
       "revoke-selected-title": "選択したメンバーのアクセスを取り消しますか ({{count}})？",
       "revoked": "取り消されました",

@@ -15,6 +15,7 @@ const { passThrough } = vi.hoisted(() => ({
 const pagedState = vi.hoisted(() => ({ hasMore: false, refresh: vi.fn() }));
 
 const {
+  hasWorkspacePermission,
   mockDeleteServiceAccount,
   mockPushNotification,
   mockRemoveCache,
@@ -22,6 +23,7 @@ const {
   mockUpdateServiceAccount,
   mockWriteTextToClipboard,
 } = vi.hoisted(() => ({
+  hasWorkspacePermission: vi.fn(() => true),
   mockDeleteServiceAccount: vi.fn(),
   mockPushNotification: vi.fn(),
   mockRemoveCache: vi.fn(),
@@ -257,7 +259,7 @@ vi.mock("@/types", () => ({
 
 vi.mock("@/utils", () => ({
   hasProjectPermissionV2: (_project:unknown, permission:string) => permission.endsWith(".get"),
-  hasWorkspacePermissionV2: () => true,
+  hasWorkspacePermissionV2: hasWorkspacePermission,
 }));
 
 vi.mock("@/utils/role", () => ({
@@ -288,6 +290,7 @@ describe("ServiceAccountsPage", () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
+    hasWorkspacePermission.mockReturnValue(true);
     mockUpdateServiceAccount.mockResolvedValue({
       name: "serviceAccounts/bot@service.bytebase.com",
       title: "bot",
@@ -334,6 +337,19 @@ describe("ServiceAccountsPage", () => {
       "common.edit",
       "common.deactivate",
     ]);
+  });
+
+  it.each([
+    ["settings.members.reset-service-key", "common.reset"],
+    ["common.deactivate", "common.deactivate"],
+  ])("rechecks permission before confirming %s", async (action, label) => {
+    await act(async () => root.render(createElement(ServiceAccountsPage)));
+    await act(async () => menuItem(action)!.click());
+    hasWorkspacePermission.mockReturnValue(false);
+    await act(async () => dialogButton(label)!.click());
+    expect(mockUpdateServiceAccount).not.toHaveBeenCalled();
+    expect(mockDeleteServiceAccount).not.toHaveBeenCalled();
+    expect(mockWriteTextToClipboard).not.toHaveBeenCalled();
   });
 
   it("confirms and acknowledges a reset service key", async () => {

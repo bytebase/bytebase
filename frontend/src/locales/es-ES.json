@@ -2966,7 +2966,8 @@
     "projects-refresh-failed": "No se pudieron actualizar los proyectos. Se muestran los resultados anteriores.",
     "refresh-failed": "{{resource}}: No se pudo actualizar. Se muestran los resultados anteriores.",
     "revisions": "Revisiones",
-    "select-loaded": "Seleccionar todas las filas disponibles cargadas ({{n}})"
+    "select-loaded": "Seleccionar todas las filas disponibles cargadas ({{n}})",
+    "workload-identity-detail-failed": "No se pudo cargar esta identidad de carga de trabajo."
   },
   "masking": {
     "algorithms": {
@@ -4638,6 +4639,7 @@
       "revoke-access": "Revocar acceso",
       "revoke-access-alert": "Se quitarán todos los roles otorgados directamente a las cuentas seleccionadas en este ámbito.",
       "revoke-allusers-alert": "Todos perderán los roles otorgados a través de «Todos los usuarios» en este ámbito.",
+      "revoke-allusers-role-alert": "Revocar este rol de «Todos los usuarios» afecta a todas las personas de este ámbito.",
       "revoke-member-title": "¿Revocar el acceso de {{name}}?",
       "revoke-selected-title": "¿Revocar el acceso de los miembros seleccionados ({{count}})?",
       "revoked": "Revocado",
