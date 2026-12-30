@@ -516,16 +516,17 @@ function ActionFilterMenu({
         </div>
         <div className="max-h-64 overflow-y-auto p-1">
           {value && (
-            <button
+            <Button
               type="button"
-              className="flex w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact text-control-light hover:bg-control-bg-hover hover:text-main"
+              appearance="ghost"
+              className="flex h-auto w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact font-normal text-control-light hover:bg-control-bg-hover hover:text-main"
               onClick={() => {
                 onChange(undefined);
                 setOpen(false);
               }}
             >
               <span>{t("audit-log.filter.all-actions")}</span>
-            </button>
+            </Button>
           )}
           {filtered.length === 0 ? (
             <div className="px-2.5 py-4 text-center text-xs text-control-light">
@@ -536,11 +537,12 @@ function ActionFilterMenu({
               const selected = method === value;
               const active = idx === activeIndex;
               return (
-                <button
+                <Button
                   key={method}
                   type="button"
+                  appearance="ghost"
                   className={cn(
-                    "flex w-full items-start justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left hover:bg-control-bg-hover",
+                    "flex h-auto w-full items-start justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left font-normal hover:bg-control-bg-hover",
                     active && !selected && "bg-control-bg-hover",
                     selected && "bg-selected text-selected-text"
                   )}
@@ -564,7 +566,7 @@ function ActionFilterMenu({
                       className="mt-0.5 size-3.5 shrink-0"
                     />
                   )}
-                </button>
+                </Button>
               );
             })
           )}
@@ -683,16 +685,17 @@ function ActorFilterMenu({
         </div>
         <div className="max-h-64 overflow-y-auto p-1">
           {value && (
-            <button
+            <Button
               type="button"
-              className="flex w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact text-control-light hover:bg-control-bg-hover hover:text-main"
+              appearance="ghost"
+              className="flex h-auto w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact font-normal text-control-light hover:bg-control-bg-hover hover:text-main"
               onClick={() => {
                 onChange(undefined);
                 setOpen(false);
               }}
             >
               <span>{t("audit-log.filter.all-actors")}</span>
-            </button>
+            </Button>
           )}
           {loading ? (
             <div className="px-2.5 py-4 text-center text-xs text-control-light">
@@ -707,11 +710,12 @@ function ActorFilterMenu({
               const selected = opt.value === value;
               const active = idx === activeIndex;
               return (
-                <button
+                <Button
                   key={opt.value}
                   type="button"
+                  appearance="ghost"
                   className={cn(
-                    "flex w-full items-center justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left text-compact hover:bg-control-bg-hover",
+                    "flex h-auto w-full items-center justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left text-compact font-normal hover:bg-control-bg-hover",
                     active && !selected && "bg-control-bg-hover",
                     selected && "bg-selected text-selected-text"
                   )}
@@ -727,7 +731,7 @@ function ActorFilterMenu({
                   {selected && (
                     <Check aria-hidden="true" className="size-3.5 shrink-0" />
                   )}
-                </button>
+                </Button>
               );
             })
           )}
@@ -854,16 +858,17 @@ function ProjectFilterMenu({
         </div>
         <div className="max-h-64 overflow-y-auto p-1">
           {value && (
-            <button
+            <Button
               type="button"
-              className="flex w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact text-control-light hover:bg-control-bg-hover hover:text-main"
+              appearance="ghost"
+              className="flex h-auto w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact font-normal text-control-light hover:bg-control-bg-hover hover:text-main"
               onClick={() => {
                 onChange(undefined);
                 setOpen(false);
               }}
             >
               <span>{t("audit-log.filter.all-projects")}</span>
-            </button>
+            </Button>
           )}
           {filtered.length === 0 ? (
             <div className="px-2.5 py-4 text-center text-xs text-control-light">
@@ -873,11 +878,12 @@ function ProjectFilterMenu({
             filtered.map((project) => {
               const selected = project.name === value;
               return (
-                <button
+                <Button
                   key={project.name}
                   type="button"
+                  appearance="ghost"
                   className={cn(
-                    "flex w-full items-center justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left text-compact hover:bg-control-bg-hover",
+                    "flex h-auto w-full items-center justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left text-compact font-normal hover:bg-control-bg-hover",
                     selected && "bg-selected text-selected-text"
                   )}
                   onClick={() => {
@@ -891,7 +897,7 @@ function ProjectFilterMenu({
                   {selected && (
                     <Check aria-hidden="true" className="size-3.5 shrink-0" />
                   )}
-                </button>
+                </Button>
               );
             })
           )}
