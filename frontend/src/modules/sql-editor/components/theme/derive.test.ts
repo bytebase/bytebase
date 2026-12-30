@@ -56,12 +56,13 @@ describe("themeToCssVars", () => {
       "--color-primary-text": "255 255 255",
       "--color-primary-hover-text": "255 255 255",
       "--color-primary-pressed-text": "255 255 255",
-      "--color-primary-disabled": "241 243 245",
-      "--color-primary-disabled-text": "90 99 105",
+      "--color-primary-disabled": "244 245 246",
+      "--color-primary-disabled-text": "139 148 155",
       "--color-choice": "11 17 15",
       "--color-choice-text": "255 255 255",
-      "--color-choice-bg": "240 241 241",
-      "--color-choice-hover": "231 231 231",
+      "--color-choice-bg": "238 240 242",
+      "--color-choice-hover": "228 231 234",
+      "--color-choice-bg-text": "11 17 15",
       "--color-selected": "233 238 249",
       "--color-selected-hover": "219 230 250",
       "--color-selected-text": "28 73 190",
@@ -354,6 +355,8 @@ describe("editor control contrast", () => {
       }
       check("indicator-text", "indicator", 4.5);
       check("choice-text", "choice", 4.5);
+      check("choice-bg-text", "choice-bg", 4.5);
+      check("choice-bg-text", "choice-hover", 4.5);
       expect(vars["--color-choice-bg"]).not.toBe(vars["--color-choice-hover"]);
       expect(vars["--color-choice-bg"]).not.toBe(vars["--color-background"]);
       check("selected-text", "selected", 4.5);

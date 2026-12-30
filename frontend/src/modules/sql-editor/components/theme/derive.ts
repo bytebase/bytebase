@@ -132,11 +132,11 @@ function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
   const pressed = defaultLight
     ? hover
     : toHex(mix(hexToRgb(primary), hexToRgb(hover), 0.5));
-  const disabled = defaultLight ? "#f1f3f5" : tokens["--color-control-bg"];
+  const disabled = defaultLight ? "#f4f5f6" : tokens["--color-control-bg"];
   const background = hexToRgb(tokens["--color-background"]);
   const accent = hexToRgb(tokens["--color-accent"]);
   const selected = defaultLight
-    ? tokens["--color-control-bg-hover"]
+    ? "#e9eef9"
     : toHex(mix(background, accent, 0.12));
   const selectedHover = defaultLight
     ? "#dbe6fa"
@@ -164,8 +164,10 @@ function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
     if (darkSurface ? value <= limit : value >= limit) break;
     strength--;
   }
-  const choiceBg = tint(strength * (darkSurface ? 2 / 3 : 0.6));
-  const choiceHover = tint(strength);
+  const choiceBg = defaultLight
+    ? "#eef0f2"
+    : tint(strength * (darkSurface ? 2 / 3 : 0.6));
+  const choiceHover = defaultLight ? "#e4e7ea" : tint(strength);
   const indicator = contrastShade([tokens["--color-accent"]], surfaces, 3);
   const outline = contrastShade(
     [defaultLight ? "#757f8c" : tokens["--color-control-border"]],
@@ -187,6 +189,9 @@ function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
     "--color-choice-text": onFill(choice, label),
     "--color-choice-bg": hexToRgbString(choiceBg),
     "--color-choice-hover": hexToRgbString(choiceHover),
+    "--color-choice-bg-text": hexToRgbString(
+      contrastShade([tokens["--color-main"]], [choiceBg, choiceHover])
+    ),
     "--color-link": hexToRgbString(contrastShade(accents, surfaces)),
     "--color-primary": hexToRgbString(primary),
     "--color-primary-text": onFill(primary, label),
@@ -195,10 +200,9 @@ function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
     "--color-primary-pressed": hexToRgbString(pressed),
     "--color-primary-pressed-text": onFill(pressed, label),
     "--color-primary-disabled": hexToRgbString(disabled),
-    "--color-primary-disabled-text": onFill(
-      disabled,
-      tokens["--color-control-light"]
-    ),
+    "--color-primary-disabled-text": defaultLight
+      ? "139 148 155"
+      : onFill(disabled, tokens["--color-control-light"]),
     "--color-selected": hexToRgbString(selected),
     "--color-selected-hover": hexToRgbString(selectedHover),
     "--color-selected-text": hexToRgbString(

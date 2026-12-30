@@ -311,7 +311,7 @@ describe("AgentSqlFixReviewAction", () => {
     expect(primary).toHaveAttribute("data-agent-primary-action");
     expect(view).not.toHaveAttribute("data-agent-primary-action");
     expect(primary).toHaveClass("bg-accent/10", "text-accent");
-    expect(view).toHaveClass("border", "border-control-border", "bg-transparent", "text-control", "hover:bg-control-bg");
+    expect(view).toHaveClass("border", "border-control-border", "bg-background", "text-control", "hover:bg-control-bg");
     expect(view).not.toHaveClass("bg-control-bg", "hover:underline", "text-accent");
     for (const command of [view, primary]) {
       expect(command).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "whitespace-normal", "wrap-anywhere");

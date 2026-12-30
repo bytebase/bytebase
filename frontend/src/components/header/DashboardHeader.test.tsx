@@ -182,7 +182,7 @@ describe("DashboardHeader", () => {
         "border",
         "border-control-border",
         "text-control",
-        "bg-transparent"
+        "bg-background"
       );
       expect(agent).not.toHaveClass("text-accent", "hover:bg-accent/10");
       expect(agent.querySelector("svg")).toHaveClass("shrink-0");

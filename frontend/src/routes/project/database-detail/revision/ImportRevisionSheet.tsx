@@ -593,7 +593,7 @@ function SourceOption({
       aria-checked={selected}
       className={cn(
         "h-auto w-full items-start justify-start rounded-sm border border-control-border p-4 text-left whitespace-normal transition-colors",
-        selected && "border-accent bg-control-bg"
+        selected && "border-choice bg-choice-bg"
       )}
       onClick={() => onSelect(value)}
     >
@@ -601,7 +601,7 @@ function SourceOption({
         <span
           className={cn(
             "mt-1 flex size-4 items-center justify-center rounded-full border border-control-border",
-            selected && "border-[5px] border-accent"
+            selected && "border-[5px] border-choice"
           )}
         />
         {icon}

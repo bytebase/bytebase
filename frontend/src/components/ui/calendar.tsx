@@ -22,7 +22,7 @@ const weekdayClass: Record<CalendarSize, string> = {
 };
 
 const selectedDayClass =
-  "[&>button]:bg-accent [&>button]:text-accent-text [&>button]:hover:bg-accent-hover [&>button]:hover:text-accent-hover-text";
+  "[&>button]:bg-choice [&>button]:text-choice-text [&>button]:hover:bg-primary-hover [&>button]:hover:text-primary-hover-text";
 
 const isSameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&
@@ -83,21 +83,21 @@ function Calendar({
         ),
         // Today's colors yield to a selection, which colors the same button.
         today:
-          "[&>button]:font-semibold [&:not([data-selected])>button]:bg-control-bg [&:not([data-selected])>button]:text-accent",
+          "[&>button]:font-semibold [&:not([data-selected])>button]:bg-control-bg [&:not([data-selected])>button]:text-main",
         // In range mode every day of the range is `selected`; only its two
         // ends are filled, and the days between carry the band.
         selected: isRange ? "" : selectedDayClass,
         range_start: cn(
           selectedDayClass,
           spansDays &&
-            "bg-linear-to-r from-transparent from-50% to-accent/10 to-50%"
+            "bg-linear-to-r from-transparent from-50% to-choice-bg to-50%"
         ),
         range_end: cn(
           selectedDayClass,
           spansDays &&
-            "bg-linear-to-l from-transparent from-50% to-accent/10 to-50%"
+            "bg-linear-to-l from-transparent from-50% to-choice-bg to-50%"
         ),
-        range_middle: "bg-accent/10",
+        range_middle: "bg-choice-bg",
         outside: "[&>button]:text-control-light [&>button]:opacity-50",
         disabled:
           "[&>button]:text-control-light [&>button]:opacity-40 [&>button]:cursor-not-allowed",

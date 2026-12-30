@@ -139,11 +139,11 @@ Keep the token names and replace the values in the `:root` block of
 --color-control-light-hover: 45 53 53;   /* #2d3535  was #52525b */
 --color-control-placeholder: 90 99 105;  /* #5a6369  was #a1a1aa */
 
---color-control-bg: 245 246 255;         /* #f5f6ff  was #f3f4f6 */
---color-control-bg-hover: 233 238 249;   /* #e9eef9  was #e5e7eb */
---color-link-hover: 233 238 249;         /* #e9eef9  was #e5e7eb, a background */
---color-block-border: 219 224 234;       /* #dbe0ea  was #e5e7eb */
---color-control-border: 207 213 224;     /* #cfd5e0  was #d1d5db */
+--color-control-bg: 246 247 248;         /* #f6f7f8  was #f3f4f6 */
+--color-control-bg-hover: 236 238 240;   /* #eceef0  was #e5e7eb */
+--color-link-hover: 236 238 240;         /* #eceef0  was #e5e7eb, a background */
+--color-block-border: 226 229 233;       /* #e2e5e9  was #e5e7eb */
+--color-control-border: 207 212 220;     /* #cfd4dc  was #d1d5db */
 --color-control-outline: 117 127 140;    /* #757f8c  essential boundaries */
 
 --color-info: 28 73 190;                 /* #1c49be  was #2563eb */

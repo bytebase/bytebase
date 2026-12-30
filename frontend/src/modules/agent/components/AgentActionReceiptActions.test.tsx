@@ -87,7 +87,7 @@ test("uses one filled primary and an equally sized transparent secondary command
   const open = container.querySelector("[data-agent-action-open-receipt]")!;
   const check = container.querySelector("[data-agent-action-check-receipt]")!;
   expect(open).toHaveClass("bg-accent/10", "text-accent");
-  expect(check).toHaveClass("border", "bg-transparent", "text-control");
+  expect(check).toHaveClass("border", "bg-background", "text-control");
   expect(check).not.toHaveClass("bg-control-bg", "text-accent", "hover:underline");
   for (const action of [open, check]) {
     expect(action).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5");

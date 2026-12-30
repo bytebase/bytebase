@@ -57,7 +57,7 @@ export function SwitchRow({
           <span
             className={cn(
               "size-1.5 rounded-full",
-              checked ? "bg-accent" : "bg-control-placeholder"
+              checked ? "bg-choice" : "bg-control-placeholder"
             )}
           />
           {checked

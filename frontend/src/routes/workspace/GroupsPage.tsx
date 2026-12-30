@@ -463,7 +463,7 @@ function GroupRow({
         <TableRow className={stripeBg}>
           <TableCell colSpan={2} className="py-2 pl-14">
             <div className="flex items-center gap-x-2 text-control-light text-sm">
-              <div className="animate-spin h-4 w-4 border-2 border-accent border-t-transparent rounded-full" />
+              <div className="animate-spin h-4 w-4 border-2 border-control border-t-transparent rounded-full" />
               {t("common.loading")}
             </div>
           </TableCell>
@@ -1332,7 +1332,7 @@ export function GroupsPage() {
         >
           {groupPaged.isLoading && groupPaged.dataList.length === 0 ? (
             <div className="flex items-center justify-center h-32">
-              <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+              <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
             </div>
           ) : (
             <>

@@ -173,7 +173,7 @@ Use semantic utilities backed by CSS custom properties:
 | --- | --- |
 | Primary text | `main`, `main-hover`, `main-text` |
 | Primary action | `primary`, `primary-hover`, `primary-pressed`, `primary-disabled` and corresponding text tokens |
-| Selected values | `choice`, `choice-text`, `choice-bg`, `choice-hover` |
+| Selected values | `choice`, `choice-text`, `choice-bg`, `choice-hover`, `choice-bg-text` |
 | Active modes | `selected`, `selected-hover`, `selected-text` |
 | Focus and single-select indicators | `ring-accent`, `indicator`, `indicator-text` |
 | Links | `text-accent`, `hover:text-main` |
@@ -183,13 +183,17 @@ Use semantic utilities backed by CSS custom properties:
 | Status | `info`, `warning`, `error`, `success` and their hover tokens |
 | Scrims | `overlay` with an opacity modifier |
 
-- Use `solid` for a primary action and the quieter `selected` tint to
-  indicate an active mode. A default `ghost` button is neutral.
+- Use `solid` for a primary action, `choice` (`choice-bg` / `choice-hover`)
+  for chosen values and selected buttons, and `selected` where SQL result
+  selection needs a distinct tint. A default `ghost` button is neutral and
+  `outline` keeps an opaque `background` surface.
 - Use `choice` with `choice-text` for checked and mixed checkboxes, selected
-  radios, on switches and multi-select checks. Derive these from the theme's
+  radios, on switches, selected calendar dates and multi-select checks. Use
+  `choice-bg` for selected rows and menus. Derive these from the theme's
   primary pair with sufficient contrast on selected surfaces. Keyboard focus
-  remains distinct from selection. Keep navigation, modes, links, status
-  and single-select options on their own tokens.
+  remains Cobalt (`indicator`), distinct from selection and hover. Keep
+  navigation, links, Agent suggestions (`soft-accent`) and status on their own
+  tokens.
 - Disabled buttons retain their resting colors on hover and press, including
   when disabled with `aria-disabled`. Reserve space for the longer translated
   label when an action switches to a pending state.
@@ -547,8 +551,9 @@ Verify adjacent targets do not overlap each other or the text input. Keep
 ## Tabs
 
 - Use [Tabs](../../frontend/src/components/ui/tabs.tsx) for peer panels, not
-  commands. Underline the selected label with the 2px `indicator` and use
-  semibold `text-main`. Keep the inset focus ring distinct from selection.
+  commands. Underline the selected label with the 2px `primary` bar and use
+  semibold `text-main`. Keep the Cobalt (`indicator`) inset focus ring distinct
+  from selection.
   Preserve the tablist's arrow keys, Home/End and activation behavior. Do not
   activate a tab just because a user scrolls or resizes the strip.
 - **Independent sections** (database detail, settings, MCP tools, presets):
@@ -874,7 +879,7 @@ solely because that content appears inside a button.
   and a 28px minimum height that grows for wrapped labels.
   Each Agent command row MUST have at most one filled or soft-background action.
   Secondary response commands use the shared neutral `outline` appearance with
-  a transparent resting background, including inside alerts. Use
+  an opaque `background` resting fill, including inside alerts. Use
   `emphasis="secondary"` on `AgentPrimaryAction` or `AgentPrimaryActionLink`;
   the same compact sizing and wrapping rules apply to both priorities.
   Native form, input, permission, dialog, and popover decisions retain their

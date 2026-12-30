@@ -28,7 +28,7 @@ describe("AgentStorageStatus", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
     const retry = screen.getByRole("button", { name: "agent.storage.retry" });
     const icon = retry.querySelector("svg.lucide-refresh-cw");
-    expect(retry).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(retry).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expectRegularCommand(retry);
     expect(icon).not.toBeNull();
     expect(icon).toHaveAttribute("width", "14");
@@ -51,7 +51,7 @@ describe("AgentStorageStatus", () => {
     expect(retry.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "gap-2");
     expect(region.querySelectorAll(":scope > svg")).toHaveLength(1);
     expectRegularCommand(retry);
-    expect(retry).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(retry).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(retry.querySelector("svg")).toHaveAttribute("width", "14");
     expect(retry.querySelector("svg")).toHaveAttribute("height", "14");
     expect(retry.querySelector("svg")).toHaveClass("shrink-0");
@@ -175,7 +175,7 @@ describe("AgentStorageStatus", () => {
     expect(screen.queryByRole("button", { name: "agent.storage.retry" })).toBeNull();
     const recovery = screen.getByRole("button", { name: "agent.storage.free-and-retry" });
     expectRegularCommand(recovery);
-    expect(recovery).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(recovery).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(recovery.parentElement).toHaveClass("justify-start", "flex-wrap");
     expect(recovery.parentElement).toHaveAttribute("data-slot", "alert-actions");
     expect(recovery.querySelector("svg")).toHaveAttribute("width", "14");
@@ -191,7 +191,7 @@ describe("AgentStorageStatus", () => {
     const confirm = within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" });
     expectRegularCommand(cancel, false);
     expectRegularCommand(confirm, false);
-    expect(cancel).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(cancel).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(confirm).toHaveClass("bg-error", "text-error-text");
     expect(confirm.parentElement).toHaveClass("flex-wrap", "gap-2");
     expect(confirm.parentElement?.querySelectorAll(".bg-error")).toHaveLength(1);

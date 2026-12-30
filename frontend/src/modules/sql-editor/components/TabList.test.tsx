@@ -239,7 +239,7 @@ describe("TabList", () => {
     render();
     const home = within(container).getByRole("button", { name: "common.home" });
     expect(home.getAttribute("aria-pressed")).toBe("true");
-    expect(home.classList.contains("border-accent")).toBe(true);
+    expect(home.classList.contains("border-t-primary")).toBe(true);
     act(() => home.click());
     expect(onGoHome).toHaveBeenCalledOnce();
     expect(mocks.setCurrentTabId).not.toHaveBeenCalled();
@@ -290,15 +290,15 @@ describe("TabList", () => {
     unmount();
   });
 
-  test("keeps the pinned Home tab selected with an accent frame", () => {
+  test("keeps the pinned Home tab selected with a primary top border", () => {
     setup([makeTab("a")], "");
     const { container, render, unmount } = renderIntoContainer(<TabList />);
     render();
     const home = within(container).getByRole("button", { name: "common.home" });
     expect(home.getAttribute("aria-pressed")).toBe("true");
-    expect(home.classList.contains("border-accent")).toBe(true);
-    expect(home.classList.contains("text-accent")).toBe(true);
-    expect(home.classList.contains("bg-accent/10")).toBe(true);
+    expect(home.classList.contains("border-t-primary")).toBe(true);
+    expect(home.classList.contains("text-main")).toBe(true);
+    expect(home.classList.contains("bg-background")).toBe(true);
     expect(home.parentElement?.classList.contains("shrink-0")).toBe(true);
     unmount();
   });

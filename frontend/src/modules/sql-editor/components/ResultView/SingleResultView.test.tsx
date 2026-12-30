@@ -477,7 +477,7 @@ describe("SingleResultView document view", () => {
       })).toHaveClass("min-h-7", "flex-nowrap");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
-      ).toHaveClass("bg-selected", "text-selected-text");
+      ).toHaveClass("bg-background", "text-main");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
       ).not.toHaveClass("bg-accent", "text-accent-text");

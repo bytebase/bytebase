@@ -46,7 +46,7 @@ function Checkbox({
       className={cn(
         "inline-flex shrink-0 cursor-pointer items-center justify-center align-middle rounded-xs border-2 bg-background transition-colors",
         ROOT_SIZE[size],
-        "border-control-outline not-data-disabled:not-data-[checked]:not-data-[indeterminate]:hover:border-indicator",
+        "border-control-outline not-data-disabled:not-data-[checked]:not-data-[indeterminate]:hover:border-choice",
         "data-[checked]:bg-choice data-[checked]:border-choice",
         "data-[indeterminate]:bg-choice data-[indeterminate]:border-choice",
         "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background",

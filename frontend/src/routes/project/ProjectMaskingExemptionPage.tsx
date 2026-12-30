@@ -939,7 +939,7 @@ function ExemptionMemberList({
     return (
       <div className={cn("overflow-y-auto", className)}>
         <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full size-5 border-2 border-accent border-t-transparent" />
+          <div className="animate-spin rounded-full size-5 border-2 border-control border-t-transparent" />
         </div>
       </div>
     );
