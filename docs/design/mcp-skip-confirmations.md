@@ -37,7 +37,7 @@ A confirmation is not a limit: it checks that a person meant an action, and neve
   person's choice changes only when they sign in again.
 - **An upgrade skips nothing by itself.** With no list saved, no confirmation is skipped. Two things
   change for everyone: a rollout nobody asked for no longer runs in an AI tool without forms, and
-  Claude Code asks once about a masking exemption, not twice.
+  Claude Code asks once, not twice, where its own prompt is shown for certain.
 
 ## The actions
 
@@ -179,34 +179,41 @@ for both, which it does not do for `Unasked` today.
 
 ### Claude Code's own prompt
 
-Bytebase marks `grant_masking_exemption` and `request_access_grant` (`requiresUserInteraction` in
-`backend/api/mcp/server.go`), and Claude Code shows its own prompt before every call of
-[a marked tool](https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool). Without the
-mark, its auto mode often refused these calls instead of asking. Today the user then answers Bytebase's
-form too. **Now they answer one question: Claude Code's prompt where it is shown, and Bytebase's form
-everywhere else.** It stands in only when it shows what the form would.
+**There is one confirmation, and the better one is shown.** For now that is Claude Code's own prompt,
+wherever Bytebase can be sure it appears. Everywhere else it is Bytebase's form. A skip covers whichever
+would be shown.
 
-- **When the prompt stands in.** The client names itself `claude-code` at connect, at version 2.1.246 or
-  later (the oldest whose changelog names the mark), and this session's tool list carried the mark.
-- **Why that is enough.** Claude Code prompts on every call of a marked tool, in every permission mode,
-  and no allow rule or hook can answer for the user. Where nobody can answer, it denies the call. So a
-  call that arrives was approved. This is the AI tool's word, as an accepted form is: an app built on
-  the Agent SDK can answer either one for its user.
-- **What the prompt shows** is the call's arguments. For a masking exemption they say what the form
-  would, except where a limit is left out: no `expireTime` never expires, no `schema` covers every
-  schema, and `allDatabases` includes future databases. The tool now refuses such a call until the
-  agent states that reach as an argument, so the prompt shows it. An access request asks in a form
-  only when no approval rule covers it and the access applies at once. The arguments cannot say that,
-  and a confirmation has to ([When a confirmation
-  warns](mcp-capability-ladder.md#when-a-confirmation-warns)), so **there the form still asks**
-  (recommended). `decide_issue` keeps its form and gets no mark, since its arguments name an issue and
-  not the SQL.
+Claude Code shows its prompt before every call of a tool that carries
+[a mark](https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool)
+(`requiresUserInteraction` in `backend/api/mcp/server.go`). Two tools carry it today,
+`grant_masking_exemption` and `request_access_grant`, and Bytebase's form can follow the prompt.
+
+- **Which tools carry the mark.** The two above, and `revoke_masking_exemption`, whose arguments show the
+  whole change. For the others Bytebase's form is the better one, or the mark would add a prompt:
+  `decide_issue` names an issue and not the SQL, `set_just_in_time_access` does not say that earlier
+  grants apply again, and the general tools also make calls that need no confirmation.
+- **When the prompt replaces the form.** The client names itself `claude-code` at connect, at version
+  2.1.246 or later (the oldest whose changelog names the mark), and this session's tool list carried the
+  mark on that tool. A session keeps the marks of its first list, so removing a skip never makes a call
+  look approved.
+- **Why Bytebase can be sure.** Claude Code prompts on every call of a marked tool, in every permission
+  mode, and no allow rule or hook can answer for the user. Where nobody can answer, it denies the call.
+  So a call that arrives was approved. This is the AI tool's word, as an accepted form is: an app built
+  on the Agent SDK can answer either one for its user. For a tool without the mark, Claude Code shows its
+  usual permission prompt or not, depending on the user's settings, and does not tell Bytebase. There
+  Bytebase's form asks, and a user who has not allowed the tool in Claude Code can still see both.
+- **What the prompt cannot show.** It shows the call's arguments, and no warning from Bytebase. So the
+  result says what the form would have warned about, such as access that applied at once because no
+  approval rule covers it. For a masking exemption, `grant_masking_exemption` also refuses a call that
+  leaves a limit out until the agent states the reach as an argument: no `expireTime` never expires, no
+  `schema` covers every schema, and `allDatabases` includes future databases.
 - **The call goes on** as if the person had accepted the form, through the same checks, and is recorded
-  as confirmed.
-- **A connection that skips the action** sees neither question (recommended): its tool list leaves the
-  mark out. Claude Code's own settings then decide, so its auto mode may still refuse, and a permission
-  rule that allows the tool lets it run. If the skip ends while the session is open, Bytebase's form
-  asks, since that session's list had no mark.
+  as confirmed. This holds only where the form would have asked: an access request that goes to an
+  approver carries no decision and records none, as today.
+- **A connection that skips the action** sees neither (Peter Zhu): its tool list leaves the mark out.
+  Claude Code's own settings then decide, as for any other tool, so it can still prompt or refuse until
+  the user allows the tool there. If the skip ends while the session is open, Bytebase's form asks, since
+  that session's list had no mark.
 
 ### Invariants
 
@@ -448,7 +455,9 @@ Decided by Peter Zhu:
   for the answer. One that would bypass a required approval always asks. An environment that rolls out
   automatically needs no question.
 - The consent page uses tags too, with a dropdown that does not explain the actions.
-- Where Claude Code shows its own prompt, Bytebase does not ask again. Elsewhere Bytebase asks.
+- There is one confirmation, never two. Claude Code's own prompt counts as one and is the better form for
+  now, so it is shown where it can be, and Bytebase's form elsewhere. Skipping a confirmation skips
+  whichever would be shown.
 - The audit log records all three outcomes: confirmed, skipped and not asked.
 - "Manage policies for data access" always asks for now.
 - "Approve or reject issues" is one confirmation, for database changes, access requests and role
@@ -458,18 +467,12 @@ Decided by Peter Zhu:
 - An approval of SQL that changed after it was read is a gap the console has too, tracked on its own.
 - This enhancement is one pull request: this doc, the backend and the pages.
 
-## Open questions
+## Open question
 
-1. **How Bytebase knows that the user asked for a rollout.** The agent quotes the user's words, and
-   without them the user is asked (recommended). The words are then stored in the audit log. The
-   alternative is that a rollout an agent starts always asks, so nothing rolls out unattended except
-   where the environment rolls out automatically.
-2. **Access that applies at once, in Claude Code.** After Claude Code's prompt, Bytebase's form still
-   asks, to say that nobody else will review the request (recommended). Or the prompt is the only question
-   there too, and only the result says it.
-3. **Claude Code's own prompt when the connection skips the action.** Neither question is shown
-   (recommended), or Claude Code's prompt stays, so that masking exemptions and access requests can never
-   run unattended there.
+**How Bytebase knows that the user asked for a rollout.** Bytebase sees the agent's call and not the
+chat. Recommended: the agent copies the user's request into the call, a call without it makes Bytebase
+ask, and the audit log keeps it. The alternative is that a rollout an agent starts always asks, so
+nothing rolls out unattended except where the environment rolls out automatically.
 
 ## Scope
 
@@ -481,15 +484,16 @@ Decided by Peter Zhu:
   the skipped names of a call.
 - **Calls.** `backend/api/mcp`: `server.go` (the fingerprint, the instructions, the mark),
   `tool_confirm.go` (the rule), `tool_rollout.go`, `tool_change.go` and `tool_administer.go`
-  (`userRequest`), `tool_call.go`, `tool_exemption.go`, `tool_access_request.go`, and every tool that
-  asks or says that the person confirms.
+  (`userRequest`), `tool_call.go`, `tool_exemption.go`, `tool_access_request.go`, and every tool
+  that asks or says that the person confirms.
   `backend/api/auth/mcp_confirmation.go`: how a decision was reached.
 - **Audit.** `backend/api/v1/audit.go`, `audit_log_service.go`, `backend/component/audit/audit.go`,
   `backend/store/audit_log.go`.
 - **Pages.** `frontend/src/routes/workspace/mcp/`, `frontend/src/routes/auth/`,
   `frontend/src/components/AuditLogTable.tsx`, the locales.
 - **Docs.** [mcp-capability-ladder.md](mcp-capability-ladder.md): what it says is confirmed first adds
-  "unless the connection skips it", and approval is still required.
+  "unless the connection skips it", and approval is still required. Its rule for warnings says that
+  Claude Code's prompt cannot carry one, so the result does.
   [mcp-consent-layout.md](mcp-consent-layout.md): the new fold.
   [mcp-wider-read-write.md](mcp-wider-read-write.md): its rule W5 no longer runs a rollout nobody asked
   for in a client without forms.
@@ -518,8 +522,8 @@ Not in this pull request:
 | Setting, `backend/api/v1` and `backend/store` | Round trip, refusals, and that saving another field, changing the mode or purging a project keeps the list. Actuator info returns the ones in force. MCP can neither read nor write it through settings |
 | Sign-in, `backend/api/oauth2` | The grant stores the posted names that the list and the permission's rows allow, and nothing else: none under Read only, none the admin removed, and an unknown name is refused. The names reach the refresh token, every refresh and the access token |
 | Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with only the admin's list or the approval lacking it, it asks, and in a client without forms does what it does today, except for a rollout; with its row off, it is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. Every cell of the rollout table, with its audit value, the result when a rollout is created and nothing has started, and that `call_api` starts no rollout in a client without forms. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
-| Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip is removed. A masking exemption in Claude Code: no form, recorded as confirmed, and refused when it leaves a limit out without stating the reach; the form for access that applies at once; and the form in any other client, an older version, or a session whose list had no mark. The mark is absent only where the action is skipped |
+| Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip is removed. Each marked tool in Claude Code: no form, recorded as confirmed where the form would have asked, and a result that says what the form would have warned about. The form in any other client, an older version, or a session whose first list had no mark, after a second list too. An access request that goes to an approver still files. A masking exemption that leaves a limit out without stating the reach is refused. The mark is absent only where the action is skipped |
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value on the write's row only, in the API, the stdout stream and the filter |
 | End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out, quoting the user's instruction, in an environment that does not roll out automatically, so that task runs start and their entry is `SKIPPED`. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
 | Components, `frontend` | The audit log's search by confirmation. The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view, and that a failed read of the list shows no tags and saves nothing over it. The consent fold: absent when none is allowed, none picked at the start, and what it posts as the permission changes |
-| AI tools, by hand | A connection signs in with two skips picked. Then the changed forms, results and refusals are read on screen in a real AI tool. In Claude Code, a masking exemption asks once, and an agent asked only for a change does not roll it out ([mcp-testing.md](../agents/mcp-testing.md)) |
+| AI tools, by hand | A connection signs in with two skips picked. Then the changed forms, results and refusals are read on screen in a real AI tool. In Claude Code, each marked tool asks once, and an agent asked only for a change does not roll it out ([mcp-testing.md](../agents/mcp-testing.md)) |
