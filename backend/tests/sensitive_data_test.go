@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/google/go-cmp/cmp"
@@ -309,26 +308,38 @@ func TestSensitiveData(t *testing.T) {
 	// The error should NOT be redacted — name is not masked.
 	a.NotContains(nonMaskedErrorResp.Msg.Results[0].Error, "data masking policies")
 
-	const refusedPredicate = "Using sensitive columns in query conditions is not allowed"
-	for _, statement := range []string{
-		"SELECT name FROM tech_book WHERE author = 'bber'",
-		"SELECT b.name FROM tech_book b JOIN tech_book a ON a.id = b.id AND ascii(substr(a.author, 1, 1)) > 70",
-		"SELECT name FROM tech_book WHERE EXISTS (SELECT 1 FROM tech_book t WHERE t.author LIKE 'E%')",
-		"EXPLAIN ANALYZE SELECT name FROM tech_book WHERE author LIKE 'E%'",
-		"SELECT count(*) FILTER (WHERE author LIKE 'E%') FROM tech_book",
-		"SELECT count(*) FROM tech_book NATURAL JOIN (SELECT 'bber'::varchar AS author) x",
-		// Running this would fail on the cast, so the refusal proves it never ran.
-		"SELECT name FROM tech_book WHERE author::int = 1",
+	for _, tc := range []struct {
+		statement string
+		want      []string
+	}{
+		{"SELECT name FROM tech_book WHERE author = 'bber'", []string{"bytebase"}},
+		{"SELECT author FROM tech_book WHERE author = 'bber'", []string{"******"}},
+		{"SELECT b.name FROM tech_book b JOIN tech_book a ON a.id = b.id AND a.author = 'bber'", []string{"bytebase"}},
+		{"SELECT name FROM tech_book b WHERE EXISTS (SELECT 1 FROM tech_book t WHERE t.id = b.id AND t.author LIKE 'E%')", []string{"PostgreSQL 14 Internals"}},
 	} {
 		resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 			Name:      database.Name,
-			Statement: statement,
+			Statement: tc.statement,
 		}))
-		a.NoError(err, statement)
-		a.Len(resp.Msg.Results, 1, statement)
-		a.True(strings.HasPrefix(resp.Msg.Results[0].Error, refusedPredicate), "%s: %s", statement, resp.Msg.Results[0].Error)
-		a.Empty(resp.Msg.Results[0].Rows, statement)
+		a.NoError(err, tc.statement)
+		a.Len(resp.Msg.Results, 1, tc.statement)
+		a.Empty(resp.Msg.Results[0].Error, tc.statement)
+		var got []string
+		for _, row := range resp.Msg.Results[0].Rows {
+			got = append(got, row.Values[0].GetStringValue())
+		}
+		a.Equal(tc.want, got, tc.statement)
 	}
+
+	// The cast fails on a masked value, which the database quotes in its error.
+	conditionErrorResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT name FROM tech_book WHERE author::int = 1",
+	}))
+	a.NoError(err)
+	a.Len(conditionErrorResp.Msg.Results, 1)
+	a.Contains(conditionErrorResp.Msg.Results[0].Error, "data masking policies")
+	a.NotContains(conditionErrorResp.Msg.Results[0].Error, "bber")
 
 	unmaskedPredicateResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,
@@ -365,7 +376,8 @@ func TestSensitiveData(t *testing.T) {
 	a.Len(batchResp.Msg.Results, 2)
 	a.Empty(batchResp.Msg.Results[0].Error)
 	a.Len(batchResp.Msg.Results[0].Rows, 3)
-	a.Equal(fmt.Sprintf("%s: %s.public.%s.author", refusedPredicate, databaseName, tableName), batchResp.Msg.Results[1].Error)
+	a.Empty(batchResp.Msg.Results[1].Error)
+	a.Len(batchResp.Msg.Results[1].Rows, 1)
 
 	// Created directly on the target, after the last schema sync, so the synced
 	// schema does not know the function or how many columns it returns.
@@ -396,9 +408,8 @@ func TestSensitiveData(t *testing.T) {
 	a.Len(unmaskedResp.Msg.Results[0].Rows, 1)
 
 	// ghost synced with no columns. A column added outside Bytebase is masked by
-	// name once it syncs, so the condition on it must be refused before the
-	// query runs: a run would take the 30 seconds pg_sleep asks for. The query
-	// syncs the database, so it comes after the unsynced_rows checks.
+	// name once it syncs, so a query on it must sync the database before its
+	// result is masked. That sync is why this comes after the unsynced_rows checks.
 	_, err = targetDB.ExecContext(ctx, "ALTER TABLE ghost ADD COLUMN ghost_secret text; INSERT INTO ghost VALUES ('x')")
 	a.NoError(err)
 	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
@@ -421,13 +432,13 @@ func TestSensitiveData(t *testing.T) {
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
 	}))
 	a.NoError(err)
-	start := time.Now()
 	ghostResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,
-		Statement: "SELECT 1 FROM ghost WHERE ghost_secret = 'x' AND pg_sleep(30) IS NOT NULL",
+		Statement: "SELECT ghost_secret FROM ghost WHERE ghost_secret = 'x'",
 	}))
 	a.NoError(err)
-	a.Less(time.Since(start), 20*time.Second)
 	a.Len(ghostResp.Msg.Results, 1)
-	a.True(strings.HasPrefix(ghostResp.Msg.Results[0].Error, refusedPredicate), ghostResp.Msg.Results[0].Error)
+	a.Empty(ghostResp.Msg.Results[0].Error)
+	a.Len(ghostResp.Msg.Results[0].Rows, 1)
+	a.Equal("******", ghostResp.Msg.Results[0].Rows[0].Values[0].GetStringValue())
 }

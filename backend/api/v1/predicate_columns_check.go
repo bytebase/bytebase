@@ -146,11 +146,8 @@ func (m *maskingLevelEvaluator) isSensitiveColumn(database *store.DatabaseMessag
 	return evaluation != nil && evaluation.SemanticTypeID != "", nil
 }
 
+// isPredicateColumnsCheckEnabled reports whether engine refuses a query whose
+// conditions read a masked column. Other engines run it and mask its results.
 func isPredicateColumnsCheckEnabled(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_MSSQL, storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB:
-		return true
-	default:
-		return false
-	}
+	return engine == storepb.Engine_MSSQL
 }
