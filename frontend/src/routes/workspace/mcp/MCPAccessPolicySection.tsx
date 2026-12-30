@@ -13,6 +13,7 @@ import {
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { FormSection } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
@@ -437,20 +438,14 @@ export function MCPAccessPolicySection() {
   };
 
   return (
-    <div className="flex flex-col gap-y-3">
-      <div className="flex flex-col gap-y-1">
-        <h2 className="text-lg font-semibold">
-          {t("settings.mcp.policy.title")}
-        </h2>
-        <p className="textinfolabel">
-          {t("settings.mcp.policy.description", {
-            bound: t("settings.mcp.policy.bound"),
-            audit: t("settings.mcp.policy.audit"),
-          })}
-        </p>
-      </div>
-
+    <FormSection
+      title={t("settings.mcp.policy.title")}
+      description={t("settings.mcp.policy.description", {
+        bound: t("settings.mcp.policy.bound"),
+        audit: t("settings.mcp.policy.audit"),
+      })}
+    >
       {policyBody()}
-    </div>
+    </FormSection>
   );
 }
