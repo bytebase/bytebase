@@ -75,7 +75,7 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 		}), nil, nil
 	}
 	const procedure = v1connect.AccessGrantServiceCreateAccessGrantProcedure
-	change := &administrationChange{procedure: procedure}
+	change := &administrationChange{procedure: procedure, needs: auth.MCPStepRequestAccess.Rows()}
 	// The request's parent is the database's project, which the name of a
 	// database on a workspace instance does not carry.
 	load := func() error {

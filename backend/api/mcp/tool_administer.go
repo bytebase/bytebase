@@ -190,6 +190,14 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	form := &adminForm{}
 	answer := s.adminAnswer(ctx, change, approvalRules, unasked)
 	answer.revise = reviseAdminChange(form, approvalRules, unasked)
+	// Only the stored rules tell which policy row the request needs, and the server
+	// reads them itself. This also reads the answers to the general form.
+	answer.check = func() error {
+		if err := s.checkBeforeAsking(ctx, unchangedRules{change}, unasked); err != nil {
+			return err
+		}
+		return s.checkAnsweredChange(ctx, &administrationChange{procedure: change.confirmedProcedure(), request: change.request}, unasked)
+	}
 	// Read on both rounds: the form describes the rules as stored now, and a
 	// confirmed answer is acted on only while they read as they did when the user
 	// was asked.

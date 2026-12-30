@@ -73,13 +73,17 @@ func newAmbiguousServer(t *testing.T, databases []map[string]any) (*Server, stri
 	return s, ts.URL + "/mcp", mintMCPToken(t, "test@example.com", "client-A", "ws-test", "mcp:read-only", time.Hour)
 }
 
+// testTransport is not the default one, whose idle connections every
+// httptest.Server closes, also those of a test that runs in parallel.
+var testTransport = http.DefaultTransport.(*http.Transport).Clone()
+
 // bearerTransport presents a fixed bearer on every request.
 type bearerTransport struct{ token string }
 
 func (t *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set("Authorization", "Bearer "+t.token)
-	return http.DefaultTransport.RoundTrip(req)
+	return testTransport.RoundTrip(req)
 }
 
 // connectLegacy opens a session against the production /mcp route.

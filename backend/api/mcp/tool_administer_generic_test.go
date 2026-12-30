@@ -48,7 +48,9 @@ type administration struct {
 	token    string
 	// beforeSave, when set, runs after the confirmation check and before the handler.
 	beforeSave func()
-	profile    *config.Profile
+	// refuse, when set, answers a request before the server does.
+	refuse  func(procedure string) error
+	profile *config.Profile
 }
 
 type sampleManager struct{ sample.Manager }
@@ -95,6 +97,16 @@ func newAdministration(t *testing.T) *administration {
 	w := &administration{db: db, stores: stores, profile: profile}
 	server := connect.NewServer(
 		apiv1.ErrorInterceptor,
+		func(next connect.ServerFunc) connect.ServerFunc {
+			return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+				if w.refuse != nil {
+					if err := w.refuse(spec.Procedure); err != nil {
+						return err
+					}
+				}
+				return next(ctx, spec, stream)
+			}
+		},
 		auth.NewInternalMCPAuthInterceptor(stores, revalidationSecret, profile).Intercept,
 		apiv1.NewInternalMCPGateInterceptor(stores),
 		apiv1.NewMCPProjectLimitInterceptor(stores),

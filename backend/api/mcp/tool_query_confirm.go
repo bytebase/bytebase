@@ -286,6 +286,9 @@ func noOfferedChoice() *mcp.CallToolResult {
 	return textResult("Not run: the answer chose none of the form's choices, so nothing changed.")
 }
 
+// noStatementRan is what a failure says before the confirmed statement is sent.
+const noStatementRan = "nothing ran and no issue was filed"
+
 // checkAskingToRunAgain refuses a retry of a statement whose form would no longer
 // offer choice, so an answer never sends the agent to a form without it.
 func (s *Server) checkAskingToRunAgain(ctx context.Context, choice string) error {
@@ -297,7 +300,7 @@ func (s *Server) checkAskingToRunAgain(ctx context.Context, choice string) error
 		err = s.checkRows(ctx, v1connect.SQLServiceQueryProcedure, auth.MCPStepWrite.Rows()...)
 	}
 	if refused := (*toolError)(nil); errors.As(err, &refused) {
-		refused.Message = "nothing ran and no issue was filed: " + refused.Message
+		refused.Message = noStatementRan + ": " + refused.Message
 	}
 	return err
 }
@@ -310,7 +313,7 @@ func (s *Server) staleAnswer(ctx context.Context, choice, why string) *mcp.CallT
 	}
 	return formatToolError(&toolError{
 		Code:       "STALE_CONFIRMATION",
-		Message:    fmt.Sprintf("%s, so nothing ran and no issue was filed", why),
+		Message:    fmt.Sprintf("%s, so %s", why, noStatementRan),
 		Suggestion: "call query_database again to ask the user about the request as it is now",
 	})
 }

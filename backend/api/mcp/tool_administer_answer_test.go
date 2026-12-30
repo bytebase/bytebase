@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -106,7 +108,7 @@ func answeredLater(t *testing.T, w *administration, change *administrationChange
 	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
 	params := &mcp.CallToolParams{
 		Name:           "administer_workspace",
-		Arguments:      map[string]any{"operationId": "ProjectService/DeleteProject", "body": body},
+		Arguments:      map[string]any{"operationId": strings.TrimPrefix(change.procedure, "/bytebase.v1."), "body": body},
 		InputResponses: mcp.InputResponseMap{confirmDecisionRequestID: answer},
 		RequestState:   s.signConfirmationState(alice, change, []byte("as shown"), askedAt),
 	}
@@ -292,6 +294,53 @@ func TestAFailureBeforeTheConfirmedWriteSavedNothing(t *testing.T) {
 						require.Equal(t, answer.choice == confirmChoiceChange, strings.Contains(text, "the user wants to change this request"), text)
 					}
 				})
+			}
+		}
+	}
+}
+
+// Only the stored rules tell which policy row a request for approval rules needs,
+// so its answer is held to what the server says of a new call, also when the tool
+// cannot read them.
+func TestAnAnswerAboutApprovalRulesIsHeldToTheRowsOfANewCall(t *testing.T) {
+	w := newAdministration(t)
+	const changeRow, dataRow = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES
+	form := &administrationChange{procedure: v1connect.SettingServiceUpdateSettingProcedure, resource: approvalSettingName}
+	late := time.Now().Add(-confirmationLifetime - time.Minute)
+	unreadable := func(procedure string) error {
+		if procedure == v1connect.SettingServiceGetSettingProcedure {
+			return connect.NewError(connect.CodeInternal, "the read failed")
+		}
+		return nil
+	}
+	for name, rules := range map[string]struct {
+		body   map[string]any
+		needed []auth.MCPRow // Any one is enough.
+	}{
+		"for database changes": {approvalBody(t, changeRule("Prod", `resource.environment_id == "prod"`, "roles/workspaceDBA")), []auth.MCPRow{changeRow}},
+		"for role requests":    {approvalBody(t, roleRequestRule("roles/workspaceDBA")), []auth.MCPRow{dataRow}},
+		"already saved":        {approvalBody(t), []auth.MCPRow{changeRow, dataRow}},
+	} {
+		for _, allowed := range [][]auth.MCPRow{{changeRow}, {dataRow}, {changeRow, dataRow}, {}} {
+			asks := slices.ContainsFunc(rules.needed, func(row auth.MCPRow) bool { return slices.Contains(allowed, row) })
+			for _, refuse := range []func(string) error{nil, unreadable} {
+				for advice, answer := range map[string]*mcp.ElicitResult{
+					"Ask them what to change":                     confirmAnswer(confirmChoiceChange),
+					"the user was asked more than 10 minutes ago": confirmAnswer(confirmChoiceApply),
+				} {
+					t.Run(fmt.Sprintf("%s/%v/readable %t/%s", name, allowed, refuse == nil, advice), func(t *testing.T) {
+						w.allow(t, append([]auth.MCPRow{storepb.MCPSetting_Customized_READ_POLICIES}, allowed...)...)
+						w.refuse = refuse
+						defer func() { w.refuse = nil }()
+						text := resultText(t, answeredLater(t, w, form, rules.body, answer, late))
+						require.Equal(t, asks, strings.Contains(text, advice), text)
+						require.Equal(t, !asks, strings.Contains(text, "MCP access policy does not allow"), text)
+						if !asks {
+							require.Contains(t, text, auth.MCPRowLabel(rules.needed[0]))
+							require.NotContains(t, text, "again")
+						}
+					})
+				}
 			}
 		}
 	}

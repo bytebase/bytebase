@@ -139,6 +139,9 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 		if choice != "" && len(resolveResult.InputRequests) > 0 {
 			return s.staleAnswer(ctx, choice, "the databases that match changed after the user was asked"), nil, nil
 		}
+		if choice != "" {
+			resolveResult.Content = slices.Insert(resolveResult.Content, 0, mcp.Content(&mcp.TextContent{Text: "The user answered the form, but " + noStatementRan + "."}))
+		}
 		return resolveResult, nil, nil
 	}
 

@@ -88,8 +88,9 @@ type followedWrite interface {
 	checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error
 }
 
-// readingWrite is a write whose tool reads more to ask about it than it reads to
-// take the answer. The form is not sent while the row of such a read is off.
+// readingWrite is a write whose tool reads something with a row of its own to ask
+// about it. The form is not sent while that row is off, nor is the agent sent to
+// ask again.
 type readingWrite interface {
 	read() (procedure string, row auth.MCPRow)
 }
@@ -544,7 +545,7 @@ func (r answerReader) checkStillAsked(reply *confirmationReply, digest []byte, m
 }
 
 // notSaved says in err, a failure before the confirmed write was sent, that
-// nothing changed.
+// nothing changed, and where the user can still do what was refused.
 func notSaved(err error, unasked unaskedWrite) error {
 	if refused := (*apiRefusal)(nil); errors.As(err, &refused) && (refused.status == http.StatusForbidden || refused.status == http.StatusUnauthorized) {
 		err = &toolError{Code: "PERMISSION_DENIED", Message: refused.reason}
@@ -556,6 +557,9 @@ func notSaved(err error, unasked unaskedWrite) error {
 	case !strings.Contains(refused.Message, unasked.notDone):
 		refused.Message = unasked.notDone + ": " + refused.Message
 	default:
+	}
+	if refused.Code == "PERMISSION_DENIED" && refused.Suggestion == "" {
+		refused.Suggestion = unasked.inConsole
 	}
 	return err
 }

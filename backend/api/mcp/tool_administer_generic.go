@@ -31,6 +31,9 @@ type administrationChange struct {
 	// what is stored. What is stored then decides which form asks, so both sign the
 	// same resource and each reads an answer to the other's form.
 	resource string
+	// needs is every row the call needs, for a request that a failed read may leave
+	// unbuilt, so that the server cannot be asked.
+	needs []auth.MCPRow
 }
 
 func (c *administrationChange) confirmedProcedure() string { return c.procedure }
@@ -114,27 +117,46 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 	if err != nil || ended != nil {
 		return nil, nil, ended, err
 	}
-	procedure, request := change.procedure, change.request
-	body, err := protojson.Marshal(request)
-	if err != nil {
-		return nil, nil, nil, errors.Wrap(err, "failed to build the request")
+	resp, asked, ended, err := s.settleChange(ctx, req, change, reply, answer, subject)
+	if err != nil && reply != nil {
+		err = notSaved(err, unasked)
 	}
+	if err != nil || ended != nil || asked == nil {
+		return resp, nil, ended, err
+	}
+	confirmed := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
+		Procedure: change.procedure,
+		Request:   auth.MCPRequestDigest(change.request),
+		Actions:   asked.Actions,
+		Digest:    asked.Digest,
+	})
+	resp, err = s.sendChange(confirmed, change)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if resp.Status >= http.StatusBadRequest && auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body)) != nil {
+		return nil, nil, nil, staleConfirmation("what this changes is no longer what the user was asked about", subject)
+	}
+	return resp, asked, nil, nil
+}
+
+// settleChange does everything that comes before the confirmed write. It returns
+// what the user confirmed, or else the server's answer to a request that needs no
+// confirmation, or the result that ends the call. With a reply it saves nothing.
+func (s *Server) settleChange(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, reply *confirmationReply, answer answerReader, subject creationSubject) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
 	preview := auth.WithMCPFormPreview(ctx)
 	if reply != nil {
 		// What asked before may not ask now, and would then be made.
 		preview = auth.WithMCPAnswered(preview)
 	}
-	resp, err := s.apiRequest(preview, procedure, json.RawMessage(body))
+	resp, err := s.sendChange(preview, change)
 	if err != nil {
-		if reply != nil {
-			err = notSaved(err, unasked)
-		}
 		return nil, nil, nil, err
 	}
 	asked := auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body))
 	if asked == nil {
-		if auth.IsMCPAnswered(preview) && resp.Status >= http.StatusInternalServerError {
-			return nil, nil, nil, failedUnsaved(resp, unasked)
+		if reply != nil && resp.Status >= http.StatusBadRequest {
+			return nil, nil, nil, failedUnsaved(resp, answer.unasked)
 		}
 		return resp, nil, nil, nil
 	}
@@ -142,8 +164,8 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 	if !canShowConfirmation(req) {
 		return nil, nil, nil, &toolError{
 			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", unasked.tool, unasked.notDone),
-			Suggestion: unasked.inConsole,
+			Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", answer.unasked.tool, answer.unasked.notDone),
+			Suggestion: answer.unasked.inConsole,
 		}
 	}
 	form, err := changeForm(ctx, asked)
@@ -154,61 +176,52 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 	if result := s.confirmAdminChange(ctx, reply, answer, change, asked.Digest, form, subject, "this request and what it changes"); result != nil {
 		return nil, nil, result, nil
 	}
-	if err := s.testConnections(ctx, procedure, request, asked.Actions); err != nil {
+	if err := s.testConnections(ctx, change.procedure, change.request, asked.Actions); err != nil {
 		return nil, nil, nil, err
 	}
-	confirmed := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
-		Procedure: procedure,
-		Request:   auth.MCPRequestDigest(request),
-		Actions:   asked.Actions,
-		Digest:    asked.Digest,
-	})
-	resp, err = s.apiRequest(confirmed, procedure, json.RawMessage(body))
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if resp.Status >= http.StatusBadRequest && auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body)) != nil {
-		return nil, nil, nil, staleConfirmation("what this changes is no longer what the user was asked about", subject)
-	}
-	return resp, asked, nil, nil
+	return nil, asked, nil, nil
 }
 
-// checkAnsweredChange asks the server whether a new call of change could ask,
-// since only the server knows the rows of its request. It makes no change.
-func (s *Server) checkAnsweredChange(ctx context.Context, change *administrationChange, unasked unaskedWrite) error {
-	if change.request == nil {
-		return nil // What it is built from could not be read, so the next call says why.
-	}
+func (s *Server) sendChange(ctx context.Context, change *administrationChange) (*apiResponse, error) {
 	body, err := protojson.Marshal(change.request)
 	if err != nil {
-		return errors.Wrap(err, "failed to build the request")
+		return nil, errors.Wrap(err, "failed to build the request")
 	}
-	resp, err := s.apiRequest(auth.WithMCPAnswered(auth.WithMCPFormPreview(ctx)), change.procedure, json.RawMessage(body))
+	return s.apiRequest(ctx, change.procedure, json.RawMessage(body))
+}
+
+// checkAnsweredChange refuses a new call of change that would not get to ask. The
+// server knows the rows of its request. It makes no change.
+func (s *Server) checkAnsweredChange(ctx context.Context, change *administrationChange, unasked unaskedWrite) error {
+	if change.request == nil {
+		if err := s.checkRows(ctx, change.procedure, change.needs...); err != nil {
+			return notSaved(err, unasked)
+		}
+		return nil
+	}
+	resp, err := s.sendChange(auth.WithMCPAnswered(auth.WithMCPFormPreview(ctx)), change)
 	if err != nil {
 		return notSaved(err, unasked)
 	}
-	if resp.Status < http.StatusBadRequest {
-		return nil
-	}
-	switch connectCodeOf(resp.Body) {
-	case connect.CodeUnavailable:
+	if code := connectCodeOf(resp.Body); resp.Status >= http.StatusBadRequest && (code == connect.CodeUnavailable || code == connect.CodePermissionDenied) {
 		return failedUnsaved(resp, unasked)
-	case connect.CodePermissionDenied:
-		return &toolError{Code: "PERMISSION_DENIED", Message: unasked.notDone + ": " + parseError(resp.Body), Suggestion: unasked.inConsole}
-	default:
-		return nil
 	}
+	return nil
 }
 
-// failedUnsaved reports a request that failed on the server before the user's
-// answer was acted on. The server runs no answered request unconfirmed, so
-// nothing was saved, unlike after a failed write.
+// failedUnsaved reports a request that failed before the user's answer was acted
+// on. The server runs no answered request unconfirmed, so nothing was saved,
+// unlike after a failed write.
 func failedUnsaved(resp *apiResponse, unasked unaskedWrite) error {
-	code := "CHANGE_REFUSED"
-	if connectCodeOf(resp.Body) == connect.CodeUnavailable {
-		code = "CEILING_UNAVAILABLE"
+	failed := &toolError{Code: "CHANGE_REFUSED", Message: fmt.Sprintf("%s: HTTP %d: %s", unasked.notDone, resp.Status, parseError(resp.Body))}
+	switch {
+	case connectCodeOf(resp.Body) == connect.CodeUnavailable:
+		failed.Code = "CEILING_UNAVAILABLE"
+	case resp.Status == http.StatusForbidden || resp.Status == http.StatusUnauthorized:
+		failed.Code, failed.Suggestion = "PERMISSION_DENIED", unasked.inConsole
+	default:
 	}
-	return &toolError{Code: code, Message: fmt.Sprintf("%s: HTTP %d: %s", unasked.notDone, resp.Status, parseError(resp.Body))}
+	return failed
 }
 
 // checkSaved holds for every session, since only some may read what was saved.

@@ -148,7 +148,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 		// For the requests this entry takes, a 401 or 403 refuses the caller
 		// before the test runs, so it is not a test result.
 		if err == nil && (resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden) {
-			return formatToolError(errors.Errorf("failed to add the instance: %s", why)), nil, nil
+			return formatToolError(notSaved(errors.New(why), unasked)), nil, nil
 		}
 		return formatToolError(&toolError{
 			Code:       "CONNECTION_TEST_FAILED",

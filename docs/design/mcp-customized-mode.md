@@ -127,7 +127,14 @@ workspace basics.
   | Accepted, too late | The same | Refused: that. Otherwise: the answer came too late |
   | Accepted in time | The same, then what the form showed is compared | Any failure, also of a permission: that, and that nothing was saved. No longer the same: ask again, where a new call may |
 
-  Until the confirmed write is sent, a failure saves nothing, and the text says so.
+  Two questions about an answer never depend on whether a read worked:
+
+  - **May a new call ask?** The call itself and the policy decide. A tool names every row its call
+    needs, also that of each read. Where only what is stored tells the row, as for approval rules, the
+    server says it, since it reads that itself.
+  - **Was anything saved?** Only a confirmed write saves. Until it is sent, every failure says that
+    nothing was saved: a failed read, a refused check or connection test, or a database that no longer
+    matches.
 
   Tests hold this for every tool, operation and row, so a new text is covered without a case of its own.
   A project's members change under "Manage service accounts and workload identities" only as part of

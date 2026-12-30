@@ -768,7 +768,7 @@ func TestAdministerInstanceReportsEachRefusalAsTheHandlerStatesIt(t *testing.T) 
 			_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: (&asker{answer: confirmAnswer(confirmChoiceApply)}).handle})
 			res := callAdminister(t, session, instanceParams(instanceBody(t, nil)))
 			require.True(t, res.IsError)
-			require.Equal(t, fmt.Sprintf("failed to add the instance: HTTP %d: %s", status, callerRefused), resultText(t, res))
+			require.Equal(t, fmt.Sprintf("no instance was added: HTTP %d: %s", status, callerRefused), resultText(t, res))
 			require.Len(t, mock.calls(), 1)
 		})
 	}

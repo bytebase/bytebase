@@ -54,6 +54,8 @@ type ceilingStore struct {
 	// rows is what Customized allows, unless rowsNow says so.
 	rows    []auth.MCPRow
 	rowsNow func() []auth.MCPRow
+	// readable, when set, is how many reads of the policy succeed.
+	readable atomic.Int32
 }
 
 func newCeilingStore(capability storepb.MCPSetting_Capability) *ceilingStore {
@@ -67,7 +69,9 @@ func (s *ceilingStore) set(capability storepb.MCPSetting_Capability) {
 }
 
 func (s *ceilingStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
-	s.reads.Add(1)
+	if read, readable := s.reads.Add(1), s.readable.Load(); readable > 0 && read > readable {
+		return nil, errors.New("the policy cannot be read")
+	}
 	return s.settings(), nil
 }
 
@@ -227,6 +231,73 @@ type gatedAPI struct {
 	// reads counts the reads served, and afterRead, when set, runs after each.
 	reads     atomic.Int32
 	afterRead func()
+	settings  func() *storepb.MCPSetting
+}
+
+// refuseApprovalRules refuses the check of approval rules for the row that only
+// a comparison with the stored rules tells, as the server does behind the gate.
+// The fixtures store no rule but the fallback one.
+func (g *gatedAPI) refuseApprovalRules(message proto.Message) error {
+	request, ok := message.(*v1pb.UpdateSettingRequest)
+	if !ok {
+		return nil
+	}
+	for _, rule := range request.GetSetting().GetValue().GetWorkspaceApproval().GetRules() {
+		row := storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES
+		switch rule.GetSource() {
+		case v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED:
+			continue
+		case v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE:
+			row = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES
+		default:
+		}
+		if refusal := auth.RefuseMCPRows(g.settings(), "", v1connect.SettingServiceUpdateSettingProcedure, row); refusal != nil {
+			return connect.NewError(connect.CodePermissionDenied, refusal.Reason)
+		}
+	}
+	return nil
+}
+
+// questioningAPI asks about each request sent to learn whether the server does.
+type questioningAPI struct{ next http.Handler }
+
+func (a questioningAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if auth.IsMCPFormPreview(r.Context()) {
+		_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPChangeConfirmationRequired(&auth.MCPChange{Verb: "Request"}))
+		return
+	}
+	a.next.ServeHTTP(w, r)
+}
+
+// failNth answers one request with status: the nth after it is armed.
+type failNth struct {
+	next   http.Handler
+	n      int32
+	status int
+
+	armed atomic.Bool
+	seen  atomic.Int32
+	// failed is set once it has, and wrote once a confirmed write has arrived.
+	failed, wrote atomic.Bool
+}
+
+func (f *failNth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !f.armed.Load() {
+		f.next.ServeHTTP(w, r)
+		return
+	}
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if _, confirmed := auth.MCPConfirmedDecisionFromContext(r.Context()); confirmed && !bytes.Contains(body, []byte("validateOnly")) {
+		f.wrote.Store(true)
+	}
+	if f.seen.Add(1) != f.n || f.wrote.Load() {
+		f.next.ServeHTTP(w, r)
+		return
+	}
+	f.failed.Store(true)
+	w.WriteHeader(f.status)
+	_, _ = w.Write([]byte(`{"message":"it failed"}`))
 }
 
 // gateStream delivers a decoded request message to the gate.
@@ -264,6 +335,11 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if isWrite {
 			g.served.Add(1)
+		}
+		if isCheck {
+			if err := g.refuseApprovalRules(message); err != nil {
+				return err
+			}
 		}
 		g.next.ServeHTTP(w, r)
 		if !isWrite && !isCheck {
@@ -450,7 +526,7 @@ func connectToGatedServer(t *testing.T, api http.Handler, stores *ceilingStore, 
 // approved as scope, and held to projects when there are any.
 func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceilingStore, user *asker, scope string, projects ...string) (*Server, *gatedAPI, *mcp.ClientSession) {
 	t.Helper()
-	gated := &gatedAPI{t: t, gate: apiv1.NewInternalMCPGateInterceptor(stores), next: api}
+	gated := &gatedAPI{t: t, gate: apiv1.NewInternalMCPGateInterceptor(stores), next: api, settings: stores.settings}
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
 	s, err := newServerWithStore(stores, profile, revalidationSecret, gated)
 	require.NoError(t, err)
@@ -466,6 +542,16 @@ func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceili
 	}
 	token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", scope, time.Hour, projects...)
 	return s, gated, connectLegacy(t, ts.URL+mcpResourcePath, token, opts, namesOnlyOpenSteps(t, stores.settings, scope))
+}
+
+func allText(res *mcp.CallToolResult) string {
+	var text strings.Builder
+	for _, content := range res.Content {
+		if part, ok := content.(*mcp.TextContent); ok {
+			_, _ = text.WriteString(part.Text + "\n")
+		}
+	}
+	return text.String()
 }
 
 func callConfirmedTool(t *testing.T, session *mcp.ClientSession, params *mcp.CallToolParams) *mcp.CallToolResult {
@@ -1307,15 +1393,28 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 			if w, ok := signed[tool.name]; ok {
 				tool.procedure, tool.resource = w.procedure, w.resource
 			}
-			if tool.name == "request_access_grant" {
+			switch tool.name {
+			case "request_access_grant":
 				tool.notDone = "no access was requested"
+			case "query_database write":
+				tool.notDone = "nothing ran and no issue was filed"
+			default:
 			}
 			if tool.procedure != "" {
 				tools = append(tools, tool)
 			}
 		}
 		require.Len(t, tools, len(confirmedTools(t))+3)
+		approvals := &approvalMock{}
+		approvals.setStored(fallbackRule())
 		return append(tools, confirmedTool{
+			// The approval rules' own form reads the answer to the general one.
+			name: "administer_workspace request rules", row: storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, notDone: "changed", api: approvals,
+			procedure: v1connect.SettingServiceUpdateSettingProcedure, resource: approvalSettingName,
+			call: &mcp.CallToolParams{Name: "administer_workspace", Arguments: map[string]any{
+				"operationId": "SettingService/UpdateSetting", "body": approvalBody(t, fallbackRule(), roleRequestRule("roles/workspaceDBA")),
+			}},
+		}, confirmedTool{
 			name: "administer_workspace catalog", row: storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, notDone: "nothing changed",
 			api:       http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) }),
 			procedure: v1connect.DatabaseCatalogServiceUpdateDatabaseCatalogProcedure,
@@ -1368,6 +1467,19 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 		}
 	}
 
+	readsFail := func(tool confirmedTool, status int) confirmedTool {
+		api := tool.api
+		tool.api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if class, _, err := auth.MCPAnnotationsOfProcedure(r.URL.Path); err != nil || class != v1pb.MCPMethodClass_READ {
+				api.ServeHTTP(w, r)
+				return
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"message":"the read failed"}`))
+		})
+		return tool
+	}
+
 	// Whatever row keeps a new call from asking also keeps the answer from
 	// advising one, such as the row of something the tool reads to ask.
 	for _, off := range auth.MCPAllowedRows(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, "") {
@@ -1378,7 +1490,26 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 			t.Parallel()
 			for i, tool := range asked(t) {
 				_, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(off), &asker{answer: &mcp.ElicitResult{Action: "decline"}})
-				if !strings.Contains(resultText(t, callConfirmedTool(t, session, tool.call)), auth.MCPRowLabel(off)) {
+				refused := strings.Contains(resultText(t, callConfirmedTool(t, session, tool.call)), auth.MCPRowLabel(off))
+				// Only the real server reads what the statement does.
+				refused = refused || tool.name == "query_database write" && off == tool.row
+				for name, tc := range answers {
+					if !refused && name == "too late" {
+						continue // The same check decides, and each call opens a server.
+					}
+					// A tool that cannot read what it asks about holds the answer to the
+					// same rows, no fewer and no more.
+					text := allText(answered(t, readsFail(asked(t)[i], http.StatusNotFound), newCustomizedStore(off), tc.answer(tool)))
+					if tool.name == "query_database write" && name == "too late" {
+						// It finds the database first, and advises nothing without it.
+						require.Contains(t, text, tool.notDone)
+						require.NotContains(t, text, tc.advice)
+						continue
+					}
+					require.Equal(t, refused, strings.Contains(text, auth.MCPRowLabel(off)), "%s/%s: %s", tool.name, name, text)
+					require.Equal(t, !refused, strings.Contains(text, tc.advice), "%s/%s: %s", tool.name, name, text)
+				}
+				if !refused {
 					continue
 				}
 				for name, tc := range answers {
@@ -1408,19 +1539,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 	for _, status := range []int{http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError} {
 		t.Run(fmt.Sprintf("every read fails with %d", status), func(t *testing.T) {
 			t.Parallel()
-			failing := func(t *testing.T, i int) confirmedTool {
-				tool := asked(t)[i]
-				api := tool.api
-				tool.api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if class, _, err := auth.MCPAnnotationsOfProcedure(r.URL.Path); err != nil || class != v1pb.MCPMethodClass_READ {
-						api.ServeHTTP(w, r)
-						return
-					}
-					w.WriteHeader(status)
-					_, _ = w.Write([]byte(`{"message":"the read failed"}`))
-				})
-				return tool
-			}
+			failing := func(t *testing.T, i int) confirmedTool { return readsFail(asked(t)[i], status) }
 			for i, tool := range asked(t) {
 				change := answers["change it in chat"]
 				text := resultText(t, answered(t, failing(t, i), newCustomizedStore(), change.answer(tool)))
@@ -1434,9 +1553,70 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 					continue // It reads nothing before the write, whose digest the server compares.
 				}
 				res, _ := answeredAt(t, failing(t, i), newCustomizedStore(), tool.accept(), time.Now())
-				if text := resultText(t, res); strings.Contains(text, "the read failed") {
+				if text := allText(res); strings.Contains(text, "the read failed") {
 					require.True(t, res.IsError, tool.name)
 					require.Contains(t, text, tool.notDone, tool.name)
+				}
+			}
+		})
+	}
+
+	t.Run("the policy cannot be read", func(t *testing.T) {
+		t.Parallel()
+		for i, tool := range asked(t) {
+			for name, tc := range answers {
+				failed := false
+				// Each read but the first of the call, which lets the call in at all.
+				for n := int32(1); ; n++ {
+					tool, stores, answer := asked(t)[i], newCustomizedStore(), tc.answer(tool)
+					s, _, session := connectToGatedServer(t, tool.api, stores, &asker{answer: answer})
+					tool.call.InputResponses = mcp.InputResponseMap{confirmDecisionRequestID: answer}
+					tool.call.RequestState = s.signConfirmationState(alice, signedWrite{tool.procedure, tool.resource}, []byte("as shown"), late)
+					stores.readable.Store(stores.reads.Load() + n)
+					res := callConfirmedTool(t, session, tool.call)
+					if stores.reads.Load() <= stores.readable.Load() {
+						break
+					}
+					failed = true
+					text := allText(res)
+					require.True(t, res.IsError, "%s/%s", tool.name, name)
+					require.NotContains(t, text, tc.advice, "%s/%s", tool.name, name)
+					require.NotContains(t, text, "again", "%s/%s", tool.name, name)
+					require.Equal(t, name == "change it in chat", strings.Contains(text, "the user wants to change this request"), "%s/%s: %s", tool.name, name, text)
+				}
+				require.True(t, failed, "%s/%s reads the policy", tool.name, name)
+			}
+		}
+	})
+
+	// The user answers a real form, and each request the tool then sends before
+	// the confirmed write fails in turn.
+	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprintf("a request before the write fails with %d", status), func(t *testing.T) {
+			t.Parallel()
+			for i := range asked(t) {
+				for n := int32(1); ; n++ {
+					tool := asked(t)[i]
+					if tool.name == "request_access_grant" || tool.name == "administer_workspace catalog" {
+						tool.api = questioningAPI{next: tool.api}
+					}
+					failing := &failNth{next: tool.api, n: n, status: status}
+					tool.api = failing
+					_, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(), &asker{answer: tool.accept(), whileAsked: func() { failing.armed.Store(true) }})
+					res := callConfirmedTool(t, session, tool.call)
+					require.True(t, failing.armed.Load(), "%s: the user is asked: %s", tool.name, resultText(t, res))
+					if !failing.failed.Load() {
+						break
+					}
+					if !failing.wrote.Load() {
+						require.True(t, res.IsError, tool.name)
+						require.Contains(t, allText(res), tool.notDone, "%s, request %d", tool.name, n)
+						if status == http.StatusForbidden && tool.name == "request_access_grant" {
+							refused := resultToolError(t, res)
+							require.Equal(t, "PERMISSION_DENIED", refused.Code)
+							require.Contains(t, refused.Suggestion, "Bytebase console")
+						}
+					}
 				}
 			}
 		})
@@ -1445,7 +1625,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 	t.Run("the project check fails", func(t *testing.T) {
 		t.Parallel()
 		for _, tool := range asked(t) {
-			if tool.notDone == "" || tool.name == "request_access_grant" || tool.name == "administer_workspace catalog" {
+			if tool.notDone == "" || slices.Contains([]string{"request_access_grant", "query_database write", "administer_workspace catalog", "administer_workspace request rules"}, tool.name) {
 				continue // Checked elsewhere, or by the server alone.
 			}
 			answer := confirmAnswer(confirmChoiceChange)
