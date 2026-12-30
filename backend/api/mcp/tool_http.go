@@ -234,7 +234,8 @@ func (r *responseRecorder) WriteHeader(status int) {
 	r.status = status
 }
 
-// apiRefusal is an internal API read that answered with an error status.
+// apiRefusal is an internal API read that answered with an error status. It keeps
+// the status until neverReached says what it means.
 type apiRefusal struct {
 	status int
 	reason string

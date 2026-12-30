@@ -500,9 +500,15 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	ends := getRoleIssue().CreatedAt.Add(time.Hour).UTC().Format("2006-01-02 15:04 MST")
 	require.Contains(t, roleChange.Facts, auth.MCPFact{Text: fmt.Sprintf("It will be granted without approval. It ends %s.", ends), Leads: true})
 	require.False(t, getRoleIssue().Payload.GetApproval().GetApprovalFindingDone())
-	_, err = service.RetryIssueApproval(auth.WithMCPConfirmedDecision(mcpCtx, auth.MCPConfirmedDecision{
+	confirmedRole := auth.WithMCPConfirmedDecision(mcpCtx, auth.MCPConfirmedDecision{
 		Procedure: v1connect.IssueServiceRetryIssueApprovalProcedure, Request: auth.MCPRequestDigest(roleRequest), Actions: roleChange.Actions, Digest: roleChange.Digest,
-	}), roleRequest)
+	})
+	for _, asked := range []context.Context{mcpCtx, confirmedRole} {
+		_, err = service.RetryIssueApproval(withMCPSettings(asked, customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting), roleRequest)
+		require.ErrorContains(t, err, `IssueService/GetIssue uses "`+auth.MCPRowLabel(mcpRowReadChanges))
+		require.False(t, getRoleIssue().Payload.GetApproval().GetApprovalFindingDone())
+	}
+	_, err = service.RetryIssueApproval(confirmedRole, roleRequest)
 	require.NoError(t, err)
 	require.Equal(t, storepb.Issue_DONE, getRoleIssue().Status)
 	policy, err := stores.GetProjectIamPolicy(ctx, "default", "project-a")
@@ -511,6 +517,8 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	require.Equal(t, []string{"users/alice@example.com"}, policy.Policy.GetBindings()[0].Members)
 
 	request := unfinished(storepb.Issue_ACCESS_GRANT, &storepb.Issue{AccessGrantId: grant.ID})
+	_, err = service.RetryIssueApproval(withMCPSettings(mcpCtx, customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting), request)
+	require.ErrorContains(t, err, `IssueService/GetIssue uses "`+auth.MCPRowLabel(mcpRowReadChanges))
 	_, err = service.RetryIssueApproval(mcpCtx, request)
 	change := changeToConfirm(t, err)
 	require.Equal(t, "Request access", change.Title)

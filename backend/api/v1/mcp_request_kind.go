@@ -637,28 +637,44 @@ func refuseByRequestRow(ctx context.Context, procedure string, msg any) error {
 	if err := refuseMCPRows(ctx, procedure, rowsOf(kinds.all)...); err != nil {
 		return err
 	}
-	if len(kinds.oneOf) == 0 {
+	if len(kinds.oneOf) > 0 {
+		if err := refuseMCP(ctx, func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal {
+			return auth.RefuseMCPRowChoice(settings, scope, procedure, rowsOf(kinds.oneOf)...)
+		}); err != nil {
+			return err
+		}
+	}
+	if len(kinds.actions())+len(actionsOf(kinds.oneOf)) == 0 {
 		return nil
 	}
-	settings, ok := mcpSettingsFromContext(ctx)
-	if !ok {
-		return errMCPSettingsMissing()
-	}
-	if refusal := auth.RefuseMCPRowChoice(settings, mcpGrantScope(ctx), procedure, rowsOf(kinds.oneOf)...); refusal != nil {
-		return connect.NewError(connect.CodePermissionDenied, refusal.Reason)
-	}
-	return nil
+	return refuseMCPConfirmation(ctx, procedure, msg)
+}
+
+// refuseMCPConfirmation refuses a request that asks where the session may not
+// read what its form shows. It holds the question and the confirmed write alike,
+// since the policy can change while the form is open.
+func refuseMCPConfirmation(ctx context.Context, procedure string, msg any) error {
+	step, _ := auth.MCPConfirmingStep(procedure, msg)
+	return refuseMCP(ctx, func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal {
+		return auth.RefuseMCPStep(settings, scope, procedure, step)
+	})
 }
 
 // refuseMCPRows returns the denial for the first row this connection may not
 // use, under the settings the gate resolved for the request. It marks the denial
 // for the audit stream, since the gate does not see one made after it.
 func refuseMCPRows(ctx context.Context, procedure string, rows ...mcpRow) error {
+	return refuseMCP(ctx, func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal {
+		return auth.RefuseMCPRows(settings, scope, procedure, rows...)
+	})
+}
+
+func refuseMCP(ctx context.Context, refuse func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal) error {
 	settings, ok := mcpSettingsFromContext(ctx)
 	if !ok {
 		return errMCPSettingsMissing()
 	}
-	if refusal := auth.RefuseMCPRows(settings, mcpGrantScope(ctx), procedure, rows...); refusal != nil {
+	if refusal := refuse(settings, mcpGrantScope(ctx)); refusal != nil {
 		common.SetPermissionDenied(ctx)
 		return connect.NewError(connect.CodePermissionDenied, refusal.Reason)
 	}
@@ -759,17 +775,17 @@ func confirmedOverMCP(ctx context.Context, procedure string, msg any, required, 
 	return ok && confirmed.Resource != "" && confirmed.Resource == resourceOf(msg)
 }
 
-// refuseUnconfirmed names the tool that asks the user, or the row that keeps
-// that tool from asking.
+// refuseUnconfirmed names the tool that asks the user. refuseByRequestRow has
+// refused a request that tool may not ask about.
 func refuseUnconfirmed(ctx context.Context, procedure string, msg any, actions []auth.MCPAction) error {
-	step, own := auth.MCPConfirmingStep(msg)
+	step, own := auth.MCPConfirmingStep(procedure, msg)
 	wayOut := "Send the same operation and body with the %s tool, which asks the user to confirm"
 	if own {
 		wayOut = "Use the %s tool, which asks the user to confirm"
 	}
 	tool, ok := mcpStepName(ctx, step)
 	if !ok {
-		return refuseMCPRows(ctx, procedure, step.Rows()...)
+		return refuseMCPConfirmation(ctx, procedure, msg)
 	}
 	labels := make([]string, 0, len(actions))
 	for _, action := range actions {

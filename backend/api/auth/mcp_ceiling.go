@@ -69,10 +69,9 @@ func ClassifyMCPCeiling(settings *storepb.MCPSetting, err error) MCPCeilingVerdi
 // MCPCeilingLocation is where an admin changes the ceiling; every refusal names it.
 const MCPCeilingLocation = "Integration > MCP > Access policy"
 
-// MCPProjectLimitNoteHeader is on an internal API response whose list leaves
-// out projects MCP may not reach. Its value is the sentence that tells the
-// agent so.
-const MCPProjectLimitNoteHeader = "X-Bytebase-Mcp-Project-Limit-Note"
+// MCPLeftOutNoteHeader is on an internal API response that leaves out what this
+// session may not see. Its value is the sentence that tells the agent so.
+const MCPLeftOutNoteHeader = "X-Bytebase-Mcp-Left-Out-Note"
 
 // MCPPartlyDoneHeader is on an internal API error of a batch that saved some of
 // its items first. Its value is the clause that tells the agent so.

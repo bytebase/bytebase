@@ -294,6 +294,9 @@ func confirmUnattendedAccess(ctx context.Context, procedure string, request prot
 	if !approved {
 		return refuseAnsweredRequest(ctx)
 	}
+	if err := refuseMCPConfirmation(ctx, procedure, request); err != nil {
+		return err
+	}
 	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestAccess}}}
 	what := "access"
 	if grant.GetUnmask() {

@@ -190,7 +190,7 @@ func parseMaskingRulesChange(body map[string]any, workspace string) (*maskingRul
 		return nil, ruleInvalidErr("the request has no policy.maskingRulePolicy, so it holds no rule list", "send the whole rule list in policy.maskingRulePolicy.rules: the stored rules, with the user's change made")
 	}
 	request.UpdateMask = &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}}
-	if unlistedField(request.ProtoReflect(), "", maskingRequestFields) != "" {
+	if auth.MCPUnlistedField(request.ProtoReflect(), "", maskingRequestFields) != "" {
 		return nil, errGeneralForm
 	}
 	if err := checkMaskingRules(request.GetPolicy().GetMaskingRulePolicy().GetRules()); err != nil {

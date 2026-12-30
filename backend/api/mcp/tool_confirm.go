@@ -166,6 +166,10 @@ func (s *Server) checkWithServer(ctx context.Context, procedure string, request 
 		why = "this is already as the request asks"
 	case err == nil && auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body)) != nil:
 		return nil
+	case err == nil:
+		if stopped := neverReached(resp.Status, fmt.Sprintf("%s: %s", unasked.notDone, why), unasked); stopped != nil {
+			return stopped
+		}
 	default:
 	}
 	return &toolError{Code: "REQUEST_REFUSED", Message: fmt.Sprintf("%s: %s", unasked.notDone, why)}
@@ -196,7 +200,7 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 		refusal = refuse(settings, delegated.Scope, procedure, rows...)
 	}
 	if refusal == nil {
-		step, _ := auth.MCPConfirmingStep(w.confirmedRequest())
+		step, _ := auth.MCPConfirmingStep(procedure, w.confirmedRequest())
 		refusal = auth.RefuseMCPStep(settings, delegated.Scope, procedure, step)
 	}
 	if refusal == nil {
@@ -257,7 +261,7 @@ func (s *Server) checkCall(ctx context.Context, procedure string, refuse func(se
 func (s *Server) rowAllowed(ctx context.Context, row auth.MCPRow) (bool, error) {
 	settings, err := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
 	if err != nil {
-		return false, errors.Wrap(err, "failed to read the MCP access policy")
+		return false, &toolError{Code: "CEILING_UNAVAILABLE", Message: "failed to read the MCP access policy: " + err.Error()}
 	}
 	delegated, _ := getDelegatedIdentity(ctx)
 	return auth.MCPRowAllowed(settings, delegated.Scope, row), nil
@@ -553,7 +557,7 @@ func (r answerReader) checkStillAsked(reply *confirmationReply, digest []byte, m
 // nothing changed, and where the user can still do what was refused.
 func notSaved(err error, unasked unaskedWrite) error {
 	if refused := (*apiRefusal)(nil); errors.As(err, &refused) {
-		if stopped := neverReached(refused.status, refused.reason, unasked); stopped != nil {
+		if stopped := neverReached(refused.status, err.Error(), unasked); stopped != nil {
 			err = stopped
 		}
 	}

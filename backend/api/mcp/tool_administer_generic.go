@@ -77,7 +77,7 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 	load := func() error { return nil }
 	catalog, ok := request.(*v1pb.UpdateDatabaseCatalogRequest)
 	if ok || resource != "" {
-		change.step, _ = auth.MCPConfirmingStep(request)
+		change.step, _ = auth.MCPConfirmingStep(procedure, request)
 	}
 	if ok {
 		load = func() error {
@@ -279,7 +279,7 @@ func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth
 	if validated {
 		text = fmt.Sprintf("Checked: %s would succeed, and nothing changed.", input.OperationID)
 	}
-	if note := resp.Headers.Get(auth.MCPProjectLimitNoteHeader); note != "" {
+	if note := resp.Headers.Get(auth.MCPLeftOutNoteHeader); note != "" {
 		text += "\n" + note
 	}
 	shown, err := json.MarshalIndent(response, "", "  ")

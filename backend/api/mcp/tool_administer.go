@@ -19,7 +19,6 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -311,42 +310,10 @@ func parseApprovalRulesChange(body map[string]any) (*approvalRulesChange, error)
 			Suggestion: "send the whole rule list in setting.value.workspaceApproval.rules: the stored rules, with the user's change made",
 		}
 	}
-	if unlistedField(request.ProtoReflect(), "", approvalRequestFields) != "" {
+	if auth.MCPUnlistedField(request.ProtoReflect(), "", approvalRequestFields) != "" {
 		return nil, errGeneralForm
 	}
 	return &approvalRulesChange{request: request}, nil
-}
-
-// unlistedField returns the path of the first field set in m that fields does
-// not list, or "".
-func unlistedField(m protoreflect.Message, prefix string, fields map[string]bool) string {
-	var found string
-	m.Range(func(fd protoreflect.FieldDescriptor, value protoreflect.Value) bool {
-		path := string(fd.Name())
-		if prefix != "" {
-			path = prefix + "." + path
-		}
-		if !fields[path] {
-			found = path
-			return false
-		}
-		if fd.Kind() != protoreflect.MessageKind {
-			return true
-		}
-		switch {
-		case fd.IsList():
-			list := value.List()
-			for i := 0; i < list.Len() && found == ""; i++ {
-				found = unlistedField(list.Get(i).Message(), path, fields)
-			}
-		case fd.IsMap():
-			found = path
-		default:
-			found = unlistedField(value.Message(), path, fields)
-		}
-		return found == ""
-	})
-	return found
 }
 
 // readOptionalAPI calls procedure and protojson-unmarshals the response into
@@ -463,7 +430,7 @@ func formatKeptRuleLine(valueChange, valuePhrase, beforeTitle, title string, ext
 // has a field the ordered form cannot show and the write would drop.
 func checkStoredRuleFields[R proto.Message](stored []R, path string, fields map[string]bool) error {
 	for _, rule := range stored {
-		if unlistedField(rule.ProtoReflect(), path, fields) != "" {
+		if auth.MCPUnlistedField(rule.ProtoReflect(), path, fields) != "" {
 			return errGeneralForm
 		}
 	}

@@ -306,7 +306,6 @@ func TestIdentityFormStatesEveryValueTheRequestSets(t *testing.T) {
 	form := func(edit func(request, config map[string]any)) string {
 		c, err := parseIdentityCreation(identityBody(t, edit))
 		require.NoError(t, err)
-		require.NoError(t, c.check())
 		c.fill()
 		form, err := identityForm(ctx, c, "LINK")
 		require.NoError(t, err)

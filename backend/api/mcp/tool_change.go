@@ -658,7 +658,7 @@ func checkAPIResponse(resp *apiResponse, operation, permission string) error {
 		return &toolError{Code: "PERMISSION_DENIED", Message: message}
 	}
 	if resp.Status >= 400 {
-		return errors.Errorf("%s failed: HTTP %d: %s", operation, resp.Status, parseError(resp.Body))
+		return &apiRefusal{status: resp.Status, reason: fmt.Sprintf("%s failed: HTTP %d: %s", operation, resp.Status, parseError(resp.Body))}
 	}
 	return nil
 }

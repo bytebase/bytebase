@@ -5,9 +5,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -162,8 +167,114 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 				return err
 			}
 			return nil
+		}, OnSend: func(resp any) error {
+			message, ok := resp.(proto.Message)
+			if !ok {
+				return nil
+			}
+			note := leaveOutUnreadable(ctx, spec.Procedure, message)
+			if info, ok := connect.CallInfoForServerContext(ctx); ok && note != "" {
+				info.ResponseHeader().Set(auth.MCPLeftOutNoteHeader, note)
+			}
+			return nil
 		}})
 	}
+}
+
+// mcpReadRows is the row that reading each resource uses, by the resource's type:
+// the row of the method that gets one.
+var mcpReadRows = func() map[protoreflect.FullName]mcpRow {
+	rows := map[protoreflect.FullName]mcpRow{}
+	for procedure, kindsOf := range mcpRequestKindTable {
+		method, err := methodOf(procedure)
+		if err != nil || method.Name() != "Get"+method.Output().Name() {
+			continue
+		}
+		if kinds := kindsOf(nil); len(kinds.all) == 1 {
+			rows[method.Output().FullName()] = kinds.all[0].row
+		}
+	}
+	return rows
+}()
+
+func methodOf(procedure string) (protoreflect.MethodDescriptor, error) {
+	name := strings.ReplaceAll(strings.TrimPrefix(procedure, "/"), "/", ".")
+	descriptor, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
+	if err != nil {
+		return nil, err
+	}
+	method, ok := descriptor.(protoreflect.MethodDescriptor)
+	if !ok {
+		return nil, errors.Errorf("%s is not a method", procedure)
+	}
+	return method, nil
+}
+
+// leaveOutUnreadable keeps only the name of each stored resource in the reply to
+// a write that this session may not read. A write replies with the whole
+// resource, however little of it the request set. A create replies with what the
+// request itself made. It returns the note that tells the agent, if any.
+func leaveOutUnreadable(ctx context.Context, procedure string, reply proto.Message) string {
+	if class, _, err := auth.MCPAnnotationsOfProcedure(procedure); err == nil && class == v1pb.MCPMethodClass_READ {
+		return ""
+	}
+	// A plan's rollout may be there already.
+	if mcpCreates(procedure) && procedure != v1connect.RolloutServiceCreateRolloutProcedure {
+		return ""
+	}
+	var hidden []string
+	keepNames(reply.ProtoReflect(), func(message protoreflect.Message) bool {
+		row, ok := mcpReadRows[message.Descriptor().FullName()]
+		if !ok || mcpRowAllowed(ctx, row) {
+			return false
+		}
+		if label := fmt.Sprintf("%q", auth.MCPRowLabel(row)); !slices.Contains(hidden, label) {
+			hidden = append(hidden, label)
+		}
+		return true
+	})
+	if len(hidden) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("This reply shows only the name of what the request changes. Reading the rest uses %s, which this workspace's MCP access policy does not allow.", strings.Join(hidden, " and "))
+}
+
+func mcpCreates(procedure string) bool {
+	_, method, _ := strings.Cut(strings.TrimPrefix(procedure, "/"), "/")
+	return strings.HasPrefix(strings.TrimPrefix(method, "Batch"), "Create")
+}
+
+// keepNames clears every field but the name in each message that unreadable
+// picks, in message or below it.
+func keepNames(message protoreflect.Message, unreadable func(protoreflect.Message) bool) {
+	if unreadable(message) {
+		message.Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if field.Name() != "name" {
+				message.Clear(field)
+			}
+			return true
+		})
+		return
+	}
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.IsMap():
+			if field.MapValue().Message() != nil {
+				value.Map().Range(func(_ protoreflect.MapKey, item protoreflect.Value) bool {
+					keepNames(item.Message(), unreadable)
+					return true
+				})
+			}
+		case field.Message() == nil:
+		case field.IsList():
+			for i := range value.List().Len() {
+				keepNames(value.List().Get(i).Message(), unreadable)
+			}
+		default:
+			keepNames(value.Message(), unreadable)
+		}
+		return true
+	})
 }
 
 // refuse returns the error the gate refuses this method with, or nil to go on to

@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -280,17 +281,17 @@ func (s *Server) readGitOpsIdentity(ctx context.Context, email, project string) 
 		}
 	}
 	// The jobs request this audience, and sign-in matches it exactly.
-	if !slices.Contains(config.GetAllowedAudiences(), identityAudience) {
+	if !slices.Contains(config.GetAllowedAudiences(), auth.MCPIdentityAudience) {
 		return nil, &toolError{
 			Code:       "UNSUPPORTED_AUDIENCE",
-			Message:    fmt.Sprintf("the workload identity %q admits the audiences %s, and the workflow files sign in with the audience %q", email, quoteAll(config.GetAllowedAudiences()), identityAudience),
-			Suggestion: fmt.Sprintf("add %q to its audiences signed in to the Bytebase console, or use another: %s", identityAudience, findIdentitySuggestion),
+			Message:    fmt.Sprintf("the workload identity %q admits the audiences %s, and the workflow files sign in with the audience %q", email, quoteAll(config.GetAllowedAudiences()), auth.MCPIdentityAudience),
+			Suggestion: fmt.Sprintf("add %q to its audiences signed in to the Bytebase console, or use another: %s", auth.MCPIdentityAudience, findIdentitySuggestion),
 		}
 	}
 
-	policy, why := s.readIamPolicy(ctx, project)
-	if why != "" {
-		result.rolesUnread = why
+	policy, err := s.readIamPolicy(ctx, project)
+	if err != nil {
+		result.rolesUnread = err.Error()
 		return result, nil
 	}
 	member := common.WorkloadIdentityBindingPrefix + email

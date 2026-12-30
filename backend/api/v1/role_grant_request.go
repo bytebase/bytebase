@@ -141,6 +141,11 @@ func (s *IssueService) confirmUnattendedRole(ctx context.Context, procedure stri
 	if !approved {
 		return refuseAnsweredRequest(ctx)
 	}
+	if mcpSession(ctx) {
+		if err := refuseMCPConfirmation(ctx, procedure, request); err != nil {
+			return err
+		}
+	}
 	grant := issue.Payload.GetRoleGrant()
 	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestAccess}}}
 	b.title("Request role", "Request role %s in project %q", roleText(grant.GetRole()), issue.ProjectID)

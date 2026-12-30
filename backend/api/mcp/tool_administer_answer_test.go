@@ -372,3 +372,86 @@ func TestAdministerWorkspaceSaysNotToAskAgainForARowTurnedOffMeanwhile(t *testin
 		})
 	}
 }
+
+// A form shows what is stored, so the row that reads it holds the question and
+// the confirmed write, whichever form asks.
+func TestAdministerWorkspaceSavesNothingOnceTheReadIsTurnedOff(t *testing.T) {
+	const (
+		basics   = storepb.MCPSetting_Customized_READ_WORKSPACE
+		policies = storepb.MCPSetting_Customized_READ_POLICIES
+	)
+	approval := approvalBody(t, changeRule("New", "resource.environment_id == 'prod'", "roles/projectOwner"))
+	general := approvalBody(t, changeRule("New", "resource.environment_id == 'prod'", "roles/projectOwner"))
+	general["allowMissing"] = true
+	const storedRules = `SELECT value::text FROM setting WHERE name = 'WORKSPACE_APPROVAL'`
+	const storedRole = `SELECT count(*)::text FROM role WHERE resource_id = 'auditor' AND name = 'Auditor'`
+	for _, tc := range []struct {
+		name, operation string
+		row             auth.MCPRow
+		body            map[string]any
+		read, stored    string
+	}{
+		{"approval rules in their own form", "SettingService/UpdateSetting", storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, approval, "SettingService/GetSetting", storedRules},
+		{"approval rules in the general form", "SettingService/UpdateSetting", storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, general, "SettingService/GetSetting", storedRules},
+		{"a role", "RoleService/UpdateRole", storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES, map[string]any{"role": map[string]any{"name": "roles/auditor", "title": "Reader"}, "updateMask": "title"}, "RoleService/GetRole", storedRole},
+		{"a deleted role", "RoleService/DeleteRole", storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES, map[string]any{"name": "roles/auditor"}, "RoleService/GetRole", storedRole},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newAdministration(t)
+			w.exec(t, `INSERT INTO role (workspace, resource_id, name, description, permissions) VALUES ('ws-test', 'auditor', 'Auditor', '', '{"permissions": ["bb.projects.get"]}')`)
+			before := w.one(t, tc.stored)
+			refused := func(res *mcp.CallToolResult) {
+				t.Helper()
+				text := resultText(t, res)
+				require.True(t, res.IsError, text)
+				require.Equal(t, "PERMISSION_DENIED", resultToolError(t, res).Code, text)
+				require.Contains(t, resultToolError(t, res).Message, tc.read+` uses "`+auth.MCPRowLabel(policies))
+				require.Equal(t, before, w.one(t, tc.stored))
+			}
+			w.allow(t, basics, policies, tc.row)
+			user := &asker{answer: confirmAnswer(confirmChoiceApply), whileAsked: func() { w.allow(t, basics, tc.row) }}
+			refused(w.administer(t, user, tc.operation, tc.body))
+			require.Equal(t, int32(1), user.asked.Load())
+
+			user = &asker{answer: confirmAnswer(confirmChoiceApply)}
+			refused(w.administer(t, user, tc.operation, tc.body))
+			require.Zero(t, user.asked.Load())
+
+			w.allow(t, basics, policies, tc.row)
+			res := w.administer(t, user, tc.operation, tc.body)
+			require.False(t, res.IsError, resultText(t, res))
+			require.NotEqual(t, before, w.one(t, tc.stored))
+		})
+	}
+}
+
+func TestCallAPIShowsNoStoredIssueInTheReplyToAnUpdate(t *testing.T) {
+	const (
+		basics  = storepb.MCPSetting_Customized_READ_WORKSPACE
+		changes = storepb.MCPSetting_Customized_READ_CHANGES
+		propose = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+	)
+	w := newAdministration(t)
+	w.exec(t, `
+		INSERT INTO plan (id, project, creator, name, description) VALUES (1, 'hr', 'bob@example.com', 'P', '');
+		INSERT INTO issue (id, creator, project, plan_id, name, status, type, payload) VALUES (1, 'bob@example.com', 'hr', 1, 'Salary fix by Bob', 'OPEN', 'DATABASE_CHANGE', '{"approval": {"approvalFindingDone": true}}');`)
+	get := map[string]any{"name": "projects/hr/issues/1"}
+	update := map[string]any{"issue": map[string]any{"name": "projects/hr/issues/1", "draft": false}, "updateMask": "draft"}
+
+	w.allow(t, basics, propose)
+	refused := resultText(t, w.call(t, nil, "call_api", "IssueService/GetIssue", get))
+	require.Contains(t, refused, auth.MCPRowLabel(changes))
+	reply := resultText(t, w.call(t, nil, "call_api", "IssueService/UpdateIssue", update))
+	require.Contains(t, reply, "200")
+	require.Contains(t, reply, "projects/hr/issues/1")
+	require.Contains(t, reply, `This reply shows only the name of what the request changes. Reading the rest uses "`+auth.MCPRowLabel(changes))
+	for _, stored := range []string{"Salary", "bob@example.com", "OPEN", "approvalStatus", "createTime"} {
+		require.NotContains(t, reply, stored)
+	}
+
+	w.allow(t, basics, propose, changes)
+	require.Contains(t, resultText(t, w.call(t, nil, "call_api", "IssueService/GetIssue", get)), "Salary fix by Bob")
+	reply = resultText(t, w.call(t, nil, "call_api", "IssueService/UpdateIssue", update))
+	require.Contains(t, reply, "Salary fix by Bob")
+	require.NotContains(t, reply, "shows only the name")
+}

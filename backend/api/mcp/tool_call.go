@@ -97,7 +97,7 @@ func (s *Server) handleCallAPI(ctx context.Context, req *mcp.CallToolRequest, in
 		Status: resp.Status,
 	}
 	if resp.Status < 400 {
-		output.Note = resp.Headers.Get(auth.MCPProjectLimitNoteHeader)
+		output.Note = resp.Headers.Get(auth.MCPLeftOutNoteHeader)
 	}
 	if len(resp.Body) > 0 {
 		var respJSON any

@@ -287,7 +287,7 @@ func TestMCPProjectLimitNamesItsCause(t *testing.T) {
 			header := searchProjectsHeader(ctx, t, in)
 			require.Equal(t, []string{"projects%2Fexcluded"}, header.Values(auth.MCPHiddenNameHeader))
 			require.Equal(t, strconv.Itoa(int(tc.cause)), header.Get(auth.MCPHiddenCauseHeader))
-			note := header.Get(auth.MCPProjectLimitNoteHeader)
+			note := header.Get(auth.MCPLeftOutNoteHeader)
 			require.Equal(t, tc.grant != nil, strings.Contains(note, pickProjects), note)
 
 			limit, err := mcpProjectLimitFromContext(ctx)

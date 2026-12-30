@@ -331,7 +331,7 @@ func (in *mcpProjectLimitInterceptor) intercept(next connect.ServerFunc) connect
 						info.ResponseHeader().Set(auth.MCPHiddenCauseHeader, strconv.Itoa(int(limit.cause)))
 					}
 					if note := limit.listNote(entry, request); note != "" {
-						info.ResponseHeader().Set(auth.MCPProjectLimitNoteHeader, note)
+						info.ResponseHeader().Set(auth.MCPLeftOutNoteHeader, note)
 					}
 				}
 				return nil

@@ -8,7 +8,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/plugin/idp/wif"
 )
 
 // MCPStep is a call that a result or a refusal sends an agent to next, with
@@ -84,13 +83,39 @@ func MCPStepName(settings *storepb.MCPSetting, grantScope string, step MCPStep) 
 	return step.name, true
 }
 
-// MCPConfirmingStep is the tool that asks about request, and whether that tool
-// asks about nothing else. The gate advises it and the tools check it, so
-// neither can leave out a row that asking needs.
-func MCPConfirmingStep(request any) (step MCPStep, own bool) {
-	administerReading := func(procedure string) MCPStep {
-		return MCPStepAdminister.reading(procedure, storepb.MCPSetting_Customized_READ_POLICIES)
+// mcpStoredReads is the read of what a confirming write changes. Its form shows
+// what is stored, so it needs the row of that read too. A resource that the
+// workspace basics cover is not listed.
+var mcpStoredReads = func() map[string]MCPStep {
+	reads := map[string]MCPStep{}
+	add := func(read string, row MCPRow, writes ...string) {
+		for _, write := range writes {
+			reads[write] = MCPStep{}.reading(read, row)
+		}
 	}
+	const changes, policies = storepb.MCPSetting_Customized_READ_CHANGES, storepb.MCPSetting_Customized_READ_POLICIES
+	add(v1connect.IssueServiceGetIssueProcedure, changes, v1connect.IssueServiceRetryIssueApprovalProcedure)
+	add(v1connect.AccessGrantServiceGetAccessGrantProcedure, changes, v1connect.AccessGrantServiceActivateAccessGrantProcedure)
+	add(v1connect.ProjectServiceGetIamPolicyProcedure, policies, v1connect.ProjectServiceSetIamPolicyProcedure)
+	add(v1connect.WorkspaceServiceGetIamPolicyProcedure, policies, v1connect.WorkspaceServiceSetIamPolicyProcedure)
+	add(v1connect.UserServiceGetUserProcedure, policies, v1connect.UserServiceDeleteUserProcedure, v1connect.UserServiceUndeleteUserProcedure)
+	add(v1connect.GroupServiceGetGroupProcedure, policies, v1connect.GroupServiceUpdateGroupProcedure, v1connect.GroupServiceDeleteGroupProcedure)
+	add(v1connect.RoleServiceGetRoleProcedure, policies, v1connect.RoleServiceUpdateRoleProcedure, v1connect.RoleServiceDeleteRoleProcedure)
+	add(v1connect.ServiceAccountServiceGetServiceAccountProcedure, policies,
+		v1connect.ServiceAccountServiceUpdateServiceAccountProcedure, v1connect.ServiceAccountServiceDeleteServiceAccountProcedure, v1connect.ServiceAccountServiceUndeleteServiceAccountProcedure)
+	add(v1connect.IdentityProviderServiceGetIdentityProviderProcedure, policies,
+		v1connect.IdentityProviderServiceUpdateIdentityProviderProcedure, v1connect.IdentityProviderServiceDeleteIdentityProviderProcedure)
+	add(v1connect.SettingServiceGetSettingProcedure, policies, v1connect.SettingServiceUpdateSettingProcedure)
+	add(v1connect.ReviewConfigServiceGetReviewConfigProcedure, policies, v1connect.ReviewConfigServiceUpdateReviewConfigProcedure, v1connect.ReviewConfigServiceDeleteReviewConfigProcedure)
+	add(v1connect.DatabaseCatalogServiceGetDatabaseCatalogProcedure, policies, v1connect.DatabaseCatalogServiceUpdateDatabaseCatalogProcedure)
+	add(v1connect.OrgPolicyServiceGetPolicyProcedure, policies, v1connect.OrgPolicyServiceUpdatePolicyProcedure, v1connect.OrgPolicyServiceDeletePolicyProcedure)
+	return reads
+}()
+
+// MCPConfirmingStep is the tool that asks about a request of procedure, and
+// whether that tool asks about nothing else. The gate holds every request that
+// asks to its rows, and the tools check them before they read.
+func MCPConfirmingStep(procedure string, request any) (step MCPStep, own bool) {
 	switch request := request.(type) {
 	case *v1pb.ApproveIssueRequest, *v1pb.RejectIssueRequest:
 		return MCPStepDecideIssue, true
@@ -99,27 +124,17 @@ func MCPConfirmingStep(request any) (step MCPStep, own bool) {
 			return MCPStepSetJIT, true
 		}
 	case *v1pb.UpdatePolicyRequest:
-		switch PolicyTypeInName(request.GetPolicy().GetName()) {
-		case v1pb.PolicyType_MASKING_EXEMPTION:
+		if PolicyTypeInName(request.GetPolicy().GetName()) == v1pb.PolicyType_MASKING_EXEMPTION {
 			return MCPStepChangeExemption, true
-		case v1pb.PolicyType_MASKING_RULE:
-			return administerReading(v1connect.OrgPolicyServiceGetPolicyProcedure), false
-		default:
 		}
-	case *v1pb.UpdateSettingRequest:
-		if request.GetSetting().GetName() == common.SettingNamePrefix+v1pb.Setting_WORKSPACE_APPROVAL.String() {
-			return administerReading(v1connect.SettingServiceGetSettingProcedure), false
-		}
-	case *v1pb.UpdateDatabaseCatalogRequest:
-		return administerReading(v1connect.DatabaseCatalogServiceGetDatabaseCatalogProcedure), false
 	case *v1pb.CreateWorkloadIdentityRequest:
-		// The tool also grants the identity of one repository its role.
-		if ofOneRepository(request.GetWorkloadIdentity().GetWorkloadIdentityConfig()) {
-			return administerReading(v1connect.ProjectServiceGetIamPolicyProcedure), false
+		if MCPTakesIdentityForm(request) {
+			return MCPStepAdminister.reading(v1connect.ProjectServiceGetIamPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
 		}
 	default:
 	}
-	return MCPStepAdminister, false
+	stored := mcpStoredReads[procedure]
+	return MCPStepAdminister.reading(stored.read, stored.readRow), false
 }
 
 // PolicyTypeInName returns the type that the name of a policy ends with.
@@ -129,16 +144,4 @@ func PolicyTypeInName(name string) v1pb.PolicyType {
 		return v1pb.PolicyType_POLICY_TYPE_UNSPECIFIED
 	}
 	return v1pb.PolicyType(v1pb.PolicyType_value[strings.ToUpper(policyType)])
-}
-
-func ofOneRepository(config *v1pb.WorkloadIdentityConfig) bool {
-	var ok bool
-	switch config.GetProviderType() {
-	case v1pb.WorkloadIdentityConfig_GITHUB:
-		_, ok = wif.ParseGitHubRepositoryPattern(config.GetSubjectPattern())
-	case v1pb.WorkloadIdentityConfig_GITLAB:
-		_, ok = wif.ParseGitLabProjectPattern(config.GetSubjectPattern())
-	default:
-	}
-	return ok
 }

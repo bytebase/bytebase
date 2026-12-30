@@ -258,7 +258,6 @@ func signedIdentityState(t *testing.T, s *Server, body map[string]any, askedAt t
 	t.Helper()
 	change, err := parseIdentityCreation(body)
 	require.NoError(t, err)
-	require.NoError(t, change.check())
 	change.fill()
 	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
 	form, err := identityForm(alice, change, "")
@@ -1001,7 +1000,7 @@ func TestAdministerIdentityClassifiesEveryRequestField(t *testing.T) {
 		"workload_identity.create_time":                       true,
 		"workload_identity.workload_identity_config.jwks_url": true,
 	}
-	requireEveryFieldClassified(t, (&v1pb.CreateWorkloadIdentityRequest{}).ProtoReflect().Descriptor(), "", identityRequestFields, refused)
+	requireEveryFieldClassified(t, (&v1pb.CreateWorkloadIdentityRequest{}).ProtoReflect().Descriptor(), "", auth.MCPIdentityFields, refused)
 }
 
 func TestAdministerIdentitySetsTheAudienceAndATitleItWasNotSent(t *testing.T) {

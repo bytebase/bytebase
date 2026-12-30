@@ -236,6 +236,11 @@ func formatQueryOutput(statement, resourceName string, output *QueryOutput) stri
 // If the error is a *toolError, it returns structured JSON with code/message/suggestion.
 // Otherwise, it returns the error message as plain text.
 func formatToolError(err error) *mcp.CallToolResult {
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) {
+		if stopped := neverReached(refused.status, err.Error(), unaskedWrite{}); stopped != nil {
+			err = stopped
+		}
+	}
 	var te *toolError
 	if errors.As(err, &te) {
 		jsonBytes, _ := json.MarshalIndent(te, "", "  ")

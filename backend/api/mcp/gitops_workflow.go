@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/blang/semver/v4"
+
+	"github.com/bytebase/bytebase/backend/api/auth"
 )
 
 // The GitOps workflow files, as the GitOps page builds them in
@@ -243,7 +245,7 @@ bytebase-sql-review:
   image: $BYTEBASE_ACTION_IMAGE
   id_tokens:
     BYTEBASE_ID_TOKEN:
-      aud: ` + identityAudience + `
+      aud: ` + auth.MCPIdentityAudience + `
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
       changes:
@@ -256,7 +258,7 @@ bytebase-create-rollout:
   image: $BYTEBASE_ACTION_IMAGE
   id_tokens:
     BYTEBASE_ID_TOKEN:
-      aud: ` + identityAudience + `
+      aud: ` + auth.MCPIdentityAudience + `
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:
@@ -274,7 +276,7 @@ bytebase-deploy-to-@@ENVIRONMENT@@:
   needs: [@@NEEDS@@]
   id_tokens:
     BYTEBASE_ID_TOKEN:
-      aud: ` + identityAudience + `
+      aud: ` + auth.MCPIdentityAudience + `
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:

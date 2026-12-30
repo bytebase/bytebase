@@ -279,8 +279,10 @@ type failNth struct {
 
 	armed atomic.Bool
 	seen  atomic.Int32
-	// failed is set once it has, and wrote once a confirmed write has arrived.
-	failed, wrote atomic.Bool
+	// failed is the procedure it did that to, and wrote is set once a confirmed
+	// write has arrived.
+	failed atomic.Pointer[string]
+	wrote  atomic.Bool
 }
 
 func (f *failNth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -297,7 +299,7 @@ func (f *failNth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.next.ServeHTTP(w, r)
 		return
 	}
-	f.failed.Store(true)
+	f.failed.Store(&r.URL.Path)
 	w.WriteHeader(f.status)
 	_, _ = w.Write([]byte(`{"message":"it failed"}`))
 }
@@ -993,6 +995,13 @@ func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 		INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES"}');
 		INSERT INTO db (instance, name, project) VALUES ('pg', 'a', 'hr');
 		INSERT INTO db_schema (instance, db_name, metadata) VALUES ('pg', 'a', '{"name": "a", "schemas": [{"name": "public", "tables": [{"name": "t", "columns": [{"name": "c"}]}]}]}');`)
+	withField := func(body map[string]any, field string, value any) map[string]any {
+		body[field] = value
+		return body
+	}
+	maskEmails := map[string]any{
+		"id": "7f1d9c1e-0f5c-4d3a-9a52-0d1c5b8f2a10", "condition": map[string]any{"expression": `resource.column_name == "email"`}, "algorithm": map[string]any{"fullMask": map[string]any{"substitution": "***"}},
+	}
 	setting := func(name, mask string, value map[string]any) map[string]any {
 		return map[string]any{"setting": map[string]any{"name": "settings/" + name, "value": value}, "updateMask": mask, "allowMissing": true}
 	}
@@ -1005,13 +1014,13 @@ func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_DATABASES}, "DatabaseGroupService/CreateDatabaseGroup", map[string]any{
 			"parent": "projects/hr", "databaseGroupId": "all", "databaseGroup": map[string]any{"title": "All", "databaseExpr": map[string]any{"expression": "true"}},
 		}},
-		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_USERS, policies}, "GroupService/CreateGroup", map[string]any{
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_USERS}, "GroupService/CreateGroup", map[string]any{
 			"groupEmail": "dba@example.com", "group": map[string]any{"title": "DBAs", "members": []any{map[string]any{"member": "users/bob@example.com", "role": "OWNER"}}},
 		}},
-		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES, policies}, "RoleService/CreateRole", map[string]any{
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES}, "RoleService/CreateRole", map[string]any{
 			"roleId": "auditor", "role": map[string]any{"title": "Auditor", "permissions": []any{"bb.projects.get"}},
 		}},
-		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SIGN_IN, policies}, "IdentityProviderService/CreateIdentityProvider", map[string]any{
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SIGN_IN}, "IdentityProviderService/CreateIdentityProvider", map[string]any{
 			"identityProviderId": "directory", "identityProvider": map[string]any{"title": "Directory", "domain": "example.com", "type": "LDAP", "config": map[string]any{"ldapConfig": map[string]any{
 				"host": "ldap.example.com", "port": 389, "bindDn": "cn=x", "bindPassword": "p", "securityProtocol": "START_TLS", "baseDn": "dc=x", "userFilter": "(uid=%s)", "fieldMapping": map[string]any{"identifier": "mail"},
 			}}},
@@ -1031,6 +1040,25 @@ func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 			request["workloadIdentityId"], config["subjectPattern"] = "one-branch", "repo:example-org/hr-migrations:ref:refs/heads/main"
 			config["issuerUrl"] = "https://token.actions.githubusercontent.com"
 		})},
+		// The general form creates the identity alone, and reads no members.
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS}, administerCreateIdentity, identityBody(t, func(request, config map[string]any) {
+			request["workloadIdentityId"], config["issuerUrl"] = "other-issuer", "https://ci.example.com"
+		})},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS}, administerCreateIdentity, identityBody(t, func(request, config map[string]any) {
+			request["workloadIdentityId"], config["issuerUrl"], config["allowedAudiences"] = "other-audience", "https://token.actions.githubusercontent.com", []any{"ci"}
+		})},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS}, administerCreateIdentity, identityBody(t, func(request, config map[string]any) {
+			request["workloadIdentityId"], request["parent"], config["issuerUrl"] = "in-the-workspace", "workspaces/ws-test", "https://token.actions.githubusercontent.com"
+		})},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, policies}, "SettingService/UpdateSetting", withField(
+			approvalBody(t, changeRule("A", "resource.environment_id == 'prod'", "roles/projectOwner")), "allowMissing", true)},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, policies}, administerUpdatePolicy, map[string]any{"policy": map[string]any{
+			"name": "workspaces/ws-test/policies/masking_rule", "type": "MASKING_RULE", "maskingRulePolicy": map[string]any{"rules": []any{maskEmails}},
+		}, "allowMissing": true}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_USERS, policies}, "GroupService/UpdateGroup", map[string]any{"group": map[string]any{"name": "groups/dba@example.com", "title": "Admins"}, "updateMask": "title"}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES, policies}, "RoleService/UpdateRole", map[string]any{"role": map[string]any{"name": "roles/auditor", "title": "Reader"}, "updateMask": "title"}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES, policies}, "RoleService/DeleteRole", map[string]any{"name": "roles/auditor"}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_USERS, policies}, "GroupService/DeleteGroup", map[string]any{"name": "groups/dba@example.com"}},
 	} {
 		t.Run(tc.operation+"/"+auth.MCPRowLabel(tc.rows[0]), func(t *testing.T) {
 			// Creating a project asks nothing. Any other request sent without the
@@ -1041,8 +1069,13 @@ func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 				tool := resultText(t, w.administer(t, user, tc.operation, tc.body))
 				refused := resultText(t, w.call(t, nil, "call_api", tc.operation, tc.body))
 				asked := user.asked.Load() > 0
+				require.Equal(t, len(tc.rows) == 1, asked, "%s\n%s", tool, refused)
 				require.Equal(t, asked, strings.Contains(refused, "administer_workspace"), "%s\n%s", tool, refused)
-				require.Equal(t, !asked, strings.Contains(refused, auth.MCPRowLabel(policies)), "%s\n%s", tool, refused)
+				if !asked {
+					names := `Service/Get\w+ uses \\?"` + regexp.QuoteMeta(auth.MCPRowLabel(policies))
+					require.Regexp(t, names, refused, "the write's own capability is on")
+					require.Regexp(t, names, tool)
+				}
 			}
 
 			w.allow(t, append(tc.rows, storepb.MCPSetting_Customized_READ_WORKSPACE)...)
@@ -1392,7 +1425,6 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 	const issueRow = storepb.MCPSetting_Customized_PROPOSE_CHANGES
 	identity, err := parseIdentityCreation(identityBody(t, nil))
 	require.NoError(t, err)
-	require.NoError(t, identity.check())
 	identity.fill()
 	asked := func(t *testing.T) []confirmedTool {
 		signed := map[string]signedWrite{
@@ -1603,10 +1635,19 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 		}
 	})
 
-	// The user answers a real form, and each request the tool then sends before
-	// the confirmed write fails in turn.
-	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError, http.StatusServiceUnavailable} {
-		t.Run(fmt.Sprintf("a request before the write fails with %d", status), func(t *testing.T) {
+	// The user answers a real form, and each request the tool sends before the
+	// confirmed write fails in turn: from the start, or once the user has answered.
+	stopped := map[int]string{http.StatusUnauthorized: "PERMISSION_DENIED", http.StatusForbidden: "PERMISSION_DENIED", http.StatusServiceUnavailable: "CEILING_UNAVAILABLE"}
+	for _, tc := range []struct {
+		status  int
+		atStart bool
+	}{
+		{http.StatusBadRequest, false}, {http.StatusInternalServerError, false},
+		{http.StatusForbidden, false}, {http.StatusServiceUnavailable, false},
+		{http.StatusUnauthorized, true}, {http.StatusForbidden, true}, {http.StatusServiceUnavailable, true},
+	} {
+		status := tc.status
+		t.Run(fmt.Sprintf("a request before the write fails with %d/before the form %t", status, tc.atStart), func(t *testing.T) {
 			t.Parallel()
 			for i := range asked(t) {
 				for n := int32(1); ; n++ {
@@ -1615,20 +1656,37 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 						tool.api = questioningAPI{next: tool.api}
 					}
 					failing := &failNth{next: tool.api, n: n, status: status}
+					failing.armed.Store(tc.atStart)
+					var asking atomic.Bool
 					tool.api = failing
-					_, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(), &asker{answer: tool.accept(), whileAsked: func() { failing.armed.Store(true) }})
+					_, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(), &asker{answer: tool.accept(), whileAsked: func() {
+						asking.Store(true)
+						failing.armed.Store(true)
+					}})
 					res := callConfirmedTool(t, session, tool.call)
 					require.True(t, failing.armed.Load(), "%s: the user is asked: %s", tool.name, resultText(t, res))
-					if !failing.failed.Load() {
+					failed := failing.failed.Load()
+					if failed == nil {
 						break
 					}
-					if !failing.wrote.Load() {
-						require.True(t, res.IsError, tool.name)
-						require.Contains(t, allText(res), tool.notDone, "%s, request %d", tool.name, n)
-						if status == http.StatusForbidden && tool.name == "request_access_grant" {
-							refused := resultToolError(t, res)
-							require.Equal(t, "PERMISSION_DENIED", refused.Code)
-							require.Contains(t, refused.Suggestion, "Bytebase console")
+					// These learn whether to ask by sending the write itself, and report
+					// what became of it in their own words.
+					sentUnasked := !asking.Load() && *failed == tool.procedure && slices.Contains([]string{
+						"query_database write", "administer_workspace rollout", "administer_workspace tasks", "administer_workspace request rules", "administer_workspace catalog",
+					}, tool.name)
+					if !failing.wrote.Load() && !sentUnasked {
+						assert.True(t, res.IsError, "%s, request %d", tool.name, n)
+						if !tc.atStart {
+							assert.Contains(t, allText(res), tool.notDone, "%s, request %d", tool.name, n)
+						}
+						if code := stopped[status]; code != "" {
+							text := allText(res)
+							refused := &toolError{}
+							_ = json.Unmarshal([]byte(text[max(strings.Index(text, "{"), 0):]), refused)
+							assert.Equal(t, code, refused.Code, "%s, request %d: %s", tool.name, n, text)
+							if !tc.atStart && tool.name != "query_database write" {
+								assert.Equal(t, code == "PERMISSION_DENIED", strings.Contains(refused.Suggestion, "Bytebase console"), "%s, request %d: %s", tool.name, n, text)
+							}
 						}
 					}
 				}
@@ -2132,24 +2190,30 @@ func TestRefusedWriteNamesItsCallerAsTheAuditInterceptorDoes(t *testing.T) {
 func TestConfirmedToolsAskNothingTheServerWouldRefuse(t *testing.T) {
 	refusing := 0
 	for _, tool := range confirmedTools(t) {
-		api, ok := tool.api.(interface{ refuseTheSave(why string) })
+		api, ok := tool.api.(interface{ refuseTheSave(status int, why string) })
 		if !ok {
 			require.Equal(t, "decide_issue", tool.name, "it reads whether the issue can be decided itself")
 			continue
 		}
 		refusing++
 		t.Run(tool.name, func(t *testing.T) {
-			api.refuseTheSave("the ID is taken")
-			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-			_, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
+			for status, code := range map[int]string{
+				http.StatusConflict: "REQUEST_REFUSED", http.StatusInternalServerError: "REQUEST_REFUSED",
+				http.StatusUnauthorized: "PERMISSION_DENIED", http.StatusForbidden: "PERMISSION_DENIED", http.StatusServiceUnavailable: "CEILING_UNAVAILABLE",
+			} {
+				api.refuseTheSave(status, "it cannot be saved")
+				user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+				_, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
 
-			res := callConfirmedTool(t, session, tool.call)
-			require.True(t, res.IsError)
-			refused := resultToolError(t, res)
-			require.Equal(t, "REQUEST_REFUSED", refused.Code)
-			require.Equal(t, tool.notDone+": HTTP 409: the ID is taken", refused.Message)
-			require.Zero(t, user.asked.Load(), "no form is sent")
-			require.Zero(t, gated.attempted.Load(), "no write is attempted")
+				res := callConfirmedTool(t, session, tool.call)
+				require.True(t, res.IsError)
+				refused := resultToolError(t, res)
+				require.Equal(t, code, refused.Code, status)
+				require.Equal(t, fmt.Sprintf("%s: HTTP %d: it cannot be saved", tool.notDone, status), refused.Message)
+				require.Equal(t, code == "PERMISSION_DENIED", strings.Contains(refused.Suggestion, "Bytebase console"), status)
+				require.Zero(t, user.asked.Load(), "no form is sent")
+				require.Zero(t, gated.attempted.Load(), "no write is attempted")
+			}
 		})
 	}
 	require.Equal(t, 7, refusing)

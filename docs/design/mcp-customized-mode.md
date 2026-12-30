@@ -90,6 +90,15 @@ workspace basics.
   column classification name them too. That is not reading a schema. Reading a saved query
   shows its SQL and runs nothing, so "Run read-only queries" and "Manage saved queries" each allow
   it (Peter Zhu).
+
+  A write returns stored contents in two ways, and neither gets around the row that reads them:
+  - **A confirmation form shows what the request changes,** and the agent is told what it said. So a
+    request that asks about something stored also uses the row that reads it, for the question and for
+    the confirmed write. A create shows only what the request holds, so it does not. The exception is a
+    workload identity for one repository, whose form reads the project's members.
+  - **A reply holds the whole resource,** also when the request changed nothing. Where the row that
+    reads it is off, the reply keeps the name and says what was left out. A create replies in full,
+    since it returns what the request made. A new rollout may already have been there, so it does not.
 - **R3. Without "Run DML and DDL statements", every statement is held to reads,** exactly as under
   Read-only, and in a read-only database session where the engine has one.
 - **R4. The row comes before the question.** Nobody is asked to confirm an action whose row is off,
@@ -130,14 +139,16 @@ workspace basics.
   Two questions about an answer never depend on whether a read worked:
 
   - **May a new call ask?** The call itself and the policy decide. The table of next steps lists the row
-    of what each tool reads to ask. The server's gate and the tools both take it from there
-    (`MCPConfirmingStep`), and no tool lists its own. This also decides what an AI tool that shows no
+    of what is read to ask, for each operation. The server's gate and the tools both take it from there
+    (`MCPConfirmingStep`), and no tool lists its own. The gate holds every request that asks to it,
+    whichever form asks and however the request was sent. This also decides what an AI tool that shows no
     forms is told: the row that is off, before the missing form. Where only what is stored tells the
     row, as for approval rules, the server says it, since it reads that itself.
   - **Was anything saved?** Only a confirmed write saves. Until it is sent, every failure says that
     nothing was saved: a failed read, a refused check or connection test, or a database that no longer
     matches. A request that the policy, an outage or a permission stopped says that, not that the
-    request or the connection is wrong.
+    request or the connection is wrong. So a failed response keeps its status until the one place that
+    names it (`neverReached`), and no step on the way turns it into text.
 
   To find out whether an answered request still asks, a tool sends it to the server marked as answered.
   The server never runs such a request: it asks again or refuses. That is the default for every method.
@@ -166,7 +177,8 @@ mode. These points use it:
 
 | Point | What it checks |
 |---|---|
-| The per-request gate | Every row the request itself settles. Where either of two rows is enough, or stored data decides between them, it refuses if none is allowed |
+| The per-request gate | Every row the request itself settles. Where either of two rows is enough, or stored data decides between them, it refuses if none is allowed. For a request that asks, also the row of what the form shows (R2) |
+| The gate, on the way back | The reply to a write keeps only the name of each resource whose read row is off (R2) |
 | The place that asks for a confirmation | The row of each action it is about to ask for, or that a tool's own form already asked for. Every action belongs to exactly one row, so this covers the requests the gate could not settle, such as changing approval rules or a project's members. The row is checked before the contents, such as a condition or a role that does not exist. A save of approval rules that changes none of them belongs to neither kind, so either row is enough, and with both off it is refused |
 | A request that names a stored issue | Sending an issue back for review or retrying its approval check uses the row of what the stored issue asks for: "Request access grants and project roles" for an access or role request, "Propose database changes" for a change. The request may call it something else, and one that still waits for an approver asks nothing, so neither point above settles it. Editing any stored issue uses "Propose database changes". Only the issue's creator may do either, so that is checked first, and then the row, before anything else about the issue such as whether it is a draft |
 | The check a tool makes before it asks | The row of each action its form covers, which the tool passes to the check, so R4 holds for tools with a form of their own. The tool makes the same check before it answers that a change is already in place. A question about which database to use counts too, also when the AI tool shows no forms and the agent has to ask in the chat |

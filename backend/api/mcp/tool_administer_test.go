@@ -67,12 +67,16 @@ type serverCheck struct {
 	// handsOver is set when the general form takes the request, so the mock
 	// records what it sends.
 	handsOver bool
-	// checkRefusal, when set, is what the save would refuse the request with.
+	// checkRefusal, when set, is what the save would refuse the request with, and
+	// checkStatus the status of that.
 	checkRefusal string
+	checkStatus  int
 	checked      []map[string]any
 }
 
-func (c *serverCheck) refuseTheSave(why string) { c.checkRefusal = why }
+func (c *serverCheck) refuseTheSave(status int, why string) {
+	c.checkStatus, c.checkRefusal = status, why
+}
 
 func (c *serverCheck) answer(w http.ResponseWriter, r *http.Request, body map[string]any) bool {
 	if c.handsOver || !auth.IsMCPFormPreview(r.Context()) {
@@ -80,8 +84,8 @@ func (c *serverCheck) answer(w http.ResponseWriter, r *http.Request, body map[st
 	}
 	c.checked = append(c.checked, body)
 	if c.checkRefusal != "" {
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": "already_exists", "message": c.checkRefusal})
+		w.WriteHeader(c.checkStatus)
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": c.checkRefusal})
 		return true
 	}
 	_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPChangeConfirmationRequired(&auth.MCPChange{Verb: "Save"}))

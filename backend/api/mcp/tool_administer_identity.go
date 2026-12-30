@@ -20,39 +20,12 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-// identityIssuers are the issuers the identity entry sets: the console's
-// presets for GitHub Actions and GitLab CI. Whoever chooses the issuer chooses
-// the keys a token is checked with, so the request cannot.
-var identityIssuers = map[v1pb.WorkloadIdentityConfig_ProviderType]string{
-	v1pb.WorkloadIdentityConfig_GITHUB: "https://token.actions.githubusercontent.com",
-	v1pb.WorkloadIdentityConfig_GITLAB: "https://gitlab.com",
-}
-
-// identityAudience is the console's preset and the audience the generated
-// GitOps workflows request.
-const identityAudience = "bytebase"
-
 // identityRole is the role the entry grants: the console's default, which the
 // GitOps workflows need.
 var (
 	identityRole      = common.FormatRole(store.GitOpsServiceAgentRole)
 	identityRoleTitle = roleTitle(identityRole)
 )
-
-// identityRequestFields are the CreateWorkloadIdentityRequest fields the
-// identity entry takes. A request that sets any other field is refused before
-// the form, since the form could not state it.
-var identityRequestFields = map[string]bool{
-	"parent":                  true,
-	"workload_identity_id":    true,
-	"workload_identity":       true,
-	"workload_identity.title": true,
-	"workload_identity.workload_identity_config":                   true,
-	"workload_identity.workload_identity_config.provider_type":     true,
-	"workload_identity.workload_identity_config.issuer_url":        true,
-	"workload_identity.workload_identity_config.allowed_audiences": true,
-	"workload_identity.workload_identity_config.subject_pattern":   true,
-}
 
 // identityCreation is a request to create a workload identity for CI in a
 // project, which the entry then grants its role there.
@@ -83,9 +56,9 @@ func (c *identityCreation) requestToCheck() any { return c.request }
 // checkSecondWrite checks the grant. A policy accepts an identity that does not
 // exist yet.
 func (c *identityCreation) checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error {
-	grant, why := s.identityGrant(ctx, c)
-	if why != "" {
-		return &toolError{Code: "REQUEST_REFUSED", Message: fmt.Sprintf("%s: %s", unasked.notDone, why)}
+	grant, err := s.identityGrant(ctx, c)
+	if err != nil {
+		return notSaved(err, unasked)
 	}
 	if grant == nil {
 		return nil
@@ -129,9 +102,6 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	}
 	project := common.FormatProject(change.projectID)
 	link := s.consoleLink(ctx, project+"/workload-identities")
-	if err := change.check(); err != nil {
-		return s.administerUncovered(ctx, req, v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, "", input, err)
-	}
 	change.fill()
 	unasked := unaskedWrite{
 		tool:      "administer_workspace",
@@ -167,7 +137,7 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	}
 	// The policy may have changed since the user was asked, and a create without
 	// this row leaves the identity without its role.
-	step, _ := auth.MCPConfirmingStep(change.request)
+	step, _ := auth.MCPConfirmingStep(change.confirmedProcedure(), change.request)
 	read, row := step.Read()
 	if err := s.checkRows(ctx, read, row); err != nil {
 		return formatToolError(notSaved(err, unasked)), nil, nil
@@ -211,28 +181,30 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 
 // identityGrant is the request that adds the identity to the role's binding that
 // has no condition, or appends that binding, with the etag of the policy it
-// read. It is nil when the identity is there already. The string is why the
-// policy could not be read, or "".
-func (s *Server) identityGrant(ctx context.Context, c *identityCreation) (*v1pb.SetIamPolicyRequest, string) {
+// read. It is nil when the identity is there already.
+func (s *Server) identityGrant(ctx context.Context, c *identityCreation) (*v1pb.SetIamPolicyRequest, error) {
 	project := common.FormatProject(c.projectID)
 	member := common.WorkloadIdentityBindingPrefix + c.email
-	policy, why := s.readIamPolicy(ctx, project)
-	if why != "" {
-		return nil, "the project's IAM policy could not be read: " + why
+	policy, err := s.readIamPolicy(ctx, project)
+	if err != nil {
+		return nil, errors.Wrap(err, "the project's IAM policy could not be read")
 	}
 	if hasRole(policy, identityRole, member) {
-		return nil, ""
+		return nil, nil
 	}
 	addToRole(policy, identityRole, member)
-	return &v1pb.SetIamPolicyRequest{Resource: project, Policy: policy}, ""
+	return &v1pb.SetIamPolicyRequest{Resource: project, Policy: policy}, nil
 }
 
 // grantIdentityRole makes the identityGrant. It returns why the grant was not
 // made, or "", and whether it may have been made anyway.
 func (s *Server) grantIdentityRole(ctx context.Context, c *identityCreation) (string, bool) {
-	grant, why := s.identityGrant(ctx, c)
-	if why != "" || grant == nil {
-		return why, false
+	grant, err := s.identityGrant(ctx, c)
+	if err != nil {
+		return err.Error(), false
+	}
+	if grant == nil {
+		return "", false
 	}
 	project := grant.Resource
 	body, err := protojson.Marshal(grant)
@@ -245,25 +217,24 @@ func (s *Server) grantIdentityRole(ctx context.Context, c *identityCreation) (st
 		Actions:   c.actions(),
 	})
 	resp, err := s.apiRequest(confirmedCtx, v1connect.ProjectServiceSetIamPolicyProcedure, json.RawMessage(body))
-	why = refusal(resp, err)
+	why := refusal(resp, err)
 	if why == "" || !mayHaveApplied(resp, err) {
 		return why, false
 	}
 	// Only a read that holds the grant settles it: a call past its deadline may
 	// still be storing the grant.
-	if stored, readWhy := s.readIamPolicy(ctx, project); readWhy == "" && hasRole(stored, identityRole, common.WorkloadIdentityBindingPrefix+c.email) {
+	if stored, readErr := s.readIamPolicy(ctx, project); readErr == nil && hasRole(stored, identityRole, common.WorkloadIdentityBindingPrefix+c.email) {
 		return "", false
 	}
 	return why, true
 }
 
-// readIamPolicy reads the project's IAM policy, or says why it could not.
-func (s *Server) readIamPolicy(ctx context.Context, project string) (*v1pb.IamPolicy, string) {
+func (s *Server) readIamPolicy(ctx context.Context, project string) (*v1pb.IamPolicy, error) {
 	policy := &v1pb.IamPolicy{}
 	if err := s.readAPI(ctx, v1connect.ProjectServiceGetIamPolicyProcedure, map[string]any{"resource": project}, policy); err != nil {
-		return nil, err.Error()
+		return nil, err
 	}
-	return policy, ""
+	return policy, nil
 }
 
 // unconditionalBinding is the role's binding with no condition, or nil: the one
@@ -327,10 +298,12 @@ func parseIdentityCreation(body map[string]any) (*identityCreation, error) {
 	if err := common.ProtojsonUnmarshaler.Unmarshal(encoded, request); err != nil {
 		return nil, &toolError{Code: "INVALID_REQUEST", Message: "the request body is not a CreateWorkloadIdentityRequest: " + err.Error()}
 	}
-	parent := request.GetParent()
-	projectID, err := common.GetProjectID(parent)
-	if err != nil || projectID == "-" {
+	if !auth.MCPTakesIdentityForm(request) {
 		return nil, errGeneralForm
+	}
+	projectID, err := common.GetProjectID(request.GetParent())
+	if err != nil {
+		return nil, err
 	}
 	return &identityCreation{
 		request:   request,
@@ -339,36 +312,14 @@ func parseIdentityCreation(body map[string]any) (*identityCreation, error) {
 	}, nil
 }
 
-// check refuses what the form could not state.
-func (c *identityCreation) check() error {
-	if unlistedField(c.request.ProtoReflect(), "", identityRequestFields) != "" {
-		return errGeneralForm
-	}
-	config := c.config()
-	issuer, ok := identityIssuers[config.GetProviderType()]
-	if !ok {
-		return errGeneralForm
-	}
-	if sent := config.GetIssuerUrl(); sent != "" && sent != issuer {
-		return errGeneralForm
-	}
-	if sent := config.GetAllowedAudiences(); len(sent) > 0 && !slices.Equal(sent, []string{identityAudience}) {
-		return errGeneralForm
-	}
-	if _, ok := readIdentityRepository(config); !ok {
-		return errGeneralForm
-	}
-	return nil
-}
-
-// fill sets what the tool chooses, after check has refused another choice: the
+// fill sets what the tool chooses, after the form has left another choice to the general one: the
 // provider's issuer, the audience, and a title for a request that has none, as
 // the console does. It runs before the form and the digest, which state the
 // request as filled.
 func (c *identityCreation) fill() {
 	config := c.config()
-	config.IssuerUrl = identityIssuers[config.GetProviderType()]
-	config.AllowedAudiences = []string{identityAudience}
+	config.IssuerUrl = auth.MCPIdentityIssuers[config.GetProviderType()]
+	config.AllowedAudiences = []string{auth.MCPIdentityAudience}
 	if identity := c.request.GetWorkloadIdentity(); strings.TrimSpace(identity.GetTitle()) == "" {
 		identity.Title = c.request.GetWorkloadIdentityId()
 	}

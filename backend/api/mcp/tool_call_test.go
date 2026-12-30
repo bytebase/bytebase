@@ -18,7 +18,7 @@ func TestCallAPIPassesTheNoteOn(t *testing.T) {
 	for _, note := range []string{"", "this list may be incomplete"} {
 		s := newTestServerWithMock(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			if note != "" {
-				w.Header().Set(auth.MCPProjectLimitNoteHeader, note)
+				w.Header().Set(auth.MCPLeftOutNoteHeader, note)
 			}
 			fmt.Fprint(w, `{"projects":[{"name":"projects/billing"}]}`)
 		}))

@@ -258,7 +258,7 @@ func parseInstanceCreation(body map[string]any, workspace string) (*instanceCrea
 // check refuses what the form could not state or the create would refuse, so
 // the user is never asked about an instance that cannot be added.
 func (c *instanceCreation) check() error {
-	if unlistedField(c.request.ProtoReflect(), "", instanceRequestFields) != "" {
+	if auth.MCPUnlistedField(c.request.ProtoReflect(), "", instanceRequestFields) != "" {
 		return errGeneralForm
 	}
 	instance := c.request.GetInstance()
