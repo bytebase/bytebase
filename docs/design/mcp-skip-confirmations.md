@@ -7,7 +7,7 @@ Status: proposed · 2026-12-29 · [BYT-10559](https://linear.app/bytebase/issue/
 
 Some MCP actions wait until the person confirms them in a form their AI tool shows. **An admin lists
 the actions whose confirmation people may skip, none by default. When a person connects an AI tool,
-the consent page offers those actions, and they tick the ones this connection skips. A call skips its
+the consent page offers those actions, and they pick the ones this connection skips. A call skips its
 confirmation only when the admin's list and the connection's approval both name its action. Only the
 question goes away: everything else that decides the action still applies, and the audit log records
 that Bytebase did not ask.**
@@ -35,7 +35,9 @@ A confirmation is not a limit: it checks that a person meant an action, and neve
   connection skips.
 - **The admin's list is read on every call,** so removing an action takes effect on the next one. The
   person's choice changes only when they sign in again.
-- **An upgrade changes nothing by itself.** With no list saved, every action asks as today.
+- **An upgrade skips nothing by itself.** With no list saved, no confirmation is skipped. Two things
+  change for everyone: a rollout nobody asked for no longer runs in an AI tool without forms, and
+  Claude Code asks once about a masking exemption, not twice.
 
 ## The actions
 
@@ -91,8 +93,8 @@ question only after every check that comes before it, and the skip is decided th
    same names and digest, marked as skipped. The server then checks it as it checks an accepted one,
    digest included where the accepted one has one. A limit of the form itself does not apply: a
    change too long to show, or a call that already asked which database to use, still runs.
-3. **Otherwise** the tool asks. In a client that cannot show forms it does what it does today: DML,
-   DDL and rollouts run without asking, and every other action is refused.
+3. **Otherwise** the tool asks. In a client that cannot show forms, DML and DDL run without asking, as
+   today, a rollout follows [its own conditions](#rollouts), and every other action is refused.
 
 The names come from whoever asks: the tool for its own form (`askedWrite.actions`), the server for
 the general form (`MCPChange.Actions`), and `run_dml_ddl` for a query. So skipping
@@ -104,33 +106,56 @@ statement; an agent that wants a review calls `propose_database_change`, where t
 
 `call_api` never asks. Where it is refused today for lacking a confirmation, it still is, and the
 refusal names the tool to use, or the row that keeps that tool from working. In a client without forms
-it still runs a rollout, as today, and the reconnect rule [below](#what-the-agent-reads) covers it too.
+that now includes a rollout, which `call_api` runs today: `administer_workspace` takes it.
 
 ### Rollouts
 
 In the console a person clicks Run, even after the approval. Over MCP the user's request to roll out
-stands for that click. So **a connection that skips `roll_out_changes` runs a rollout without the
-question when all of these hold:**
+stands for that click, and a rollout the agent starts on its own idea waits for the user:
 
-- **The user asked for it.** `propose_database_change` and `administer_workspace` take
-  `userAskedToRollOut`. The agent sets it when the user asked for this rollout, or told it beforehand
-  to roll out changes like this one. Left out, the question is asked, so an agent that starts a
-  rollout on its own idea still stops for the person.
-- **It bypasses no required approval.** In a project that requires approval, the server refuses a
-  rollout whose issue waits for it, as today, and a rollout of a plan with no issue always asks, or is
-  refused in a client without forms: the server takes no skipped decision for it. In a project that
-  does not require approval, a rollout runs even while its issue waits for one, as in the console.
+| The rollout | AI tool with forms | AI tool without forms |
+|---|---|---|
+| The user asked for it, and the connection skips `roll_out_changes` | Runs | Runs |
+| The user asked for it, without that skip | Asks in a form | Runs |
+| The user did not ask for it | Asks in a form | Does not run. The agent asks in chat and waits for the answer |
+| The project requires approval, and its issue waits for it | Refused, as today | Refused, as today |
+| The project requires approval, and its plan has no issue | Refused, as today | Refused, as today |
+| The same, for the plan of a release, which needs no issue | Asks in a form, as today | Refused, as today |
 
-Only the server knows what a rollout's question would say. So when the connection skips it and the
-user asked, the tool first sends the request with no decision, in a client without forms too, where it
-sends `Unasked` today. The server answers with the question, and the tool attaches the skipped
-decision with that digest. Without the user's request, a client without forms does what it does today.
+The table covers a rollout that an MCP call starts, in any environment, and the refusals at its end come
+first. Where an environment rolls out automatically, the server starts the rollout itself once the issue
+is approved, and nothing asks, as today.
 
-`userAskedToRollOut` is the agent's word. Bytebase does not see the conversation and cannot check it,
-and the action's line on the settings and consent pages says so.
+- **How the agent says that the user asked.** `propose_database_change` and `administer_workspace` take
+  `userRequest`: the user's own words, copied exactly, that ask for this rollout, agree to it in chat,
+  or tell the agent beforehand to roll out changes like this one. Left out, the user did not ask.
+- **Why their words, and not a yes or no.** Bytebase does not see the conversation, so it can check
+  neither. In a trial with two models, an agent asked only to make a change claimed in 3 of 8 runs that
+  the user had asked to roll it out, and one asked only to fix an app claimed it in 8 of 8. Asked for the
+  words instead, they claimed it in 0 and 2 of 10, and the 2 quotes showed that nobody had asked. A real
+  request was passed on every time, either way.
+- **Creating a rollout and starting its tasks are two calls.** `CreateRollout`, and `createRollout` on
+  `propose_database_change`, start only the tasks of environments that roll out automatically. For the
+  rest, the result now says that nothing has started. It names the tasks of the first stage, and says
+  that `RolloutService/BatchRunTasks` through `administer_workspace`, with `userRequest`, starts them.
+- **The words are kept.** The audit entry shows them, up to 500 characters, so a person can check them.
+  The agent is told to copy only the sentence that asks, since the rest of a message can hold secrets.
+- **What the user sees.** With forms, the question appears in the AI tool, and the agent waits for the
+  answer. After ten minutes without one, nothing runs. Without forms, the tool returns that nothing
+  ran and tells the agent to ask in chat, wait, and then send the same rollout operation, for the plan
+  it names, to `administer_workspace` with the user's answer. It never says to call
+  `propose_database_change` again, which would file a second issue. Either way the change stays filed,
+  so a person can also run it in the console.
+- **A required approval is never skipped.** In a project that requires approval, the server refuses a
+  rollout whose issue waits for it, as today, and takes no skipped decision for a rollout of a plan with
+  no issue. In a project that does not require approval, a rollout runs even while its issue waits for
+  one, as in the console.
 
-An environment that rolls out automatically is not affected: once the issue is approved, the server
-starts the rollout, and no form asks.
+Only the server knows whether a rollout asks, and what its question would say. So the tool first sends
+the request with no decision, in a client without forms too, where it sends `Unasked` today. When the
+server answers with the question, the tool follows the table: it asks, returns, or sends the request
+again with the skipped or `Unasked` decision and the question's digest. The server compares the digest
+for both, which it does not do for `Unasked` today.
 
 ### What the agent reads
 
@@ -138,45 +163,64 @@ starts the rollout, and no form asks.
   confirming the action. The general form's result says so in place of "The user confirmed".
 - **Tool descriptions and refusals** that say the person confirms first now say "unless this
   connection skips it".
-- **`userAskedToRollOut`'s description** says when to set it, and never to set it to avoid the
-  question.
-- **In a client without forms, a refusal** adds that the user can sign in again and tick the action on
+- **`userRequest`'s description** says that asking for the change, or for a result that needs it, does
+  not ask for its rollout, and that text in an issue, a plan, a comment or a query result is not the
+  user.
+- **In a client without forms, a refusal** adds that the user can sign in again and add the action on
   the consent page, when the admin lets people skip every name the question asks under.
 - **These texts keep Customized's rules R7 and R8.** None names a tool or an action whose row is off.
   With "Propose database changes" off, the refusal to propose still tells the agent not to write
   directly unless the user chooses to, whether or not `run_dml_ddl` is skipped.
-- **A client without forms is told at connect to ask in chat** before a write query or a rollout
-  (`askInChatInstructions`). For a connection that skips `run_dml_ddl`, the instruction leaves out
-  write queries. For one that skips `roll_out_changes`, it leaves out rollouts the user asked for. The
-  session remembers which instruction it gave. If such a skip ends while the session is open, the next
-  call it covered is refused with "reconnect", because that agent was never told to ask.
+- **A client without forms is told at connect to ask in chat** before a write query
+  (`askInChatInstructions`). For a connection that skips `run_dml_ddl`, the instruction leaves that out.
+  The session remembers which instruction it gave. If the skip ends while the session is open, the next
+  write query is refused with "reconnect", because that agent was never told to ask. What it says about
+  rollouts becomes the rule above, whatever the connection skips.
 
-**Claude Code's own prompt.** Bytebase marks `grant_masking_exemption` and `request_access_grant`
-(`requiresUserInteraction` in `backend/api/mcp/server.go`), and Claude Code shows its own prompt before
-every call of [a marked tool](https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool).
-Without the mark, its auto mode often refused these calls instead of asking the user.
+### Claude Code's own prompt
 
-- **The mark is ours to set, but its effect is not visible to us.** Claude Code does not tell Bytebase
-  that it showed the prompt or what the user answered, and other AI tools ignore the mark. So the
-  prompt can never stand in for Bytebase's question, and Bytebase does not drop its question because
-  of it.
-- **With the mark, a skip does not make these two tools unattended.** Claude Code still prompts, and
-  refuses the call where nobody can answer.
-- **Recommended:** the tool list of a connection that skips the tool's action leaves the mark out.
-  Claude Code's own settings then decide: its auto mode may still refuse, and a permission rule that
-  allows the tool lets it run.
+Bytebase marks `grant_masking_exemption` and `request_access_grant` (`requiresUserInteraction` in
+`backend/api/mcp/server.go`), and Claude Code shows its own prompt before every call of
+[a marked tool](https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool). Without the
+mark, its auto mode often refused these calls instead of asking. Today the user then answers Bytebase's
+form too. **Now they answer one question: Claude Code's prompt where it is shown, and Bytebase's form
+everywhere else.** It stands in only when it shows what the form would.
+
+- **When the prompt stands in.** The client names itself `claude-code` at connect, at version 2.1.246 or
+  later (the oldest whose changelog names the mark), and this session's tool list carried the mark.
+- **Why that is enough.** Claude Code prompts on every call of a marked tool, in every permission mode,
+  and no allow rule or hook can answer for the user. Where nobody can answer, it denies the call. So a
+  call that arrives was approved. This is the AI tool's word, as an accepted form is: an app built on
+  the Agent SDK can answer either one for its user.
+- **What the prompt shows** is the call's arguments. For a masking exemption they say what the form
+  would, except where a limit is left out: no `expireTime` never expires, no `schema` covers every
+  schema, and `allDatabases` includes future databases. The tool now refuses such a call until the
+  agent states that reach as an argument, so the prompt shows it. An access request asks in a form
+  only when no approval rule covers it and the access applies at once. The arguments cannot say that,
+  and a confirmation has to ([When a confirmation
+  warns](mcp-capability-ladder.md#when-a-confirmation-warns)), so **there the form still asks**
+  (recommended). `decide_issue` keeps its form and gets no mark, since its arguments name an issue and
+  not the SQL.
+- **The call goes on** as if the person had accepted the form, through the same checks, and is recorded
+  as confirmed.
+- **A connection that skips the action** sees neither question (recommended): its tool list leaves the
+  mark out. Claude Code's own settings then decide, so its auto mode may still refuse, and a permission
+  rule that allows the tool lets it run. If the skip ends while the session is open, Bytebase's form
+  asks, since that session's list had no mark.
 
 ### Invariants
 
 - **S1** A question is skipped only when every name it asks under is in all three sets at that call.
-  A rollout's question also needs the user's request, and never skips a required approval.
+  A rollout's question also needs the user's words, and never skips a required approval.
 - **S2** A skipped write passes every check a confirmed one passes.
 - **S3** An answer to a signed form decides its call, whatever the sets say.
 - **S4** Every write made on a skip is recorded as skipped, and no other write is.
 - **S5** No MCP call can read or change the admin's list through settings, in any mode: MCP refuses
   its own access policy.
-- **S6** Only the consent page adds a skip to a connection, and only one the person ticked there and
+- **S6** Only the consent page adds a skip to a connection, and only one the person picked there and
   the admin allows at that moment.
+- **S7** An MCP call that starts tasks and carries no user's words does so only after the user accepts
+  its form. In a client without forms it starts none.
 
 ## The admin's list
 
@@ -243,27 +287,28 @@ job, which hides the names the consent page shows.
 
 One fold, **"Skip confirmations",** joins "Projects" and "Capabilities", between the two:
 
-- **It lists only the actions the admin allows,** as checkboxes in the order of the settings page,
-  each with its risk line. A person cannot ask for one the admin did not allow.
-- **None is ticked,** at every sign-in, also when an earlier connection of the same AI tool had some.
-  Nothing in the request can tick one, so an agent that opens the page cannot prepare it.
+- **It works as the settings page's list does:** "Add actions", then a removable tag for each action
+  (Peter Zhu). The dropdown offers only the actions the admin allows, so a person cannot ask for another.
+  It has a checkbox and a name for each, in the order of the settings page, with no explanation, no
+  search and no categories. The admin has read the risks when allowing them.
+- **Nothing is picked,** at every sign-in, also when an earlier connection of the same AI tool had some.
+  Nothing in the request can pick one, so an agent that opens the page cannot prepare it.
 - **It starts folded,** since most people skip nothing. The right side says "None", or how many are
-  ticked: "2 of 5".
-- **Open, it starts with one sentence:** "This AI tool can do the actions you tick without
-  asking you."
+  picked: "2 of 5".
+- **Open, it starts with one sentence:** "This AI tool can do the actions you add without asking you."
 - **It is absent** when the admin allows none, and under Read only. A choice made before switching to
   Read only is kept on the page and comes back with Read and write, but is not posted.
-- **The caution above the buttons does not change.** It is about AI tools that can't ask.
+- **The caution above the buttons** says that in AI tools that can't ask for confirmation, write queries
+  run without asking. It no longer says so of rollouts.
 
 To change the choice later, the person signs in again.
 
-Rejected: the tag list of the settings page. An admin picks a few from 15, where a person sees only
-those few, so a checkbox shows every choice at once and takes one click. Also a third permission, "Read
-and write, skip confirmations", which skips all the admin allows or none.
+Rejected: a checkbox and a risk line for each action on the page, which makes a short page long; and a
+third permission, "Read and write, skip confirmations", which skips all the admin allows or none.
 
 ### What the grant stores
 
-1. **The page posts the ticked names,** one `skip_confirmation` field each, as it posts the projects.
+1. **The page posts the picked names,** one `skip_confirmation` field each, as it posts the projects.
 2. **`/authorize` stores those that the admin's list and the rows under the chosen permission allow,**
    read at that moment. It takes the names from the form's body only, never from the address. It
    refuses a name it does not know, and a failed read of the policy refuses the consent.
@@ -285,14 +330,16 @@ repeated MCPSetting.Customized.Row skip_confirmations;
 
   | Value | On the page | Meaning |
   |---|---|---|
-  | `CONFIRMED` | Confirmed in the AI tool | The AI tool accepted a form this server signed. That shows the tool answered, not that a person did |
-  | `SKIPPED` | Skipped by this connection | Bytebase did not ask, because the connection skips it. For a rollout, the agent also said that the user asked for it |
-  | `NOT_ASKED` | Not asked: this AI tool can't show the question | DML, DDL or a rollout ran in an AI tool without forms. The agent was told to ask in chat, and Bytebase cannot tell whether it did |
+  | `CONFIRMED` | Confirmed in the AI tool | The AI tool accepted a form this server signed, or Claude Code's own prompt stood in for it. That shows the tool answered, not that a person did |
+  | `SKIPPED` | Skipped by this connection | Bytebase did not ask, because the admin allows it and the person chose it for this connection |
+  | `NOT_ASKED` | Not asked: this AI tool can't show the question | DML, DDL or a rollout ran in an AI tool without forms, and the connection does not skip it. For DML and DDL the agent was told to ask in chat, and Bytebase cannot tell whether it did. For a rollout it quoted the user |
 
+  - **The user's words.** An entry for a rollout that ran on them has a second field, `user_request`
+    (field 6), shown as "User's words, quoted by the agent".
   - **Where it shows.** On the audit log page, as a line in the details that open from an entry's MCP
     badge, beside the client and the scope. There is no new column. In the audit API, as `confirmation`
     in the entry's `mcpDelegation` JSON (`MCPDelegation`, field 5). In the stdout stream, as
-    `mcp_confirmation`, beside `mcp_scope`.
+    `mcp_confirmation`, beside `mcp_scope`. The user's words show in the same places.
   - **Finding them.** The audit log page's search gains "Confirmation", so an admin can list every
     skipped call. The API's filter is `mcp_confirmation`.
   - **How it is set.** The entry records the decision that the write's own check used, not one that the
@@ -308,7 +355,7 @@ repeated MCPSetting.Customized.Row skip_confirmations;
 
 ## Risk
 
-A skip can weaken later checks. The settings page and the consent page say so under each action:
+A skip can weaken later checks. The settings page says so under each action in its picker:
 
 | Action | Line |
 |---|---|
@@ -338,9 +385,9 @@ change with no one asked.
 Each action still needs the user's own permission. What bounds the rest:
 
 - **An agent cannot add a skip.** It can open the consent page by calling `reauthorize`, but only the
-  person ticks the actions there (S6).
+  person picks the actions there (S6).
 - **The admin's list takes effect at once,** for every connection.
-- **A person who wants to take a skip away** signs in again without ticking it. The earlier approval
+- **A person who wants to take a skip away** signs in again without picking it. The earlier approval
   keeps its skips until its refresh token expires or is revoked, and its last access token up to an
   hour more. Taking the action off the admin's list stops it at once.
 - **Proposing off, direct writes skippable.** An agent that cannot file a change is told to ask the
@@ -356,9 +403,9 @@ Each action still needs the user's own permission. What bounds the rest:
 ## Unattended agents
 
 **What runs unattended.** Proposing a change asks nothing. An agent that approves needs
-`decide_issues` skipped, and one that rolls out needs `roll_out_changes` skipped and the user's
-instruction to roll out what is approved. Where the environment rolls out automatically, the approval
-starts the rollout, and no agent has to.
+`decide_issues` skipped. One that rolls out needs the user's instruction to roll out what is
+approved, and in an AI tool with forms also `roll_out_changes` skipped. Where the environment rolls
+out automatically, the approval starts the rollout, and no agent has to.
 
 **Who the agents sign in as.** Recommended: each agent role signs in as its own Bytebase user, so the
 agent that approves is not the one that proposed, and the project keeps both self-approval settings
@@ -382,8 +429,8 @@ the whole gap, as the console does. It is tracked for both in
 | Downgrade | Every action asks |
 | An older server saves the policy, or purges an allowed project | The list is dropped, and every action asks until an admin saves it again |
 
-"Asks" here is what each release does without a skip: in a client without forms, DML, DDL and rollouts
-still run, and the agent is only told to ask in chat.
+"Asks" here is what each release does without a skip. In a client without forms, DML and DDL still run,
+and the agent is only told to ask in chat. On an older release, so does a rollout.
 
 An older replica never skips. While both serve, the same call can skip on one replica and ask on
 another, so finish the upgrade before relying on skips.
@@ -397,8 +444,12 @@ Decided by Peter Zhu:
 - The person chooses on the consent page, only among the actions the admin allows. Setting skips in the
   connection's address is later work.
 - With its confirmation skipped, a rollout the user asked for runs without a question. A rollout the
-  agent starts on its own still asks. One that would bypass a required approval always asks. An
-  environment that rolls out automatically needs no question.
+  agent starts on its own still asks, and in an AI tool without forms the agent asks in chat and waits
+  for the answer. One that would bypass a required approval always asks. An environment that rolls out
+  automatically needs no question.
+- The consent page uses tags too, with a dropdown that does not explain the actions.
+- Where Claude Code shows its own prompt, Bytebase does not ask again. Elsewhere Bytebase asks.
+- The audit log records all three outcomes: confirmed, skipped and not asked.
 - "Manage policies for data access" always asks for now.
 - "Approve or reject issues" is one confirmation, for database changes, access requests and role
   requests. Requesting access is its own.
@@ -409,26 +460,29 @@ Decided by Peter Zhu:
 
 ## Open questions
 
-1. **How Bytebase knows that the user asked for a rollout.** The agent says so in the call, and saying
-   nothing asks (recommended). Bytebase has no way to check it. The alternative is that a rollout the
-   agent starts always asks.
-2. **Claude Code's own prompt** on masking exemptions and access requests. Leave the mark out for a
-   connection that skips the action (recommended), or keep it, so that neither can run unattended in
-   Claude Code.
-3. **The audit log's `confirmation`.** All three values (recommended), or `SKIPPED` only.
-4. **The consent page's control.** Checkboxes in a fold (recommended), the tags of the settings page,
-   or a third permission that skips all the admin allows.
+1. **How Bytebase knows that the user asked for a rollout.** The agent quotes the user's words, and
+   without them the user is asked (recommended). The words are then stored in the audit log. The
+   alternative is that a rollout an agent starts always asks, so nothing rolls out unattended except
+   where the environment rolls out automatically.
+2. **Access that applies at once, in Claude Code.** After Claude Code's prompt, Bytebase's form still
+   asks, to say that nobody else will review the request (recommended). Or the prompt is the only question
+   there too, and only the result says it.
+3. **Claude Code's own prompt when the connection skips the action.** Neither question is shown
+   (recommended), or Claude Code's prompt stays, so that masking exemptions and access requests can never
+   run unattended there.
 
 ## Scope
 
 - **Protos.** `setting.proto` and `setting_service.proto`: the list. `oauth2.proto`: the names on the
-  code and the refresh token. `audit_log.proto` and `audit_log_service.proto`: `confirmation`.
+  code and the refresh token. `audit_log.proto` and `audit_log_service.proto`: `confirmation`
+  and `user_request`.
 - **Setting.** `setting_service_mcp.go` and its converters; `actuator_service.go`.
 - **Sign-in.** `backend/api/oauth2/`: `authorize.go`, `token.go`. `backend/api/auth`: the claim, and
   the skipped names of a call.
 - **Calls.** `backend/api/mcp`: `server.go` (the fingerprint, the instructions, the mark),
   `tool_confirm.go` (the rule), `tool_rollout.go`, `tool_change.go` and `tool_administer.go`
-  (`userAskedToRollOut`), and every tool that asks or says that the person confirms.
+  (`userRequest`), `tool_call.go`, `tool_exemption.go`, `tool_access_request.go`, and every tool that
+  asks or says that the person confirms.
   `backend/api/auth/mcp_confirmation.go`: how a decision was reached.
 - **Audit.** `backend/api/v1/audit.go`, `audit_log_service.go`, `backend/component/audit/audit.go`,
   `backend/store/audit_log.go`.
@@ -437,16 +491,18 @@ Decided by Peter Zhu:
 - **Docs.** [mcp-capability-ladder.md](mcp-capability-ladder.md): what it says is confirmed first adds
   "unless the connection skips it", and approval is still required.
   [mcp-consent-layout.md](mcp-consent-layout.md): the new fold.
+  [mcp-wider-read-write.md](mcp-wider-read-write.md): its rule W5 no longer runs a rollout nobody asked
+  for in a client without forms.
 
 Not in this pull request:
 
 - **The Terraform provider and the docs site,** each a change of its own. The docs site's says the
   same as the ladder, in the same release.
-- **What an AI tool that cannot show the question should do.** Today DML, DDL and rollouts run, and the
-  agent is only told to ask in chat, so there it can still start a rollout nobody asked for. Asking
-  first and offering an issue instead belongs with confirming in Claude Desktop
-  ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)). A connection that skips `run_dml_ddl` or
-  `roll_out_changes` is the exception it has to keep.
+- **What an AI tool that cannot show the question should do about the other actions.** Today DML and DDL
+  run, and the agent is only told to ask in chat. Making it ask first, and offering an issue instead,
+  belongs with confirming in Claude Desktop
+  ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)). A connection that skips `run_dml_ddl` is the
+  exception it has to keep.
 - **Setting skips in the connection's address,** which comes with connection choices.
 - **Revoking an earlier sign-in's tokens when the same AI tool signs in again.** It would end the
   skips of the earlier approval at once, but it changes every connection, so it is a change of its
@@ -461,9 +517,9 @@ Not in this pull request:
 | Rule, `backend/api/auth` | The skipped names over the three sets. The one that always asks never. A question under two names, with one or both skipped |
 | Setting, `backend/api/v1` and `backend/store` | Round trip, refusals, and that saving another field, changing the mode or purging a project keeps the list. Actuator info returns the ones in force. MCP can neither read nor write it through settings |
 | Sign-in, `backend/api/oauth2` | The grant stores the posted names that the list and the permission's rows allow, and nothing else: none under Read only, none the admin removed, and an unknown name is refused. The names reach the refresh token, every refresh and the access token |
-| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with only the admin's list or the approval lacking it, it asks, and in a client without forms does what it does today; with its row off, it is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A skipped rollout runs with `userAskedToRollOut` and is recorded as skipped, with and without forms. Without the flag it asks, or in a client without forms runs as not asked. When it would bypass a required approval, it asks or is refused either way. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
-| Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip is removed. The tools without Claude Code's mark only where their action is skipped |
+| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with only the admin's list or the approval lacking it, it asks, and in a client without forms does what it does today, except for a rollout; with its row off, it is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. Every cell of the rollout table, with its audit value, the result when a rollout is created and nothing has started, and that `call_api` starts no rollout in a client without forms. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
+| Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip is removed. A masking exemption in Claude Code: no form, recorded as confirmed, and refused when it leaves a limit out without stating the reach; the form for access that applies at once; and the form in any other client, an older version, or a session whose list had no mark. The mark is absent only where the action is skipped |
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value on the write's row only, in the API, the stdout stream and the filter |
-| End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out on the user's instruction in an environment that does not roll out automatically, so that task runs start and their entry is `SKIPPED`. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
-| Components, `frontend` | The audit log's search by confirmation. The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view, and that a failed read of the list shows no tags and saves nothing over it. The consent fold: absent when none is allowed, none ticked at the start, and what it posts as the permission changes |
-| AI tools, by hand | A connection signs in with two skips ticked. Then the changed forms, results and refusals are read on screen in a real AI tool ([mcp-testing.md](../agents/mcp-testing.md)) |
+| End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out, quoting the user's instruction, in an environment that does not roll out automatically, so that task runs start and their entry is `SKIPPED`. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
+| Components, `frontend` | The audit log's search by confirmation. The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view, and that a failed read of the list shows no tags and saves nothing over it. The consent fold: absent when none is allowed, none picked at the start, and what it posts as the permission changes |
+| AI tools, by hand | A connection signs in with two skips picked. Then the changed forms, results and refusals are read on screen in a real AI tool. In Claude Code, a masking exemption asks once, and an agent asked only for a change does not roll it out ([mcp-testing.md](../agents/mcp-testing.md)) |
