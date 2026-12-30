@@ -1225,6 +1225,30 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
+    test("a save without the setting keeps a capability this page does not know", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      const newer = 999 as MCPSetting_Customized_Row;
+      mocks.serverInfo.value?.mcpSetting?.customized?.allowedRows?.push(newer);
+      mocks.fetchSettingByName.mockRejectedValue(new Error("read failed"));
+      const { container, unmount } = await render();
+      await openEditor(container);
+      await flip(container, "roll-out");
+      expect((await save(container)).rows).toContain(newer);
+      unmount();
+    });
+
+    test("an empty list in force is not taken for the stored one", async () => {
+      storePolicy(CUSTOMIZED, undefined, []);
+      mocks.fetchSettingByName.mockRejectedValue(new Error("read failed"));
+      const { container, unmount } = await render();
+      await openEditor(container);
+      expect(within(container).getByRole("alert")).toHaveTextContent(
+        "settings.mcp.policy.capabilities.read-failed"
+      );
+      expect(within(container).queryAllByRole("switch")).toHaveLength(0);
+      unmount();
+    });
+
     test("each switch says whether its capability reads or writes", async () => {
       storePolicy(CUSTOMIZED, undefined, ["read-workspace"]);
       const { container, unmount } = await render();

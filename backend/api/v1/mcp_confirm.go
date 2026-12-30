@@ -19,6 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -78,7 +79,7 @@ func (in *mcpConfirmInterceptor) confirm(ctx context.Context, procedure string, 
 		return nil, err
 	}
 	if change == nil {
-		if auth.IsMCPAnswered(ctx) && mcpAsksWithGeneralForm(procedure) {
+		if auth.IsMCPAnswered(ctx) && !mcpHandlerAsks[procedure] {
 			return nil, noLongerAsks()
 		}
 		// A tool's own form named the actions the gate could not settle.
@@ -90,6 +91,16 @@ func (in *mcpConfirmInterceptor) confirm(ctx context.Context, procedure string, 
 		return ctx, nil
 	}
 	return confirmMCPChange(ctx, procedure, request, change, stored)
+}
+
+// mcpHandlerAsks are the methods whose handler asks, since only it can tell
+// whether anyone has to approve the request. Each calls refuseAnsweredRequest on
+// every path that does not ask, before it writes.
+var mcpHandlerAsks = map[string]bool{
+	v1connect.AccessGrantServiceCreateAccessGrantProcedure: true,
+	v1connect.IssueServiceCreateIssueProcedure:             true,
+	v1connect.IssueServiceUpdateIssueProcedure:             true,
+	v1connect.IssueServiceRetryIssueApprovalProcedure:      true,
 }
 
 // noLongerAsks asks about a change with no digest, which matches no answer.

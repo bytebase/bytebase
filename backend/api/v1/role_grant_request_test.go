@@ -431,6 +431,36 @@ func TestMCPRoleRequestFiledByAnUpdate(t *testing.T) {
 	require.NoError(t, err, "an edit does not ask")
 }
 
+// What the user answered about a role request says nothing about a change that
+// the same method files.
+func TestMCPAnswerFilesNoOtherIssue(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t)
+	change := func() *v1pb.Issue {
+		plan, err := r.stores.CreatePlan(r.ctx, &store.PlanMessage{ProjectID: "project-a", Creator: "alice@example.com", Name: "a change", Config: &storepb.PlanConfig{}}, "alice@example.com")
+		require.NoError(t, err)
+		return &v1pb.Issue{Title: "a change", Type: v1pb.Issue_DATABASE_CHANGE, Plan: common.FormatPlan("project-a", plan.UID)}
+	}
+	created, named := change(), change()
+	named.Name = "projects/project-a/issues/999"
+	for name, file := range map[string]func(ctx context.Context) error{
+		"created": func(ctx context.Context) error {
+			_, err := r.service.CreateIssue(ctx, &v1pb.CreateIssueRequest{Parent: "projects/project-a", Issue: created})
+			return err
+		},
+		"created by an update": func(ctx context.Context) error {
+			_, err := r.service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{Issue: named, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}, AllowMissing: true})
+			return err
+		},
+	} {
+		before := len(r.issues(t))
+		require.Empty(t, changeToConfirm(t, file(auth.WithMCPAnswered(r.ctx))).Digest, name)
+		require.Len(t, r.issues(t), before, name)
+		require.NoError(t, file(r.ctx), name)
+		require.Len(t, r.issues(t), before+1, name)
+	}
+}
+
 func TestMCPRoleRequestWaitsForItsApprover(t *testing.T) {
 	t.Parallel()
 	// Nobody holds the approver's role, and the request still waits.

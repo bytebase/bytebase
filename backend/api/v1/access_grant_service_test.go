@@ -529,6 +529,20 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, service.checkMCPApprovalRetry(mcpCtx, request, issue), "a rule that names an approver leaves the request waiting")
 
+	answered := auth.WithMCPAnswered(mcpCtx)
+	require.Empty(t, changeToConfirm(t, service.checkMCPApprovalRetry(answered, request, issue)).Digest, "the answer was to access given at once")
+	// The first retry finished this one, and the other asks nobody.
+	databaseChange := unfinished(storepb.Issue_DATABASE_CHANGE, &storepb.Issue{})
+	for _, other := range []*v1pb.RetryIssueApprovalRequest{roleRequest, databaseChange} {
+		_, err = service.RetryIssueApproval(answered, other)
+		require.Empty(t, changeToConfirm(t, err).Digest, "the answer was to another request")
+	}
+	_, changeUID, err := common.GetProjectIDIssueUID(databaseChange.Name)
+	require.NoError(t, err)
+	untouched, err := stores.GetIssue(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}, UID: &changeUID})
+	require.NoError(t, err)
+	require.False(t, untouched.Payload.GetApproval().GetApprovalFindingDone())
+
 	setRules(roleRule("true", "roles/projectOwner"))
 	waiting := unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/alice@example.com"}})
 	retried, err := service.RetryIssueApproval(mcpCtx, waiting)

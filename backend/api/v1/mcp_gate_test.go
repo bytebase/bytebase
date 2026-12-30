@@ -624,6 +624,25 @@ func TestMCPGeneralFormsCoverWhatAsks(t *testing.T) {
 	}
 }
 
+// An answered request only finds out whether it still asks, so one that does not
+// ask stops before its handler, whatever method it is sent to.
+func TestMCPAnsweredRequestReachesOnlyAHandlerThatAsks(t *testing.T) {
+	t.Parallel()
+	in := &mcpConfirmInterceptor{forms: &mcpForms{}}
+	reached := map[string]bool{}
+	for procedure := range mcpRequestKindTable {
+		if mcpAsksWithGeneralForm(procedure) {
+			continue // TestMCPGeneralForms holds these, which read what is stored.
+		}
+		if _, err := in.confirm(auth.WithMCPAnswered(context.Background()), procedure, newRequestOf(t, procedure)); err == nil {
+			reached[procedure] = true
+		} else {
+			require.Empty(t, changeToConfirm(t, err).Digest, procedure)
+		}
+	}
+	require.Equal(t, mcpHandlerAsks, reached)
+}
+
 func newRequestOf(t *testing.T, procedure string) proto.Message {
 	t.Helper()
 	name := protoreflect.FullName(strings.ReplaceAll(strings.TrimPrefix(procedure, "/"), "/", "."))

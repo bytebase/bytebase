@@ -493,7 +493,7 @@ func init() {
 				return err
 			}
 			parent, _, _ := strings.Cut(r.GetName(), "/"+common.PolicyNamePrefix)
-			policyType := policyTypeInName(r.GetName())
+			policyType := auth.PolicyTypeInName(r.GetName())
 			b.title("Remove", "Remove the %s of %s", policyText(policyType), policyParentText(parent))
 			if policyType == v1pb.PolicyType_REVIEW_RULE {
 				return b.reviewRules(ctx, parent, nil)
@@ -934,12 +934,12 @@ func (b *mcpFormBuilder) members(ctx context.Context, request *v1pb.SetIamPolicy
 // request creates, against the default it takes the place of.
 func (b *mcpFormBuilder) policy(ctx context.Context, policy *v1pb.Policy, paths []string) error {
 	parent, _, _ := strings.Cut(policy.GetName(), "/"+common.PolicyNamePrefix)
-	what := policyText(policyTypeInName(policy.GetName()))
+	what := policyText(auth.PolicyTypeInName(policy.GetName()))
 	inEffect, err := orMissing(fetchStored(ctx, b.policies.GetPolicy, &v1pb.GetPolicyRequest{Name: policy.GetName()}))
 	if err != nil {
 		return err
 	}
-	reviewRules := policyTypeInName(policy.GetName()) == v1pb.PolicyType_REVIEW_RULE
+	reviewRules := auth.PolicyTypeInName(policy.GetName()) == v1pb.PolicyType_REVIEW_RULE
 	if paths == nil {
 		b.title("Save", "Set the %s of %s", what, policyParentText(parent))
 		if reviewRules {

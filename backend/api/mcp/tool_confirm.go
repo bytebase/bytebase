@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -64,7 +63,8 @@ type confirmableWrite interface {
 type askedWrite interface {
 	confirmableWrite
 	// confirmedRequest names every resource the confirmed request will, so the
-	// project limit refuses the two alike.
+	// project limit refuses the two alike. auth.MCPConfirmingStep tells from it what
+	// the tool reads to ask.
 	confirmedRequest() proto.Message
 	// actions are what the user's yes covers. The form is not sent while the
 	// row of one is off.
@@ -86,13 +86,6 @@ type checkedWrite interface {
 type followedWrite interface {
 	checkedWrite
 	checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error
-}
-
-// readingWrite is a write whose tool reads something with a row of its own to ask
-// about it. The form is not sent while that row is off, nor is the agent sent to
-// ask again.
-type readingWrite interface {
-	read() (procedure string, row auth.MCPRow)
 }
 
 // auditedWrite is a write whose audit row names another resource than its
@@ -202,10 +195,9 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 		}
 		refusal = refuse(settings, delegated.Scope, procedure, rows...)
 	}
-	if reading, ok := w.(readingWrite); ok && refusal == nil {
-		// Named by the read: the write's own row may be on.
-		read, row := reading.read()
-		refusal = auth.RefuseMCPRows(settings, delegated.Scope, read, row)
+	if refusal == nil {
+		step, _ := auth.MCPConfirmingStep(w.confirmedRequest())
+		refusal = auth.RefuseMCPStep(settings, delegated.Scope, procedure, step)
 	}
 	if refusal == nil {
 		return s.checkWriteProjects(ctx, w, workspace, settings, delegated.Projects, unasked)
@@ -223,9 +215,22 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 }
 
 // checkRows refuses a call of procedure that uses a row this session may not, for
-// a tool about to ask the user something first. It streams the refusal, since no
-// interceptor sees the call.
+// a tool about to ask the user something first.
 func (s *Server) checkRows(ctx context.Context, procedure string, rows ...auth.MCPRow) error {
+	return s.checkCall(ctx, procedure, func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal {
+		return auth.RefuseMCPRows(settings, scope, procedure, rows...)
+	})
+}
+
+// checkStep is checkRows for a call of procedure as step.
+func (s *Server) checkStep(ctx context.Context, procedure string, step auth.MCPStep) error {
+	return s.checkCall(ctx, procedure, func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal {
+		return auth.RefuseMCPStep(settings, scope, procedure, step)
+	})
+}
+
+// checkCall streams a refusal, since no interceptor sees the call.
+func (s *Server) checkCall(ctx context.Context, procedure string, refuse func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal) error {
 	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	if err != nil {
 		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling", procedure)
@@ -234,7 +239,7 @@ func (s *Server) checkRows(ctx context.Context, procedure string, rows ...auth.M
 	delegated, _ := getDelegatedIdentity(ctx)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
 	if refusal == nil {
-		refusal = auth.RefuseMCPRows(settings, delegated.Scope, procedure, rows...)
+		refusal = refuse(settings, delegated.Scope)
 	}
 	switch {
 	case refusal == nil:
@@ -547,8 +552,10 @@ func (r answerReader) checkStillAsked(reply *confirmationReply, digest []byte, m
 // notSaved says in err, a failure before the confirmed write was sent, that
 // nothing changed, and where the user can still do what was refused.
 func notSaved(err error, unasked unaskedWrite) error {
-	if refused := (*apiRefusal)(nil); errors.As(err, &refused) && (refused.status == http.StatusForbidden || refused.status == http.StatusUnauthorized) {
-		err = &toolError{Code: "PERMISSION_DENIED", Message: refused.reason}
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) {
+		if stopped := neverReached(refused.status, refused.reason, unasked); stopped != nil {
+			err = stopped
+		}
 	}
 	refused := (*toolError)(nil)
 	switch {

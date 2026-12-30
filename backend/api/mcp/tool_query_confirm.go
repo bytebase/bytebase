@@ -294,10 +294,10 @@ const noStatementRan = "nothing ran and no issue was filed"
 func (s *Server) checkAskingToRunAgain(ctx context.Context, choice string) error {
 	var err error
 	if choice == runChoiceIssue {
-		err = s.checkRows(ctx, v1connect.IssueServiceCreateIssueProcedure, auth.MCPStepCreateIssue.Rows()...)
+		err = s.checkStep(ctx, v1connect.IssueServiceCreateIssueProcedure, auth.MCPStepCreateIssue)
 	}
 	if err == nil {
-		err = s.checkRows(ctx, v1connect.SQLServiceQueryProcedure, auth.MCPStepWrite.Rows()...)
+		err = s.checkStep(ctx, v1connect.SQLServiceQueryProcedure, auth.MCPStepWrite)
 	}
 	if refused := (*toolError)(nil); errors.As(err, &refused) {
 		refused.Message = noStatementRan + ": " + refused.Message

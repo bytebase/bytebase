@@ -232,6 +232,8 @@ type gatedAPI struct {
 	reads     atomic.Int32
 	afterRead func()
 	settings  func() *storepb.MCPSetting
+	// readsDown, when set, is the status every read fails with before the gate.
+	readsDown int
 }
 
 // refuseApprovalRules refuses the check of approval rules for the row that only
@@ -322,6 +324,11 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	if g.readsDown != 0 && class == v1pb.MCPMethodClass_READ {
+		w.WriteHeader(g.readsDown)
+		_, _ = w.Write([]byte(`{"message":"the read failed"}`))
+		return
+	}
 	isCheck := auth.IsMCPFormPreview(r.Context())
 	isWrite := class == v1pb.MCPMethodClass_WRITE && !isCheck
 	if isWrite {
@@ -390,6 +397,8 @@ type confirmedTool struct {
 	// row is the capability the write belongs to, and rowTitle its name.
 	row      auth.MCPRow
 	rowTitle string
+	// readsDown is gatedAPI's.
+	readsDown int
 }
 
 // confirmedTools lists a call of each tool that refuses a client without the
@@ -1336,7 +1345,11 @@ func TestGateRefusesAWriteWhoseCeilingWasLoweredWhileAsking(t *testing.T) {
 
 			res := callConfirmedTool(t, session, tool.call)
 			require.True(t, res.IsError)
-			require.Contains(t, resultText(t, res), readOnlyRefusal(tool.procedure))
+			text := resultText(t, res)
+			if refused := (&toolError{}); json.Unmarshal([]byte(text), refused) == nil {
+				text = refused.Message
+			}
+			require.Contains(t, text, readOnlyRefusal(tool.procedure))
 			require.Equal(t, int32(1), user.asked.Load())
 			require.Equal(t, int32(1), gated.attempted.Load(), "the write reaches the gate")
 			require.Zero(t, gated.served.Load(), "and the gate refuses it")
@@ -1441,6 +1454,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 	answeredAt := func(t *testing.T, tool confirmedTool, stores *ceilingStore, answer *mcp.ElicitResult, askedAt time.Time) (*mcp.CallToolResult, *gatedAPI) {
 		user := &asker{answer: answer}
 		s, gated, session := connectToGatedServer(t, tool.api, stores, user)
+		gated.readsDown = tool.readsDown
 		tool.call.InputResponses = mcp.InputResponseMap{confirmDecisionRequestID: answer}
 		tool.call.RequestState = s.signConfirmationState(alice, signedWrite{tool.procedure, tool.resource}, []byte("as shown"), askedAt)
 		res := callConfirmedTool(t, session, tool.call)
@@ -1467,16 +1481,10 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 		}
 	}
 
+	// The gate refuses a read whose row is off, which would hide a tool that leaves
+	// the row out, so the reads fail before it.
 	readsFail := func(tool confirmedTool, status int) confirmedTool {
-		api := tool.api
-		tool.api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if class, _, err := auth.MCPAnnotationsOfProcedure(r.URL.Path); err != nil || class != v1pb.MCPMethodClass_READ {
-				api.ServeHTTP(w, r)
-				return
-			}
-			w.WriteHeader(status)
-			_, _ = w.Write([]byte(`{"message":"the read failed"}`))
-		})
+		tool.readsDown = status
 		return tool
 	}
 
@@ -1508,6 +1516,12 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 					}
 					require.Equal(t, refused, strings.Contains(text, auth.MCPRowLabel(off)), "%s/%s: %s", tool.name, name, text)
 					require.Equal(t, !refused, strings.Contains(text, tc.advice), "%s/%s: %s", tool.name, name, text)
+				}
+				// Another client would not help while the policy keeps the form away.
+				noForm := asked(t)[i]
+				_, _, session = connectToGatedServer(t, noForm.api, newCustomizedStore(off), nil)
+				if text := resultText(t, callConfirmedTool(t, session, noForm.call)); strings.Contains(text, "CONFIRMATION_UNAVAILABLE") {
+					require.False(t, refused, "%s: %s", tool.name, text)
 				}
 				if !refused {
 					continue

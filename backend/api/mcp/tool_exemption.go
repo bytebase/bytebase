@@ -20,7 +20,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -100,10 +99,6 @@ func (*exemptionWrite) confirmedProcedure() string {
 	return v1connect.OrgPolicyServiceUpdatePolicyProcedure
 }
 func (w *exemptionWrite) confirmedResource() string { return w.policy }
-func (*exemptionWrite) read() (string, auth.MCPRow) {
-	return v1connect.OrgPolicyServiceGetPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES
-}
-
 func (*exemptionWrite) actions() []auth.MCPAction {
 	return []auth.MCPAction{auth.MCPActionManageDataAccess}
 }

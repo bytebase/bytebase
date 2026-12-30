@@ -244,10 +244,13 @@ export function MCPAccessPolicySection() {
       isServingMode(mode) ? mode : MCPSetting_Capability.READ_ONLY,
       inForce?.customized?.allowedRows
     ).map((row) => row.value);
+    // Not startRows, which leaves out a capability that only a newer server knows
+    // and a save would then turn off. An empty list is none: one is always on.
+    const inForceRows = inForce?.customized?.allowedRows ?? [];
     const kept =
       stored?.picked ??
-      (inForce && mode === MCPSetting_Capability.CUSTOMIZED
-        ? startRows
+      (mode === MCPSetting_Capability.CUSTOMIZED && inForceRows.length > 0
+        ? [...inForceRows]
         : undefined);
     setStoredPicked(kept);
     setPicked(kept ?? startRows);

@@ -496,6 +496,8 @@ func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssue
 		if err := s.settleMCPRoleRequest(ctx, project, issue, req.Issue.RoleGrant, procedure, request); err != nil {
 			return nil, err
 		}
+	} else if err := refuseAnsweredRequest(ctx); err != nil {
+		return nil, err
 	}
 	created := false
 	issueToCreate := issue
@@ -871,6 +873,9 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 
 	// No-op fast path: nothing to retry if the previous attempt completed for the current approval input.
 	if issue.Payload.GetApproval().GetApprovalFindingDone() && approvalFindingCurrent {
+		if err := refuseAnsweredRequest(ctx); err != nil {
+			return nil, err
+		}
 		issueV1, err := s.convertToIssue(issue)
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
@@ -949,8 +954,11 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 // checkMCPApprovalRetry asks the user before an MCP session's retry that would
 // grant access or give a role at once.
 func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.RetryIssueApprovalRequest, issue *store.IssueMessage) error {
-	if !mcpSession(ctx) || (issue.Type != storepb.Issue_ROLE_GRANT && issue.Type != storepb.Issue_ACCESS_GRANT) {
+	if !mcpSession(ctx) {
 		return nil
+	}
+	if issue.Type != storepb.Issue_ROLE_GRANT && issue.Type != storepb.Issue_ACCESS_GRANT {
+		return refuseAnsweredRequest(ctx)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
 	if err != nil {

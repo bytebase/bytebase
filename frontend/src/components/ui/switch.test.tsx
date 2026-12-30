@@ -47,6 +47,14 @@ test("keeps the off track and keyboard focus distinct in themed toolbars", () =>
   expect(change).toHaveBeenCalledTimes(1);
 });
 
+test.each([true, false])("a setting that never changes looks muted when checked is %s", (checked) => {
+  render(<Switch readOnly checked={checked} aria-label="Read basics" onCheckedChange={() => undefined} />);
+  expect(screen.getByRole("switch", { name: "Read basics" })).toHaveClass(
+    "data-readonly:data-[checked]:bg-choice/50",
+    "data-readonly:not-data-[checked]:opacity-50"
+  );
+});
+
 test("uses disabled state selectors for a locked checked switch", () => {
   render(
     <Switch

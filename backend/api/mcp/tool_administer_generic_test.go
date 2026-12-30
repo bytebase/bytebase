@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1203,6 +1204,24 @@ func TestAdministerWorkspaceTestsAConnectionBeforeSavingIt(t *testing.T) {
 		require.Equal(t, "CONNECTION_TEST_FAILED", resultToolError(t, res).Code, tc.name)
 		require.Equal(t, int32(1), user.asked.Load(), tc.name)
 		require.Equal(t, tc.before, port(), tc.name)
+
+		// A request that never reaches the test says nothing about the connection.
+		for code, reported := range map[connect.Code]string{connect.CodeUnavailable: "CEILING_UNAVAILABLE", connect.CodePermissionDenied: "PERMISSION_DENIED"} {
+			user, answered := &asker{answer: confirmAnswer(confirmChoiceApply)}, atomic.Int32{}
+			w.refuse = func(string) error {
+				// The first request after the answer checks the change itself.
+				if user.asked.Load() == 0 || answered.Add(1) == 1 {
+					return nil
+				}
+				return connect.NewError(code, "stopped at the gate")
+			}
+			refused := resultToolError(t, w.administer(t, user, tc.operation, tc.body(target.GetPort())))
+			require.Equal(t, reported, refused.Code, "%s: %s", tc.name, refused.Message)
+			require.Equal(t, 1, strings.Count(refused.Message, "nothing changed"), "%s: %s", tc.name, refused.Message)
+			require.Equal(t, code == connect.CodePermissionDenied, strings.Contains(refused.Suggestion, "Bytebase console"), tc.name)
+			require.Equal(t, tc.before, port(), tc.name)
+		}
+		w.refuse = nil
 
 		res = w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, tc.operation, tc.body(target.GetPort()))
 		require.False(t, res.IsError, "%s: %s", tc.name, resultText(t, res))

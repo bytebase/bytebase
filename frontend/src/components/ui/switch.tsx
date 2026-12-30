@@ -71,7 +71,7 @@ function Switch({
         "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         // Base UI exposes disabled state on a span, not a native button.
         "data-disabled:cursor-not-allowed data-disabled:data-[checked]:bg-choice/50 data-disabled:not-data-[checked]:opacity-50 data-disabled:[&>span]:bg-control-bg",
-        "data-readonly:cursor-not-allowed data-readonly:data-[checked]:bg-choice/50",
+        "data-readonly:cursor-not-allowed data-readonly:data-[checked]:bg-choice/50 data-readonly:not-data-[checked]:opacity-50",
         className
       )}
     >

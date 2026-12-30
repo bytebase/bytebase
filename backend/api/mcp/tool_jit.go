@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -68,7 +69,10 @@ func (*justInTimeChange) actions() []auth.MCPAction {
 }
 
 func (c *justInTimeChange) confirmedRequest() proto.Message {
-	return &v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: c.project}}
+	return &v1pb.UpdateProjectRequest{
+		Project:    &v1pb.Project{Name: c.project},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_just_in_time_access"}},
+	}
 }
 
 func (c *justInTimeChange) requestToCheck() any { return c.body() }

@@ -17,7 +17,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/plugin/idp/wif"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -561,7 +560,7 @@ func createPolicyKinds(msg any) mcpRequestKinds {
 
 func updatePolicyKinds(msg any) mcpRequestKinds {
 	request := messageAs[*v1pb.UpdatePolicyRequest](msg)
-	named := policyTypeInName(request.GetPolicy().GetName())
+	named := auth.PolicyTypeInName(request.GetPolicy().GetName())
 	if body := request.GetPolicy().GetType(); body != v1pb.PolicyType_POLICY_TYPE_UNSPECIFIED && body != named {
 		return refusedKind("its policy name and its policy type name two types", "Send the type that the policy's name ends in")
 	}
@@ -570,16 +569,7 @@ func updatePolicyKinds(msg any) mcpRequestKinds {
 
 func deletePolicyKinds(msg any) mcpRequestKinds {
 	request := messageAs[*v1pb.DeletePolicyRequest](msg)
-	return policyKinds(policyTypeInName(request.GetName()))
-}
-
-// policyTypeInName is extractPolicyTypeFromName, in the API's type.
-func policyTypeInName(name string) v1pb.PolicyType {
-	_, policyType, ok := strings.Cut(name, common.PolicyNamePrefix)
-	if !ok {
-		return v1pb.PolicyType_POLICY_TYPE_UNSPECIFIED
-	}
-	return v1pb.PolicyType(v1pb.PolicyType_value[strings.ToUpper(policyType)])
+	return policyKinds(auth.PolicyTypeInName(request.GetName()))
 }
 
 // consoleProjectSettings are on for a project the console creates and off in the
@@ -772,7 +762,11 @@ func confirmedOverMCP(ctx context.Context, procedure string, msg any, required, 
 // refuseUnconfirmed names the tool that asks the user, or the row that keeps
 // that tool from asking.
 func refuseUnconfirmed(ctx context.Context, procedure string, msg any, actions []auth.MCPAction) error {
-	step, wayOut := confirmingStep(msg)
+	step, own := auth.MCPConfirmingStep(msg)
+	wayOut := "Send the same operation and body with the %s tool, which asks the user to confirm"
+	if own {
+		wayOut = "Use the %s tool, which asks the user to confirm"
+	}
 	tool, ok := mcpStepName(ctx, step)
 	if !ok {
 		return refuseMCPRows(ctx, procedure, step.Rows()...)
@@ -783,57 +777,6 @@ func refuseUnconfirmed(ctx context.Context, procedure string, msg any, actions [
 	}
 	return requestRefused(procedure, "the user confirms it first in the MCP client, under "+strings.Join(labels, " or ")+", and this request carries no such confirmation",
 		fmt.Sprintf(wayOut, tool))
-}
-
-// confirmingStep is the tool that asks about a request: its own where it has one,
-// since that one also checks and explains what it changes. wayOut says how to
-// use it, with %s for its name.
-func confirmingStep(msg any) (step auth.MCPStep, wayOut string) {
-	const (
-		general = "Send the same operation and body with the %s tool, which asks the user to confirm"
-		own     = "Use the %s tool, which asks the user to confirm"
-	)
-	switch request := msg.(type) {
-	case *v1pb.ApproveIssueRequest, *v1pb.RejectIssueRequest:
-		return auth.MCPStepDecideIssue, own
-	case *v1pb.UpdateProjectRequest:
-		if slices.Equal(request.GetUpdateMask().GetPaths(), []string{"allow_just_in_time_access"}) {
-			return auth.MCPStepSetJIT, own
-		}
-	case *v1pb.UpdatePolicyRequest:
-		switch policyTypeInName(request.GetPolicy().GetName()) {
-		case v1pb.PolicyType_MASKING_EXEMPTION:
-			return auth.MCPStepChangeExemption, own
-		case v1pb.PolicyType_MASKING_RULE:
-			return auth.MCPStepAdministerStored, general
-		default:
-		}
-	case *v1pb.UpdateSettingRequest:
-		if request.GetSetting().GetName() == common.SettingNamePrefix+v1pb.Setting_WORKSPACE_APPROVAL.String() {
-			return auth.MCPStepAdministerStored, general
-		}
-	case *v1pb.UpdateDatabaseCatalogRequest:
-		return auth.MCPStepAdministerStored, general
-	case *v1pb.CreateWorkloadIdentityRequest:
-		// The tool also grants the identity of one repository its role.
-		if ofOneRepository(request.GetWorkloadIdentity().GetWorkloadIdentityConfig()) {
-			return auth.MCPStepAdministerStored, general
-		}
-	default:
-	}
-	return auth.MCPStepAdminister, general
-}
-
-func ofOneRepository(config *v1pb.WorkloadIdentityConfig) bool {
-	var ok bool
-	switch config.GetProviderType() {
-	case v1pb.WorkloadIdentityConfig_GITHUB:
-		_, ok = wif.ParseGitHubRepositoryPattern(config.GetSubjectPattern())
-	case v1pb.WorkloadIdentityConfig_GITLAB:
-		_, ok = wif.ParseGitLabProjectPattern(config.GetSubjectPattern())
-	default:
-	}
-	return ok
 }
 
 // mcpConfirmedResources name the resource a request changes, for the tools that

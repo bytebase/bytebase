@@ -144,17 +144,8 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	test := proto.CloneOf(attempt)
 	test.ValidateOnly = true
 	resp, err := s.sendInstanceCreation(confirmedCtx, test)
-	if why := refusal(resp, err); why != "" {
-		// For the requests this entry takes, a 401 or 403 refuses the caller
-		// before the test runs, so it is not a test result.
-		if err == nil && (resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden) {
-			return formatToolError(notSaved(errors.New(why), unasked)), nil, nil
-		}
-		return formatToolError(&toolError{
-			Code:       "CONNECTION_TEST_FAILED",
-			Message:    "Bytebase's connection test refused the request, so no instance was added: " + why,
-			Suggestion: "correct the request with the user as the message says, then call administer_workspace again; the user confirms the corrected request in a new form",
-		}), nil, nil
+	if err := connectionTestFailure(resp, err, unasked); err != nil {
+		return formatToolError(err), nil, nil
 	}
 	resp, err = s.sendInstanceCreation(confirmedCtx, attempt)
 	instanceLink := s.consoleLink(ctx, change.confirmedResource())

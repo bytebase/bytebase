@@ -14,7 +14,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/idp/wif"
@@ -77,11 +76,6 @@ func (c *identityCreation) confirmedRequest() proto.Message { return c.request }
 
 func (*identityCreation) actions() []auth.MCPAction {
 	return []auth.MCPAction{auth.MCPActionManageServiceAccounts}
-}
-
-// read is of the project's IAM policy, which the grant adds to.
-func (*identityCreation) read() (string, auth.MCPRow) {
-	return v1connect.ProjectServiceGetIamPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES
 }
 
 func (c *identityCreation) requestToCheck() any { return c.request }
@@ -173,7 +167,8 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	}
 	// The policy may have changed since the user was asked, and a create without
 	// this row leaves the identity without its role.
-	read, row := change.read()
+	step, _ := auth.MCPConfirmingStep(change.request)
+	read, row := step.Read()
 	if err := s.checkRows(ctx, read, row); err != nil {
 		return formatToolError(notSaved(err, unasked)), nil, nil
 	}

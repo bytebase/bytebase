@@ -121,8 +121,8 @@ func limitConditionEnd(condition *expr.Expr, limit time.Time) (*expr.Expr, error
 	return limited, nil
 }
 
-// refuseAnsweredRequest refuses to file a request that waits for an approver when
-// the user's answer was to one granted at once.
+// refuseAnsweredRequest refuses a request that asks nothing when the user has
+// answered a form about it: the answer was to something else.
 func refuseAnsweredRequest(ctx context.Context) error {
 	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
 	if auth.IsMCPAnswered(ctx) || (ok && !confirmed.Unasked) {

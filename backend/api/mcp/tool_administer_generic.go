@@ -31,9 +31,10 @@ type administrationChange struct {
 	// what is stored. What is stored then decides which form asks, so both sign the
 	// same resource and each reads an answer to the other's form.
 	resource string
-	// needs is every row the call needs, for a request that a failed read may leave
-	// unbuilt, so that the server cannot be asked.
-	needs []auth.MCPRow
+	// step is set for a call that reads something before the server sees the
+	// request. The server's answer then says nothing about the read's row, and it
+	// cannot be asked at all about a request that a failed read leaves unbuilt.
+	step auth.MCPStep
 }
 
 func (c *administrationChange) confirmedProcedure() string { return c.procedure }
@@ -74,7 +75,11 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 	}
 	change := &administrationChange{procedure: procedure, request: request, resource: resource}
 	load := func() error { return nil }
-	if catalog, ok := request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
+	catalog, ok := request.(*v1pb.UpdateDatabaseCatalogRequest)
+	if ok || resource != "" {
+		change.step, _ = auth.MCPConfirmingStep(request)
+	}
+	if ok {
 		load = func() error {
 			merged, err := s.mergedCatalogRequest(ctx, catalog, input.Body)
 			if err == nil {
@@ -176,7 +181,7 @@ func (s *Server) settleChange(ctx context.Context, req *mcp.CallToolRequest, cha
 	if result := s.confirmAdminChange(ctx, reply, answer, change, asked.Digest, form, subject, "this request and what it changes"); result != nil {
 		return nil, nil, result, nil
 	}
-	if err := s.testConnections(ctx, change.procedure, change.request, asked.Actions); err != nil {
+	if err := s.testConnections(ctx, change.procedure, change.request, asked.Actions, answer.unasked); err != nil {
 		return nil, nil, nil, err
 	}
 	return nil, asked, nil, nil
@@ -193,10 +198,10 @@ func (s *Server) sendChange(ctx context.Context, change *administrationChange) (
 // checkAnsweredChange refuses a new call of change that would not get to ask. The
 // server knows the rows of its request. It makes no change.
 func (s *Server) checkAnsweredChange(ctx context.Context, change *administrationChange, unasked unaskedWrite) error {
+	if err := s.checkStep(ctx, change.procedure, change.step); err != nil {
+		return notSaved(err, unasked)
+	}
 	if change.request == nil {
-		if err := s.checkRows(ctx, change.procedure, change.needs...); err != nil {
-			return notSaved(err, unasked)
-		}
 		return nil
 	}
 	resp, err := s.sendChange(auth.WithMCPAnswered(auth.WithMCPFormPreview(ctx)), change)
@@ -213,15 +218,25 @@ func (s *Server) checkAnsweredChange(ctx context.Context, change *administration
 // on. The server runs no answered request unconfirmed, so nothing was saved,
 // unlike after a failed write.
 func failedUnsaved(resp *apiResponse, unasked unaskedWrite) error {
-	failed := &toolError{Code: "CHANGE_REFUSED", Message: fmt.Sprintf("%s: HTTP %d: %s", unasked.notDone, resp.Status, parseError(resp.Body))}
-	switch {
-	case connectCodeOf(resp.Body) == connect.CodeUnavailable:
-		failed.Code = "CEILING_UNAVAILABLE"
-	case resp.Status == http.StatusForbidden || resp.Status == http.StatusUnauthorized:
-		failed.Code, failed.Suggestion = "PERMISSION_DENIED", unasked.inConsole
-	default:
+	message := fmt.Sprintf("%s: HTTP %d: %s", unasked.notDone, resp.Status, parseError(resp.Body))
+	if stopped := neverReached(resp.Status, message, unasked); stopped != nil {
+		return stopped
 	}
-	return failed
+	return &toolError{Code: "CHANGE_REFUSED", Message: message}
+}
+
+// neverReached returns the error for a request stopped before the server looked
+// at what it asks for, or nil: the policy could not be read, or the caller may
+// not send it.
+func neverReached(status int, message string, unasked unaskedWrite) error {
+	switch status {
+	case http.StatusServiceUnavailable:
+		return &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
+	case http.StatusForbidden, http.StatusUnauthorized:
+		return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
+	default:
+		return nil
+	}
 }
 
 // checkSaved holds for every session, since only some may read what was saved.

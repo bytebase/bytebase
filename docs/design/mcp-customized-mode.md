@@ -129,12 +129,20 @@ workspace basics.
 
   Two questions about an answer never depend on whether a read worked:
 
-  - **May a new call ask?** The call itself and the policy decide. A tool names every row its call
-    needs, also that of each read. Where only what is stored tells the row, as for approval rules, the
-    server says it, since it reads that itself.
+  - **May a new call ask?** The call itself and the policy decide. The table of next steps lists the row
+    of what each tool reads to ask. The server's gate and the tools both take it from there
+    (`MCPConfirmingStep`), and no tool lists its own. This also decides what an AI tool that shows no
+    forms is told: the row that is off, before the missing form. Where only what is stored tells the
+    row, as for approval rules, the server says it, since it reads that itself.
   - **Was anything saved?** Only a confirmed write saves. Until it is sent, every failure says that
     nothing was saved: a failed read, a refused check or connection test, or a database that no longer
-    matches.
+    matches. A request that the policy, an outage or a permission stopped says that, not that the
+    request or the connection is wrong.
+
+  To find out whether an answered request still asks, a tool sends it to the server marked as answered.
+  The server never runs such a request: it asks again or refuses. That is the default for every method.
+  Only the four methods whose handler asks (requests for a role or for data access, and retrying their
+  approval) let it through to the handler, which refuses on every path that does not ask.
 
   Tests hold this for every tool, operation and row, so a new text is covered without a case of its own.
   A project's members change under "Manage service accounts and workload identities" only as part of
