@@ -22,22 +22,26 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
 type ReleaseService struct {
 	v1connect.UnimplementedReleaseServiceHandler
-	store     *store.Store
-	dbFactory *dbfactory.DBFactory
+	store         *store.Store
+	dbFactory     *dbfactory.DBFactory
+	usageRecorder ai.UsageRecorder
 }
 
 func NewReleaseService(
 	store *store.Store,
 	dbFactory *dbfactory.DBFactory,
+	usageRecorder ai.UsageRecorder,
 ) *ReleaseService {
 	return &ReleaseService{
-		store:     store,
-		dbFactory: dbFactory,
+		store:         store,
+		dbFactory:     dbFactory,
+		usageRecorder: usageRecorder,
 	}
 }
 

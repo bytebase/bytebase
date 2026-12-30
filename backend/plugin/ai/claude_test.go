@@ -60,7 +60,7 @@ func TestChatClaudeOutputLimit(t *testing.T) {
 			server := newClaudeServer(t, `{"content": [{"type": "text", "text": "ok"}]}`, &requests)
 			setting := &storepb.AISetting{Provider: storepb.AISetting_CLAUDE, Endpoint: server.URL, Model: tc.model, ApiKey: "test-key"}
 			userContent := "Explain the query."
-			_, err := Chat(context.Background(), setting, &v1pb.AIChatRequest{
+			_, err := Chat(context.Background(), setting, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{
 				Messages: []*v1pb.AIChatMessage{{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER, Content: &userContent}},
 			}, tc.options...)
 			require.NoError(t, err)
@@ -132,7 +132,7 @@ func TestChatClaudeSendsParallelToolResultsInOneUserTurn(t *testing.T) {
 	userContent := "Review the change."
 	messages := []*v1pb.AIChatMessage{{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER, Content: &userContent}}
 
-	first, err := chatClaude(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages})
+	first, err := chatClaude(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages}, &SentRequest{})
 	require.NoError(t, err)
 	require.Len(t, first.ToolCalls, 2)
 
@@ -141,7 +141,7 @@ func TestChatClaudeSendsParallelToolResultsInOneUserTurn(t *testing.T) {
 		output := "result of " + call.Name
 		messages = append(messages, &v1pb.AIChatMessage{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_TOOL, Content: &output, ToolCallId: &call.Id})
 	}
-	_, err = chatClaude(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages})
+	_, err = chatClaude(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages}, &SentRequest{})
 	require.NoError(t, err)
 
 	require.Len(t, requests, 2)
@@ -235,7 +235,7 @@ func TestChatClaudeCacheBreakpoints(t *testing.T) {
 			var requests []claudeRequest
 			server := newClaudeServer(t, `{"content": [{"type": "text", "text": "ok"}]}`, &requests)
 			setting := &storepb.AISetting{Provider: storepb.AISetting_CLAUDE, Endpoint: server.URL, Model: "claude-sonnet-5-5", ApiKey: "test-key"}
-			_, err := Chat(context.Background(), setting, &v1pb.AIChatRequest{Messages: tc.messages, ToolDefinitions: tc.tools})
+			_, err := Chat(context.Background(), setting, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{Messages: tc.messages, ToolDefinitions: tc.tools})
 			require.NoError(t, err)
 			require.Len(t, requests, 1)
 			if tc.wantSystem == "" {

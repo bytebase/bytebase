@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/ai"
@@ -20,17 +21,19 @@ import (
 // AIService implements the AI chat service with tool-calling support.
 type AIService struct {
 	v1connect.UnimplementedAIServiceHandler
-	store *store.Store
+	store         *store.Store
+	usageRecorder ai.UsageRecorder
 }
 
 // NewAIService creates a new AIService.
-func NewAIService(store *store.Store) *AIService {
-	return &AIService{store: store}
+func NewAIService(store *store.Store, usageRecorder ai.UsageRecorder) *AIService {
+	return &AIService{store: store, usageRecorder: usageRecorder}
 }
 
 // Chat sends a conversation with tool definitions to the configured AI provider and returns the response.
 func (s *AIService) Chat(ctx context.Context, req *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
-	aiSetting, err := s.store.GetAISetting(ctx, common.GetWorkspaceIDFromContext(ctx))
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	aiSetting, err := s.store.GetAISetting(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -38,11 +41,28 @@ func (s *AIService) Chat(ctx context.Context, req *v1pb.AIChatRequest) (*v1pb.AI
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "AI is not enabled")
 	}
 
-	resp, err := ai.Chat(ctx, aiSetting, req)
+	usage := ai.Usage{
+		Recorder:  s.usageRecorder,
+		Workspace: workspaceID,
+		Actor:     aiUsageActor(ctx),
+		// AIChatRequest does not name its feature, project or chat (BYT-10553).
+		Feature: storepb.AIUsage_FEATURE_UNSPECIFIED,
+	}
+	resp, err := ai.Chat(ctx, aiSetting, usage, req)
 	if err != nil {
 		return nil, aiProviderError(err)
 	}
 	return resp, nil
+}
+
+// aiUsageActor returns the caller as users/{email}, or an empty string when the
+// caller is not a person.
+func aiUsageActor(ctx context.Context) string {
+	user, ok := GetUserFromContext(ctx)
+	if !ok || user.Type != storepb.PrincipalType_END_USER {
+		return ""
+	}
+	return common.FormatUserEmail(user.Email)
 }
 
 func aiProviderError(err error) error {

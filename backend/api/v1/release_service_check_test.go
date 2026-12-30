@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -21,6 +22,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -36,7 +38,7 @@ func TestCloudVCSProviderUserLimit(t *testing.T) {
 	}, "admin@example.com")
 	require.NoError(t, err)
 	licensetest.NewCloudService(t, stores)
-	service := NewReleaseService(stores, nil)
+	service := NewReleaseService(stores, nil, nil)
 	touch := func(id int) error {
 		return service.touchVCSProviderUser(ctx, workspace, &v1pb.VCSUser{VcsType: v1pb.VCSType_GITHUB, UserId: strconv.Itoa(id)})
 	}
@@ -101,7 +103,7 @@ func TestCheckReleaseTargets(t *testing.T) {
 	})
 	require.NoError(t, err)
 	const group = "projects/project-a/databaseGroups/apps"
-	service := NewReleaseService(stores, nil)
+	service := NewReleaseService(stores, nil, nil)
 
 	notFound := func(name string) string { return "not_found: database " + name + " not found" }
 	for _, tc := range []struct {
@@ -200,7 +202,7 @@ func TestCheckReleaseSharesDatabaseDriver(t *testing.T) {
 	for _, version := range []string{"1", "2", "3"} {
 		files = append(files, &v1pb.Release_File{Path: version + ".sql", Version: version, Statement: []byte("DELETE FROM t WHERE id = " + version)})
 	}
-	resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
+	resp, err := NewReleaseService(stores, dbFactory, nil).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  common.FormatProject("project-a"),
 		Targets: []string{prodApp, prodOrders},
 		Release: &v1pb.Release{Type: v1pb.Release_VERSIONED, Files: files},
@@ -237,7 +239,7 @@ func TestCheckReleaseWithoutDriver(t *testing.T) {
 	} {
 		_, err := stores.GetDB().ExecContext(ctx, `UPDATE instance SET metadata = jsonb_build_object('engine', $1::text, 'dataSources', '[{"id": "admin", "type": "ADMIN"}]'::jsonb) WHERE resource_id = 'prod'`, engine.String())
 		require.NoError(t, err, engine)
-		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
+		resp, err := NewReleaseService(stores, dbFactory, nil).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 			Parent:  common.FormatProject("project-a"),
 			Targets: []string{prodApp},
 			Release: &v1pb.Release{
@@ -254,6 +256,59 @@ func TestCheckReleaseWithoutDriver(t *testing.T) {
 			}
 		}
 		require.Equal(t, want, failures, engine)
+	}
+}
+
+func TestCheckReleaseRecordsOneSessionForAllItsDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(ctx, `
+		UPDATE instance SET metadata = '{"engine": "CLICKHOUSE"}' WHERE resource_id = 'prod';
+		INSERT INTO db_schema (instance, db_name) SELECT instance, name FROM db;
+	`)
+	require.NoError(t, err)
+	setFakeAIProvider(ctx, t, stores)
+	log := &usageLog{}
+	service := NewReleaseService(stores, dbfactory.New(stores, nil), log)
+
+	sessions := make(map[string]bool)
+	for _, tc := range []struct {
+		name        string
+		releaseType v1pb.Release_Type
+		caller      *store.UserMessage
+		actor       string
+	}{
+		{name: "a person", releaseType: v1pb.Release_VERSIONED, caller: &store.UserMessage{Email: "ann@example.com", Type: storepb.PrincipalType_END_USER}, actor: "users/ann@example.com"},
+		{name: "a person's declarative release", releaseType: v1pb.Release_DECLARATIVE, caller: &store.UserMessage{Email: "ann@example.com", Type: storepb.PrincipalType_END_USER}, actor: "users/ann@example.com"},
+		{name: "a service account", releaseType: v1pb.Release_VERSIONED, caller: &store.UserMessage{Email: "ci@service.example.com", Type: storepb.PrincipalType_SERVICE_ACCOUNT}},
+		{name: "a workload identity", releaseType: v1pb.Release_VERSIONED, caller: &store.UserMessage{Email: "ci@workload.example.com", Type: storepb.PrincipalType_WORKLOAD_IDENTITY}},
+	} {
+		*log = nil
+		_, err := service.CheckRelease(context.WithValue(ctx, common.UserContextKey, tc.caller), &v1pb.CheckReleaseRequest{
+			Parent:  common.FormatProject("project-a"),
+			Targets: []string{prodApp, prodOrders},
+			Release: &v1pb.Release{
+				Type:  tc.releaseType,
+				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte("SELECT 1")}},
+			},
+			CustomRules: "Every table has a primary key.",
+		})
+		require.NoError(t, err, tc.name)
+
+		require.Len(t, *log, 2, tc.name)
+		session := (*log)[0].Session
+		require.NoError(t, uuid.Validate(session), tc.name)
+		require.False(t, sessions[session], "%s: the session of another check", tc.name)
+		sessions[session] = true
+		want := ai.Usage{
+			Recorder:  log,
+			Workspace: "default",
+			Actor:     tc.actor,
+			ProjectID: "project-a",
+			Feature:   storepb.AIUsage_RELEASE_CHECK,
+			Session:   session,
+		}
+		require.Equal(t, usageLog{want, want}, *log, tc.name)
 	}
 }
 
@@ -282,7 +337,7 @@ func TestCheckReleaseStopsAtMaximumAdvices(t *testing.T) {
 			version := strconv.Itoa(i + 1)
 			files = append(files, &v1pb.Release_File{Path: version + ".sql", Version: version, Statement: []byte("SELEC")})
 		}
-		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
+		resp, err := NewReleaseService(stores, dbFactory, nil).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 			Parent:  common.FormatProject("project-a"),
 			Targets: []string{prodApp, prodOrders},
 			Release: &v1pb.Release{Type: releaseType, Files: files},
@@ -341,7 +396,7 @@ func TestCheckReleaseResultFacts(t *testing.T) {
 		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A');`)
 	require.NoError(t, err)
 	dbFactory := dbfactory.New(stores, newEnterpriseLicenseService(ctx, t, stores))
-	service := NewReleaseService(stores, dbFactory)
+	service := NewReleaseService(stores, dbFactory, nil)
 
 	check := func(instanceID string, engine storepb.Engine, statement string) *v1pb.CheckReleaseResponse_CheckResult {
 		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{

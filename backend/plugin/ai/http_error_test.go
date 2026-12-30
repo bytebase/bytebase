@@ -107,7 +107,7 @@ func failingProvider(t *testing.T, status int, header map[string]string, body st
 
 func chatOnce(ctx context.Context, provider storepb.AISetting_Provider, endpoint string) error {
 	content := "hello"
-	_, err := Chat(ctx, &storepb.AISetting{Provider: provider, Endpoint: endpoint, Model: "test-model", ApiKey: "test-key"}, &v1pb.AIChatRequest{
+	_, err := Chat(ctx, &storepb.AISetting{Provider: provider, Endpoint: endpoint, Model: "test-model", ApiKey: "test-key"}, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{
 		Messages: []*v1pb.AIChatMessage{{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER, Content: &content}},
 	})
 	return err

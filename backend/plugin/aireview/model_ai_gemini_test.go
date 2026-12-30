@@ -31,7 +31,7 @@ func TestSettingModelKeepsGeminiRolesAlternatingAfterAnUnparsedToolCall(t *testi
 	}))
 	defer server.Close()
 
-	model := NewModel(&storepb.AISetting{Provider: storepb.AISetting_GEMINI, Endpoint: server.URL, Model: "gemini-3.5-flash", ApiKey: "test-key"})
+	model := newTestModel(&storepb.AISetting{Provider: storepb.AISetting_GEMINI, Endpoint: server.URL, Model: "gemini-3.5-flash", ApiKey: "test-key"})
 	result, err := NewReviewer(model).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, ordersCatalog())
 	require.NoError(t, err)
 	require.Empty(t, result.Findings)

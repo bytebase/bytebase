@@ -28,6 +28,7 @@ const (
 
 type settingModel struct {
 	setting *storepb.AISetting
+	usage   ai.Usage
 	// beforeCall runs before every provider call, the retries included.
 	beforeCall func(ctx context.Context) error
 	// sleep waits for the duration, or returns the context's error as soon as
@@ -47,9 +48,10 @@ func CheckBeforeEachCall(check func(ctx context.Context) error) ModelOption {
 	}
 }
 
-// NewModel returns the Model behind the workspace AI setting.
-func NewModel(setting *storepb.AISetting, options ...ModelOption) Model {
-	m := &settingModel{setting: setting, sleep: sleepContext}
+// NewModel returns the Model behind the workspace AI setting. Every provider
+// call, the retries included, is recorded under usage.
+func NewModel(setting *storepb.AISetting, usage ai.Usage, options ...ModelOption) Model {
+	m := &settingModel{setting: setting, usage: usage, sleep: sleepContext}
 	for _, option := range options {
 		option(m)
 	}
@@ -65,7 +67,7 @@ func (m *settingModel) Chat(ctx context.Context, request *v1pb.AIChatRequest) (*
 				return nil, err
 			}
 		}
-		response, err := ai.Chat(ctx, m.setting, request, ai.WithMaxOutputTokens(maxOutputTokens))
+		response, err := ai.Chat(ctx, m.setting, m.usage, request, ai.WithMaxOutputTokens(maxOutputTokens))
 		if err == nil {
 			return response, nil
 		}

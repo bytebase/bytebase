@@ -23,6 +23,7 @@ import (
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/aiusage"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
@@ -226,6 +227,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	s.echoServer = echo.New()
 
 	productMetrics := productmetrics.New(stores, s.licenseService)
+	aiUsageRecorder := aiusage.NewRecorder(stores, productMetrics)
 	s.schemaSyncer = schemasync.NewSyncer(stores, s.dbFactory, s.licenseService, productMetrics)
 	if profile.SaaS {
 		s.sampleManager = configureSampleManager(
@@ -264,7 +266,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if profile.SQLReviewV2 {
 		ruleReviewExecutor = reviewrun.NewRuleExecutor(stores)
 	}
-	reviewExecutor := reviewrun.NewReviewExecutor(stores, ruleReviewExecutor, reviewrun.NewAIReviewExecutor(stores, ruleReviewCovers))
+	reviewExecutor := reviewrun.NewReviewExecutor(stores, ruleReviewExecutor, reviewrun.NewAIReviewExecutor(stores, aiUsageRecorder, ruleReviewCovers))
 	s.reviewRunScheduler = reviewrun.NewScheduler(stores, s.bus, profile, s.licenseService, productMetrics, reviewExecutor)
 	s.notifyListener = notifylistener.NewListener(stores.GetDB(), s.bus)
 
@@ -282,7 +284,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 
 	stripeWebhookHandler := stripeapi.NewWebhookHandler(s.store, s.licenseService, profile.StripeWebhookSecret)
 
-	internalMCPHandler, err := configureGrpcRouters(ctx, s.echoServer, s.store, s.dbFactory, s.licenseService, s.profile, s.bus, s.schemaSyncer, s.webhookManager, s.iamManager, secret, s.sampleManager)
+	internalMCPHandler, err := configureGrpcRouters(ctx, s.echoServer, s.store, s.dbFactory, s.licenseService, s.profile, s.bus, s.schemaSyncer, s.webhookManager, s.iamManager, secret, s.sampleManager, aiUsageRecorder)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to configure gRPC routers")
 	}

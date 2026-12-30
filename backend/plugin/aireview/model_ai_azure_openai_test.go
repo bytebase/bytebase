@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 )
 
 // azureOpenAIEndpoints are the endpoint paths the settings page offers for Azure OpenAI.
@@ -75,7 +76,7 @@ func TestSettingModelRoundTripsThroughAzureOpenAI(t *testing.T) {
 			}))
 			defer server.Close()
 
-			model := NewModel(azureOpenAISetting(server.URL + endpoint.path))
+			model := newTestModel(azureOpenAISetting(server.URL + endpoint.path))
 			tools := &recordingTools{Tools: ordersCatalog()}
 			result, err := NewReviewer(model).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, tools)
 			require.NoError(t, err)
@@ -118,7 +119,7 @@ func TestSettingModelRetriesAzureOpenAIRateLimitsButNotGuardrailBlocks(t *testin
 				providerReply{status: http.StatusTooManyRequests, retryAfterMs: "2000", body: azureRateLimit},
 				providerReply{status: http.StatusOK, body: success[endpoint.kind]})
 			recorder := &sleepRecorder{}
-			model := &settingModel{setting: azureOpenAISetting(provider.url + endpoint.path), sleep: recorder.sleep}
+			model := &settingModel{setting: azureOpenAISetting(provider.url + endpoint.path), usage: ai.Usage{Recorder: &sentRequests{}}, sleep: recorder.sleep}
 			response, err := model.Chat(context.Background(), chatRequest())
 			require.NoError(t, err)
 			require.Equal(t, `{"findings": []}`, response.GetContent())
@@ -131,7 +132,7 @@ func TestSettingModelRetriesAzureOpenAIRateLimitsButNotGuardrailBlocks(t *testin
 
 			provider := newScriptedProvider(t, providerReply{status: http.StatusBadRequest, body: azureContentFilter})
 			recorder := &sleepRecorder{}
-			model := &settingModel{setting: azureOpenAISetting(provider.url + endpoint.path), sleep: recorder.sleep}
+			model := &settingModel{setting: azureOpenAISetting(provider.url + endpoint.path), usage: ai.Usage{Recorder: &sentRequests{}}, sleep: recorder.sleep}
 			_, err := model.Chat(context.Background(), chatRequest())
 			require.EqualError(t, err, "OpenAI API returned status 400: The response was filtered due to the prompt triggering content management policy.")
 			require.Equal(t, int32(1), provider.requests.Load())
@@ -169,7 +170,7 @@ func TestReviewFailsOnAnAzureOpenAIReplyThatWasCutShort(t *testing.T) {
 			t.Parallel()
 
 			provider := newScriptedProvider(t, providerReply{status: http.StatusOK, body: test.reply})
-			model := NewModel(azureOpenAISetting(provider.url + test.path))
+			model := newTestModel(azureOpenAISetting(provider.url + test.path))
 			result, err := NewReviewer(model).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, ordersCatalog())
 			require.Error(t, err)
 			require.Nil(t, result)
@@ -186,7 +187,7 @@ func TestReviewOnAzureOpenAIDropsToolsOnlyWhenTheyAreRefused(t *testing.T) {
 	t.Run("a deployment that refuses tools is reviewed without them", func(t *testing.T) {
 		t.Parallel()
 		provider := newScriptedProvider(t, providerReply{status: http.StatusBadRequest, body: toolsRefused}, providerReply{status: http.StatusOK, body: azureChatPass})
-		result, err := NewReviewer(NewModel(azureOpenAISetting(provider.url+path))).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, ordersCatalog())
+		result, err := NewReviewer(newTestModel(azureOpenAISetting(provider.url+path))).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, ordersCatalog())
 		require.NoError(t, err)
 		require.Empty(t, result.Findings)
 		require.Equal(t, int32(2), provider.requests.Load())
@@ -194,7 +195,7 @@ func TestReviewOnAzureOpenAIDropsToolsOnlyWhenTheyAreRefused(t *testing.T) {
 	t.Run("a guardrail block fails the review", func(t *testing.T) {
 		t.Parallel()
 		provider := newScriptedProvider(t, providerReply{status: http.StatusBadRequest, body: azureContentFilter}, providerReply{status: http.StatusOK, body: azureChatPass})
-		_, err := NewReviewer(NewModel(azureOpenAISetting(provider.url+path))).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, ordersCatalog())
+		_, err := NewReviewer(newTestModel(azureOpenAISetting(provider.url+path))).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, ordersCatalog())
 		require.ErrorContains(t, err, "model call 1 failed")
 		require.Equal(t, int32(1), provider.requests.Load(), "a blocked review must not pass on a second try")
 	})

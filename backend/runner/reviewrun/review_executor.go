@@ -35,7 +35,7 @@ type ruleReviewer interface {
 type aiReviewer interface {
 	// reviewWith returns the results of the whole review to post: the rules'
 	// results, with what the AI review adds to them, and its own.
-	reviewWith(ctx context.Context, projectID string, issueUID int64, rules []*ruleResult) ([]*store.IssueCommentMessage, error)
+	reviewWith(ctx context.Context, claimed *store.ClaimedReviewRun, rules []*ruleResult) ([]*store.IssueCommentMessage, error)
 }
 
 // NewReviewExecutor creates the executor of the review. rule is nil where SQL
@@ -50,7 +50,8 @@ func NewReviewExecutor(s *store.Store, rule *RuleExecutor, ai *AIReviewExecutor)
 }
 
 // RunOnce implements Executor.
-func (e *ReviewExecutor) RunOnce(ctx context.Context, projectID string, issueUID int64) ([]*store.IssueCommentMessage, error) {
+func (e *ReviewExecutor) RunOnce(ctx context.Context, claimed *store.ClaimedReviewRun) ([]*store.IssueCommentMessage, error) {
+	projectID, issueUID := claimed.ProjectID, claimed.IssueUID
 	plan, project, err := loadReviewPlan(ctx, e.store, projectID, issueUID)
 	if err != nil {
 		return nil, err
@@ -77,7 +78,7 @@ func (e *ReviewExecutor) RunOnce(ctx context.Context, projectID string, issueUID
 	if !aiOn {
 		return ruleResults(), nil
 	}
-	results, err := e.ai.reviewWith(ctx, projectID, issueUID, rules)
+	results, err := e.ai.reviewWith(ctx, claimed, rules)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, err

@@ -30,6 +30,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -51,6 +52,7 @@ func configureGrpcRouters(
 	iamManager *iam.Manager,
 	secret string,
 	sampleManager sample.Manager,
+	aiUsageRecorder ai.UsageRecorder,
 ) (http.Handler, error) {
 	// Note: the gateway response modifier takes the token duration on server startup. If the value is changed,
 	// the user has to restart the server to take the latest value.
@@ -90,7 +92,7 @@ func configureGrpcRouters(
 			grpcruntime.DefaultHTTPErrorHandler(ctx, sm, m, w, r, err)
 		}),
 	)
-	aiService := apiv1.NewAIService(stores)
+	aiService := apiv1.NewAIService(stores, aiUsageRecorder)
 	accessGrantService := apiv1.NewAccessGrantService(stores, licenseService, webhookManager, bus)
 	actuatorService := apiv1.NewActuatorService(stores, profile, licenseService, sampleManager)
 	auditLogService := apiv1.NewAuditLogService(stores, licenseService)
@@ -109,7 +111,7 @@ func configureGrpcRouters(
 	planService := apiv1.NewPlanService(stores, bus, iamManager, licenseService, profile)
 	projectService := apiv1.NewProjectService(stores, profile, iamManager, sampleManager, licenseService)
 	queryHistoryService := apiv1.NewQueryHistoryService(stores)
-	releaseService := apiv1.NewReleaseService(stores, dbFactory)
+	releaseService := apiv1.NewReleaseService(stores, dbFactory, aiUsageRecorder)
 	reviewConfigService := apiv1.NewReviewConfigService(stores)
 	revisionService := apiv1.NewRevisionService(stores)
 	roleService := apiv1.NewRoleService(stores, licenseService)

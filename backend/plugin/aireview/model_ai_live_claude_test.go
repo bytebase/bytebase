@@ -42,7 +42,7 @@ func TestReviewLiveClaude(t *testing.T) {
 		},
 		Statement: statement,
 	}
-	model := NewModel(&storepb.AISetting{
+	model := newTestModel(&storepb.AISetting{
 		Provider: storepb.AISetting_CLAUDE,
 		Endpoint: "https://api.anthropic.com/v1/messages",
 		Model:    modelName,
@@ -89,7 +89,7 @@ func TestReviewLiveClaudeReadsPromptCache(t *testing.T) {
 		Messages:        buildMessages(request, numbered, "nonce", true),
 		ToolDefinitions: ordersCatalog().Definitions(),
 	}
-	model := NewModel(&storepb.AISetting{
+	model := newTestModel(&storepb.AISetting{
 		Provider: storepb.AISetting_CLAUDE,
 		Endpoint: "https://api.anthropic.com/v1/messages",
 		Model:    modelName,

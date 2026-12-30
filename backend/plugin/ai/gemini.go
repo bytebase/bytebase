@@ -2,6 +2,7 @@ package ai
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -150,7 +151,7 @@ func appendGeminiContent(contents []chatGeminiContent, role string, parts ...cha
 	return append(contents, chatGeminiContent{Role: role, Parts: parts})
 }
 
-func chatGemini(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
+func chatGemini(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest, sent *SentRequest) (*v1pb.AIChatResponse, error) {
 	payload := chatGeminiRequest{}
 
 	var systemParts []chatGeminiPart
@@ -239,22 +240,29 @@ func chatGemini(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("x-goog-api-key", aiSetting.ApiKey)
 
-	body, err := doHTTPRequest(ctx, httpReq, "Gemini", readGeminiFailure)
+	body, err := doHTTPRequest(ctx, httpReq, sent, "Gemini", readGeminiFailure)
 	if err != nil {
 		return nil, err
 	}
 
 	var resp chatGeminiResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
+	err = json.Unmarshal(body, &resp)
+	if usage := resp.UsageMetadata; usage != nil {
+		// Gemini's total includes tool-use prompts and thoughts separately from candidates.
+		sent.InputTokens = addOptionalTokenCounts(usage.PromptTokenCount, usage.ToolUsePromptTokenCount)
+		sent.CachedInputTokens = usage.CachedContentTokenCount
+		// Gemini leaves out a count of zero, so a reply that ran out of tokens
+		// while thinking reports its thoughts and no candidates.
+		sent.OutputTokens = cmp.Or(addOptionalTokenCounts(usage.CandidatesTokenCount, usage.ThoughtsTokenCount), usage.ThoughtsTokenCount)
+	}
+	if err != nil {
 		return nil, errors.Errorf("failed to unmarshal Gemini response: %s", err)
 	}
 
 	result := &v1pb.AIChatResponse{}
 	if usage := resp.UsageMetadata; usage != nil {
-		// Gemini's total includes tool-use prompts and thoughts separately from candidates.
-		inputTokens := addOptionalTokenCounts(usage.PromptTokenCount, usage.ToolUsePromptTokenCount)
 		outputTokens := addOptionalTokenCounts(usage.CandidatesTokenCount, usage.ThoughtsTokenCount)
-		result.Usage = newAIChatUsage(usage.TotalTokenCount, inputTokens, outputTokens, usage.CachedContentTokenCount)
+		result.Usage = newAIChatUsage(usage.TotalTokenCount, sent.InputTokens, outputTokens, sent.CachedInputTokens)
 	}
 	if len(resp.Candidates) > 0 {
 		result.StopReason = geminiStopReason(resp.Candidates[0].FinishReason)

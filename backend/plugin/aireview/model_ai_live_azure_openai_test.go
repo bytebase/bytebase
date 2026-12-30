@@ -48,7 +48,7 @@ func TestReviewLiveAzureOpenAI(t *testing.T) {
 	}
 	for _, endpoint := range azureOpenAIEndpoints {
 		t.Run(endpoint.kind, func(t *testing.T) {
-			model := NewModel(&storepb.AISetting{
+			model := newTestModel(&storepb.AISetting{
 				Provider: storepb.AISetting_AZURE_OPENAI,
 				Endpoint: strings.TrimRight(resource, "/") + endpoint.path,
 				Model:    deployment,

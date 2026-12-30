@@ -196,7 +196,7 @@ func TestChatAzureOpenAISendsTheDocumentedRequest(t *testing.T) {
 				reply = azureResponsesText
 			}
 			server, requests := newAzureServer(t, reply)
-			response, err := Chat(context.Background(), azureSetting(server.URL+test.endpoint), &v1pb.AIChatRequest{
+			response, err := Chat(context.Background(), azureSetting(server.URL+test.endpoint), Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{
 				Messages:        azureReviewMessages(),
 				ToolDefinitions: []*v1pb.AIChatToolDefinition{azureSearchTool()},
 			})
@@ -266,7 +266,7 @@ func TestChatAzureOpenAIResponsesRoundTripsAToolCall(t *testing.T) {
 	messages := azureReviewMessages()
 	tools := []*v1pb.AIChatToolDefinition{azureSearchTool()}
 
-	first, err := Chat(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
+	first, err := Chat(context.Background(), setting, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
 	require.NoError(t, err)
 	require.Nil(t, first.Content)
 	require.EqualValues(t, 120, first.GetUsage().GetTotalTokens())
@@ -280,7 +280,7 @@ func TestChatAzureOpenAIResponsesRoundTripsAToolCall(t *testing.T) {
 		&v1pb.AIChatMessage{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_ASSISTANT, ToolCalls: first.ToolCalls},
 		&v1pb.AIChatMessage{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_TOOL, Content: &toolResult, ToolCallId: &first.ToolCalls[0].Id},
 	)
-	second, err := Chat(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
+	second, err := Chat(context.Background(), setting, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
 	require.NoError(t, err)
 	require.Equal(t, `{"findings": []}`, second.GetContent())
 	require.Empty(t, second.ToolCalls)
@@ -351,7 +351,7 @@ func TestChatAzureOpenAIChatCompletionsRoundTripsAToolCall(t *testing.T) {
 	messages := azureReviewMessages()
 	tools := []*v1pb.AIChatToolDefinition{azureSearchTool()}
 
-	first, err := Chat(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
+	first, err := Chat(context.Background(), setting, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
 	require.NoError(t, err)
 	require.Nil(t, first.Content)
 	require.EqualValues(t, 120, first.GetUsage().GetTotalTokens())
@@ -365,7 +365,7 @@ func TestChatAzureOpenAIChatCompletionsRoundTripsAToolCall(t *testing.T) {
 		&v1pb.AIChatMessage{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_ASSISTANT, ToolCalls: first.ToolCalls},
 		&v1pb.AIChatMessage{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_TOOL, Content: &toolResult, ToolCallId: &first.ToolCalls[0].Id},
 	)
-	second, err := Chat(context.Background(), setting, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
+	second, err := Chat(context.Background(), setting, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{Messages: messages, ToolDefinitions: tools})
 	require.NoError(t, err)
 	require.Equal(t, `{"findings": []}`, second.GetContent())
 	require.Empty(t, second.ToolCalls)
@@ -441,7 +441,7 @@ func TestChatAzureOpenAIReadsTheDocumentedFailures(t *testing.T) {
 				t.Parallel()
 
 				server := failingProvider(t, test.status, test.header, test.body)
-				_, err := Chat(context.Background(), azureSetting(server.URL+endpoint.path), &v1pb.AIChatRequest{Messages: azureReviewMessages()})
+				_, err := Chat(context.Background(), azureSetting(server.URL+endpoint.path), Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{Messages: azureReviewMessages()})
 
 				var httpErr *HTTPError
 				require.ErrorAs(t, err, &httpErr)

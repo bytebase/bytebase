@@ -190,7 +190,7 @@ func claudeMaxTokens(model string, requested int) int {
 	return requested
 }
 
-func chatClaude(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest, options ...ChatOption) (*v1pb.AIChatResponse, error) {
+func chatClaude(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest, sent *SentRequest, options ...ChatOption) (*v1pb.AIChatResponse, error) {
 	payload := chatClaudeRequest{
 		Model:     aiSetting.Model,
 		MaxTokens: claudeMaxTokens(aiSetting.Model, newChatOptions(options).maxOutputTokens),
@@ -298,22 +298,28 @@ func chatClaude(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb
 		httpReq.Header.Set("anthropic-version", "2023-06-01")
 	}
 
-	body, err := doHTTPRequest(ctx, httpReq, "Claude", readClaudeFailure)
+	body, err := doHTTPRequest(ctx, httpReq, sent, "Claude", readClaudeFailure)
 	if err != nil {
 		return nil, err
 	}
 
 	var resp chatClaudeResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
+	err = json.Unmarshal(body, &resp)
+	if usage := resp.Usage; usage != nil {
+		// Claude reports uncached, cache-write, and cache-read input separately.
+		sent.InputTokens = addOptionalTokenCounts(usage.InputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens)
+		sent.CachedInputTokens = usage.CacheReadInputTokens
+		sent.CacheWriteTokens = usage.CacheCreationInputTokens
+		sent.OutputTokens = usage.OutputTokens
+	}
+	if err != nil {
 		return nil, errors.Errorf("failed to unmarshal Claude response: %s", err)
 	}
 
 	result := &v1pb.AIChatResponse{StopReason: claudeStopReason(resp.StopReason)}
-	if usage := resp.Usage; usage != nil && usage.InputTokens != nil && usage.OutputTokens != nil {
-		// Claude reports uncached, cache-write, and cache-read input separately.
-		inputTokens := addOptionalTokenCounts(usage.InputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens)
-		totalTokens := *inputTokens + *usage.OutputTokens
-		result.Usage = newAIChatUsage(&totalTokens, inputTokens, usage.OutputTokens, usage.CacheReadInputTokens)
+	if sent.InputTokens != nil && sent.OutputTokens != nil {
+		totalTokens := *sent.InputTokens + *sent.OutputTokens
+		result.Usage = newAIChatUsage(&totalTokens, sent.InputTokens, sent.OutputTokens, sent.CachedInputTokens)
 	}
 	var textContent string
 	for _, rawBlock := range resp.Content {

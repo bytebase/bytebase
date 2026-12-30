@@ -2,13 +2,16 @@ package reviewrun
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/pkg/errors"
 	"golang.org/x/sync/semaphore"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 	"github.com/bytebase/bytebase/backend/plugin/aireview"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -26,8 +29,9 @@ import (
 // the new problems past the maxAIReviewProblems most important open ones. One
 // more call for each other merged problem it posts writes its comment.
 type AIReviewExecutor struct {
-	store    *store.Store
-	newModel func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model
+	store         *store.Store
+	usageRecorder ai.UsageRecorder
+	newModel      func(*storepb.AISetting, ai.Usage, ...aireview.ModelOption) aireview.Model
 	// slots bounds the reviews in flight across every run of the executor.
 	slots reviewSlots
 	// ruleReviewCovers reports whether the standard rule review runs on an
@@ -38,9 +42,10 @@ type AIReviewExecutor struct {
 
 // NewAIReviewExecutor creates the AI review executor. The server creates one,
 // so aiReviewServerConcurrency bounds the reviews of every run on the server.
-func NewAIReviewExecutor(s *store.Store, ruleReviewCovers func(storepb.Engine) bool) *AIReviewExecutor {
+func NewAIReviewExecutor(s *store.Store, usageRecorder ai.UsageRecorder, ruleReviewCovers func(storepb.Engine) bool) *AIReviewExecutor {
 	return &AIReviewExecutor{
 		store:            s,
+		usageRecorder:    usageRecorder,
 		newModel:         aireview.NewModel,
 		slots:            semaphore.NewWeighted(aiReviewServerConcurrency),
 		ruleReviewCovers: ruleReviewCovers,
@@ -54,7 +59,8 @@ func NewAIReviewExecutor(s *store.Store, ruleReviewCovers func(storepb.Engine) b
 // every database of the sample is attempted, failures aggregate into one
 // message, and the results are returned only when every one of them was
 // reviewed.
-func (e *AIReviewExecutor) reviewWith(ctx context.Context, projectID string, issueUID int64, rules []*ruleResult) ([]*store.IssueCommentMessage, error) {
+func (e *AIReviewExecutor) reviewWith(ctx context.Context, claimed *store.ClaimedReviewRun, rules []*ruleResult) ([]*store.IssueCommentMessage, error) {
+	projectID, issueUID := claimed.ProjectID, claimed.IssueUID
 	plan, project, err := loadReviewPlan(ctx, e.store, projectID, issueUID)
 	if err != nil {
 		return nil, err
@@ -114,9 +120,16 @@ func (e *AIReviewExecutor) reviewWith(ctx context.Context, projectID string, iss
 	// Each review is told the rule findings on its database, to add facts to.
 	standard := standardFindings(rules)
 
+	usage := ai.Usage{
+		Recorder:  e.usageRecorder,
+		Workspace: project.Workspace,
+		ProjectID: projectID,
+		Feature:   storepb.AIUsage_AI_SQL_REVIEW,
+		Session:   fmt.Sprintf("%s/%d", common.FormatReviewRun(projectID, issueUID), claimed.Attempt),
+	}
 	// The setting is read again before every provider call, retries included,
 	// so switching the review off stops a run in flight at its next call.
-	reviewer := aireview.NewReviewer(e.newModel(aiSetting, aireview.CheckBeforeEachCall(func(ctx context.Context) error {
+	reviewer := aireview.NewReviewer(e.newModel(aiSetting, usage, aireview.CheckBeforeEachCall(func(ctx context.Context) error {
 		return e.checkAISetting(ctx, project.Workspace)
 	})))
 	results, reviewErrs := reviewUnits(ctx, e.slots, units, func(ctx context.Context, unit *aiReviewUnit) (*aireview.Result, error) {

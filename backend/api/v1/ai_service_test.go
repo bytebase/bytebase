@@ -16,10 +16,51 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 
+	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/ai"
+	"github.com/bytebase/bytebase/backend/store"
 )
+
+// usageLog keeps the usage of each request that a service sends to the AI
+// provider.
+type usageLog []ai.Usage
+
+func (l *usageLog) Record(_ context.Context, request *ai.SentRequest) {
+	*l = append(*l, request.Usage)
+}
+
+// setFakeAIProvider points the default workspace at a provider that answers
+// every request with an empty JSON array.
+func setFakeAIProvider(ctx context.Context, t *testing.T, stores *store.Store) {
+	t.Helper()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"content": [{"type": "text", "text": "[]"}]}`))
+	}))
+	t.Cleanup(provider.Close)
+	_, err := stores.UpsertSetting(ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_AI,
+		Workspace: "default",
+		Value:     &storepb.AISetting{Enabled: true, Provider: storepb.AISetting_CLAUDE, Endpoint: provider.URL, Model: "test-model", ApiKey: "test-key"},
+	})
+	require.NoError(t, err)
+}
+
+func TestChatRecordsTheCaller(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	setFakeAIProvider(ctx, t, stores)
+	log := &usageLog{}
+
+	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "ann@example.com", Type: storepb.PrincipalType_END_USER})
+	_, err := NewAIService(stores, log).Chat(ctx, &v1pb.AIChatRequest{
+		Messages: []*v1pb.AIChatMessage{{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER, Content: new("hello")}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, usageLog{{Recorder: log, Workspace: "default", Actor: "users/ann@example.com"}}, *log)
+}
 
 func TestAIProviderError(t *testing.T) {
 	for _, test := range []struct {

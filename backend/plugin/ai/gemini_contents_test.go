@@ -28,6 +28,7 @@ func sentGeminiRequest(t *testing.T, messages []*v1pb.AIChatMessage) chatGeminiR
 	_, err := Chat(
 		context.Background(),
 		&storepb.AISetting{Provider: storepb.AISetting_GEMINI, Endpoint: server.URL, Model: "gemini-3.5-flash", ApiKey: "test-key"},
+		Usage{Recorder: &sentRequests{}},
 		&v1pb.AIChatRequest{Messages: messages},
 	)
 	require.NoError(t, err)

@@ -166,7 +166,7 @@ func TestReviewLiveStandardRules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			model := NewModel(&storepb.AISetting{
+			model := newTestModel(&storepb.AISetting{
 				Provider: storepb.AISetting_CLAUDE,
 				Endpoint: "https://api.anthropic.com/v1/messages",
 				Model:    modelName,

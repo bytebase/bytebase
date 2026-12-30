@@ -28,6 +28,7 @@ appropriate. Canceled shutdown work is not recorded as a failure.
 | --- | --- | --- | --- |
 | `bytebase_instance_sync_duration_seconds` | Native histogram | `result`, `bytebase_instance_id`, resource labels | Duration of completed instance synchronization attempts. |
 | `bytebase_database_sync_total` | Counter | `result`, `bytebase_instance_id`, `database`, resource labels | Completed database schema synchronization attempts. |
+| `bytebase_ai_usage_record_total` | Counter | `result` | Writes of an AI request's usage, one per request. A write is skipped when too many are already in flight. |
 | `bytebase_runner_run_duration_seconds` | Native histogram | `runner`, `result` | Duration of synchronous background runner cycles. |
 
 `result` is `success`, `failure`, or `skipped`. Runner values are

@@ -61,7 +61,8 @@ type chatOpenAIUsage struct {
 }
 
 type openAITokenDetails struct {
-	CachedTokens *int32 `json:"cached_tokens"`
+	CachedTokens     *int32 `json:"cached_tokens"`
+	CacheWriteTokens *int32 `json:"cache_write_tokens"`
 }
 
 type chatOpenAIResponse struct {
@@ -232,11 +233,11 @@ func readOpenAIFailure(httpErr *HTTPError) {
 		(reply.Error.Param == "tools" || strings.HasPrefix(reply.Error.Param, "tools["))
 }
 
-func chatOpenAI(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
+func chatOpenAI(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest, sent *SentRequest) (*v1pb.AIChatResponse, error) {
 	if isOpenAIResponsesEndpoint(aiSetting.Endpoint) {
-		return chatOpenAIResponses(ctx, aiSetting, request)
+		return chatOpenAIResponses(ctx, aiSetting, request, sent)
 	}
-	return chatOpenAIChatCompletions(ctx, aiSetting, request)
+	return chatOpenAIChatCompletions(ctx, aiSetting, request, sent)
 }
 
 func isOpenAIResponsesEndpoint(endpoint string) bool {
@@ -244,7 +245,7 @@ func isOpenAIResponsesEndpoint(endpoint string) bool {
 	return err == nil && strings.HasSuffix(strings.TrimRight(requestURL.Path, "/"), "/responses")
 }
 
-func chatOpenAIChatCompletions(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
+func chatOpenAIChatCompletions(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest, sent *SentRequest) (*v1pb.AIChatResponse, error) {
 	payload := chatOpenAIRequest{
 		Model: aiSetting.Model,
 	}
@@ -313,13 +314,20 @@ func chatOpenAIChatCompletions(ctx context.Context, aiSetting *storepb.AISetting
 		httpReq.Header.Set("Authorization", fmt.Sprintf("Bearer %s", aiSetting.ApiKey))
 	}
 
-	body, err := doHTTPRequest(ctx, httpReq, "OpenAI", readOpenAIFailure)
+	body, err := doHTTPRequest(ctx, httpReq, sent, "OpenAI", readOpenAIFailure)
 	if err != nil {
 		return nil, err
 	}
 
 	var resp chatOpenAIResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
+	err = json.Unmarshal(body, &resp)
+	if usage := resp.Usage; usage != nil {
+		sent.InputTokens = usage.PromptTokens
+		sent.CachedInputTokens = usage.PromptTokenDetails.CachedTokens
+		sent.CacheWriteTokens = usage.PromptTokenDetails.CacheWriteTokens
+		sent.OutputTokens = usage.CompletionTokens
+	}
+	if err != nil {
 		return nil, errors.Errorf("failed to unmarshal OpenAI response: %s", err)
 	}
 
@@ -402,7 +410,7 @@ type responsesOpenAIOutputItem struct {
 	} `json:"content"`
 }
 
-func chatOpenAIResponses(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
+func chatOpenAIResponses(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AIChatRequest, sent *SentRequest) (*v1pb.AIChatResponse, error) {
 	payload := responsesOpenAIRequest{
 		Model:   aiSetting.Model,
 		Store:   false,
@@ -444,12 +452,19 @@ func chatOpenAIResponses(ctx context.Context, aiSetting *storepb.AISetting, requ
 		httpReq.Header.Set("Authorization", fmt.Sprintf("Bearer %s", aiSetting.ApiKey))
 	}
 
-	body, err := doHTTPRequest(ctx, httpReq, "OpenAI", readOpenAIFailure)
+	body, err := doHTTPRequest(ctx, httpReq, sent, "OpenAI", readOpenAIFailure)
 	if err != nil {
 		return nil, err
 	}
 	var response responsesOpenAIResponse
-	if err := json.Unmarshal(body, &response); err != nil {
+	err = json.Unmarshal(body, &response)
+	if usage := response.Usage; usage != nil {
+		sent.InputTokens = usage.InputTokens
+		sent.CachedInputTokens = usage.InputTokenDetails.CachedTokens
+		sent.CacheWriteTokens = usage.InputTokenDetails.CacheWriteTokens
+		sent.OutputTokens = usage.OutputTokens
+	}
+	if err != nil {
 		return nil, errors.Errorf("failed to unmarshal OpenAI Responses response: %s", err)
 	}
 	if response.Error != nil {

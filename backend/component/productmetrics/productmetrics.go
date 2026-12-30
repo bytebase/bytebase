@@ -81,6 +81,7 @@ type ProductMetrics struct {
 	instanceHistograms map[string]map[RunnerResult]*nativeHistogram
 	databaseCounters   map[string]map[RunnerResult]uint64
 	databases          map[string]databaseIdentity
+	aiUsageCounters    map[RunnerResult]uint64
 	runnerEvents       map[Runner]map[RunnerResult]*nativeHistogram
 }
 
@@ -92,6 +93,7 @@ func New(stores *store.Store, licenseService *enterprise.LicenseService) *Produc
 		instanceHistograms: make(map[string]map[RunnerResult]*nativeHistogram),
 		databaseCounters:   make(map[string]map[RunnerResult]uint64),
 		databases:          make(map[string]databaseIdentity),
+		aiUsageCounters:    make(map[RunnerResult]uint64),
 		runnerEvents:       make(map[Runner]map[RunnerResult]*nativeHistogram),
 	}
 	if stores != nil {
@@ -170,6 +172,14 @@ func (m *ProductMetrics) RecordDatabaseSync(database *store.DatabaseMessage, err
 		m.databaseCounters[identity] = byResult
 	}
 	byResult[result]++
+}
+
+// RecordAIUsageWrite records one write of an AI request's usage. A write that
+// was dropped is skipped.
+func (m *ProductMetrics) RecordAIUsageWrite(result RunnerResult) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.aiUsageCounters[result]++
 }
 
 // RecordRunnerRun records a completed synchronous runner cycle.
@@ -256,6 +266,11 @@ func (m *ProductMetrics) collectEvents(ch chan<- prometheus.Metric) {
 			labels := append([]string{string(result), database.instanceID, database.databaseName}, databaseSchema.values(m.databaseLabels[identity])...)
 			ch <- prometheus.MustNewConstMetric(databaseDesc, prometheus.CounterValue, float64(count), labels...)
 		}
+	}
+
+	aiUsageDesc := prometheus.NewDesc("bytebase_ai_usage_record_total", "Number of writes of an AI request's usage.", []string{"result"}, nil)
+	for result, count := range m.aiUsageCounters {
+		ch <- prometheus.MustNewConstMetric(aiUsageDesc, prometheus.CounterValue, float64(count), string(result))
 	}
 
 	runnerDesc := prometheus.NewDesc("bytebase_runner_run_duration_seconds", "Duration of synchronous runner control-loop cycles.", []string{"runner", "result"}, nil)

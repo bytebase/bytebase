@@ -14,6 +14,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 	"github.com/bytebase/bytebase/backend/plugin/aireview"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -253,7 +254,7 @@ func factsExecutor(stores *store.Store, model aireview.Model) *ReviewExecutor {
 		})},
 		&AIReviewExecutor{
 			store:    stores,
-			newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
+			newModel: func(*storepb.AISetting, ai.Usage, ...aireview.ModelOption) aireview.Model { return model },
 			slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
 		},
 	)
@@ -271,7 +272,7 @@ func TestReviewAddsFactsToTheRulesThread(t *testing.T) {
 	executor := factsExecutor(stores, model)
 	run := func() []*store.IssueCommentMessage {
 		t.Helper()
-		results, err := executor.RunOnce(ctx, "p", issues[0])
+		results, err := executor.RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 		require.NoError(t, err)
 		_, err = stores.CreateReviewRun(ctx, "p", issues[0])
 		require.NoError(t, err)
@@ -318,7 +319,7 @@ func TestReviewPostsTheRulesTextWhenSwitchedOffDuringTheFacts(t *testing.T) {
 	model.onSummary = func() {
 		_, switchOffErr = stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_AI, Workspace: "ws", Value: &storepb.AISetting{Enabled: true}})
 	}
-	results, err := factsExecutor(stores, model).RunOnce(ctx, "p", issues[0])
+	results, err := factsExecutor(stores, model).RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 	require.NoError(t, err)
 	require.NoError(t, switchOffErr)
 	require.Equal(t, int32(1), model.summaries.Load())

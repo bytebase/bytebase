@@ -2,6 +2,10 @@ package reviewrun
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/pkg/errors"
@@ -85,8 +89,8 @@ type heldRun struct {
 	ctx      context.Context
 }
 
-func (e *heldExecutor) RunOnce(ctx context.Context, _ string, issueUID int64) ([]*store.IssueCommentMessage, error) {
-	e.started <- heldRun{issueUID: issueUID, ctx: ctx}
+func (e *heldExecutor) RunOnce(ctx context.Context, claimed *store.ClaimedReviewRun) ([]*store.IssueCommentMessage, error) {
+	e.started <- heldRun{issueUID: claimed.IssueUID, ctx: ctx}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -190,4 +194,65 @@ func TestShutdownLeavesARunningReviewRunToTheReaper(t *testing.T) {
 	run, err := stores.GetReviewRun(context.Background(), "p", issues[0])
 	require.NoError(t, err)
 	require.Equal(t, storepb.ReviewRun_RUNNING, run.Status)
+}
+
+// usageLog keeps the usage of each provider call that a review makes.
+type usageLog struct {
+	mu     sync.Mutex
+	usages []ai.Usage
+}
+
+func (l *usageLog) Record(_ context.Context, request *ai.SentRequest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.usages = append(l.usages, request.Usage)
+}
+
+func TestEachAttemptOfAReviewRunRecordsItsOwnSession(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	stores, issues := setupReviewFixture(ctx, t, 1)
+	setCISamplingSize(ctx, t, stores, 2)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"content": [{"type": "text", "text": "{\"findings\": []}"}]}`))
+	}))
+	t.Cleanup(provider.Close)
+	_, err := stores.UpsertSetting(ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_AI,
+		Workspace: "ws",
+		Value: &storepb.AISetting{
+			Enabled: true, SqlReviewEnabled: true,
+			Provider: storepb.AISetting_CLAUDE, Endpoint: provider.URL, Model: "test-model", ApiKey: "test-key",
+		},
+	})
+	require.NoError(t, err)
+	b, err := bus.New()
+	require.NoError(t, err)
+	log := &usageLog{}
+	scheduler := &Scheduler{
+		store:    stores,
+		bus:      b,
+		profile:  &config.Profile{ReplicaID: "replica-1"},
+		executor: NewReviewExecutor(stores, nil, NewAIReviewExecutor(stores, log, nil)),
+	}
+
+	for attempt := range 2 {
+		_, err := stores.CreateReviewRun(ctx, "p", issues[0])
+		require.NoError(t, err)
+		require.NoError(t, scheduler.scheduleReviewRuns(ctx))
+		scheduler.runs.Wait()
+		run, err := stores.GetReviewRun(ctx, "p", issues[0])
+		require.NoError(t, err)
+		require.Equal(t, storepb.ReviewRun_DONE, run.Status, run.Payload.GetError())
+
+		usage := ai.Usage{
+			Recorder:  log,
+			Workspace: "ws",
+			ProjectID: "p",
+			Feature:   storepb.AIUsage_AI_SQL_REVIEW,
+			Session:   fmt.Sprintf("projects/p/issues/%d/reviewRun/%d", issues[0], attempt),
+		}
+		require.Equal(t, []ai.Usage{usage, usage}, log.usages, "one call for each of the two databases")
+		log.usages = nil
+	}
 }

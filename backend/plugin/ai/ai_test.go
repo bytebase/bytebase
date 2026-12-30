@@ -167,6 +167,7 @@ func TestChatGeminiGeneratesUniqueToolCallIDs(t *testing.T) {
 			ApiKey:   "test-key",
 		},
 		&v1pb.AIChatRequest{},
+		&SentRequest{},
 	)
 	require.NoError(t, err)
 	require.Len(t, resp.ToolCalls, 2)
@@ -239,6 +240,7 @@ func TestChatGeminiSendsSystemMessagesAsSystemInstruction(t *testing.T) {
 				context.Background(),
 				&storepb.AISetting{Endpoint: server.URL, Model: "gemini-3.5-flash", ApiKey: "test-key"},
 				&v1pb.AIChatRequest{Messages: tc.messages},
+				&SentRequest{},
 			)
 			require.NoError(t, err)
 
@@ -315,6 +317,7 @@ func TestChatOpenAIResponsesEndpointUsesResponsesWireFormat(t *testing.T) {
 				ParametersSchema: `{"type":"object"}`,
 			}},
 		},
+		&SentRequest{},
 	)
 	require.NoError(t, err)
 	require.Equal(t, "hello", resp.GetContent())
@@ -363,7 +366,7 @@ func TestChatOpenAIResponsesPreservesOptionalToolParameters(t *testing.T) {
 						Endpoint: server.URL + "/v1/responses",
 						Model:    "test-model",
 						ApiKey:   "test-key",
-					}, &v1pb.AIChatRequest{
+					}, Usage{Recorder: &sentRequests{}}, &v1pb.AIChatRequest{
 						ToolDefinitions: []*v1pb.AIChatToolDefinition{{
 							Name:             "get_skill",
 							Description:      "Load a workflow; section is for data-masking only.",
@@ -444,7 +447,7 @@ func TestChatOpenAIResponsesReplaysOutputForToolResult(t *testing.T) {
 			Role:    v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER,
 			Content: &userContent,
 		}},
-	})
+	}, &SentRequest{})
 	require.NoError(t, err)
 	require.Len(t, first.ToolCalls, 1)
 
@@ -465,7 +468,7 @@ func TestChatOpenAIResponsesReplaysOutputForToolResult(t *testing.T) {
 				ToolCallId: &first.ToolCalls[0].Id,
 			},
 		},
-	})
+	}, &SentRequest{})
 	require.NoError(t, err)
 	require.Equal(t, 2, requestCount)
 }
@@ -519,7 +522,7 @@ func TestChatClaudeReplaysThinkingBlocksForToolResult(t *testing.T) {
 			Role:    v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER,
 			Content: &userContent,
 		}},
-	})
+	}, &SentRequest{})
 	require.NoError(t, err)
 	require.Len(t, first.ToolCalls, 1)
 	require.NotNil(t, first.ToolCalls[0].Metadata)
@@ -542,7 +545,7 @@ func TestChatClaudeReplaysThinkingBlocksForToolResult(t *testing.T) {
 				ToolCallId: &first.ToolCalls[0].Id,
 			},
 		},
-	})
+	}, &SentRequest{})
 	require.NoError(t, err)
 	require.Equal(t, 2, requestCount)
 }
@@ -572,7 +575,7 @@ func TestChatOpenAIChatCompletionsEndpointUsesChatCompletions(t *testing.T) {
 			Role:    v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER,
 			Content: &content,
 		}},
-	})
+	}, &SentRequest{})
 	require.NoError(t, err)
 	require.Equal(t, "hello", resp.GetContent())
 }
@@ -615,7 +618,7 @@ func TestChatOpenAIResponsesFormatsAssistantHistoryAsOutputMessage(t *testing.T)
 				Content: &assistantContent,
 			},
 		},
-	})
+	}, &SentRequest{})
 	require.NoError(t, err)
 }
 
@@ -646,7 +649,7 @@ func TestChatOpenAIResponsesSurfacesRefusalContent(t *testing.T) {
 			Role:    v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER,
 			Content: &content,
 		}},
-	})
+	}, &SentRequest{})
 	require.NoError(t, err)
 	require.Equal(t, "I can't help with that request.", resp.GetContent())
 }

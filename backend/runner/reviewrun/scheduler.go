@@ -32,12 +32,12 @@ const reviewRunSchedulerInterval = 5 * time.Second
 
 // Executor executes a review run.
 type Executor interface {
-	// RunOnce evaluates every (spec, target) unit of the issue's plan in
+	// RunOnce evaluates every (spec, target) unit of the claimed issue's plan in
 	// scope (collect-all, no fail-fast) and returns the results to post as
 	// issue comments, sorted by sortReviewResults. A nil error marks the run
 	// DONE and posts the results; a non-nil error marks it FAILED with the
 	// aggregated message and posts nothing.
-	RunOnce(ctx context.Context, projectID string, issueUID int64) ([]*store.IssueCommentMessage, error)
+	RunOnce(ctx context.Context, claimed *store.ClaimedReviewRun) ([]*store.IssueCommentMessage, error)
 }
 
 // NewScheduler creates a new review run scheduler that runs every review run
@@ -276,5 +276,5 @@ func runExecutorOnce(ctx context.Context, executor Executor, claimed *store.Clai
 			err = errors.Errorf("review run executor panic: %v", panicErr)
 		}
 	}()
-	return executor.RunOnce(ctx, claimed.ProjectID, claimed.IssueUID)
+	return executor.RunOnce(ctx, claimed)
 }

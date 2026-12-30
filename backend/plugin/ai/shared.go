@@ -38,8 +38,9 @@ func addOptionalTokenCounts(base *int32, counts ...*int32) *int32 {
 // doHTTPRequest executes an HTTP request and returns the response body. A
 // status other than 200 is an *HTTPError, to which readFailure adds what the
 // vendor's body format says. A call with no complete reply is a *TransportError.
-func doHTTPRequest(_ context.Context, httpReq *http.Request, provider string, readFailure func(*HTTPError)) ([]byte, error) {
+func doHTTPRequest(_ context.Context, httpReq *http.Request, sent *SentRequest, provider string, readFailure func(*HTTPError)) ([]byte, error) {
 	client := &http.Client{}
+	sent.StartTime = time.Now()
 	httpResp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, &TransportError{message: fmt.Sprintf("failed to send HTTP request to %s: %s", provider, err)}

@@ -53,7 +53,7 @@ func TestReviewLiveOpenAI(t *testing.T) {
 				},
 				Statement: statement,
 			}
-			model := NewModel(&storepb.AISetting{
+			model := newTestModel(&storepb.AISetting{
 				Provider: storepb.AISetting_OPEN_AI,
 				Endpoint: tc.endpoint,
 				Model:    tc.model,

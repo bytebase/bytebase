@@ -115,8 +115,26 @@ func newRetryModel(provider storepb.AISetting_Provider, endpoint string) (*setti
 	recorder := &sleepRecorder{}
 	return &settingModel{
 		setting: &storepb.AISetting{Provider: provider, Endpoint: endpoint, Model: "test-model", ApiKey: testAPIKey},
+		usage:   ai.Usage{Recorder: &sentRequests{}},
 		sleep:   recorder.sleep,
 	}, recorder
+}
+
+// sentRequests keeps the provider calls that a model records.
+type sentRequests struct {
+	mu       sync.Mutex
+	requests []*ai.SentRequest
+}
+
+func (r *sentRequests) Record(_ context.Context, request *ai.SentRequest) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.requests = append(r.requests, request)
+}
+
+// newTestModel is NewModel for a test that does not check what is recorded.
+func newTestModel(setting *storepb.AISetting, options ...ModelOption) Model {
+	return NewModel(setting, ai.Usage{Recorder: &sentRequests{}}, options...)
 }
 
 func chatRequest() *v1pb.AIChatRequest {
@@ -194,6 +212,25 @@ func TestSettingModelWaitsAsLongAsTheProviderAsks(t *testing.T) {
 			require.Equal(t, []time.Duration{test.want}, recorder.waits)
 		})
 	}
+}
+
+func TestSettingModelRecordsEachRetryInTheSameSession(t *testing.T) {
+	t.Parallel()
+
+	unavailable := providerReply{status: http.StatusServiceUnavailable, retryAfterMs: "1"}
+	provider := newScriptedProvider(t, unavailable, unavailable, unavailable, providerReply{status: http.StatusOK, body: claudeOK})
+	recorder := &sentRequests{}
+	usage := ai.Usage{Recorder: recorder, Workspace: "ws", ProjectID: "p", Feature: storepb.AIUsage_AI_SQL_REVIEW, Session: "projects/p/issues/101/reviewRun/2"}
+	model := NewModel(&storepb.AISetting{Provider: storepb.AISetting_CLAUDE, Endpoint: provider.url, Model: "test-model", ApiKey: testAPIKey}, usage)
+	_, err := model.Chat(context.Background(), chatRequest())
+	require.NoError(t, err)
+
+	require.Len(t, recorder.requests, 4)
+	for i, request := range recorder.requests {
+		require.Equal(t, usage, request.Usage)
+		require.Equal(t, i < 3, request.Failed, "request %d", i)
+	}
+	require.Equal(t, new(int32(4)), recorder.requests[3].OutputTokens)
 }
 
 func TestSettingModelBacksOffWhenTheProviderNamesNoWait(t *testing.T) {
@@ -672,7 +709,7 @@ func TestSettingModelChecksBeforeEveryAttempt(t *testing.T) {
 	t.Run("a refusal before the first call", func(t *testing.T) {
 		t.Parallel()
 		provider := newScriptedProvider(t, providerReply{status: http.StatusOK, body: geminiOK})
-		model := NewModel(
+		model := newTestModel(
 			&storepb.AISetting{Provider: storepb.AISetting_GEMINI, Endpoint: provider.url, Model: "test-model", ApiKey: testAPIKey},
 			CheckBeforeEachCall(func(context.Context) error { return refusal }),
 		)

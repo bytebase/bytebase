@@ -382,7 +382,7 @@ func TestReviewExecutorSortsTheRulesResults(t *testing.T) {
 	}
 	// No AI setting is stored, so the review is the rules alone.
 	executor := NewReviewExecutor(stores, &RuleExecutor{store: stores, reviewer: postgresReview(secondFirst)}, nil)
-	comments, err := executor.RunOnce(ctx, "p", issue.UID)
+	comments, err := executor.RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issue.UID})
 	require.NoError(t, err)
 	var messages []string
 	for _, comment := range comments {

@@ -53,7 +53,7 @@ func TestSettingModelRoundTripsThroughClaude(t *testing.T) {
 	}))
 	defer server.Close()
 
-	model := NewModel(&storepb.AISetting{Provider: storepb.AISetting_CLAUDE, Endpoint: server.URL, Model: "claude-sonnet-5", ApiKey: "test-key"})
+	model := newTestModel(&storepb.AISetting{Provider: storepb.AISetting_CLAUDE, Endpoint: server.URL, Model: "claude-sonnet-5", ApiKey: "test-key"})
 	tools := &recordingTools{Tools: ordersCatalog()}
 	result, err := NewReviewer(model).Review(context.Background(), &Request{Statement: "DROP TABLE orders;"}, tools)
 	require.NoError(t, err)

@@ -31,7 +31,7 @@ type fileSchema struct {
 }
 
 // runAIPoweredLintBatch performs AI-powered schema linting for multiple files in batch.
-func (s *ReleaseService) runAIPoweredLintBatch(ctx context.Context, files []fileSchema, customRules string) (map[string][]*v1pb.Advice, error) {
+func (s *ReleaseService) runAIPoweredLintBatch(ctx context.Context, files []fileSchema, customRules string, usage ai.Usage) (map[string][]*v1pb.Advice, error) {
 	if customRules == "" || len(files) == 0 {
 		return nil, nil
 	}
@@ -65,7 +65,7 @@ func (s *ReleaseService) runAIPoweredLintBatch(ctx context.Context, files []file
 	}
 
 	slog.Info("Calling AI provider for batch schema linting", "provider", aiSetting.Provider, "endpoint", aiSetting.Endpoint, "filesCount", len(files))
-	resp, err := ai.Chat(ctx, aiSetting, request)
+	resp, err := ai.Chat(ctx, aiSetting, usage, request)
 	if err != nil {
 		slog.Error("AI call failed", "provider", aiSetting.Provider, "error", err)
 		return nil, errors.Wrapf(err, "%s API call failed", aiSetting.Provider)

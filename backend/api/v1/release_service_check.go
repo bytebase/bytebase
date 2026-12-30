@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
+	"github.com/google/uuid"
 	"github.com/pkg/errors"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -25,6 +26,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
@@ -93,13 +95,21 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *v1pb.CheckReleas
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
+	usage := ai.Usage{
+		Recorder:  s.usageRecorder,
+		Workspace: workspaceID,
+		Actor:     aiUsageActor(ctx),
+		ProjectID: projectID,
+		Feature:   storepb.AIUsage_RELEASE_CHECK,
+		Session:   uuid.NewString(),
+	}
 	results := &releaseCheckResults{response: &v1pb.CheckReleaseResponse{}}
 	for _, database := range databases {
 		instance := instances[database.InstanceID]
 		if release.Type == v1pb.Release_DECLARATIVE {
-			err = s.checkDeclarativeFiles(ctx, instance, database, files, request.CustomRules, results)
+			err = s.checkDeclarativeFiles(ctx, instance, database, files, request.CustomRules, usage, results)
 		} else {
-			err = s.checkVersionedFiles(ctx, project, instance, database, files, request.CustomRules, results)
+			err = s.checkVersionedFiles(ctx, project, instance, database, files, request.CustomRules, usage, results)
 		}
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to check release on %s: %v", database.ResourceName(), err).WithCause(err)
@@ -231,7 +241,7 @@ func (r *releaseCheckResults) full() bool {
 
 // checkVersionedFiles checks the files that are not applied to the database
 // yet, and warns about the applied files whose content has changed since.
-func (s *ReleaseService) checkVersionedFiles(ctx context.Context, project *store.ProjectMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string, results *releaseCheckResults) error {
+func (s *ReleaseService) checkVersionedFiles(ctx context.Context, project *store.ProjectMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string, usage ai.Usage, results *releaseCheckResults) error {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	schema, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    workspaceID,
@@ -279,7 +289,7 @@ func (s *ReleaseService) checkVersionedFiles(ctx context.Context, project *store
 		database:    database,
 		schema:      schema,
 		reviewRules: reviewConfig.GetSqlReviewRules(),
-		aiAdvices:   s.lintReleaseFiles(ctx, database, unappliedFiles, customRules),
+		aiAdvices:   s.lintReleaseFiles(ctx, database, unappliedFiles, customRules, usage),
 	}
 	engine := instance.Metadata.GetEngine()
 	_, hasReviewer := parser.Capability[v1review.Reviewer](engine)
@@ -397,7 +407,7 @@ func (c *versionedFileChecker) check(ctx context.Context, file *v1pb.Release_Fil
 
 // checkDeclarativeFiles checks the files, which together declare the whole
 // schema of the database. Only files with advices get a result.
-func (s *ReleaseService) checkDeclarativeFiles(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string, results *releaseCheckResults) error {
+func (s *ReleaseService) checkDeclarativeFiles(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string, usage ai.Usage, results *releaseCheckResults) error {
 	revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
 		InstanceID:   database.InstanceID,
 		DatabaseName: &database.DatabaseName,
@@ -460,7 +470,7 @@ func (s *ReleaseService) checkDeclarativeFiles(ctx context.Context, instance *st
 		// The DROP warnings are about the whole migration, so they go to the first file.
 		sdlAdvices[0] = append(sdlAdvices[0], releaseSDLDropAdvices(engine, targetSDL.String(), syntaxAdvices, schema, instance.Metadata.GetVersion())...)
 	}
-	aiAdvices := s.lintReleaseFiles(ctx, database, files, customRules)
+	aiAdvices := s.lintReleaseFiles(ctx, database, files, customRules, usage)
 
 	for i, file := range files {
 		advices := syntaxAdvices[i]
@@ -531,12 +541,12 @@ func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvice
 
 // lintReleaseFiles returns the AI-powered lint's advices by file path. A
 // failed lint is only logged.
-func (s *ReleaseService) lintReleaseFiles(ctx context.Context, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string) map[string][]*v1pb.Advice {
+func (s *ReleaseService) lintReleaseFiles(ctx context.Context, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string, usage ai.Usage) map[string][]*v1pb.Advice {
 	var schemas []fileSchema
 	for _, file := range files {
 		schemas = append(schemas, fileSchema{Path: file.Path, Content: string(file.Statement)})
 	}
-	advices, err := s.runAIPoweredLintBatch(ctx, schemas, customRules)
+	advices, err := s.runAIPoweredLintBatch(ctx, schemas, customRules, usage)
 	if err != nil {
 		slog.Error("failed to run AI lint on release files", slog.String("database", database.ResourceName()), log.BBError(err))
 	}

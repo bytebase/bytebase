@@ -69,6 +69,7 @@ func TestChatGeminiSendsToolParametersAsJSONSchema(t *testing.T) {
 	prompt := "say hi"
 	response, err := Chat(context.Background(),
 		&storepb.AISetting{Provider: storepb.AISetting_GEMINI, Endpoint: server.URL, Model: "gemini-3.5-flash", ApiKey: "test-key"},
+		Usage{Recorder: &sentRequests{}},
 		&v1pb.AIChatRequest{
 			Messages:        []*v1pb.AIChatMessage{{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER, Content: &prompt}},
 			ToolDefinitions: tools,

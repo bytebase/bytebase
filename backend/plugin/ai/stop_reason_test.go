@@ -26,6 +26,14 @@ const (
 // answers every request with reply. endpointPath selects the OpenAI wire format.
 func chatWithScriptedReply(t *testing.T, provider storepb.AISetting_Provider, endpointPath string, reply string) (*v1pb.AIChatResponse, error) {
 	t.Helper()
+	response, _, err := recordScriptedReply(t, provider, endpointPath, reply)
+	return response, err
+}
+
+// recordScriptedReply is chatWithScriptedReply that also returns the request
+// that Chat recorded.
+func recordScriptedReply(t *testing.T, provider storepb.AISetting_Provider, endpointPath string, reply string) (*v1pb.AIChatResponse, *SentRequest, error) {
+	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -35,11 +43,15 @@ func chatWithScriptedReply(t *testing.T, provider storepb.AISetting_Provider, en
 	t.Cleanup(server.Close)
 
 	content := "Review this change."
-	return Chat(
+	recorder := &sentRequests{}
+	response, err := Chat(
 		context.Background(),
 		&storepb.AISetting{Provider: provider, Endpoint: server.URL + endpointPath, Model: "test-model", ApiKey: "test-key"},
+		Usage{Recorder: recorder},
 		&v1pb.AIChatRequest{Messages: []*v1pb.AIChatMessage{{Role: v1pb.AIChatMessageRole_AI_CHAT_MESSAGE_ROLE_USER, Content: &content}}},
 	)
+	require.Len(t, recorder.requests, 1)
+	return response, recorder.requests[0], err
 }
 
 func TestOpenAIChatCompletionsStopReason(t *testing.T) {

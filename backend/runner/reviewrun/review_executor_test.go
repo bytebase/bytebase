@@ -42,7 +42,7 @@ type stubAIReview struct {
 	onRun func()
 }
 
-func (e *stubAIReview) reviewWith(_ context.Context, projectID string, issueUID int64, rules []*ruleResult) ([]*store.IssueCommentMessage, error) {
+func (e *stubAIReview) reviewWith(_ context.Context, claimed *store.ClaimedReviewRun, rules []*ruleResult) ([]*store.IssueCommentMessage, error) {
 	e.calls.Add(1)
 	if e.onRun != nil {
 		e.onRun()
@@ -50,7 +50,7 @@ func (e *stubAIReview) reviewWith(_ context.Context, projectID string, issueUID 
 	if e.err != nil {
 		return nil, e.err
 	}
-	return append(ruleResultComments(projectID, issueUID, rules), e.results...), nil
+	return append(ruleResultComments(claimed.ProjectID, claimed.IssueUID, rules), e.results...), nil
 }
 
 // ruleResultAt is a result of the standard rules on a line, which posts with
@@ -124,7 +124,7 @@ func TestReviewExecutorPutsBothReviewersResultsInReadingOrder(t *testing.T) {
 		require.Equal(t, int32(1), rule.calls.Load(), "the rules run before the AI review")
 	}
 
-	results, err := (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, "p", issues[0])
+	results, err := (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 	require.NoError(t, err)
 	require.Equal(t, []string{"1 P2 AI", "3 P0 AI", "3 P1 RULE"}, places(results), "by line, then by priority")
 	require.Equal(t, int32(1), aiReview.calls.Load())
@@ -137,14 +137,14 @@ func TestReviewExecutorPostsNothingWhenAReviewerFails(t *testing.T) {
 
 	rule := &stubRules{err: errors.New("the rules failed")}
 	aiReview := &stubAIReview{}
-	results, err := (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, "p", issues[0])
+	results, err := (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 	require.ErrorContains(t, err, "the rules failed")
 	require.Nil(t, results)
 	require.Zero(t, aiReview.calls.Load(), "a failure of the rules costs no model call")
 
 	rule = &stubRules{results: []*ruleResult{ruleResultAt(1, storepb.ReviewRuleType_REQUIRE_WHERE)}}
 	aiReview = &stubAIReview{err: errors.New("the model failed")}
-	results, err = (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, "p", issues[0])
+	results, err = (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 	require.ErrorContains(t, err, "the model failed")
 	require.Nil(t, results, "the rules' results do not post without the AI review's")
 }
@@ -157,7 +157,7 @@ func TestReviewExecutorSkipsAnAIReviewThatIsOff(t *testing.T) {
 
 	setAIReview(ctx, t, stores, false)
 	aiReview := &stubAIReview{}
-	results, err := (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, "p", issues[0])
+	results, err := (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 	require.NoError(t, err)
 	require.Equal(t, []string{"1 P1 RULE"}, places(results))
 	require.Zero(t, aiReview.calls.Load())
@@ -166,7 +166,7 @@ func TestReviewExecutorSkipsAnAIReviewThatIsOff(t *testing.T) {
 	setAIReview(ctx, t, stores, true)
 	aiReview = &stubAIReview{err: errors.New("AI SQL review is not enabled")}
 	aiReview.onRun = func() { setAIReview(ctx, t, stores, false) }
-	results, err = (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, "p", issues[0])
+	results, err = (&ReviewExecutor{store: stores, rule: rule, ai: aiReview}).RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 	require.NoError(t, err, "a review switched off in flight is skipped like one that was off from the start")
 	require.Equal(t, []string{"1 P1 RULE"}, places(results))
 	require.Equal(t, int32(1), aiReview.calls.Load())
@@ -178,7 +178,7 @@ func TestReviewExecutorWithoutTheStandardRules(t *testing.T) {
 	stores, issues := setupReviewFixture(ctx, t, 1)
 	aiResults := []*store.IssueCommentMessage{aiResultAt(1, storepb.IssueCommentPayload_ReviewMetadata_P1)}
 
-	results, err := (&ReviewExecutor{store: stores, ai: &stubAIReview{results: aiResults}}).RunOnce(ctx, "p", issues[0])
+	results, err := (&ReviewExecutor{store: stores, ai: &stubAIReview{results: aiResults}}).RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 	require.NoError(t, err)
 	require.Equal(t, aiResults, results)
 }
@@ -218,13 +218,13 @@ func TestReviewRunKeepsBothReviewersThreadsAcrossRuns(t *testing.T) {
 				})},
 				&AIReviewExecutor{
 					store:    stores,
-					newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
+					newModel: func(*storepb.AISetting, ai.Usage, ...aireview.ModelOption) aireview.Model { return model },
 					slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
 				},
 			)
 			run := func() {
 				t.Helper()
-				results, err := executor.RunOnce(ctx, "p", issues[0])
+				results, err := executor.RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 				require.NoError(t, err)
 				_, err = stores.CreateReviewRun(ctx, "p", issues[0])
 				require.NoError(t, err)
@@ -321,7 +321,7 @@ func TestReviewPutsTheAIReviewProblemInTheRulesThread(t *testing.T) {
 		})},
 		&AIReviewExecutor{
 			store:    stores,
-			newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
+			newModel: func(*storepb.AISetting, ai.Usage, ...aireview.ModelOption) aireview.Model { return model },
 			slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
 		},
 	)
@@ -329,7 +329,7 @@ func TestReviewPutsTheAIReviewProblemInTheRulesThread(t *testing.T) {
 	// the issue, the rules' first.
 	run := func() []*store.IssueCommentMessage {
 		t.Helper()
-		results, err := executor.RunOnce(ctx, "p", issues[0])
+		results, err := executor.RunOnce(ctx, &store.ClaimedReviewRun{ProjectID: "p", IssueUID: issues[0]})
 		require.NoError(t, err)
 		_, err = stores.CreateReviewRun(ctx, "p", issues[0])
 		require.NoError(t, err)
