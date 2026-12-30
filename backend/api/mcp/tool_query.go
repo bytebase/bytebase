@@ -157,8 +157,8 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	var confirmed []byte
 	if !canShowConfirmation(req) {
 		confirmed = digest
-	} else if reply, answered := s.repliedToRun(ctx, req, confirmation, digest, choice, issueTitle); answered {
-		if why := reply.staleReason("the request changed after the user was asked"); why != "" {
+	} else if reply, asked := s.repliedToRun(ctx, req, confirmation, digest, choice, issueTitle); reply != nil {
+		if why := reply.staleReason(asked, "the request changed after the user was asked"); why != "" {
 			return s.staleAnswer(ctx, choice, why), nil, nil
 		}
 		if choice == runChoiceIssue {

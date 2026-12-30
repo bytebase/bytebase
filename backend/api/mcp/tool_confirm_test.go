@@ -1307,12 +1307,22 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 			if w, ok := signed[tool.name]; ok {
 				tool.procedure, tool.resource = w.procedure, w.resource
 			}
+			if tool.name == "request_access_grant" {
+				tool.notDone = "no access was requested"
+			}
 			if tool.procedure != "" {
 				tools = append(tools, tool)
 			}
 		}
 		require.Len(t, tools, len(confirmedTools(t))+3)
 		return append(tools, confirmedTool{
+			name: "administer_workspace catalog", row: storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, notDone: "nothing changed",
+			api:       http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) }),
+			procedure: v1connect.DatabaseCatalogServiceUpdateDatabaseCatalogProcedure,
+			call: &mcp.CallToolParams{Name: "administer_workspace", Arguments: map[string]any{"operationId": "DatabaseCatalogService/UpdateDatabaseCatalog", "body": map[string]any{
+				"catalog": map[string]any{"name": "instances/pg/databases/a/catalog", "schemas": []any{map[string]any{"name": "public", "tables": []any{map[string]any{"name": "t", "columns": map[string]any{"columns": []any{map[string]any{"name": "c", "semanticType": "bb.default"}}}}}}}},
+			}}},
+		}, confirmedTool{
 			name: "administer_workspace tasks", row: storepb.MCPSetting_Customized_ROLL_OUT_CHANGES, api: newRolloutAPI(),
 			procedure: v1connect.RolloutServiceBatchRunTasksProcedure, resource: "projects/hr-system/plans/2002",
 			call: &mcp.CallToolParams{Name: "administer_workspace", Arguments: map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": map[string]any{
@@ -1328,14 +1338,19 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 		"too late":          {confirmedTool.accept, "the user was asked more than 10 minutes ago"},
 	}
 	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
-	answered := func(t *testing.T, tool confirmedTool, stores *ceilingStore, answer *mcp.ElicitResult) *mcp.CallToolResult {
+	late := time.Now().Add(-confirmationLifetime - time.Minute)
+	answeredAt := func(t *testing.T, tool confirmedTool, stores *ceilingStore, answer *mcp.ElicitResult, askedAt time.Time) (*mcp.CallToolResult, *gatedAPI) {
 		user := &asker{answer: answer}
 		s, gated, session := connectToGatedServer(t, tool.api, stores, user)
 		tool.call.InputResponses = mcp.InputResponseMap{confirmDecisionRequestID: answer}
-		tool.call.RequestState = s.signConfirmationState(alice, signedWrite{tool.procedure, tool.resource}, []byte("as shown"), time.Now().Add(-confirmationLifetime-time.Minute))
+		tool.call.RequestState = s.signConfirmationState(alice, signedWrite{tool.procedure, tool.resource}, []byte("as shown"), askedAt)
 		res := callConfirmedTool(t, session, tool.call)
 		require.Zero(t, user.asked.Load(), "the answer is read, not asked for again")
-		require.Zero(t, gated.served.Load())
+		require.Zero(t, gated.served.Load(), tool.name)
+		return res, gated
+	}
+	answered := func(t *testing.T, tool confirmedTool, stores *ceilingStore, answer *mcp.ElicitResult) *mcp.CallToolResult {
+		res, _ := answeredAt(t, tool, stores, answer, late)
 		return res
 	}
 	for name, tc := range answers {
@@ -1370,6 +1385,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 					text := resultText(t, answered(t, asked(t)[i], newCustomizedStore(off), tc.answer(tool)))
 					require.Contains(t, text, auth.MCPRowLabel(off), "%s/%s", tool.name, name)
 					require.NotContains(t, text, tc.advice, "%s/%s", tool.name, name)
+					require.Equal(t, name == "change it in chat", strings.Contains(text, "the user wants to change this request"), "%s/%s: %s", tool.name, name, text)
 					if tool.name == "administer_workspace workload identity" && off != tool.row {
 						require.Contains(t, text, v1connect.ProjectServiceGetIamPolicyProcedure+" uses", "%s: the create's own row is on", name)
 					}
@@ -1377,6 +1393,73 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 			}
 		})
 	}
+
+	t.Run("a decline reads nothing", func(t *testing.T) {
+		t.Parallel()
+		for _, tool := range asked(t) {
+			res, gated := answeredAt(t, tool, newCustomizedStore(), &mcp.ElicitResult{Action: "decline"}, time.Now())
+			require.Contains(t, resultText(t, res), "the user declined", tool.name)
+			require.False(t, res.IsError, tool.name)
+			require.Zero(t, gated.reads.Load(), tool.name)
+			require.Zero(t, gated.attempted.Load(), tool.name)
+		}
+	})
+
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError} {
+		t.Run(fmt.Sprintf("every read fails with %d", status), func(t *testing.T) {
+			t.Parallel()
+			failing := func(t *testing.T, i int) confirmedTool {
+				tool := asked(t)[i]
+				api := tool.api
+				tool.api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if class, _, err := auth.MCPAnnotationsOfProcedure(r.URL.Path); err != nil || class != v1pb.MCPMethodClass_READ {
+						api.ServeHTTP(w, r)
+						return
+					}
+					w.WriteHeader(status)
+					_, _ = w.Write([]byte(`{"message":"the read failed"}`))
+				})
+				return tool
+			}
+			for i, tool := range asked(t) {
+				change := answers["change it in chat"]
+				text := resultText(t, answered(t, failing(t, i), newCustomizedStore(), change.answer(tool)))
+				require.Contains(t, text, "the user wants to change this request", tool.name)
+				require.Equal(t, !strings.Contains(text, "the read failed"), strings.Contains(text, change.advice), "%s: %s", tool.name, text)
+				if status != http.StatusForbidden {
+					require.Contains(t, text, change.advice, "%s: only a refusal keeps the user from asking for a change", tool.name)
+				}
+
+				if tool.notDone == "" {
+					continue // It reads nothing before the write, whose digest the server compares.
+				}
+				res, _ := answeredAt(t, failing(t, i), newCustomizedStore(), tool.accept(), time.Now())
+				if text := resultText(t, res); strings.Contains(text, "the read failed") {
+					require.True(t, res.IsError, tool.name)
+					require.Contains(t, text, tool.notDone, tool.name)
+				}
+			}
+		})
+	}
+
+	t.Run("the project check fails", func(t *testing.T) {
+		t.Parallel()
+		for _, tool := range asked(t) {
+			if tool.notDone == "" || tool.name == "request_access_grant" || tool.name == "administer_workspace catalog" {
+				continue // Checked elsewhere, or by the server alone.
+			}
+			answer := confirmAnswer(confirmChoiceChange)
+			s, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(), &asker{answer: answer})
+			s.checkProjectLimit = func(context.Context, string, *storepb.MCPSetting, []string, string, proto.Message) error {
+				return errors.New("the store is down")
+			}
+			tool.call.InputResponses = mcp.InputResponseMap{confirmDecisionRequestID: answer}
+			tool.call.RequestState = s.signConfirmationState(alice, signedWrite{tool.procedure, tool.resource}, []byte("as shown"), time.Now())
+			text := resultText(t, callConfirmedTool(t, session, tool.call))
+			require.Contains(t, text, "the user wants to change this request", tool.name)
+			require.Contains(t, text, "the store is down", tool.name)
+		}
+	})
 
 	t.Run("a late Create an issue", func(t *testing.T) {
 		t.Parallel()

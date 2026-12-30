@@ -115,8 +115,19 @@ workspace basics.
   because it came late, no longer fits or asks for a change, is held to the policy as it is then, like
   a new call: to every row that call needs to ask, also the row of what the tool reads first. A refusal
   then still says that the user asked for a change, so the agent does not make the old request another
-  way. A decline stands, and a choice the user could make is not taken back only because the form would
-  now differ. Until the confirmed write is sent, a failure saves nothing, and the text says so.
+  way.
+
+  What the user said is in the signed answer alone, so a tool reads the answer before it reads
+  anything the form was about. What it finds then cannot replace the user's word:
+
+  | The user | What the tool still reads | What can go wrong, and what it says |
+  |---|---|---|
+  | Declined or cancelled | Nothing | Nothing. The decline stands |
+  | Asked for a change | What a new call reads to ask | Refused by the policy or a permission: that, and that the user asked for a change. Any other failure, or a form that would now differ: the user asked for a change |
+  | Accepted, too late | The same | Refused: that. Otherwise: the answer came too late |
+  | Accepted in time | The same, then what the form showed is compared | Any failure, also of a permission: that, and that nothing was saved. No longer the same: ask again, where a new call may |
+
+  Until the confirmed write is sent, a failure saves nothing, and the text says so.
 
   Tests hold this for every tool, operation and row, so a new text is covered without a case of its own.
   A project's members change under "Manage service accounts and workload identities" only as part of

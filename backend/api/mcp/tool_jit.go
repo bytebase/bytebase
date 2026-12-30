@@ -108,16 +108,33 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 	}
 	link := s.projectSettingsLink(ctx, change.project)
 
-	// Read on both rounds: a project already in the requested state, before
-	// asking or by the time the answer comes back, needs no write.
-	var project projectView
-	if err := s.readResource(ctx, "/bytebase.v1.ProjectService/GetProject", change.project, "get projects", "bb.projects.get", &project); err != nil {
-		return formatToolError(err), nil, nil
-	}
 	unasked := unaskedWrite{
 		tool:      "set_just_in_time_access",
 		notDone:   fmt.Sprintf("just-in-time access in %s was not turned %s and nothing changed", change.project, change.state()),
 		inConsole: "change it signed in to the Bytebase console: " + link,
+	}
+	var project projectView
+	var message string
+	answer := s.justInTimeAnswer(ctx, change, unasked, link)
+	// Read on both rounds: a project already in the requested state, before
+	// asking or by the time a confirmed answer comes back, needs no write.
+	answer.load = func() error {
+		if err := s.readResource(ctx, "/bytebase.v1.ProjectService/GetProject", change.project, "get projects", "bb.projects.get", &project); err != nil {
+			return err
+		}
+		if project.AllowJustInTimeAccess == change.enabled || !canShowConfirmation(req) {
+			return nil
+		}
+		var err error
+		message, err = s.describeJustInTimeChange(ctx, change)
+		return err
+	}
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
+	if err != nil {
+		return formatToolError(err), nil, nil
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	if project.AllowJustInTimeAccess == change.enabled {
 		unasked.notDone = "nothing changed"
@@ -135,16 +152,12 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
 	}
-	message, err := s.describeJustInTimeChange(ctx, change)
-	if err != nil {
-		return formatToolError(err), nil, nil
-	}
 	digest := sha256.Sum256(append(append(body, 0), message...))
-	if reply, answered := s.signedReply(ctx, req, change, digest[:]); answered {
-		if err := s.checkAskingAgain(ctx, change, reply, unasked); err != nil {
+	if reply != nil {
+		if err := answer.checkStillAsked(reply, digest[:], "what the user confirmed does not match this call"); err != nil {
 			return formatToolError(err), nil, nil
 		}
-		result, output := s.setJustInTimeAccessOnAnswer(ctx, change, reply, link)
+		result, output := s.applyJustInTimeChange(ctx, change, link)
 		return result, output, nil
 	}
 
@@ -187,27 +200,30 @@ func justInTimeMessage(ctx context.Context, change *justInTimeChange, warning st
 	return strings.Join(lines, "\n")
 }
 
-// setJustInTimeAccessOnAnswer acts on the answer to a form this server sent. A
-// decline is reported before staleness is checked, so a user who said no is not
-// asked again.
-func (s *Server) setJustInTimeAccessOnAnswer(ctx context.Context, change *justInTimeChange, reply *confirmationReply, link string) (*mcp.CallToolResult, any) {
-	switch choice, why := confirmationOutcome(reply.response); choice {
-	case confirmChoiceApply:
-	case confirmChoiceChange:
-		return textResult(fmt.Sprintf("Just-in-time access in %s was not turned %s: %s. Ask them what to change, such as the project, then call set_just_in_time_access again.\nProject settings: %s",
-			change.project, change.state(), why, link)), nil
-	default:
-		return textResult(fmt.Sprintf("Just-in-time access in %s was not turned %s: %s, so nothing changed. Do not retry unless the user asks.\nProject settings: %s",
-			change.project, change.state(), why, link)), nil
+// justInTimeAnswer reads the answer to a form this server sent, all but its load.
+func (s *Server) justInTimeAnswer(ctx context.Context, change *justInTimeChange, unasked unaskedWrite, link string) answerReader {
+	notTurned := fmt.Sprintf("just-in-time access in %s was not turned %s", change.project, change.state())
+	return answerReader{
+		unasked: unasked,
+		check:   func() error { return s.checkBeforeAsking(ctx, change, unasked) },
+		declined: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("%s: %s, so nothing changed. Do not retry unless the user asks.\nProject settings: %s", capitalize(notTurned), why, link))
+		},
+		revise: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("%s: %s. Ask them what to change, such as the project, then call set_just_in_time_access again.\nProject settings: %s", capitalize(notTurned), why, link))
+		},
+		stale: func(why string) error {
+			return &toolError{
+				Code:       "STALE_CONFIRMATION",
+				Message:    fmt.Sprintf("%s, so %s and nothing changed", why, notTurned),
+				Suggestion: "call set_just_in_time_access again to ask the user about this change",
+			}
+		},
 	}
-	if why := reply.staleReason("what the user confirmed does not match this call"); why != "" {
-		return formatToolError(&toolError{
-			Code: "STALE_CONFIRMATION",
-			Message: fmt.Sprintf("%s, so just-in-time access in %s was not turned %s and nothing changed",
-				why, change.project, change.state()),
-			Suggestion: "call set_just_in_time_access again to ask the user about this change",
-		}), nil
-	}
+}
+
+// applyJustInTimeChange makes the confirmed change.
+func (s *Server) applyJustInTimeChange(ctx context.Context, change *justInTimeChange, link string) (*mcp.CallToolResult, any) {
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.project,

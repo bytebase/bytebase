@@ -107,17 +107,28 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 		return refused, nil, nil
 	}
 
-	// Read on both rounds: an answer is acted on only while the environment the
-	// form states exists.
-	if err := s.checkEnvironment(ctx, change); err != nil {
-		return formatToolError(err), nil, nil
+	subject := creationSubject{nothing: "no instance was added", verb: "Add instance"}
+	var form *adminForm
+	answer := s.adminAnswer(ctx, change, subject, unasked)
+	// Read on both rounds: a confirmed answer is acted on only while the
+	// environment the form states exists.
+	answer.load = func() error {
+		if err := s.checkEnvironment(ctx, change); err != nil {
+			return err
+		}
+		var err error
+		form, err = instanceForm(ctx, change, link)
+		return err
 	}
-	form, err := instanceForm(ctx, change, link)
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
+	if ended != nil {
+		return ended, nil, nil
+	}
 	digest := adminFormDigest(form, change.request)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no instance was added", verb: "Add instance"}, unasked, "this request and its form"); result != nil {
+	if result := s.confirmAdminChange(ctx, reply, answer, change, digest, form, subject, "this request and its form"); result != nil {
 		return result, nil, nil
 	}
 

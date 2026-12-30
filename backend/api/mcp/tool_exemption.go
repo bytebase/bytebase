@@ -261,31 +261,28 @@ func (s *Server) handleGrantMaskingExemption(ctx context.Context, req *mcp.CallT
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if grant.Database == "" {
-		if err := s.readResource(ctx, v1connect.ProjectServiceGetProjectProcedure, grant.Project, "get projects", "bb.projects.get", &struct{}{}); err != nil {
-			return formatToolError(err), nil, nil
-		}
-	} else {
-		var db struct {
-			Project string `json:"project"`
-		}
-		if err := s.readResource(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, grant.Database, "get databases", "bb.databases.get", &db); err != nil {
-			return formatToolError(err), nil, nil
-		}
-		if db.Project != grant.Project {
-			return formatToolError(invalidArgument(
-				fmt.Sprintf("%s belongs to %s, not %s, so an exemption in %s would not cover it", grant.Database, db.Project, grant.Project, grant.Project),
-				"grant it in the project the database belongs to",
-			)), nil, nil
-		}
-	}
 	link, write, unasked := s.exemptionTarget(ctx, grant.Project, "grant_masking_exemption", fmt.Sprintf("%s was not exempted and nothing changed", grant.Member), "grant")
-	if refused := s.refuseWithoutForm(ctx, req, write, unasked); refused != nil {
-		return refused, nil, nil
+	var exemptions []rawExemption
+	answer := s.exemptionAnswer(ctx, write, unasked, link,
+		fmt.Sprintf("the exemption for %s was not granted", grant.Member),
+		"such as the member, the scope, the expiry or the reason, then call grant_masking_exemption again")
+	answer.load = func() error {
+		if err := s.checkExemptedScope(ctx, grant); err != nil || !canShowConfirmation(req) {
+			return err
+		}
+		var err error
+		exemptions, err = s.readMaskingExemptions(ctx, write.policy)
+		return err
 	}
-	exemptions, err := s.readMaskingExemptions(ctx, write.policy)
+	reply, ended, err := s.readAnswer(ctx, req, write, answer)
 	if err != nil {
 		return formatToolError(err), nil, nil
+	}
+	if ended != nil {
+		return ended, nil, nil
+	}
+	if refused := s.refuseWithoutForm(ctx, req, write, unasked); refused != nil {
+		return refused, nil, nil
 	}
 	expr := grant.condition()
 	cond := map[string]any{"expression": expr}
@@ -297,13 +294,32 @@ func (s *Server) handleGrantMaskingExemption(ctx context.Context, req *mcp.CallT
 	if tooLong != "" {
 		return tooLongRefusal(tooLong, instead, unasked.inConsole), nil, nil
 	}
-	return s.confirmExemptionWrite(ctx, req, write, exemptions, written, form.message,
+	return s.confirmExemptionWrite(ctx, reply, answer, write, exemptions, written, form.message,
 		confirmChoice{action: "Exempt", description: strings.Join(slices.Concat(form.columns, form.reason), "\n")},
-		unasked, &MaskingExemptionOutput{Project: grant.Project, Member: grant.Member, Condition: expr, Link: link},
-		fmt.Sprintf("the exemption for %s was not granted", grant.Member),
+		&MaskingExemptionOutput{Project: grant.Project, Member: grant.Member, Condition: expr, Link: link},
 		fmt.Sprintf("Exempted %s from masking in %s.", grant.Member, grant.Project),
-		"such as the member, the scope, the expiry or the reason, then call grant_masking_exemption again",
 	)
+}
+
+// checkExemptedScope refuses a grant whose project or database does not exist,
+// or whose database is in another project.
+func (s *Server) checkExemptedScope(ctx context.Context, grant *exemptionGrant) error {
+	if grant.Database == "" {
+		return s.readResource(ctx, v1connect.ProjectServiceGetProjectProcedure, grant.Project, "get projects", "bb.projects.get", &struct{}{})
+	}
+	var db struct {
+		Project string `json:"project"`
+	}
+	if err := s.readResource(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, grant.Database, "get databases", "bb.databases.get", &db); err != nil {
+		return err
+	}
+	if db.Project != grant.Project {
+		return invalidArgument(
+			fmt.Sprintf("%s belongs to %s, not %s, so an exemption in %s would not cover it", grant.Database, db.Project, grant.Project, grant.Project),
+			"grant it in the project the database belongs to",
+		)
+	}
+	return nil
 }
 
 func (s *Server) handleRevokeMaskingExemption(ctx context.Context, req *mcp.CallToolRequest, input RevokeMaskingExemptionInput) (*mcp.CallToolResult, any, error) {
@@ -311,9 +327,21 @@ func (s *Server) handleRevokeMaskingExemption(ctx context.Context, req *mcp.Call
 		return formatToolError(err), nil, nil
 	}
 	link, write, unasked := s.exemptionTarget(ctx, input.Project, "revoke_masking_exemption", fmt.Sprintf("%s's exemption was not removed and nothing changed", input.Member), "remove")
-	exemptions, err := s.readMaskingExemptions(ctx, write.policy)
+	var exemptions []rawExemption
+	answer := s.exemptionAnswer(ctx, write, unasked, link,
+		fmt.Sprintf("the exemption for %s was not removed", input.Member),
+		"such as the member or the exemption's condition, then call revoke_masking_exemption again")
+	answer.load = func() error {
+		var err error
+		exemptions, err = s.readMaskingExemptions(ctx, write.policy)
+		return err
+	}
+	reply, ended, err := s.readAnswer(ctx, req, write, answer)
 	if err != nil {
 		return formatToolError(err), nil, nil
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	remaining, matched, held := removeExemptionMember(exemptions, input.Member, input.Condition)
 	if matched == 0 {
@@ -341,12 +369,10 @@ func (s *Server) handleRevokeMaskingExemption(ctx context.Context, req *mcp.Call
 	if form.expiry != "" {
 		notes = append(notes, form.expiry)
 	}
-	return s.confirmExemptionWrite(ctx, req, write, exemptions, remaining, form.message,
+	return s.confirmExemptionWrite(ctx, reply, answer, write, exemptions, remaining, form.message,
 		confirmChoice{action: "Revoke", description: strings.Join(notes, "\n")},
-		unasked, &MaskingExemptionOutput{Project: input.Project, Member: input.Member, Condition: input.Condition, Link: link},
-		fmt.Sprintf("the exemption for %s was not removed", input.Member),
+		&MaskingExemptionOutput{Project: input.Project, Member: input.Member, Condition: input.Condition, Link: link},
 		fmt.Sprintf("Removed %s's masking exemption in %s.", input.Member, input.Project),
-		"such as the member or the exemption's condition, then call revoke_masking_exemption again",
 	)
 }
 
@@ -373,7 +399,30 @@ func removeExemptionMember(exemptions []rawExemption, member, condition string) 
 	return remaining, matched, held
 }
 
-func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolRequest, write *exemptionWrite, read, written []rawExemption, message string, choice confirmChoice, unasked unaskedWrite, output *MaskingExemptionOutput, notDone, done, toChange string) (*mcp.CallToolResult, any, error) {
+// exemptionAnswer reads the answer to a form this server sent, all but its load.
+func (s *Server) exemptionAnswer(ctx context.Context, write *exemptionWrite, unasked unaskedWrite, link, notDone, toChange string) answerReader {
+	return answerReader{
+		unasked: unasked,
+		check:   func() error { return s.checkBeforeAsking(ctx, write, unasked) },
+		declined: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("%s: %s, so nothing changed. Do not retry unless the user asks.\nMasking exemptions: %s", capitalize(notDone), why, link))
+		},
+		revise: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("%s: %s. Ask them what to change, %s.\nMasking exemptions: %s", capitalize(notDone), why, toChange, link))
+		},
+		stale: func(why string) error {
+			return &toolError{
+				Code:       "STALE_CONFIRMATION",
+				Message:    fmt.Sprintf("%s, so %s and nothing changed", why, notDone),
+				Suggestion: "call the tool again to ask the user about the exemptions as they are now",
+			}
+		},
+	}
+}
+
+// confirmExemptionWrite asks the user to confirm write, or makes it when reply
+// confirms it.
+func (s *Server) confirmExemptionWrite(ctx context.Context, reply *confirmationReply, answer answerReader, write *exemptionWrite, read, written []rawExemption, message string, choice confirmChoice, output *MaskingExemptionOutput, done string) (*mcp.CallToolResult, any, error) {
 	write.body = map[string]any{
 		"policy":       map[string]any{"name": write.policy, "type": "MASKING_EXEMPTION", "maskingExemptionPolicy": map[string]any{"exemptions": written}},
 		"updateMask":   "maskingExemptionPolicy",
@@ -384,26 +433,11 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolReq
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
 	}
 	digest := sha256.Sum256(encoded)
-	reply, answered := s.signedReply(ctx, req, write, digest[:])
-	if !answered {
-		return s.askToConfirm(ctx, write, digest[:], message, choice, unasked), nil, nil
+	if reply == nil {
+		return s.askToConfirm(ctx, write, digest[:], message, choice, answer.unasked), nil, nil
 	}
-	if err := s.checkAskingAgain(ctx, write, reply, unasked); err != nil {
+	if err := answer.checkStillAsked(reply, digest[:], "what the user confirmed no longer matches this call and the project's exemptions as they are now"); err != nil {
 		return formatToolError(err), nil, nil
-	}
-	switch outcome, why := confirmationOutcome(reply.response); outcome {
-	case confirmChoiceApply:
-	case confirmChoiceChange:
-		return textResult(fmt.Sprintf("%s: %s. Ask them what to change, %s.\nMasking exemptions: %s", capitalize(notDone), why, toChange, output.Link)), nil, nil
-	default:
-		return textResult(fmt.Sprintf("%s: %s, so nothing changed. Do not retry unless the user asks.\nMasking exemptions: %s", capitalize(notDone), why, output.Link)), nil, nil
-	}
-	if why := reply.staleReason("what the user confirmed no longer matches this call and the project's exemptions as they are now"); why != "" {
-		return formatToolError(&toolError{
-			Code:       "STALE_CONFIRMATION",
-			Message:    fmt.Sprintf("%s, so %s and nothing changed", why, notDone),
-			Suggestion: "call the tool again to ask the user about the exemptions as they are now",
-		}), nil, nil
 	}
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy, Actions: write.actions()})
 	resp, err := s.apiRequest(confirmedCtx, write.confirmedProcedure(), write.body)

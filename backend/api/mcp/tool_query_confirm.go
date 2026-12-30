@@ -119,15 +119,15 @@ func askedDigest(digest []byte, issueTitle string) []byte {
 	return h.Sum(nil)
 }
 
-// repliedToRun is signedReply for a form that askToRun sent. The form may have
-// left Create an issue out, and so signed no title, but Run now stands all the
-// same: it was offered for this request.
-func (s *Server) repliedToRun(ctx context.Context, req *mcp.CallToolRequest, confirmation runConfirmation, digest []byte, choice, issueTitle string) (*confirmationReply, bool) {
-	reply, answered := s.signedReply(ctx, req, confirmation, askedDigest(digest, issueTitle))
-	if answered && !reply.matches && choice == runChoiceRun && issueTitle != "" {
-		return s.signedReply(ctx, req, confirmation, askedDigest(digest, ""))
+// repliedToRun returns the answer to a form that askToRun sent, or nil, and what
+// it is held to. The form may have left Create an issue out, and so signed no
+// title, but Run now stands all the same: it was offered for this request.
+func (s *Server) repliedToRun(ctx context.Context, req *mcp.CallToolRequest, confirmation runConfirmation, digest []byte, choice, issueTitle string) (*confirmationReply, []byte) {
+	reply, asked := s.signedReply(ctx, req, confirmation), askedDigest(digest, issueTitle)
+	if reply != nil && !reply.about(asked) && choice == runChoiceRun {
+		asked = askedDigest(digest, "")
 	}
-	return reply, answered
+	return reply, asked
 }
 
 // askToRun returns the form that asks the user to run statement, and offers to

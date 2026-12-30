@@ -147,27 +147,35 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
 		return refused, nil, nil
 	}
-	// Read on both rounds: an answer is acted on only while the grant the form
-	// promises can be made.
-	if err := s.checkRoleExpiryLimit(ctx, link); err != nil {
-		return formatToolError(err), nil, nil
+	subject := creationSubject{nothing: "no workload identity was created", verb: "Create identity"}
+	var form *adminForm
+	answer := s.adminAnswer(ctx, change, subject, unasked)
+	// Read on both rounds: a confirmed answer is acted on only while the grant the
+	// form promises can be made.
+	answer.load = func() error {
+		if err := s.checkRoleExpiryLimit(ctx, link); err != nil {
+			return err
+		}
+		var err error
+		form, err = identityForm(ctx, change, link)
+		return err
 	}
-	form, err := identityForm(ctx, change, link)
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
+	if ended != nil {
+		return ended, nil, nil
+	}
 	digest := adminFormDigest(form, change.request)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no workload identity was created", verb: "Create identity"}, unasked, "this request and its form"); result != nil {
+	if result := s.confirmAdminChange(ctx, reply, answer, change, digest, form, subject, "this request and its form"); result != nil {
 		return result, nil, nil
 	}
 	// The policy may have changed since the user was asked, and a create without
 	// this row leaves the identity without its role.
 	read, row := change.read()
 	if err := s.checkRows(ctx, read, row); err != nil {
-		if refused := (*toolError)(nil); errors.As(err, &refused) {
-			refused.Message = unasked.notDone + ": " + refused.Message
-		}
-		return formatToolError(err), nil, nil
+		return formatToolError(notSaved(err, unasked)), nil, nil
 	}
 
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{

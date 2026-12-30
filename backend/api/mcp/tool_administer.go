@@ -185,15 +185,40 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 		notDone:   "the approval rules were not changed",
 		inConsole: "change them signed in to the Bytebase console: " + link,
 	}
-	// Read on both rounds: the form describes the rules as stored now, and an
-	// answer is acted on only while they read as they did when the user was asked.
-	stored, err := s.readApprovalRules(ctx)
-	if err != nil {
-		return formatToolError(err), nil, nil
+	var stored *v1pb.WorkspaceApprovalSetting
+	var diff *approvalRulesDiff
+	form := &adminForm{}
+	answer := s.adminAnswer(ctx, change, approvalRules, unasked)
+	answer.revise = reviseAdminChange(form, approvalRules, unasked)
+	// Read on both rounds: the form describes the rules as stored now, and a
+	// confirmed answer is acted on only while they read as they did when the user
+	// was asked.
+	answer.load = func() error {
+		var err error
+		if stored, err = s.readApprovalRules(ctx); err != nil {
+			return err
+		}
+		diff, err = diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), link)
+		if err != nil || len(diff.changes) == 0 || !canShowConfirmation(req) {
+			return err
+		}
+		openIssues, more, err := s.issuesAwaitingApproval(ctx)
+		if err != nil {
+			return err
+		}
+		built, err := approvalRulesForm(ctx, diff, issuesLine(openIssues, more), link)
+		if err != nil {
+			return err
+		}
+		*form = *built
+		return nil
 	}
-	diff, err := diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), link)
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
 	if err != nil {
 		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	if len(diff.changes) == 0 {
 		if err := s.checkWriteCeiling(ctx, unchangedRules{change}, getWorkspaceID(ctx), unasked); err != nil {
@@ -206,17 +231,9 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
 		return refused, nil, nil
 	}
-	openIssues, more, err := s.issuesAwaitingApproval(ctx)
-	if err != nil {
-		return formatToolError(err), nil, nil
-	}
-	form, err := approvalRulesForm(ctx, diff, issuesLine(openIssues, more), link)
-	if err != nil {
-		return formatToolError(err), nil, nil
-	}
 	digest := approvalRulesDigest(form.message, stored, change.request)
 
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, approvalRules, unasked, "the approval rules, the user's issues awaiting approval or this request"); result != nil {
+	if result := s.confirmAdminChange(ctx, reply, answer, change, digest, form, approvalRules, "the approval rules, the user's issues awaiting approval or this request"); result != nil {
 		return result, nil, nil
 	}
 
@@ -1339,39 +1356,40 @@ func changeTooLong(needed, room int, tooLong string, rules adminRules, link stri
 	}
 }
 
-// notConfirmed returns the result of an answer that does not confirm the
-// change, or nil for one that does.
-func notConfirmed(reply *confirmationReply, inSteps string, subject adminSubject, unasked unaskedWrite) *mcp.CallToolResult {
-	switch choice, why := confirmationOutcome(reply.response); choice {
-	case confirmChoiceApply:
-		return nil
-	case confirmChoiceChange:
-		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call %s with %s.", why, unasked.tool, subject.revised())
-		if inSteps != "" {
-			text += " " + inSteps
-		}
-		return textResult(text)
-	default:
-		return textResult(fmt.Sprintf("Not changed: %s, so %s. Do not retry unless the user asks.", why, subject.unchanged()))
+// adminAnswer reads the answer to a form about w, all but its load.
+func (s *Server) adminAnswer(ctx context.Context, w askedWrite, subject adminSubject, unasked unaskedWrite) answerReader {
+	return answerReader{
+		unasked: unasked,
+		check:   func() error { return s.checkBeforeAsking(ctx, w, unasked) },
+		declined: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("Not changed: %s, so %s. Do not retry unless the user asks.", why, subject.unchanged()))
+		},
+		revise: reviseAdminChange(&adminForm{}, subject, unasked),
+		stale:  func(why string) error { return staleConfirmation(why, subject) },
 	}
 }
 
-// confirmAdminChange asks the user to confirm w, or reads their answer. It
-// returns the result that ends the call, or nil when the user chose the action and
-// what the form showed still reads as it did when they were asked.
-func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolRequest, w askedWrite, digest []byte, form *adminForm, subject adminSubject, unasked unaskedWrite, shown string) *mcp.CallToolResult {
-	reply, answered := s.signedReply(ctx, req, w, digest)
-	if !answered {
-		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, unasked)
+// reviseAdminChange returns the result for a user who wants another change. form
+// is read when it is called, once the tool has built it.
+func reviseAdminChange(form *adminForm, subject adminSubject, unasked unaskedWrite) func(string) *mcp.CallToolResult {
+	return func(why string) *mcp.CallToolResult {
+		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call %s with %s.", why, unasked.tool, subject.revised())
+		if form.inSteps != "" {
+			text += " " + form.inSteps
+		}
+		return textResult(text)
 	}
-	if err := s.checkAskingAgain(ctx, w, reply, unasked); err != nil {
+}
+
+// confirmAdminChange asks the user to confirm w when reply is nil. It returns the
+// result that ends the call, or nil when what the user accepted still reads as it
+// did when they were asked.
+func (s *Server) confirmAdminChange(ctx context.Context, reply *confirmationReply, answer answerReader, w askedWrite, digest []byte, form *adminForm, subject adminSubject, shown string) *mcp.CallToolResult {
+	if reply == nil {
+		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, answer.unasked)
+	}
+	if err := answer.checkStillAsked(reply, digest, shown+" no longer read as they did when the user was asked"); err != nil {
 		return formatToolError(err)
-	}
-	if result := notConfirmed(reply, form.inSteps, subject, unasked); result != nil {
-		return result
-	}
-	if why := reply.staleReason(shown + " no longer read as they did when the user was asked"); why != "" {
-		return formatToolError(staleConfirmation(why, subject))
 	}
 	return nil
 }

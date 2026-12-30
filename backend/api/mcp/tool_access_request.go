@@ -74,21 +74,22 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 			Suggestion: "pass the hours of access the user needs, counted from approval, e.g. 4",
 		}), nil, nil
 	}
+	const procedure = v1connect.AccessGrantServiceCreateAccessGrantProcedure
+	change := &administrationChange{procedure: procedure}
 	// The request's parent is the database's project, which the name of a
 	// database on a workspace instance does not carry.
-	var database struct {
-		Project string `json:"project"`
-	}
-	if err := s.readResource(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, input.Database, "get databases", "bb.databases.get", &database); err != nil {
-		return formatToolError(err), nil, nil
-	}
-	const procedure = v1connect.AccessGrantServiceCreateAccessGrantProcedure
-	request, err := decodeOperation(procedure, accessGrantBody(database.Project, input))
-	if err != nil {
-		return formatToolError(err), nil, nil
+	load := func() error {
+		var database struct {
+			Project string `json:"project"`
+		}
+		err := s.readResource(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, input.Database, "get databases", "bb.databases.get", &database)
+		if err == nil {
+			change.request, err = decodeOperation(procedure, accessGrantBody(database.Project, input))
+		}
+		return err
 	}
 	const notRequested = "no access was requested"
-	resp, _, ended, err := s.sendAsking(ctx, req, &administrationChange{procedure: procedure, request: request},
+	resp, _, ended, err := s.sendAsking(ctx, req, change, load,
 		creationSubject{tool: "request_access_grant", nothing: notRequested},
 		unaskedWrite{
 			tool:      "request_access_grant",

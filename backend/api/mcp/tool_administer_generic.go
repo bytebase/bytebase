@@ -69,16 +69,22 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
+	change := &administrationChange{procedure: procedure, request: request, resource: resource}
+	load := func() error { return nil }
 	if catalog, ok := request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
-		if request, err = s.mergedCatalogRequest(ctx, catalog, input.Body); err != nil {
-			return formatToolError(err), nil, nil
+		load = func() error {
+			merged, err := s.mergedCatalogRequest(ctx, catalog, input.Body)
+			if err == nil {
+				change.request = merged
+			}
+			return err
 		}
 	}
 	validated := false
 	if field := request.ProtoReflect().Descriptor().Fields().ByName("validate_only"); field != nil {
 		validated = request.ProtoReflect().Get(field).Bool()
 	}
-	resp, asked, ended, err := s.sendAsking(ctx, req, &administrationChange{procedure: procedure, request: request, resource: resource}, administrationSubject, unaskedWrite{
+	resp, asked, ended, err := s.sendAsking(ctx, req, change, load, administrationSubject, unaskedWrite{
 		tool:      "administer_workspace",
 		notDone:   "nothing changed",
 		inConsole: "make the change signed in to the Bytebase console: " + s.consoleLink(ctx, ""),
@@ -98,56 +104,31 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 
 // sendAsking sends change's request, and asks the user first when the server
 // wants it confirmed. It returns the server's answer and what the user confirmed,
-// if anything, or the result that ends the call.
-func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, subject creationSubject, unasked unaskedWrite) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
+// if anything, or the result that ends the call. load completes change's request
+// with what it reads.
+func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, load func() error, subject creationSubject, unasked unaskedWrite) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
+	answer := s.adminAnswer(ctx, change, subject, unasked)
+	answer.load = load
+	answer.check = func() error { return s.checkAnsweredChange(ctx, change, unasked) }
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
+	if err != nil || ended != nil {
+		return nil, nil, ended, err
+	}
 	procedure, request := change.procedure, change.request
 	body, err := protojson.Marshal(request)
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "failed to build the request")
 	}
 	preview := auth.WithMCPFormPreview(ctx)
-	// Read first: what asked before may not ask now, and would then be made.
-	if reply, answered := s.signedReply(ctx, req, change, nil); answered {
+	if reply != nil {
+		// What asked before may not ask now, and would then be made.
 		preview = auth.WithMCPAnswered(preview)
-		ended := notConfirmed(reply, "", subject, unasked)
-		if ended == nil && reply.expired {
-			ended = formatToolError(staleConfirmation(reply.staleReason(""), subject))
-		}
-		if choice, _ := confirmationOutcome(reply.response); ended != nil && choice != "" {
-			// Only the server knows this request's rows, so it says whether asking
-			// again can lead anywhere.
-			resp, err := s.apiRequest(preview, procedure, json.RawMessage(body))
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			var refused error
-			switch code := connectCodeOf(resp.Body); {
-			case resp.Status < http.StatusBadRequest:
-			case code == connect.CodeUnavailable:
-				refused = failedUnsaved(resp, unasked)
-			case code == connect.CodePermissionDenied && choice == confirmChoiceApply:
-				return resp, nil, nil, nil
-			case code == connect.CodePermissionDenied:
-				refused = &toolError{
-					Code:       "PERMISSION_DENIED",
-					Message:    unasked.notDone + ": " + parseError(resp.Body),
-					Suggestion: unasked.inConsole,
-				}
-			default:
-			}
-			if refused != nil && choice == confirmChoiceChange {
-				refused = refusedRevision(refused)
-			}
-			if refused != nil {
-				return nil, nil, nil, refused
-			}
-		}
-		if ended != nil {
-			return nil, nil, ended, nil
-		}
 	}
 	resp, err := s.apiRequest(preview, procedure, json.RawMessage(body))
 	if err != nil {
+		if reply != nil {
+			err = notSaved(err, unasked)
+		}
 		return nil, nil, nil, err
 	}
 	asked := auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body))
@@ -170,7 +151,7 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 		return nil, nil, nil, err
 	}
 	subject.verb = asked.Verb
-	if result := s.confirmAdminChange(ctx, req, change, asked.Digest, form, subject, unasked, "this request and what it changes"); result != nil {
+	if result := s.confirmAdminChange(ctx, reply, answer, change, asked.Digest, form, subject, "this request and what it changes"); result != nil {
 		return nil, nil, result, nil
 	}
 	if err := s.testConnections(ctx, procedure, request, asked.Actions); err != nil {
@@ -190,6 +171,33 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 		return nil, nil, nil, staleConfirmation("what this changes is no longer what the user was asked about", subject)
 	}
 	return resp, asked, nil, nil
+}
+
+// checkAnsweredChange asks the server whether a new call of change could ask,
+// since only the server knows the rows of its request. It makes no change.
+func (s *Server) checkAnsweredChange(ctx context.Context, change *administrationChange, unasked unaskedWrite) error {
+	if change.request == nil {
+		return nil // What it is built from could not be read, so the next call says why.
+	}
+	body, err := protojson.Marshal(change.request)
+	if err != nil {
+		return errors.Wrap(err, "failed to build the request")
+	}
+	resp, err := s.apiRequest(auth.WithMCPAnswered(auth.WithMCPFormPreview(ctx)), change.procedure, json.RawMessage(body))
+	if err != nil {
+		return notSaved(err, unasked)
+	}
+	if resp.Status < http.StatusBadRequest {
+		return nil
+	}
+	switch connectCodeOf(resp.Body) {
+	case connect.CodeUnavailable:
+		return failedUnsaved(resp, unasked)
+	case connect.CodePermissionDenied:
+		return &toolError{Code: "PERMISSION_DENIED", Message: unasked.notDone + ": " + parseError(resp.Body), Suggestion: unasked.inConsole}
+	default:
+		return nil
+	}
 }
 
 // failedUnsaved reports a request that failed on the server before the user's

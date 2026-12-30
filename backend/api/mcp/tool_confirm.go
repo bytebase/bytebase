@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -425,69 +426,157 @@ func confirmationAnswer(req *mcp.CallToolRequest) (mcp.InputResponse, string, bo
 // confirmationReply is a call's answer to a confirmation this server sent.
 type confirmationReply struct {
 	response mcp.InputResponse
-	// matches is whether the user was asked about the write the call would make.
-	matches bool
+	// asked is the digest of what the user was asked about.
+	asked []byte
 	// expired is whether the user was asked longer ago than confirmationLifetime.
 	expired bool
 }
 
 // signedReply returns the call's answer to a confirmation this server signed
-// for this caller and write, and whether it carries one. An answer without such
+// for this caller and write, or nil when it carries none. An answer without such
 // a state is no answer: a client can send one on a call that was never asked,
 // so the call is asked like a first one.
-func (s *Server) signedReply(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, digest []byte) (*confirmationReply, bool) {
+func (s *Server) signedReply(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite) *confirmationReply {
 	response, state, answered := confirmationAnswer(req)
 	if !answered {
-		return nil, false
+		return nil
 	}
 	asked, askedAt, signed := s.verifyConfirmationState(ctx, w, state)
 	if !signed {
-		return nil, false
+		return nil
 	}
 	return &confirmationReply{
 		response: response,
-		matches:  bytes.Equal(asked, digest),
+		asked:    asked,
 		expired:  time.Since(askedAt) > confirmationLifetime,
-	}, true
+	}
 }
 
+// about reports whether the user was asked about what digest stands for.
+func (r *confirmationReply) about(digest []byte) bool { return bytes.Equal(r.asked, digest) }
+
 // staleReason says why a confirmed answer cannot be acted on, or "" when it
-// can. mismatch is the tool's words for an answer about a different write. An
-// expired answer is reported, not asked again: an older client gets one second
-// round per call, so a form sent there would go unanswered.
-func (r *confirmationReply) staleReason(mismatch string) string {
+// can. mismatch is the tool's words for an answer about something other than
+// digest. An expired answer is reported, not asked again: an older client gets
+// one second round per call, so a form sent there would go unanswered.
+func (r *confirmationReply) staleReason(digest []byte, mismatch string) string {
 	switch {
 	case r.expired:
-		return fmt.Sprintf("the user was asked more than %d minutes ago", int(confirmationLifetime.Minutes()))
-	case !r.matches:
+		return tooLateReason()
+	case !r.about(digest):
 		return mismatch
 	default:
 		return ""
 	}
 }
 
-// checkAskingAgain holds w to the checks made before the user is asked when their
-// answer calls for asking again, since the policy may have changed meanwhile. A
-// decline stands whatever changed, and the gate decides a write that goes ahead.
-func (s *Server) checkAskingAgain(ctx context.Context, w askedWrite, reply *confirmationReply, unasked unaskedWrite) error {
-	switch choice, _ := confirmationOutcome(reply.response); {
+func tooLateReason() string {
+	return fmt.Sprintf("the user was asked more than %d minutes ago", int(confirmationLifetime.Minutes()))
+}
+
+// answerReader is how a tool reads the answer to its form.
+type answerReader struct {
+	unasked unaskedWrite
+	// load reads what the form is about. Whatever a tool reads before it asks is
+	// read here, so that readAnswer runs first.
+	load func() error
+	// check refuses a new call that would not get to ask.
+	check func() error
+	// declined, revise and stale are the tool's results for an answer that makes
+	// no change, given why.
+	declined, revise func(why string) *mcp.CallToolResult
+	stale            func(why string) error
+}
+
+// readAnswer returns the user's accepted answer to the form for w, with r's load
+// done, or nil for a call that carries no answer. Any other answer ends the call
+// with a result or an error. What the user said is known before anything is read,
+// so no failure to read replaces it.
+func (s *Server) readAnswer(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, r answerReader) (*confirmationReply, *mcp.CallToolResult, error) {
+	var reply *confirmationReply
+	if canShowConfirmation(req) {
+		reply = s.signedReply(ctx, req, w)
+	}
+	if reply == nil {
+		return nil, nil, r.load()
+	}
+	choice, why := confirmationOutcome(reply.response)
+	if choice == "" {
+		return nil, r.declined(why), nil
+	}
+	err := r.load()
+	if errors.Is(err, errGeneralForm) {
+		return nil, nil, err // The general form reads the answer itself.
+	}
+	if err != nil {
+		err = notSaved(err, r.unasked)
+	}
+	if choice == confirmChoiceApply && !reply.expired {
+		return reply, nil, err
+	}
+	// The answer leads to a new call, which only a refusal rules out.
+	if !isRefusal(err) {
+		err = r.check()
+	}
+	switch {
+	case err != nil && choice == confirmChoiceChange:
+		return nil, nil, refusedRevision(err)
+	case err != nil:
+		return nil, nil, err
 	case choice == confirmChoiceChange:
-		return refusedRevision(s.checkBeforeAsking(ctx, w, unasked))
-	case choice == confirmChoiceApply && (reply.expired || !reply.matches):
-		return s.checkBeforeAsking(ctx, w, unasked)
+		return nil, r.revise(why), nil
 	default:
+		return nil, nil, r.stale(tooLateReason())
+	}
+}
+
+// checkStillAsked refuses an accepted answer about something other than digest,
+// in the words of mismatch, and says to ask again only where a new call may.
+func (r answerReader) checkStillAsked(reply *confirmationReply, digest []byte, mismatch string) error {
+	why := reply.staleReason(digest, mismatch)
+	if why == "" {
 		return nil
 	}
+	if err := r.check(); err != nil {
+		return err
+	}
+	return r.stale(why)
+}
+
+// notSaved says in err, a failure before the confirmed write was sent, that
+// nothing changed.
+func notSaved(err error, unasked unaskedWrite) error {
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) && (refused.status == http.StatusForbidden || refused.status == http.StatusUnauthorized) {
+		err = &toolError{Code: "PERMISSION_DENIED", Message: refused.reason}
+	}
+	refused := (*toolError)(nil)
+	switch {
+	case !errors.As(err, &refused):
+		return errors.Wrap(err, unasked.notDone)
+	case !strings.Contains(refused.Message, unasked.notDone):
+		refused.Message = unasked.notDone + ": " + refused.Message
+	default:
+	}
+	return err
+}
+
+// isRefusal reports whether err refuses the caller, unlike a failure that a new
+// call may not meet.
+func isRefusal(err error) bool {
+	refused := (*toolError)(nil)
+	return errors.As(err, &refused) && refused.Code == "PERMISSION_DENIED"
 }
 
 // refusedRevision adds to a refusal that the user chose Change it in chat. An
 // agent that reads the refusal alone looks for another way to make the change
 // the user did not want.
 func refusedRevision(err error) error {
+	const revision = "the user wants to change this request, so do not make it another way as it is. It is also refused here: "
 	if refused := (*toolError)(nil); errors.As(err, &refused) {
-		refused.Message = "the user wants to change this request, so do not make it another way as it is. It is also refused here: " + refused.Message
+		refused.Message = revision + refused.Message
+		return err
 	}
-	return err
+	return errors.WithMessage(err, strings.TrimSuffix(revision, ": "))
 }
 
 // confirmationOutcome returns the choice the answer made, confirmChoiceApply or

@@ -125,31 +125,41 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 		return refused, nil, nil
 	}
 
-	// Read on both rounds, so a type this tool does not decide is refused before
-	// any answer is acted on, and an answer is acted on only while the issue
-	// reads as it did when the user was asked.
 	var issue issueView
-	if err := s.readResource(ctx, "/bytebase.v1.IssueService/GetIssue", decision.issue, "get issues", "bb.issues.get", &issue); err != nil {
-		return formatToolError(err), nil, nil
+	var view *confirmationView
+	answer := s.decisionAnswer(ctx, decision, unasked, link)
+	// Read on both rounds, so a type this tool does not decide is refused before
+	// a confirmed answer is acted on, and only while the issue reads as it did
+	// when the user was asked.
+	answer.load = func() error {
+		if err := s.readResource(ctx, "/bytebase.v1.IssueService/GetIssue", decision.issue, "get issues", "bb.issues.get", &issue); err != nil {
+			return err
+		}
+		if refusal := refuseIssueType(issue, decision, link); refusal != nil {
+			s.recordRefusedDecision(ctx, decision, refusal.Message)
+			return refusal
+		}
+		var err error
+		view, err = s.readConfirmationView(ctx, decision, issue)
+		return err
 	}
-	if refusal := refuseIssueType(issue, decision, link); refusal != nil {
-		s.recordRefusedDecision(ctx, decision, refusal.Message)
-		return formatToolError(refusal), nil, nil
-	}
-	view, err := s.readConfirmationView(ctx, decision, issue)
+	reply, ended, err := s.readAnswer(ctx, req, decision, answer)
 	if err != nil {
 		return formatToolError(err), nil, nil
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	digest, err := view.digest()
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
 
-	if reply, answered := s.signedReply(ctx, req, decision, digest); answered {
-		if err := s.checkAskingAgain(ctx, decision, reply, unasked); err != nil {
+	if reply != nil {
+		if err := answer.checkStillAsked(reply, digest, fmt.Sprintf("what the user confirmed no longer matches %s as it is now", decision.issue)); err != nil {
 			return formatToolError(err), nil, nil
 		}
-		result, output := s.decideOnAnswer(ctx, decision, reply, issue.UpdateTime, link)
+		result, output := s.applyIssueDecision(ctx, decision, issue.UpdateTime, link)
 		return result, output, nil
 	}
 
@@ -215,28 +225,25 @@ func (s *Server) recordRefusedDecision(ctx context.Context, decision *issueDecis
 	audit.RecordOutOfBandAudit(ctx, s.store, s.profile.RuntimeEnableAuditLogStdout.Load(), getWorkspaceID(ctx), row)
 }
 
-// decideOnAnswer acts on the answer to a form this server sent. Only the
-// form's action decides, and only while what the user was asked about still
-// matches the issue. A decline is reported before staleness is checked, so a
-// user who said no is not asked again.
-func (s *Server) decideOnAnswer(ctx context.Context, decision *issueDecision, reply *confirmationReply, issueUpdateTime, link string) (*mcp.CallToolResult, any) {
-	switch choice, why := confirmationOutcome(reply.response); choice {
-	case confirmChoiceApply:
-	case confirmChoiceChange:
-		return textResult(fmt.Sprintf("Not %s: %s. Ask them what to change, such as the decision or its comment, then call decide_issue again.\nIssue: %s",
-			decision.pastTense(), why, link)), nil
-	default:
-		return textResult(fmt.Sprintf("Not %s: %s, so nothing changed. Do not retry unless the user asks.\nIssue: %s",
-			decision.pastTense(), why, link)), nil
+// decisionAnswer reads the answer to a form this server sent, all but its load.
+func (s *Server) decisionAnswer(ctx context.Context, decision *issueDecision, unasked unaskedWrite, link string) answerReader {
+	return answerReader{
+		unasked: unasked,
+		check:   func() error { return s.checkBeforeAsking(ctx, decision, unasked) },
+		declined: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("Not %s: %s, so nothing changed. Do not retry unless the user asks.\nIssue: %s", decision.pastTense(), why, link))
+		},
+		revise: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("Not %s: %s. Ask them what to change, such as the decision or its comment, then call decide_issue again.\nIssue: %s", decision.pastTense(), why, link))
+		},
+		stale: func(why string) error {
+			return &toolError{
+				Code:       "STALE_CONFIRMATION",
+				Message:    fmt.Sprintf("%s, so it was not %s and nothing changed", why, decision.pastTense()),
+				Suggestion: "call decide_issue again to ask the user about the issue as it is now",
+			}
+		},
 	}
-	if why := reply.staleReason(fmt.Sprintf("what the user confirmed no longer matches %s as it is now", decision.issue)); why != "" {
-		return formatToolError(&toolError{
-			Code:       "STALE_CONFIRMATION",
-			Message:    fmt.Sprintf("%s, so it was not %s and nothing changed", why, decision.pastTense()),
-			Suggestion: "call decide_issue again to ask the user about the issue as it is now",
-		}), nil
-	}
-	return s.applyIssueDecision(ctx, decision, issueUpdateTime, link)
 }
 
 // applyIssueDecision records the confirmed decision.
