@@ -358,6 +358,7 @@ export function ProfileMenuTrigger({
                 render={
                   <RouterLink
                     to={{ name: WORKSPACE_ROUTE_MY_ISSUES }}
+                    sidebarVisit={!isInSQLEditor}
                     target={isInSQLEditor ? "_blank" : undefined}
                     rel={isInSQLEditor ? "noopener noreferrer" : undefined}
                     aria-description={
@@ -615,6 +616,9 @@ export function ProfileMenuTrigger({
                       openInNewTab
                       appearance="secondary"
                       size="md"
+                      aria-label={t(
+                        "settings.general.workspace.default-landing-page.go-to-sql-editor"
+                      )}
                       className="w-full justify-start gap-2 rounded-xs px-2 text-sm font-normal text-main [&_svg:last-child]:ml-auto [&_svg:last-child]:text-control-light"
                       label={
                         <>

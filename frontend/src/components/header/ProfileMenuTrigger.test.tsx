@@ -332,9 +332,12 @@ describe("ProfileMenuTrigger", () => {
       expect(myIssues).toHaveAttribute("href", `/${WORKSPACE_ROUTE_MY_ISSUES}`);
       expect(myIssues).not.toHaveAttribute("target");
       act(() => myIssues.click());
-      expect(mocks.push).toHaveBeenCalledWith({
-        name: WORKSPACE_ROUTE_MY_ISSUES,
-      });
+      expect(mocks.push).toHaveBeenCalledWith(
+        { name: WORKSPACE_ROUTE_MY_ISSUES },
+        expect.objectContaining({
+          state: { sidebarPath: `/${WORKSPACE_ROUTE_MY_ISSUES}` },
+        })
+      );
       expect(localStorage.getItem("bb.components.MY_ISSUES.id")).not.toBeNull();
     } finally {
       dashboardView.unmount();
@@ -428,10 +431,9 @@ describe("ProfileMenuTrigger", () => {
 
     render();
 
-    const sqlEditorLink = Array.from(container.querySelectorAll("a")).find(
-      (link) => link.textContent?.includes("Go to SQL Editor")
-    );
-    expect(sqlEditorLink).not.toBeUndefined();
+    const sqlEditorLink = within(container).getByRole("link", {
+      name: "Go to SQL Editor",
+    });
     expect(sqlEditorLink).toHaveAttribute("target", "_blank");
 
     unmount();
