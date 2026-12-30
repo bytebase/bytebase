@@ -309,11 +309,6 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 	}
 }
 
-// TestLDAPLoginIdentity pins the provider-scoped lockout key. "/" is legal in
-// an email local part, so a "/" separator would let the literal email account
-// "corpldap/alice@corp.com" share — lock out, and on success clear — the
-// bucket of LDAP user "alice@corp.com" on IDP "corpldap". ":" is legal in
-// neither alphabet, so an LDAP identity can never be a valid email.
 func TestServiceKeyRotationClearsItsLockout(t *testing.T) {
 	const (
 		workspaceID = "default"
@@ -366,6 +361,11 @@ func TestServiceKeyRotationClearsItsLockout(t *testing.T) {
 	}
 }
 
+// TestLDAPLoginIdentity pins the provider-scoped lockout key. "/" is legal in
+// an email local part, so a "/" separator would let the literal email account
+// "corpldap/alice@corp.com" share — lock out, and on success clear — the
+// bucket of LDAP user "alice@corp.com" on IDP "corpldap". ":" is legal in
+// neither alphabet, so an LDAP identity can never be a valid email.
 func TestLDAPLoginIdentity(t *testing.T) {
 	t.Parallel()
 	// The submitted username is kept verbatim: a case-exact directory
