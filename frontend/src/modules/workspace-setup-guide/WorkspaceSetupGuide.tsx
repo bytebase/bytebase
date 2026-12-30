@@ -258,9 +258,9 @@ export function WorkspaceSetupGuide({
     <>
       <div
         data-testid="workspace-setup-guide"
-        className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-block-border bg-background px-3 py-1 md:px-4 md:py-3 2xl:gap-x-4 2xl:px-5 2xl:py-4"
+        className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-block-border bg-background px-3 py-2 md:px-4 md:py-3 2xl:gap-x-4 2xl:px-5 2xl:py-4 touch-ui:min-h-12 touch-ui:gap-x-4"
       >
-        <div className="flex min-w-0 flex-[1_1_26rem] items-center gap-x-2 overflow-hidden max-sm:basis-60 2xl:gap-x-4">
+        <div className="flex min-w-0 flex-[1_1_26rem] items-center gap-x-2 max-sm:basis-60 2xl:gap-x-4 touch-ui:gap-x-4">
           <div className="flex shrink-0 items-center gap-x-1">
             <div className="shrink-0 text-sm font-semibold text-main max-sm:sr-only">
               {t("workspace-setup-guide.getting-started")}
@@ -271,7 +271,7 @@ export function WorkspaceSetupGuide({
                   type="button"
                   appearance="secondary"
                   size="sm"
-                  className="max-md:size-11"
+                  className="w-7 px-0 touch-ui:hit-area"
                   data-testid="open-product-model"
                   aria-label={t("workspace-setup-guide.product-model")}
                   onClick={() => setProductModelOpen(true)}
@@ -284,7 +284,7 @@ export function WorkspaceSetupGuide({
           <div
             ref={stepViewportRef}
             data-testid="guide-step-viewport"
-            className="relative min-w-0 flex-1 overflow-hidden pr-1 2xl:pr-2"
+            className="relative min-w-0 flex-1 overflow-x-clip pr-1 2xl:pr-2"
           >
             <div
               ref={stepMeasurementRef}
@@ -321,7 +321,7 @@ export function WorkspaceSetupGuide({
             {stepsOverflow && compactStep ? (
               <div
                 data-testid="compact-step-navigator"
-                className="flex min-w-0 items-center gap-x-2"
+                className="flex min-w-0 items-center gap-x-2 touch-ui:gap-x-4"
               >
                 {guide.complete ? (
                   <span className="flex min-w-0 flex-1 items-center gap-x-1 text-sm text-control-light">
@@ -348,8 +348,9 @@ export function WorkspaceSetupGuide({
                       <Button
                         type="button"
                         appearance="secondary"
+                        size="sm"
                         data-testid="compact-active-step"
-                        className="inline-flex h-auto w-full min-w-0 items-center justify-start gap-x-1 max-md:min-h-11 rounded-xs bg-accent/10 px-2.5 py-1.5 text-sm font-medium text-accent 2xl:gap-x-2 2xl:px-3 2xl:py-2"
+                        className="inline-flex w-full min-w-0 items-center justify-start gap-x-1.5 rounded-xs bg-accent/10 px-2.5 text-compact font-medium text-accent touch-ui:hit-area 2xl:h-8 2xl:gap-x-2 2xl:px-3"
                         disabled={compactStep.blocked}
                         aria-description={stepDescription(compactStep)}
                         onClick={() => onSelectStep(compactStep)}
@@ -374,7 +375,7 @@ export function WorkspaceSetupGuide({
                         type="button"
                         appearance="secondary"
                         size="sm"
-                        className="max-md:size-11"
+                        className="w-7 px-0 touch-ui:hit-area"
                         data-testid="open-step-list"
                         aria-label={t("workspace-setup-guide.view-all-steps")}
                         title={t("workspace-setup-guide.view-all-steps")}
@@ -472,7 +473,7 @@ export function WorkspaceSetupGuide({
           </div>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-x-2">
+        <div className="ml-auto flex shrink-0 items-center gap-x-2 touch-ui:gap-x-4">
           {!guide.complete &&
             !isActionStepRouteActive &&
             primaryAction?.type === "open-sql-editor" && (
@@ -489,7 +490,7 @@ export function WorkspaceSetupGuide({
                   query={primaryAction.query}
                   openInNewTab={openQueryInNewTab}
                   size="sm"
-                  className="max-md:min-h-11 2xl:h-8 2xl:gap-1.5 2xl:px-3"
+                  className="touch-ui:hit-area 2xl:h-8 2xl:gap-1.5 2xl:px-3"
                   label={t("workspace-setup-guide.actions.query")}
                 />
               </span>
@@ -500,7 +501,7 @@ export function WorkspaceSetupGuide({
             aria-label={t("workspace-setup-guide.dismiss")}
             appearance="secondary"
             size="sm"
-            className="text-control-light hover:text-control w-7 shrink-0 px-0 max-md:size-11 2xl:size-8"
+            className="text-control-light hover:text-control w-7 shrink-0 px-0 touch-ui:hit-area 2xl:size-8"
             onClick={handleDismiss}
           >
             <X className="size-4" />

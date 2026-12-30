@@ -31,7 +31,7 @@ function Retry({ message, onRetry }: { message: string; onRetry: () => void }) {
       variant="error"
       className="m-1"
       actions={
-        <AlertActions className="max-md:[&_button]:min-h-11">
+        <AlertActions className="touch-ui:[&_button]:hit-area touch-ui:py-1.5">
           <AlertRetryButton onClick={onRetry}>
             {t("common.retry")}
           </AlertRetryButton>
@@ -229,7 +229,7 @@ export function ProjectPickerMenu({
                   {query && (
                     <Button
                       appearance="outline"
-                      className="max-md:min-h-11 max-md:min-w-11"
+                      className="touch-ui:hit-area touch-ui:my-1.5"
                       onClick={() => {
                         onSearch("");
                         input.current?.focus();

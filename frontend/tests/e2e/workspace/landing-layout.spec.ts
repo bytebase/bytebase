@@ -998,9 +998,19 @@ test("short editor windows keep all account commands reachable", async ({page}) 
 
 async function expectPhoneTarget(target: Locator) {
   await expect(target).toBeVisible();
-  const box = await target.boundingBox();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
-  expect(box!.width).toBeGreaterThanOrEqual(44);
+  const { width, height } = await target.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const after = getComputedStyle(el, "::after");
+    const hasAfter = after.content !== "none" && after.content !== "";
+    const afterWidth = hasAfter ? parseFloat(after.width) || 0 : 0;
+    const afterHeight = hasAfter ? parseFloat(after.height) || 0 : 0;
+    return {
+      width: Math.max(rect.width, afterWidth),
+      height: Math.max(rect.height, afterHeight),
+    };
+  });
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(width).toBeGreaterThanOrEqual(44);
 }
 
 test.describe("project picker rows", () => {

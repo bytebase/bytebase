@@ -525,7 +525,7 @@ describe("WorkspaceSetupGuide", () => {
     render(<WorkspaceSetupGuide />);
 
     const guideBar = screen.getByTestId("workspace-setup-guide");
-    expect(guideBar).toHaveClass("flex-wrap", "px-3", "py-1");
+    expect(guideBar).toHaveClass("flex-wrap", "px-3", "py-2");
     expect(guideBar).toHaveClass("md:px-4", "md:py-3", "2xl:px-5", "2xl:py-4");
 
     const firstStep = screen.getByTestId("setup-step-create-project");
@@ -985,5 +985,29 @@ describe("WorkspaceSetupGuide", () => {
       event: "workspace setup guide progress observed",
       properties: expect.objectContaining({ observation: "initial" }),
     });
+  });
+
+  test("keeps guide controls visually compact while expanding touch hit areas", () => {
+    mocks.scenarioId = "query-data";
+    mocks.guideContext = guideContext({
+      hasProject: true,
+      hasInstance: true,
+      hasExploredDatabase: true,
+      databaseProjectName: "projects/app",
+      databaseName: "instances/sample/databases/employee",
+    });
+
+    render(<WorkspaceSetupGuide />);
+
+    for (const testId of [
+      "open-product-model",
+      "active-action",
+      "dismiss-guide",
+    ]) {
+      const control = screen.getByTestId(testId);
+      expect(control).toHaveClass("touch-ui:hit-area");
+      expect(control.className).not.toContain("max-md:min-h-11");
+      expect(control.className).not.toContain("max-md:size-11");
+    }
   });
 });
