@@ -221,6 +221,14 @@ Claude Code shows its prompt before every call of a tool that carries
   on the Agent SDK can answer either one for its user. For a tool without the mark, Claude Code shows its
   usual permission prompt or not, depending on the user's settings, and does not tell Bytebase. There
   Bytebase's form asks, and a user who has not allowed the tool in Claude Code can still see both.
+- **How Bytebase learns that this changed.** A Claude Code release could stop asking, and Bytebase would
+  go on recording calls as confirmed. So the agent tests in [mcp-testing.md](../agents/mcp-testing.md)
+  gain one for the prompt (Peter Zhu). A script starts Claude Code with nobody to answer, against a
+  stand-in server with one tool that has the mark and one that does not, both allowed in its settings.
+  In the default mode and in the one that skips permissions, only the call of the unmarked tool may reach
+  the server. It needs a signed-in Claude Code, so a person runs it, on the newest version, before each
+  Bytebase release and for each change to the marks. If it fails, Bytebase's form takes over again for
+  that version and later ones.
 - **What the prompt cannot show.** It shows the call's arguments, and no warning from Bytebase. So the
   result says what the form would have warned about, such as access that applied at once because no
   approval rule covers it.
@@ -491,7 +499,7 @@ Decided by Peter Zhu:
 - The consent page uses tags too, with a dropdown that does not explain the actions.
 - There is one confirmation, never two. Claude Code's own prompt counts as one and is the better form for
   now, so it is shown where it can be, and Bytebase's form elsewhere. Skipping a confirmation skips
-  whichever would be shown.
+  whichever would be shown. The agent tests check that Claude Code still asks.
 - The audit log records all three outcomes: confirmed, skipped and not asked.
 - "Manage policies for data access" always asks for now.
 - "Approve or reject issues" is one confirmation, for database changes, access requests and role
@@ -525,6 +533,7 @@ Decided by Peter Zhu:
   "unless the connection skips it", and approval is still required. Its rule for warnings says that
   Claude Code's prompt cannot carry one, so the result does.
   [mcp-consent-layout.md](mcp-consent-layout.md): the new fold.
+  [mcp-testing.md](../agents/mcp-testing.md): the prompt test, its script and when to run it.
   [mcp-wider-read-write.md](mcp-wider-read-write.md): its rule W5 no longer runs a rollout nobody asked
   for in a client without forms.
 
@@ -556,4 +565,4 @@ Not in this pull request:
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value on the write's row only, in the API, the stdout stream and the filter. A question leaves no row, for the general form and each of the four handlers, and a request to one of the four through `call_api` still leaves one |
 | End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out, quoting the user's instruction, in an environment that does not roll out automatically, so that task runs start and their entry is `SKIPPED`. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
 | Components, `frontend` | The audit log's search by confirmation. The fold's counts and rows in each mode, the choice kept for a row that is off, the saved view, and that a failed read of the list shows no tags and saves nothing over it. The consent fold: absent when none is allowed, none picked at the start, and what it posts as the permission changes |
-| AI tools, by hand | A connection signs in with two skips picked. Then the changed forms, results and refusals are read on screen in a real AI tool. In Claude Code, each marked tool asks once, and an agent asked only for a change does not roll it out ([mcp-testing.md](../agents/mcp-testing.md)) |
+| AI tools, by hand | A connection signs in with two skips picked. Then the changed forms, results and refusals are read on screen in a real AI tool. The prompt test passes on the newest Claude Code. There, each marked tool asks once, and an agent asked only for a change does not roll it out ([mcp-testing.md](../agents/mcp-testing.md)) |
