@@ -2792,14 +2792,15 @@ Either resources or command_type is available.
 
 ### QueryResult.MaskingRefusal
 Data masking refuses the statement, since the rows its conditions select
-would tell about masked values. An access grant that unmasks lifts it.
+would tell about masked values. An access grant that unmasks lifts it,
+unless databases is empty.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | reason | [QueryResult.MaskingRefusal.Reason](#bytebase-v1-QueryResult-MaskingRefusal-Reason) |  |  |
-| objects | [string](#string) | repeated | The masked columns the conditions use, or the tables and views whose columns cannot be traced. Empty when Bytebase cannot name them. |
-| databases | [string](#string) | repeated | The databases to request an access grant for: the one the statement runs on, then the others it names, among those of the same project. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
+| objects | [string](#string) | repeated | The masked columns the conditions use, or the tables and views whose columns cannot be traced: dot-separated names to show, not to parse. Empty when Bytebase cannot name them, and always for document databases, where the error of the result names the field. |
+| databases | [string](#string) | repeated | The databases an access grant for the statement must target: the one it runs on, then the others it names in the same project. This is not every database it reads: those of other projects and those Bytebase does not manage are left out. Empty when no grant can cover the statement, since a grant takes read-only statements alone. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
 
 
 
@@ -3042,7 +3043,7 @@ The output format of a query plan.
 | ---- | ------ | ----------- |
 | REASON_UNSPECIFIED | 0 |  |
 | MASKED_CONDITION | 1 | The conditions use masked columns or fields. |
-| UNTRACED_COLUMNS | 2 | Bytebase cannot trace the columns the statement reads, so its conditions may use masked ones. |
+| UNTRACED_COLUMNS | 2 | Bytebase cannot trace the columns that the statement, or an earlier one of its script, reads, so the conditions may use masked ones. After an earlier one, the statement may need no grant when run by itself. |
 
 
 

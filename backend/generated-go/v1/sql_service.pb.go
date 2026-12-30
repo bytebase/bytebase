@@ -200,8 +200,9 @@ const (
 	QueryResult_MaskingRefusal_REASON_UNSPECIFIED QueryResult_MaskingRefusal_Reason = 0
 	// The conditions use masked columns or fields.
 	QueryResult_MaskingRefusal_MASKED_CONDITION QueryResult_MaskingRefusal_Reason = 1
-	// Bytebase cannot trace the columns the statement reads, so its
-	// conditions may use masked ones.
+	// Bytebase cannot trace the columns that the statement, or an earlier
+	// one of its script, reads, so the conditions may use masked ones. After
+	// an earlier one, the statement may need no grant when run by itself.
 	QueryResult_MaskingRefusal_UNTRACED_COLUMNS QueryResult_MaskingRefusal_Reason = 2
 )
 
@@ -1985,15 +1986,21 @@ func (x *QueryResult_CommandError) GetCommandType() QueryResult_CommandError_Typ
 }
 
 // Data masking refuses the statement, since the rows its conditions select
-// would tell about masked values. An access grant that unmasks lifts it.
+// would tell about masked values. An access grant that unmasks lifts it,
+// unless databases is empty.
 type QueryResult_MaskingRefusal struct {
 	state  protoimpl.MessageState            `protogen:"open.v1"`
 	Reason QueryResult_MaskingRefusal_Reason `protobuf:"varint,1,opt,name=reason,proto3,enum=bytebase.v1.QueryResult_MaskingRefusal_Reason" json:"reason,omitempty"`
 	// The masked columns the conditions use, or the tables and views whose
-	// columns cannot be traced. Empty when Bytebase cannot name them.
+	// columns cannot be traced: dot-separated names to show, not to parse.
+	// Empty when Bytebase cannot name them, and always for document databases,
+	// where the error of the result names the field.
 	Objects []string `protobuf:"bytes,2,rep,name=objects,proto3" json:"objects,omitempty"`
-	// The databases to request an access grant for: the one the statement runs
-	// on, then the others it names, among those of the same project.
+	// The databases an access grant for the statement must target: the one it
+	// runs on, then the others it names in the same project. This is not every
+	// database it reads: those of other projects and those Bytebase does not
+	// manage are left out. Empty when no grant can cover the statement, since a
+	// grant takes read-only statements alone.
 	// Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
 	Databases     []string `protobuf:"bytes,3,rep,name=databases,proto3" json:"databases,omitempty"`
 	unknownFields protoimpl.UnknownFields

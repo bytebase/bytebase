@@ -377,13 +377,15 @@ export function ResultView({
       );
     }
     if (
-      statement &&
       result?.detailedError.case === "maskingRefusal" &&
+      result.detailedError.value.databases.length > 0 &&
       accessGrantsAvailable
     ) {
+      // The refused statement rather than the script it is in: a grant takes no
+      // script that also writes.
       return (
         <RequestUnmaskButton
-          statement={statement}
+          statement={result.statement}
           schema={executeParams.connection.schema ?? ""}
           container={executeParams.connection.table ?? ""}
           refusal={result.detailedError.value}
@@ -399,11 +401,16 @@ export function ResultView({
     return null;
   };
 
-  const recoveryHint = (result: QueryResult) =>
-    result.detailedError.case === "maskingRefusal" &&
-    accessGrantsAvailable === false
-      ? t("sql-editor.masking-refusal.contact-admin")
+  const recoveryHint = (result: QueryResult) => {
+    if (result.detailedError.case !== "maskingRefusal") return undefined;
+    if (accessGrantsAvailable === false) {
+      return t("sql-editor.masking-refusal.contact-admin");
+    }
+    return accessGrantsAvailable &&
+      result.detailedError.value.databases.length === 0
+      ? t("sql-editor.masking-refusal.read-only")
       : undefined;
+  };
 
   return (
     <div

@@ -140,6 +140,11 @@ func (e Env) Run(
 			return allResults, totalDuration, err
 		}
 
+		// A grant that lifts a refusal applies to the exact text of a request,
+		// and a split may drop the end of it.
+		if len(statements) == 1 && len(results) == 1 && results[0].GetMaskingRefusal() != nil {
+			results[0].Statement = statement
+		}
 		allResults = append(allResults, results...)
 
 		// results may have swollen error.

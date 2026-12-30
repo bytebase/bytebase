@@ -632,7 +632,8 @@ describe("ResultView", () => {
   });
 
   const CONTACT_ADMIN = "sql-editor.masking-refusal.contact-admin";
-  const refusedStatement = () =>
+  const READ_ONLY = "sql-editor.masking-refusal.read-only";
+  const refusedStatement = (databases = [database.name]) =>
     create(QueryResultSchema, {
       statement: "SELECT id FROM users WHERE ssn = 'x'",
       error: "Using sensitive columns in query conditions is not allowed",
@@ -641,7 +642,7 @@ describe("ResultView", () => {
         value: {
           reason: QueryResult_MaskingRefusal_Reason.MASKED_CONDITION,
           objects: ["main.public.users.ssn"],
-          databases: [database.name],
+          databases,
         },
       },
     });
@@ -653,6 +654,7 @@ describe("ResultView", () => {
     const refused = refusedStatement();
     const params = {
       ...executeParams,
+      statement: `${refused.statement}; DELETE FROM users`,
       connection: { ...executeParams.connection, schema: "public" },
     };
     const { rerender } = render(
@@ -666,12 +668,13 @@ describe("ResultView", () => {
       screen.getByRole("alert").querySelector('[data-slot="alert-actions"]')
     ).toContainElement(screen.getByRole("button", { name: "Request unmask" }));
     expect(vi.mocked(RequestUnmaskButton).mock.lastCall?.[0]).toEqual({
-      statement: params.statement,
+      statement: refused.statement,
       schema: "public",
       container: "",
       refusal: refused.detailedError.value,
     });
     expect(screen.queryByText(CONTACT_ADMIN)).toBeNull();
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
 
     rerender(
       <ResultView
@@ -707,6 +710,28 @@ describe("ResultView", () => {
       );
       expect(RequestUnmaskButton).not.toHaveBeenCalled();
       expect(screen.queryAllByText(CONTACT_ADMIN)).toHaveLength(hints);
+    }
+  );
+
+  test.each([
+    [true, READ_ONLY],
+    [false, CONTACT_ADMIN],
+    [undefined, undefined],
+  ])(
+    "offers no request no grant can cover, where access grants are available: %s",
+    (available, hint) => {
+      accessGrants.available = available;
+      render(
+        <ResultView
+          executeParams={executeParams}
+          database={database}
+          resultSet={{ error: "", results: [refusedStatement([])] }}
+        />
+      );
+      expect(RequestUnmaskButton).not.toHaveBeenCalled();
+      expect(
+        [READ_ONLY, CONTACT_ADMIN].filter((text) => screen.queryByText(text))
+      ).toEqual(hint ? [hint] : []);
     }
   );
 

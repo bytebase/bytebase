@@ -5105,6 +5105,7 @@
       "contact-admin": "Dự án này không hỗ trợ cấp quyền truy cập. Hãy liên hệ chủ sở hữu dự án hoặc quản trị viên không gian làm việc để truy cập dữ liệu chưa che.",
       "masked-columns": "Bytebase đã từ chối truy vấn này vì điều kiện của nó sử dụng các cột bị che: {{columns}}.",
       "masked-data": "Bytebase đã từ chối truy vấn này vì điều kiện của nó sử dụng dữ liệu bị che.",
+      "read-only": "Quyền truy cập chỉ áp dụng cho truy vấn chỉ đọc. Để yêu cầu, hãy chạy riêng truy vấn đó và thay các biến bằng giá trị cụ thể.",
       "untraced-objects": "Bytebase đã từ chối truy vấn này vì không thể truy vết các cột của {{objects}}, nên điều kiện có thể sử dụng dữ liệu bị che.",
       "untraced-query": "Bytebase đã từ chối truy vấn này vì không thể truy vết các cột mà truy vấn đọc, nên điều kiện có thể sử dụng dữ liệu bị che."
     },

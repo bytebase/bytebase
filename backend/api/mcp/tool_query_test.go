@@ -782,7 +782,7 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 					"databases": []string{"projects/hr/instances/prod-pg/databases/employee_db"},
 				},
 			},
-			want: whatRanUnknown + "; to run it as written, in a Read-write session, request an access grant with unmask for failedStatement, if it only reads, with request_access_grant and, " +
+			want: whatRanUnknown + "; to run it as written, in a Read-write session, request an access grant with unmask for failedStatement with request_access_grant and, " +
 				"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests unmasked access in the SQL Editor",
 		},
 		"masking refused the conditions of a read across databases": {
@@ -796,8 +796,17 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 					},
 				},
 			},
-			want: whatRanUnknown + "; to run it as written, if it only reads, the user requests unmasked access in the SQL Editor, " +
+			want: whatRanUnknown + "; to run it as written, the user requests unmasked access in the SQL Editor, " +
 				"which names every database it reads (the project must allow just-in-time access)",
+		},
+		"masking refused a script no grant can cover": {
+			result: map[string]any{
+				"error":          "Using sensitive columns in query conditions is not allowed: employee_db.dbo.employee.ssn",
+				"statement":      "DECLARE @ssn char(11) = 'x'; SELECT first_name FROM employee WHERE ssn = @ssn",
+				"maskingRefusal": map[string]any{"reason": "MASKED_CONDITION", "objects": []string{"employee_db.dbo.employee.ssn"}},
+			},
+			want: whatRanUnknown + "; an access grant covers only a read-only statement, which failedStatement is not; " +
+				"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too",
 		},
 		"a statement the engine rejected": {
 			result: map[string]any{"error": `syntax error at or near "SELEC"`},

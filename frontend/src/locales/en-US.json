@@ -5105,6 +5105,7 @@
       "contact-admin": "Access grants are not available in this project. Contact a project owner or workspace admin to access the unmasked data.",
       "masked-columns": "Bytebase refused this query because its conditions use masked columns: {{columns}}.",
       "masked-data": "Bytebase refused this query because its conditions use masked data.",
+      "read-only": "Access grants cover read-only queries only. To request one, run the query by itself, with values in place of variables.",
       "untraced-objects": "Bytebase refused this query because it cannot trace the columns of {{objects}}, so the conditions may use masked data.",
       "untraced-query": "Bytebase refused this query because it cannot trace the columns the query reads, so the conditions may use masked data."
     },

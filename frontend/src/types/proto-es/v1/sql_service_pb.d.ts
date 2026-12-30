@@ -579,7 +579,8 @@ export declare const QueryResult_CommandError_TypeSchema: GenEnum<QueryResult_Co
 
 /**
  * Data masking refuses the statement, since the rows its conditions select
- * would tell about masked values. An access grant that unmasks lifts it.
+ * would tell about masked values. An access grant that unmasks lifts it,
+ * unless databases is empty.
  *
  * @generated from message bytebase.v1.QueryResult.MaskingRefusal
  */
@@ -591,15 +592,20 @@ export declare type QueryResult_MaskingRefusal = Message<"bytebase.v1.QueryResul
 
   /**
    * The masked columns the conditions use, or the tables and views whose
-   * columns cannot be traced. Empty when Bytebase cannot name them.
+   * columns cannot be traced: dot-separated names to show, not to parse.
+   * Empty when Bytebase cannot name them, and always for document databases,
+   * where the error of the result names the field.
    *
    * @generated from field: repeated string objects = 2;
    */
   objects: string[];
 
   /**
-   * The databases to request an access grant for: the one the statement runs
-   * on, then the others it names, among those of the same project.
+   * The databases an access grant for the statement must target: the one it
+   * runs on, then the others it names in the same project. This is not every
+   * database it reads: those of other projects and those Bytebase does not
+   * manage are left out. Empty when no grant can cover the statement, since a
+   * grant takes read-only statements alone.
    * Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
    *
    * @generated from field: repeated string databases = 3;
@@ -630,8 +636,9 @@ export enum QueryResult_MaskingRefusal_Reason {
   MASKED_CONDITION = 1,
 
   /**
-   * Bytebase cannot trace the columns the statement reads, so its
-   * conditions may use masked ones.
+   * Bytebase cannot trace the columns that the statement, or an earlier
+   * one of its script, reads, so the conditions may use masked ones. After
+   * an earlier one, the statement may need no grant when run by itself.
    *
    * @generated from enum value: UNTRACED_COLUMNS = 2;
    */
