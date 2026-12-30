@@ -333,15 +333,24 @@ describe("InstanceFormButtons", () => {
   });
 
   test.each([
-    ["unknown host", true],
-    ["getaddrinfo ENOTFOUND db.example.com", true],
-    ["could not translate host", true],
-    ["name or service not known", true],
-    ["ECONNREFUSED", false],
-    ["network unreachable", false],
-  ] as const)("identifies direct DNS failures: %s", async (message, missing) => {
+    ["lookup DB.example.com. on 127.0.0.1:53: no such host", true, true],
+    ["unknown host: db.example.com", true, true],
+    ["getaddrinfo ENOTFOUND db.example.com", true, true],
+    ['could not translate host name "db.example.com" to address: Name or service not known', true, true],
+    ["connecting to db.example.com: lookup vault.example.com: no such host", false, false],
+    ["getaddrinfo ENOTFOUND db.example.com.other", false, false],
+    ["lookup vault.db.example.com: no such host", false, false],
+    ["unknown host", false, false],
+    ["name or service not known", false, false],
+    ["ECONNREFUSED", false, true],
+    ["network unreachable", false, true],
+  ] as const)("identifies direct DNS failures: %s", async (message, missing, reviewHost) => {
     mocks.context = {
       ...mocks.context,
+      editingDataSource: create(DataSourceSchema, {
+        host: "db.example.com",
+        authenticationType: DataSource_AuthenticationType.PASSWORD,
+      }),
       testConnection: vi.fn().mockResolvedValue({
         success: false, failureCategory: "network_unreachable", message,
       }),
@@ -350,10 +359,17 @@ describe("InstanceFormButtons", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
-      await act(async () => root.render(<InstanceFormButtons onHostNotFound={onHostNotFound} />));
+      await act(async () => root.render(<InstanceFormButtons onHostNotFound={onHostNotFound} onReviewField={vi.fn()} />));
       await act(async () => within(container).getByText("instance.test-connection").click());
       expect(onHostNotFound).toHaveBeenLastCalledWith(missing);
       expect(within(container).queryAllByText("instance.host-not-found")).toHaveLength(missing ? 1 : 0);
+      for (const action of ["instance.review-host", "instance.set-up-ssh-tunnel"]) {
+        expect(within(container).queryAllByText(action)).toHaveLength(reviewHost ? 1 : 0);
+      }
+      if (!reviewHost) {
+        expect(within(container).getByText("instance.connection-recovery.unknown.title")).toBeTruthy();
+        expect(within(container).getByText(message)).toBeTruthy();
+      }
     } finally {
       await act(async () => root.unmount());
     }

@@ -78,11 +78,46 @@ interface InstanceFormButtonsProps {
   contentClassName?: string;
 }
 
-type ConnectionFailureDialogState = {
-  open: boolean;
+type ConnectionFailure = {
   message: string;
   failureCategory: ConnectionFailureCategory;
 };
+
+type ConnectionFailureDialogState = ConnectionFailure & { open: boolean };
+
+function connectionFailureFeedback(
+  { message, failureCategory }: ConnectionFailure,
+  host?: string
+): ConnectionFailure & { hostNotFound?: boolean } {
+  const failure = { message: sanitizeFailureMessage(message), failureCategory };
+  if (
+    host === undefined ||
+    (failureCategory !== "network_unreachable" && failureCategory !== "timeout")
+  ) {
+    return failure;
+  }
+
+  // Secret providers and IAM endpoints can fail before the driver contacts the database.
+  const lookup = failure.message.match(
+    /\b(?:lookup|enotfound|unknown host|could not translate host(?: name)?)[:\s]+["']?([^\s:"',;]+)/i
+  );
+  const missing =
+    /no such host|unknown host|enotfound|name or service not known|could not translate host/i.test(
+      failure.message
+    );
+  if (!lookup && !missing) {
+    return failure;
+  }
+  const normalize = (name: string) =>
+    name.trim().toLowerCase().replace(/\.$/, "");
+  if (!host || !lookup || normalize(lookup[1]) !== normalize(host)) {
+    return { ...failure, failureCategory: "unknown" };
+  }
+  return {
+    ...failure,
+    hostNotFound: missing && failureCategory === "network_unreachable",
+  };
+}
 
 type InstanceCreationFailure = {
   title?: string;
@@ -175,7 +210,7 @@ export function InstanceFormButtons({
     [instance?.name, parent]
   );
   const [testConnectionFailure, setTestConnectionFailure] = useState<
-    ConnectionFailureDialogState | undefined
+    ReturnType<typeof connectionFailureFeedback> | undefined
   >();
   const [createFailure, setCreateFailure] = useState<
     InstanceCreationFailure | undefined
@@ -463,9 +498,10 @@ export function InstanceFormButtons({
       });
     } else {
       maybeOpenConnectionOptions(editingDS);
+      const failure = connectionFailureFeedback(testResult, editingDS.host);
       const confirmed = await confirmContinueWithConnectionFailure(
-        sanitizeFailureMessage(testResult.message),
-        testResult.failureCategory
+        failure.message,
+        failure.failureCategory
       );
       if (confirmed && revision === draftRevision.current) {
         await doCreate();
@@ -685,11 +721,12 @@ export function InstanceFormButtons({
     if (revision !== connectionRevision.current) return;
     if (isCreating && testResult.success) setConnected(true);
     if (!testResult.success) {
-      setTestConnectionFailure({
-        open: false,
-        message: sanitizeFailureMessage(testResult.message),
-        failureCategory: testResult.failureCategory,
-      });
+      setTestConnectionFailure(
+        connectionFailureFeedback(
+          testResult,
+          isCreating ? editingDataSource.host : undefined
+        )
+      );
       maybeOpenConnectionOptions(editingDataSource);
     }
   };
@@ -704,12 +741,7 @@ export function InstanceFormButtons({
     !!editingDataSource?.host &&
     !(editingDataSource.sshEnabled ?? !!editingDataSource.sshHost) &&
     !editingDataSource.srv;
-  const hostNotFound =
-    networkFailure &&
-    category === "network_unreachable" &&
-    /no such host|unknown host|enotfound|name or service not known|could not translate host/i.test(
-      testConnectionFailure?.message ?? ""
-    );
+  const hostNotFound = networkFailure && !!testConnectionFailure?.hostNotFound;
   const passwordAuth =
     editingDataSource?.authenticationType ===
     DataSource_AuthenticationType.PASSWORD;
@@ -746,7 +778,7 @@ export function InstanceFormButtons({
           compact={isCreating}
           hostNotFound={hostNotFound}
           refused={
-            isCreating &&
+            networkFailure &&
             testConnectionFailure.failureCategory === "network_unreachable" &&
             /connection refused|econnrefused/i.test(
               testConnectionFailure.message

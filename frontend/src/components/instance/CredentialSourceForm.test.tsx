@@ -385,6 +385,36 @@ describe("CredentialSourceForm", () => {
     unmount();
   });
 
+  test.each([
+    ["Access Key ID", ""],
+    ["instance.role-arn", "arn:aws:iam::123456789012:role/example"],
+  ])("DynamoDB on Cloud targets %s rather than the locked source", (label, roleArn) => {
+    serverState.isSaaSMode = true;
+    const dataSource = makeDataSource(DataSource_AuthenticationType.AWS_RDS_IAM);
+    dataSource.pendingCreate = true;
+    dataSource.iamExtension = {
+      case: "awsCredential",
+      value: create(DataSource_AWSCredentialSchema, { roleArn }),
+    };
+    const { container, unmount } = render(
+      <CredentialSourceForm
+        dataSource={dataSource}
+        engine={Engine.DYNAMODB}
+        allowEdit
+        onDataSourceChange={vi.fn()}
+      />
+    );
+    try {
+      expect(container.querySelector('[role="switch"]')).toHaveAttribute("aria-disabled", "true");
+      expect(container.querySelector("[data-connection-default-credentials]")).toBeNull();
+      const target = container.querySelector("[data-connection-auth]");
+      expect(target).toBeEnabled();
+      expect(target).toHaveAttribute("aria-label", label);
+    } finally {
+      unmount();
+    }
+  });
+
   test("keeps the SaaS-forced specific credential source stable", () => {
     serverState.isSaaSMode = true;
 

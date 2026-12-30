@@ -160,10 +160,9 @@ for (const width of [1440, 960, 390, 320]) {
       await summary.click();
       await expect(database).toHaveValue("orders");
       expect(
-        await page.locator("#name").evaluate((el) => {
-          const scroller = el.closest(".overflow-auto")!;
-          return scroller.scrollWidth - scroller.clientWidth;
-        })
+        await page.getByTestId("instance-form-scroll").evaluate(
+          (scroller) => scroller.scrollWidth - scroller.clientWidth
+        )
       ).toBeLessThanOrEqual(1);
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 });
@@ -270,6 +269,51 @@ for (const [category, action, name] of [
     }
   });
 }
+
+test("DynamoDB authentication recovery focuses the current credential control", async () => {
+  await page.goto(`${env.baseURL}/instances/new`);
+  await page.getByRole("button", { name: /^Engine:/ }).click();
+  await page.getByRole("radiogroup", { name: "Engine", exact: true })
+    .getByText("DynamoDB", { exact: true }).click();
+  const source = page.getByRole("switch", {
+    name: INSTANCE["iam-extension"]["credential-source"],
+  });
+  const rpc = "**/bytebase.v1.InstanceService/CreateInstance*";
+  await page.route(rpc, (route) =>
+    route.fulfill({
+      status: 400,
+      headers: { "bytebase-connection-failure-category": "auth_failed" },
+      json: { code: "invalid_argument", message: "Authentication failed" },
+    })
+  );
+  const review = page.getByRole("button", { name: INSTANCE["review-authentication"] });
+  try {
+    await testConnection().click();
+    await review.click();
+    await expect(source).toBeFocused();
+    await expect(source).not.toBeChecked();
+
+    await source.click();
+    await page.getByPlaceholder(INSTANCE["database-region-placeholder"]).fill("us-east-1");
+    const accessKey = page.getByRole("textbox", { name: "Access Key ID" });
+    await accessKey.fill("example");
+    await testConnection().click();
+    await review.click();
+    await expect(accessKey).toBeFocused();
+    await expect(accessKey).toBeInViewport();
+    await expect(accessKey).toHaveValue("example");
+    await expect(source).toBeChecked();
+
+    const role = page.getByRole("textbox", { name: INSTANCE["role-arn"], exact: true });
+    await role.fill("arn:aws:iam::123456789012:role/example");
+    await testConnection().click();
+    await review.click();
+    await expect(role).toBeFocused();
+    await expect(role).toBeInViewport();
+  } finally {
+    await page.unroute(rpc);
+  }
+});
 
 test("both actions focus the empty hostname without testing or creating", async () => {
   await gotoNewPostgresInstance();

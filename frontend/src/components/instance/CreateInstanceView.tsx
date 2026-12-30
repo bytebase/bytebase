@@ -388,7 +388,11 @@ function CreateInstanceFormInner({
     >
       <div className="min-w-0 min-h-0 flex-1 flex flex-col">
         {/* Body */}
-        <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
+        <div
+          ref={scrollRef}
+          data-testid="instance-form-scroll"
+          className="flex-1 min-h-0 overflow-auto"
+        >
           <ResponsiveFormLayout
             density="compact"
             className="mx-auto flex w-full max-w-5xl flex-col gap-y-4 px-page py-4"
@@ -517,8 +521,11 @@ function CreateInstanceFormInner({
               onReviewField={(field) => {
                 const selector = {
                   host: "#host",
-                  authentication:
-                    '[data-connection-auth], [data-connection-primary-secret] input:not([type="hidden"]), #specificCredential:not([data-disabled]), [data-validation-field="iamExtension"] input:enabled:not([type="hidden"])',
+                  authentication: [
+                    "[data-connection-auth]:not(:disabled, [data-disabled])",
+                    '[data-connection-primary-secret] input:enabled:not([type="hidden"])',
+                    '[data-connection-default-credentials] [role="switch"]:not([data-disabled])',
+                  ].join(", "),
                   tls: "[data-connection-tls]",
                   ssh: '[data-connection-ssh] [role="switch"]',
                 }[field];
