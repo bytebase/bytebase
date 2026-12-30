@@ -805,7 +805,7 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 				"statement":      "DECLARE @ssn char(11) = 'x'; SELECT first_name FROM employee WHERE ssn = @ssn",
 				"maskingRefusal": map[string]any{"reason": "MASKED_CONDITION", "objects": []string{"employee_db.dbo.employee.ssn"}},
 			},
-			want: whatRanUnknown + "; an access grant covers only a read-only statement, which failedStatement is not; " +
+			want: whatRanUnknown + "; no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
 				"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too",
 		},
 		"a statement the engine rejected": {

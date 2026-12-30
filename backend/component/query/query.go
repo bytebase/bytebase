@@ -140,10 +140,16 @@ func (e Env) Run(
 			return allResults, totalDuration, err
 		}
 
-		// A grant that lifts a refusal applies to the exact text of a request,
-		// and a split may drop the end of it.
-		if len(statements) == 1 && len(results) == 1 && results[0].GetMaskingRefusal() != nil {
-			results[0].Statement = statement
+		if len(results) == 1 && results[0].GetMaskingRefusal() != nil {
+			if i > 0 {
+				// By itself it may read something else than it did after a
+				// statement that changes the session, as USE does.
+				results[0].GetMaskingRefusal().Databases = nil
+			} else if len(statements) == 1 {
+				// A grant applies to the exact text of a request, and a split
+				// may drop the end of it.
+				results[0].Statement = statement
+			}
 		}
 		allResults = append(allResults, results...)
 

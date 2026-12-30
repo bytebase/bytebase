@@ -619,7 +619,7 @@ const unmaskGrantAdvice = "to run it as written, in a Read-write session, reques
 // the grant unmasks the others.
 const unmaskGrantAcrossDatabasesAdvice = "to run it as written, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"
 
-// unmaskNotGrantableAdvice is for a statement no access grant can cover, as a
-// SQL Server script that declares a variable.
-const unmaskNotGrantableAdvice = "an access grant covers only a read-only statement, which failedStatement is not; " +
+// unmaskNotGrantableAdvice is for a statement no access grant can cover as it
+// ran, as a SQL Server script that declares a variable or a query after USE.
+const unmaskNotGrantableAdvice = "no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
 	"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too"

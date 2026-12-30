@@ -303,6 +303,11 @@ func TestSensitiveData(t *testing.T) {
 	a.Len(scriptResp.Results, 1)
 	a.Equal("SELECT name FROM tech_book WHERE author = 'bber';", scriptResp.Results[0].Statement)
 	a.Equal([]string{database.Name}, scriptResp.Results[0].GetMaskingRefusal().GetDatabases(), "a grant can cover the refused statement alone")
+	scriptResp, err = ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: "SET search_path TO public; " + refusedStatement})
+	a.NoError(err)
+	a.Len(scriptResp.Results, 2)
+	a.Equal(v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION, scriptResp.Results[1].GetMaskingRefusal().GetReason())
+	a.Empty(scriptResp.Results[1].GetMaskingRefusal().GetDatabases(), "by itself it may read another table")
 	_, err = ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project:    &v1pb.Project{Name: ctl.project.Name, AllowJustInTimeAccess: true, AllowSelfApproval: true},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_just_in_time_access", "allow_self_approval"}},

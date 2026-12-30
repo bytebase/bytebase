@@ -408,7 +408,7 @@ export function ResultView({
     }
     return accessGrantsAvailable &&
       result.detailedError.value.databases.length === 0
-      ? t("sql-editor.masking-refusal.read-only")
+      ? t("sql-editor.masking-refusal.run-by-itself")
       : undefined;
   };
 

@@ -604,8 +604,9 @@ export declare type QueryResult_MaskingRefusal = Message<"bytebase.v1.QueryResul
    * The databases an access grant for the statement must target: the one it
    * runs on, then the others it names in the same project. This is not every
    * database it reads: those of other projects and those Bytebase does not
-   * manage are left out. Empty when no grant can cover the statement, since a
-   * grant takes read-only statements alone.
+   * manage are left out. Empty when no grant can cover the statement as it
+   * ran: a grant takes read-only statements alone, and one that ran after
+   * others of its script may read something else by itself.
    * Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
    *
    * @generated from field: repeated string databases = 3;

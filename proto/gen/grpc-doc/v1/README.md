@@ -2800,7 +2800,7 @@ unless databases is empty.
 | ----- | ---- | ----- | ----------- |
 | reason | [QueryResult.MaskingRefusal.Reason](#bytebase-v1-QueryResult-MaskingRefusal-Reason) |  |  |
 | objects | [string](#string) | repeated | The masked columns the conditions use, or the tables and views whose columns cannot be traced: dot-separated names to show, not to parse. Empty when Bytebase cannot name them, and always for document databases, where the error of the result names the field. |
-| databases | [string](#string) | repeated | The databases an access grant for the statement must target: the one it runs on, then the others it names in the same project. This is not every database it reads: those of other projects and those Bytebase does not manage are left out. Empty when no grant can cover the statement, since a grant takes read-only statements alone. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
+| databases | [string](#string) | repeated | The databases an access grant for the statement must target: the one it runs on, then the others it names in the same project. This is not every database it reads: those of other projects and those Bytebase does not manage are left out. Empty when no grant can cover the statement as it ran: a grant takes read-only statements alone, and one that ran after others of its script may read something else by itself. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
 
 
 

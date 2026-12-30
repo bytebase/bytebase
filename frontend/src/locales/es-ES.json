@@ -5105,7 +5105,7 @@
       "contact-admin": "Las concesiones de acceso no están disponibles en este proyecto. Contacta con un propietario del proyecto o un administrador del espacio de trabajo para acceder a los datos sin enmascarar.",
       "masked-columns": "Bytebase rechazó esta consulta porque sus condiciones usan columnas enmascaradas: {{columns}}.",
       "masked-data": "Bytebase rechazó esta consulta porque sus condiciones usan datos enmascarados.",
-      "read-only": "Las concesiones de acceso solo cubren consultas de solo lectura. Para solicitar una, ejecuta la consulta por separado, con valores en lugar de variables.",
+      "run-by-itself": "Para solicitar una concesión de acceso, ejecuta esta consulta por separado, con valores en lugar de variables. Las concesiones de acceso solo cubren consultas de solo lectura.",
       "untraced-objects": "Bytebase rechazó esta consulta porque no puede rastrear las columnas de {{objects}}, por lo que las condiciones podrían usar datos enmascarados.",
       "untraced-query": "Bytebase rechazó esta consulta porque no puede rastrear las columnas que lee, por lo que las condiciones podrían usar datos enmascarados."
     },

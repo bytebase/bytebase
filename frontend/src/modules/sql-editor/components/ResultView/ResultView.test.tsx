@@ -632,7 +632,7 @@ describe("ResultView", () => {
   });
 
   const CONTACT_ADMIN = "sql-editor.masking-refusal.contact-admin";
-  const READ_ONLY = "sql-editor.masking-refusal.read-only";
+  const RUN_BY_ITSELF = "sql-editor.masking-refusal.run-by-itself";
   const refusedStatement = (databases = [database.name]) =>
     create(QueryResultSchema, {
       statement: "SELECT id FROM users WHERE ssn = 'x'",
@@ -674,7 +674,7 @@ describe("ResultView", () => {
       refusal: refused.detailedError.value,
     });
     expect(screen.queryByText(CONTACT_ADMIN)).toBeNull();
-    expect(screen.queryByText(READ_ONLY)).toBeNull();
+    expect(screen.queryByText(RUN_BY_ITSELF)).toBeNull();
 
     rerender(
       <ResultView
@@ -714,7 +714,7 @@ describe("ResultView", () => {
   );
 
   test.each([
-    [true, READ_ONLY],
+    [true, RUN_BY_ITSELF],
     [false, CONTACT_ADMIN],
     [undefined, undefined],
   ])(
@@ -730,7 +730,7 @@ describe("ResultView", () => {
       );
       expect(RequestUnmaskButton).not.toHaveBeenCalled();
       expect(
-        [READ_ONLY, CONTACT_ADMIN].filter((text) => screen.queryByText(text))
+        [RUN_BY_ITSELF, CONTACT_ADMIN].filter((text) => screen.queryByText(text))
       ).toEqual(hint ? [hint] : []);
     }
   );
