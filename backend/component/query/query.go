@@ -262,9 +262,9 @@ func (r *request) prepare(ctx context.Context, run execution) (masking *resultMa
 			}
 		}
 	}
-	// An exemption is judged by what the statements name. A procedure call names
-	// nothing that it reads, so the driver withholds its rows all the same.
-	r.queryContext.MaskingEnabled = masking.columns || known.exempt
+	// What the statements name says that nothing is masked. A procedure call
+	// names nothing that it reads, so the driver withholds its rows all the same.
+	r.queryContext.MaskingEnabled = masking.columns || known.unmasked
 	if refusal, err = r.checkMasking(ctx, masking); err != nil || refusal != nil {
 		return masking, refusal, err
 	}
@@ -385,7 +385,7 @@ func (r *request) maskResults(ctx context.Context, masking *resultMasking, resul
 	if known.untraced {
 		r.masker.untraced = true
 		traced = results[:min(len(known.spans), len(results))]
-		known.maskUntraced(r.instance.Metadata.GetEngine(), results)
+		r.masker.maskUntraced(known, results)
 	}
 	if err := r.masker.maskResults(ctx, known.spans, traced); err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())

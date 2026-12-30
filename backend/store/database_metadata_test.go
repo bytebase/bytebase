@@ -111,6 +111,55 @@ func TestPartitionCatalogInheritance(t *testing.T) {
 	}
 }
 
+func TestTaggedColumns(t *testing.T) {
+	t.Parallel()
+	metadata := func(engine storepb.Engine, caseSensitive bool) *store.DatabaseMetadata {
+		events := metaTable("Events", "id", "email")
+		events.Partitions = []*metadatapb.TablePartitionMetadata{{Name: "Events_1"}, {Name: "Events_2", Schema: "Part"}}
+		return store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+			Schemas: []*metadatapb.SchemaMetadata{{Name: "App", Tables: []*metadatapb.TableMetadata{events, metaTable("plain", "id")}}, {Name: "Part"}},
+		}, nil, &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{
+			{Name: "App", Tables: []*storepb.TableCatalog{
+				{Name: "Events", Columns: []*storepb.ColumnCatalog{
+					{Name: "id"},
+					{Name: "email", SemanticType: "bb.email"},
+					{Name: "unsynced", Classification: "1-2"},
+				}},
+				{Name: "Events_1", Columns: []*storepb.ColumnCatalog{{Name: "email", Classification: "1-3"}}},
+			}},
+			{Name: "Part", Tables: []*storepb.TableCatalog{{Name: "Events_2", Columns: []*storepb.ColumnCatalog{{Name: "id", Classification: "1-1"}}}}},
+		}}, engine, caseSensitive)
+	}
+	sensitive, insensitive := metadata(storepb.Engine_POSTGRES, true), metadata(storepb.Engine_MSSQL, false)
+	for _, tc := range []struct {
+		name          string
+		db            *store.DatabaseMetadata
+		schema, table string
+		want          []string
+	}{
+		{"table", sensitive, "App", "Events", []string{"App.Events", "email bb.email ", "unsynced  1-2"}},
+		{"partition", sensitive, "App", "Events_1", []string{"App.Events_1", "email bb.email 1-3", "unsynced  1-2"}},
+		{"partition in another schema", sensitive, "Part", "Events_2", []string{"Part.Events_2", "id  1-1", "email bb.email ", "unsynced  1-2"}},
+		{"table without tags", sensitive, "App", "plain", []string{"App.plain"}},
+		{"another table's name", sensitive, "App", "events", []string{"."}},
+		{"no table", sensitive, "App", "gone", []string{"."}},
+		{"no schema", sensitive, "gone", "Events", []string{"."}},
+		{"no metadata", nil, "App", "Events", []string{"."}},
+		{"table in another case", insensitive, "APP", "EVENTS", []string{"App.Events", "email bb.email ", "unsynced  1-2"}},
+		{"partition where case does not matter", insensitive, "App", "Events_1", []string{"."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			schema, table, tagged := tc.db.TaggedColumns(tc.schema, tc.table)
+			got := []string{schema + "." + table}
+			for _, column := range tagged {
+				got = append(got, column.GetName()+" "+column.GetSemanticType()+" "+column.GetClassification())
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestColumnSubpartitionInheritsPartitionSchema(t *testing.T) {
 	t.Parallel()
 	orders := metaTable("orders", "email")

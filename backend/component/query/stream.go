@@ -431,7 +431,7 @@ func (s *exportResultStream) formatStatementError(stmtErr error) (string, error)
 		return "", err
 	}
 	if s.currentUntraced() {
-		errMsg = untracedErrorMessage(s.masking.lineage.untracedAccesses())
+		errMsg = s.masker.untracedErrorMessage(s.masking.lineage.untracedAccesses())
 	} else if s.masking.columns {
 		if span, ok := s.currentSpan(); ok && span != nil && !returnsPlan(s.instance.Metadata.GetEngine(), span.Type, span.ExplainAnalyze) {
 			hides, err := s.masker.hidesError(s.ctx, span)
