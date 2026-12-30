@@ -468,14 +468,7 @@ func queryFailure(results []queryResult, failed int, database, request string) *
 		}
 	}
 	if refused := results[failed].MaskingRefusal; refused != nil {
-		switch {
-		case len(refused.Databases) == 0:
-			advice = append(advice, unmaskNotGrantableAdvice)
-		case withinDatabase(refused.Databases, database):
-			advice = append(advice, unmaskGrantAdvice)
-		default:
-			advice = append(advice, unmaskGrantAcrossDatabasesAdvice)
-		}
+		advice = append(advice, unmaskAdvice(refused.Databases, database, request))
 	}
 	qe.Suggestion = strings.Join(advice, "; ")
 	return qe
@@ -618,16 +611,25 @@ const (
 	grantUse           = "once approved, run it by itself (the project must allow just-in-time access)"
 )
 
-// unmaskGrantAdvice advises on a refusal by masking.
-const unmaskGrantAdvice = "to run it as written, in a Read-write session, request an access grant with unmask for failedStatement with request_access_grant and, " +
-	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests unmasked access in the SQL Editor"
-
-// unmaskGrantAcrossDatabasesAdvice is for a statement that names several
-// databases. request_access_grant names one, so its approver would not see that
-// the grant unmasks the others.
-const unmaskGrantAcrossDatabasesAdvice = "to run it as written, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"
-
-// unmaskNotGrantableAdvice is for a statement no access grant can cover as it
-// ran, as a SQL Server script that declares a variable or a query after USE.
-const unmaskNotGrantableAdvice = "no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
-	"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too"
+// unmaskAdvice advises on a refusal by masking, which an access grant for
+// databases lifts. request is as in queryFailure.
+func unmaskAdvice(databases []string, database, request string) string {
+	switch {
+	case len(databases) == 0:
+		// A SQL Server script that declares a variable, or a query after USE.
+		again := "request an access grant for it"
+		if request == "" {
+			again = "the user requests access to it in the SQL Editor"
+		}
+		return "no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
+			"run the query by itself, with values in place of variables; if masking refuses it too, " + again
+	case !withinDatabase(databases, database):
+		// request_access_grant names one database, so its approver would not see
+		// that the grant unmasks the others.
+		return "to run it as written, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"
+	case request == "":
+		return "this session may not request access over MCP, so to run it as written, the user requests unmasked access to failedStatement in the SQL Editor and, " + grantUse
+	default:
+		return "to run it as written, request an access grant with unmask for failedStatement with " + request + " and, " + grantUse
+	}
+}
