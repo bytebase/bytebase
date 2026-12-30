@@ -39,7 +39,7 @@ itself. Nothing else is stored:
 - A call that the mode, the project list or the permission check refuses before the handler. The
   handler is marked as reached only after the permission check passes (`backend/api/v1/acl.go`).
 
-On Cloud there are people with a valid MCP sign-in and no marked row, so this gap is not empty.
+On Cloud there are people with an unexpired MCP sign-in and no marked row, so this gap is not empty.
 
 **The sign-in tables show who is signed in now, not when they approved.** Approve and Cancel on the
 consent page both post to `/api/oauth2/authorize` (`backend/api/oauth2/authorize.go`). An approval
@@ -103,17 +103,17 @@ a workspace gets it when any member does:
 | `mcp_query` | a marked query or export succeeded | Audit log |
 | `mcp_change` | a marked call that proposes or rolls out a database change succeeded | Audit log |
 | `mcp_approval` | a marked call that approves or rejects an issue succeeded | Audit log |
-| `mcp_other` | any other marked call succeeded | Audit log |
+| `mcp_other` | a marked call succeeded that is none of the three above and no companion of a change | Audit log |
 | `mcp_call_failed` | a marked row for an API method was stored with an error | Audit log |
 | `mcp_connection_refused` | the workspace's mode refused a connection | Audit log, the connection row |
-| `mcp_consent_refused` | the server refused their consent because of the workspace's mode | Audit log, the consent row |
+| `mcp_consent_refused` | the server refused their consent because of the workspace's mode | Audit log, the consent row with a refusal status |
 | `mcp_page_opened` | they left the MCP settings page for another page of the console | The console's `page session`, read back from PostHog |
 
 One weekly mark:
 
 | Kind | A person gets it in a week when | Source |
 |---|---|---|
-| `mcp_signed_in` | the export found a valid MCP sign-in of theirs | Sign-in tables, as they stand when the week is exported |
+| `mcp_signed_in` | the export found an unexpired MCP sign-in of theirs | Sign-in tables, as they stand when the week is exported |
 
 Milestones, once per unit:
 
@@ -141,9 +141,10 @@ Labels are values from fixed lists, never free text:
   `tool` is `unknown` wherever the client has since been deleted, and `mode` is left off. The charts
   by AI tool and by mode are reliable from the week the export first runs.
 - **`reason`**, on `mcp_call_failed`: a class from the row's status code, by one fixed table: refused
-  for permission, bad request, not found, server error, other. The message is never exported.
-- **`seen`**, on `mcp_connected`: `sign_in` when the export found a sign-in before the unit's first
-  call, and `call` when the call is the first sign of the connection.
+  for permission, bad request, not found, precondition, server error, other. The message is never
+  exported.
+- **`seen`**, on `mcp_connected`: `sign_in` when the unit holds a sign-in at the run that first marks
+  it and held none at the export's first run, whether or not it has called. Otherwise `call`.
 
 An API method is a `bytebase.v1` procedure. The two rows under `/bytebase.mcp.` methods, for a refused
 connection and a refused consent, are never a call and feed only their own marks. The kind of a call
@@ -167,24 +168,27 @@ read. Two kinds of row with a status need a rule:
 
 - The row for a decision that `decide_issue` refuses carries the decision's method and a refusal
   status. It counts as `mcp_call` and `mcp_call_failed`.
-- A row whose status carries the confirmation detail (`auth.MCPConfirmationReason`) asks the user to
-  confirm a write. It is a step of that write, not a failure. It counts as `mcp_call` and is left out
-  of `mcp_call_failed`.
+- A write that needs the user's confirmation is first answered with a failed-precondition status,
+  and the audit log does not keep the detail that tells this question from another failed
+  precondition (`backend/api/v1/audit_redact.go`). So the row counts as `mcp_call_failed` under the
+  `precondition` reason, and the chart's description says that this class includes the question a
+  write asks before it runs.
 
 ### Connected
 
-A unit is connected from the earlier of two records: its first `mcp_call`, because a call needs a
-token and a token needs an approved consent, and the first valid sign-in the export finds for it. A
-refused consent or connection is neither. `mcp_connected` is timed at the sign-in's `created_at`
-when that is earlier than the first `mcp_call`, and just before the first call otherwise, so the
-order below always holds.
+A unit is connected at the run that first finds either of two records for it: an `mcp_call`, because
+a call needs a token and a token needs an approved consent, or an unexpired sign-in, unless the unit
+already held one at the export's first run. A refused consent or connection is neither.
+`mcp_connected` is timed at the sign-in's `created_at` when the sign-in counts and is earlier than
+the first `mcp_call`, and just before the first call otherwise, so the order below always holds.
 
 - **It needs no change to Bytebase.** Both records exist today.
 - **Its day is approximate for a unit that has not called.** The sign-in's `created_at` is its last
   refresh, so the day is at most a week late: the export runs every week and a sign-in lives 30
   days.
 - **Sign-ins that exist at the export's first run connect nobody.** Their approval could be a month
-  old. Such a unit gets `mcp_signed_in`, and gets `mcp_connected` only from a call.
+  old. Such a unit gets `mcp_signed_in`, and gets `mcp_connected` only from a call, `seen` by a
+  call.
 - **A client without the refresh grant is seen only through its calls.** It leaves no sign-in row, so
   a unit that connected such a client and made no audited call is not counted as connected.
 - **Sign-ins do not backfill.** A week's sign-ins cannot be read again later. So `mcp_signed_in`
@@ -220,9 +224,9 @@ first mark of the kind, for the units whose first step falls in the dashboard's 
   console already sends back from PostHog and turns it into the mark, as it does for the setup event
   today, so the count has the same units and leaves out internal workspaces like every other.
 - **History.** Steps 2 and 3 backfill from the first marked row. A unit whose `mcp_connected` is
-  `seen` by a call passes from step 1 to step 2 by construction: every unit before the export's
-  first run, and after it a unit whose client keeps no sign-in. The share that goes from step 1 to
-  step 2 is read over the units `seen` by a sign-in.
+  `seen` by a call passes from step 1 to step 2 by construction: every unit that connected before
+  the export's first run, and after it a unit whose client keeps no sign-in. The share that goes
+  from step 1 to step 2 is read over the units `seen` by a sign-in.
 
 ## The trends
 
@@ -265,10 +269,10 @@ and the tool sets it where it is decided, because neither the tool's result nor 
 requests carries it: a tool can refuse a write without sending a request, and a question that asks
 the user to confirm arrives as an error status inside a served call. How each tool sets it is designed
 with that slice. A connection the mode refuses never reaches the middleware and stays
-`mcp_connection_refused`. The export would then add three kinds: `mcp_tool_use`, labeled
-with the tool's name from the server's fixed tool list, `mcp_tool_returned`, which is `mcp_returned`
-read from `mcp_tool_use`, and `mcp_call_refused`. A new funnel chart would take steps 2 and 3 from the
-two tool kinds, and `mcp_call` and `mcp_returned` keep their definitions.
+`mcp_connection_refused`. The export would then add three kinds: `mcp_tool_use`, labeled with the
+tool's name from the server's fixed tool list, `mcp_tool_returned`, which is `mcp_returned` read from
+`mcp_tool_use`, and `mcp_call_refused`. A new funnel chart would take steps 2 and 3 from the two tool
+kinds, and `mcp_call` and `mcp_returned` keep their definitions.
 
 ## How failures show
 
@@ -297,11 +301,11 @@ each is a separate decision.
 
 ## What is sent
 
-**The marks** hold a hashed workspace, a hashed person, a kind, a time with its day and week, and the
-labels `tool`, `mode`, `reason` and `seen`. Both hashes are HMAC-SHA256 under a key that is used for
-nothing else and is never rotated, and events are sent without a PostHog person profile, as
-`cloud_workspace_v1` is today. The dashboard already sends one funnel's stages per person under a
-keyed hash.
+**The marks** hold one hashed unit, which is the workspace in `cloud_workspace_v1` and the person in
+`cloud_person_v1`, a kind, a time with its day and week, and the labels `tool`, `mode`, `reason` and
+`seen`. Both hashes are HMAC-SHA256 under a key that is used for nothing else and is never rotated,
+and events are sent without a PostHog person profile, as `cloud_workspace_v1` is today. The dashboard
+already sends one funnel's stages per person under a keyed hash.
 
 **Never sent in a mark:** SQL or any statement text, the name or ID of a database, instance or
 project, an email address, a workspace ID, a client's name, ID or redirect address, an IP address, a
@@ -360,10 +364,9 @@ Everything else in this doc is a proposal.
 3. **Self-hosted.** Which of the four options, and under which ID?
 4. **What PostHog holds per person.** As proposed, `cloud_person_v1` holds marks only for people
    with an MCP record: a sign-in, a call, a refusal, or a visit to the MCP settings page. Everyone
-   else stays in weekly counts. The other lines: no
-   person stream, where the export sends people as weekly counts only and PostHog can draw no funnel
-   per person; or marks for every active person, where the benchmark sits in the same stream at the
-   cost of a hashed mark for every Cloud user.
+   else stays in weekly counts. The other lines: no person stream, where the export sends people as
+   weekly counts only and PostHog can draw no funnel per person; or marks for every active person,
+   where the benchmark sits in the same stream at the cost of a hashed mark for every Cloud user.
 5. **The funnel's steps and window.** Three steps from connected, the settings page as a count
    beside them, and 28 days.
 6. **Where the definitions live.** This doc defines the kinds and what is never sent. The dashboard
