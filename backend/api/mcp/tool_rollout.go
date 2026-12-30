@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -23,6 +24,8 @@ type rolloutRun struct {
 	procedure string
 	plan      string
 	body      any
+	// request is body as the project check reads it, set before that check.
+	request proto.Message
 	// filed is, for propose_database_change, what it filed before it asked.
 	filed string
 }
@@ -37,6 +40,12 @@ func (r *rolloutRun) confirmedResource() string {
 	}
 	return r.plan + "\x00" + r.filed
 }
+
+func (*rolloutRun) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionRollOutChanges}
+}
+
+func (r *rolloutRun) confirmedRequest() proto.Message { return r.request }
 
 func isRolloutProcedure(procedure string) bool {
 	return procedure == v1connect.RolloutServiceCreateRolloutProcedure || procedure == v1connect.RolloutServiceBatchRunTasksProcedure
@@ -262,7 +271,24 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 
 	if canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
-			switch answer := s.answeredRollout(ctx, run, response, state); {
+			answer := s.answeredRollout(ctx, run, response, state)
+			if answer != nil && (answer.expired || answer.revise) {
+				if run.request, err = decodeOperation(procedure, input.Body); err != nil {
+					return formatToolError(err), nil, nil
+				}
+				err := s.checkBeforeAsking(ctx, run, unaskedWrite{
+					tool:      "administer_workspace",
+					notDone:   "nothing ran",
+					inConsole: "roll it out signed in to the Bytebase console: " + link,
+				})
+				if answer.revise {
+					err = refusedRevision(err)
+				}
+				if err != nil {
+					return formatToolError(err), nil, nil
+				}
+			}
+			switch {
 			case answer == nil:
 			case answer.expired:
 				return formatToolError(&toolError{Code: "STALE_CONFIRMATION", Message: answer.why + ", so nothing ran", Suggestion: "send the same request again to ask them"}), nil, nil
@@ -378,17 +404,19 @@ func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest)
 	output := proposal.Output
 	if answer.confirmed == nil {
 		output.RolloutDeferredReason, output.NextAction = rolloutNotConfirmed, nextActionAwaitUser
-		next := "Do not roll it out unless the user asks."
+		note := "the change is filed and was not rolled out: " + answer.why + "."
+		// Where the session may not roll out, changeResult says where the user can.
+		ask, ok := s.askAboutRolloutStep(ctx, output.Plan)
 		switch {
 		case answer.revise:
-			next = "Ask them what to change."
-		case answer.expired:
-			if ask, ok := s.askAboutRolloutStep(ctx, output.Plan); ok {
-				next = "To ask them again, " + ask + "."
-			}
+			note += " Ask them what to change."
+		case answer.expired && ok:
+			note += " To ask them again, " + ask + "."
+		case ok:
+			note += " Do not roll it out unless the user asks."
 		default:
 		}
-		return s.changeResult(ctx, output, append(slices.Clone(proposal.Warnings), "the change is filed and was not rolled out: "+answer.why+". "+next))
+		return s.changeResult(ctx, output, append(slices.Clone(proposal.Warnings), note))
 	}
 	rollout, err := s.createRollout(answer.confirmed, output.Plan)
 	if err != nil {

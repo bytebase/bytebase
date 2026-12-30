@@ -141,6 +141,9 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 	}
 	digest := sha256.Sum256(append(append(body, 0), message...))
 	if reply, answered := s.signedReply(ctx, req, change, digest[:]); answered {
+		if err := s.checkAskingAgain(ctx, change, reply, unasked); err != nil {
+			return formatToolError(err), nil, nil
+		}
 		result, output := s.setJustInTimeAccessOnAnswer(ctx, change, reply, link)
 		return result, output, nil
 	}

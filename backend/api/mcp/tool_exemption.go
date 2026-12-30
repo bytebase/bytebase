@@ -388,6 +388,9 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolReq
 	if !answered {
 		return s.askToConfirm(ctx, write, digest[:], message, choice, unasked), nil, nil
 	}
+	if err := s.checkAskingAgain(ctx, write, reply, unasked); err != nil {
+		return formatToolError(err), nil, nil
+	}
 	switch outcome, why := confirmationOutcome(reply.response); outcome {
 	case confirmChoiceApply:
 	case confirmChoiceChange:

@@ -146,6 +146,9 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	}
 
 	if reply, answered := s.signedReply(ctx, req, decision, digest); answered {
+		if err := s.checkAskingAgain(ctx, decision, reply, unasked); err != nil {
+			return formatToolError(err), nil, nil
+		}
 		result, output := s.decideOnAnswer(ctx, decision, reply, issue.UpdateTime, link)
 		return result, output, nil
 	}

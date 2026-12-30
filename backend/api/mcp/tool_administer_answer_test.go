@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -228,5 +229,32 @@ func TestAdministerWorkspaceReactivatesAnAccessGrant(t *testing.T) {
 	require.Equal(t, "Reactivate an access grant, as alice@example.com?\nFor 1 person, on 2 databases."+holds, message)
 	for _, name := range []string{person, app, orders} {
 		require.Contains(t, rows, name)
+	}
+}
+
+func TestAdministerWorkspaceSaysNotToAskAgainForARowTurnedOffMeanwhile(t *testing.T) {
+	w := newAdministration(t)
+	change := &administrationChange{procedure: v1connect.ProjectServiceDeleteProjectProcedure}
+	body := map[string]any{"name": "projects/hr"}
+	late := time.Now().Add(-confirmationLifetime - time.Minute)
+	for name, tc := range map[string]struct {
+		answer *mcp.ElicitResult
+		advice string
+	}{
+		"change it in chat": {confirmAnswer(confirmChoiceChange), "Ask them what to change"},
+		"too late":          {confirmAnswer(confirmChoiceApply), "the user was asked more than 10 minutes ago"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w.allow(t, storepb.MCPSetting_Customized_MANAGE_PROJECTS)
+			require.Contains(t, resultText(t, answeredLater(t, w, change, body, tc.answer, late)), tc.advice)
+
+			w.allow(t, storepb.MCPSetting_Customized_MANAGE_USERS)
+			text := resultText(t, answeredLater(t, w, change, body, tc.answer, late))
+			require.Contains(t, text, "Manage projects")
+			require.NotContains(t, text, tc.advice)
+			require.NotContains(t, text, "again")
+			require.Equal(t, name == "change it in chat", strings.Contains(text, "the user wants to change this request"), text)
+			require.Equal(t, "false", w.one(t, `SELECT deleted::text FROM project WHERE resource_id = 'hr'`))
+		})
 	}
 }

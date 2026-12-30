@@ -1364,6 +1364,9 @@ func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolReques
 	if !answered {
 		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, unasked)
 	}
+	if err := s.checkAskingAgain(ctx, w, reply, unasked); err != nil {
+		return formatToolError(err)
+	}
 	if result := notConfirmed(reply, form.inSteps, subject, unasked); result != nil {
 		return result
 	}

@@ -455,6 +455,30 @@ func (r *confirmationReply) staleReason(mismatch string) string {
 	}
 }
 
+// checkAskingAgain holds w to the checks made before the user is asked when their
+// answer calls for asking again, since the policy may have changed meanwhile. A
+// decline stands whatever changed, and the gate decides a write that goes ahead.
+func (s *Server) checkAskingAgain(ctx context.Context, w askedWrite, reply *confirmationReply, unasked unaskedWrite) error {
+	switch choice, _ := confirmationOutcome(reply.response); {
+	case choice == confirmChoiceChange:
+		return refusedRevision(s.checkBeforeAsking(ctx, w, unasked))
+	case choice == confirmChoiceApply && (reply.expired || !reply.matches):
+		return s.checkBeforeAsking(ctx, w, unasked)
+	default:
+		return nil
+	}
+}
+
+// refusedRevision adds to a refusal that the user chose Change it in chat. An
+// agent that reads the refusal alone looks for another way to make the change
+// the user did not want.
+func refusedRevision(err error) error {
+	if refused := (*toolError)(nil); errors.As(err, &refused) {
+		refused.Message = "the user wants to change this request, so do not make it another way as it is. It is also refused here: " + refused.Message
+	}
+	return err
+}
+
 // confirmationOutcome returns the choice the answer made, confirmChoiceApply or
 // confirmChoiceChange, or "" when it made none, and why the change is not
 // made, in words the result can carry.

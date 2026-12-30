@@ -108,13 +108,36 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 	preview := auth.WithMCPFormPreview(ctx)
 	// Read first: what asked before may not ask now, and would then be made.
 	if reply, answered := s.signedReply(ctx, req, change, nil); answered {
-		if result := notConfirmed(reply, "", subject, unasked); result != nil {
-			return nil, nil, result, nil
-		}
-		if reply.expired {
-			return nil, nil, nil, staleConfirmation(reply.staleReason(""), subject)
-		}
 		preview = auth.WithMCPAnswered(preview)
+		ended := notConfirmed(reply, "", subject, unasked)
+		if ended == nil && reply.expired {
+			ended = formatToolError(staleConfirmation(reply.staleReason(""), subject))
+		}
+		if choice, _ := confirmationOutcome(reply.response); ended != nil && choice != "" {
+			// Only the server knows this request's rows, so it says whether asking
+			// again can lead anywhere.
+			resp, err := s.apiRequest(preview, procedure, json.RawMessage(body))
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if code := connectCodeOf(resp.Body); resp.Status >= http.StatusBadRequest && (code == connect.CodePermissionDenied || code == connect.CodeUnavailable) {
+				if choice == confirmChoiceApply {
+					return resp, nil, nil, nil
+				}
+				refused := "PERMISSION_DENIED"
+				if code == connect.CodeUnavailable {
+					refused = "CEILING_UNAVAILABLE"
+				}
+				return nil, nil, nil, refusedRevision(&toolError{
+					Code:       refused,
+					Message:    unasked.notDone + ": " + parseError(resp.Body),
+					Suggestion: unasked.inConsole,
+				})
+			}
+		}
+		if ended != nil {
+			return nil, nil, ended, nil
+		}
 	}
 	resp, err := s.apiRequest(preview, procedure, json.RawMessage(body))
 	if err != nil {

@@ -126,7 +126,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	if canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
 			var result *mcp.CallToolResult
-			if choice, result = answeredChoice(response); result != nil {
+			if choice, result = s.answeredChoice(ctx, response); result != nil {
 				return result, nil, nil
 			}
 			answerState = state
@@ -137,7 +137,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project, v1connect.SQLServiceQueryProcedure, storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES)
 	if resolveResult != nil {
 		if choice != "" && len(resolveResult.InputRequests) > 0 {
-			return staleAnswer("the databases that match changed after the user was asked"), nil, nil
+			return s.staleAnswer(ctx, choice, "the databases that match changed after the user was asked"), nil, nil
 		}
 		return resolveResult, nil, nil
 	}
@@ -154,22 +154,12 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	if input.Schema == "" {
 		issueTitle = strings.TrimSpace(input.IssueTitle)
 	}
-	if issueTitle != "" {
-		canPropose, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_PROPOSE_CHANGES)
-		if err != nil {
-			return formatToolError(err), nil, nil
-		}
-		if !canPropose {
-			issueTitle = ""
-		}
-	}
-	asked := askedDigest(digest, issueTitle)
 	var confirmed []byte
 	if !canShowConfirmation(req) {
 		confirmed = digest
-	} else if reply, answered := s.signedReply(ctx, req, confirmation, asked); answered {
+	} else if reply, answered := s.repliedToRun(ctx, req, confirmation, digest, choice, issueTitle); answered {
 		if why := reply.staleReason("the request changed after the user was asked"); why != "" {
-			return staleAnswer(why), nil, nil
+			return s.staleAnswer(ctx, choice, why), nil, nil
 		}
 		if choice == runChoiceIssue {
 			if issueTitle == "" {
@@ -180,7 +170,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 		confirmed = digest
 	} else if choice != "" && answerState != "" {
 		// The answer was signed for another database.
-		return staleAnswer("the database that matches changed after the user was asked"), nil, nil
+		return s.staleAnswer(ctx, choice, "the database that matches changed after the user was asked"), nil, nil
 	}
 
 	// Execute query.
@@ -192,7 +182,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	// A confirmed call that Query still refuses reports the refusal: asking
 	// again in the same call would send a second form.
 	if errors.As(err, &required) && confirmed == nil {
-		return s.askToRun(ctx, req, confirmation, asked, input.Statement, input.Container, required, issueTitle), nil, nil
+		return s.askToRun(ctx, req, confirmation, digest, input.Statement, input.Container, required, issueTitle), nil, nil
 	}
 	if err != nil {
 		var qe *queryError

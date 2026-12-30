@@ -109,7 +109,13 @@ workspace basics.
     Where it names a step that a row can turn off, it says that the policy has to allow it.
 
   Advice counts as a step also where it names no tool, such as to read something again, to sync a
-  database or to request access to data. An answer that comes back later checks the policy again.
+  database or to request access to data.
+
+  The policy may also change while a form is open. So an answer that leads to asking the user again,
+  because it came late, no longer fits or asks for a change, is held to the policy as it is then, like
+  a new call. A refusal then still says that the user asked for a change, so the agent does not make
+  the old request another way. A decline stands, and a choice the user could make is not taken back
+  only because the form would now differ.
 
   Tests hold this for every tool, operation and row, so a new text is covered without a case of its own.
   A project's members change under "Manage service accounts and workload identities" only as part of

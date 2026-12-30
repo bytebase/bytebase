@@ -325,10 +325,11 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 func (s *Server) changeResult(ctx context.Context, output *ChangeOutput, warnings []string) (*mcp.CallToolResult, *ChangeOutput) {
 	if !output.RolloutCreated && output.NextAction != nextActionFixSQLRetry {
 		const row = storepb.MCPSetting_Customized_ROLL_OUT_CHANGES
-		if allowed, err := s.rowAllowed(ctx, row); err == nil && !allowed {
-			if output.NextAction == nextActionCreateRollout {
-				output.NextAction = nextActionAwaitUser
-			}
+		allowed, err := s.rowAllowed(ctx, row)
+		if !allowed && output.NextAction == nextActionCreateRollout {
+			output.NextAction = nextActionAwaitUser
+		}
+		if err == nil && !allowed {
 			// A failed attempt already left the refusal in warnings.
 			if output.RolloutDeferredReason != rolloutCreateFailed {
 				warnings = append(slices.Clone(warnings), fmt.Sprintf(
