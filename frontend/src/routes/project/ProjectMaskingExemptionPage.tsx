@@ -487,7 +487,8 @@ export function ProjectMaskingExemptionPage({
 
       {/* Wide view: side-by-side */}
       {exemptionData.error &&
-      exemptionData.members.length === 0 ? null : isWide ? (
+      exemptionData.members.length === 0 ? null : isWide &&
+        filteredMembers.length > 0 ? (
         <div className="flex" style={{ height: "calc(100vh - 11rem)" }}>
           <ExemptionMemberList
             className="w-[360px] shrink-0 border-r border-block-border overflow-y-auto"
@@ -1041,10 +1042,14 @@ function ExemptionMemberItem({
   const avatarLetter = displayName.charAt(0).toUpperCase();
 
   return (
-    <div
+    <Button
+      appearance="ghost"
+      type="button"
+      aria-pressed={expandable ? undefined : selected}
+      aria-expanded={expandable ? expanded : undefined}
       data-testid="exemption-member-item"
       className={cn(
-        "flex items-center gap-x-3 px-3 py-2.5 cursor-pointer rounded-xs transition-colors",
+        "flex h-auto w-full justify-start text-left text-main font-normal items-center gap-x-3 px-3 py-2.5 cursor-pointer rounded-xs transition-colors",
         selected ? "bg-accent/5" : "hover:bg-control-bg"
       )}
       onClick={handleClick}
@@ -1060,18 +1065,19 @@ function ExemptionMemberItem({
       )}
 
       {/* Avatar */}
-      <div
+      <span
+        aria-hidden="true"
         className="size-8 rounded-full flex items-center justify-center text-accent-text text-sm font-medium shrink-0"
         style={{
           backgroundColor: `hsl(${Math.abs(hashString(displayName)) % 360}, 55%, 55%)`,
         }}
       >
         {avatarLetter}
-      </div>
+      </span>
 
       {/* Content */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-x-1.5">
+      <span className="flex-1 min-w-0">
+        <span className="flex items-center gap-x-1.5">
           <span className="font-medium text-sm truncate">{displayName}</span>
           {member.type === "group" && (
             <span className="inline-flex items-center rounded-xs border border-control-border bg-background px-1.5 py-0.5 text-xs">
@@ -1088,12 +1094,12 @@ function ExemptionMemberItem({
               {t("settings.members.workload-identity")}
             </span>
           )}
-        </div>
-        <div className="text-xs text-control-light truncate mt-0.5">
+        </span>
+        <span className="block text-xs text-control-light truncate mt-0.5">
           {scopeSummary}
-        </div>
-      </div>
-    </div>
+        </span>
+      </span>
+    </Button>
   );
 }
 

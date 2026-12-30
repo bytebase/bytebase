@@ -1,5 +1,6 @@
+import { isEqual } from "lodash-es";
 import { Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { WORKSPACE_ROUTE_SQL_REVIEW } from "@/app/router/handles";
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Input } from "@/components/ui/input";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   getRuleMapValidationErrorTitle,
   rulesToTemplate,
@@ -36,6 +38,7 @@ import {
   setDocumentTitle,
   sqlReviewNameFromSlug,
 } from "@/utils";
+import { isUnconfirmed, saveAndVerify } from "@/utils/settingsSave";
 import { SQLReviewCreationPage } from "./SQLReviewCreatePage";
 
 // ============================================================
@@ -94,16 +97,23 @@ export function SQLReviewDetailPage({
   const [showResourcePanel, setShowResourcePanel] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [failure, setFailure] = useState("");
   const [rulesUpdated, setRulesUpdated] = useState(false);
   const [ruleMapByEngine, setRuleMapByEngine] = useState<
     Map<Engine, Map<SQLReviewRule_Type, RuleTemplateV2>>
   >(new Map());
 
-  // Sync rule map when policy changes
+  useUnsavedChangesGuard(rulesUpdated);
+  const draftOwner = useRef(sqlReviewName);
   useEffect(() => {
+    if (rulesUpdated && draftOwner.current === sqlReviewName) return;
+    draftOwner.current = sqlReviewName;
+    setFailure("");
     setRuleMapByEngine(withBuiltinRules(getRuleMapByEngine(ruleListOfPolicy)));
     setRulesUpdated(false);
-  }, [ruleListOfPolicy]);
+  }, [ruleListOfPolicy, rulesUpdated, sqlReviewName]);
 
   // Check if attachResourcePanel query param is set
   useEffect(() => {
@@ -119,6 +129,7 @@ export function SQLReviewDetailPage({
   const hasUpdatePermission = hasWorkspacePermissionV2(
     "bb.reviewConfigs.update"
   );
+  const canAttach = hasWorkspacePermissionV2("bb.policies.update");
   const hasDeletePermission = hasWorkspacePermissionV2(
     "bb.reviewConfigs.delete"
   );
@@ -152,6 +163,7 @@ export function SQLReviewDetailPage({
         newMap.set(rule.engine, engineMap);
         return newMap;
       });
+      setFailure("");
       setRulesUpdated(true);
     },
     []
@@ -167,6 +179,7 @@ export function SQLReviewDetailPage({
       else newMap.set(rule.engine, engineMap);
       return newMap;
     });
+    setFailure("");
     setRulesUpdated(true);
   }, []);
 
@@ -176,25 +189,49 @@ export function SQLReviewDetailPage({
   }, [ruleListOfPolicy]);
 
   const onApplyChanges = useCallback(async () => {
+    if (!hasUpdatePermission || savingRef.current) return;
     const validationError = validateRuleMapByEngine(ruleMapByEngine);
     if (validationError) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: getRuleMapValidationErrorTitle(validationError),
-      });
+      setFailure(getRuleMapValidationErrorTitle(validationError));
       return;
     }
-
-    await store.upsertReviewPolicy({
-      id: reviewPolicy.id,
-      title: reviewPolicy.name,
-      ruleList: convertRuleMapToPolicyRuleList(ruleMapByEngine),
-    });
-    setRulesUpdated(false);
-    pushUpdatedNotify();
+    const ruleList = convertRuleMapToPolicyRuleList(ruleMapByEngine);
+    savingRef.current = true;
+    setSaving(true);
+    setFailure("");
+    try {
+      await saveAndVerify(
+        () =>
+          store.upsertReviewPolicy({
+            id: reviewPolicy.id,
+            ruleList,
+            silent: true,
+          }),
+        async () => {
+          const current = await store.fetchReviewPolicyByName({
+            name: reviewPolicy.id,
+            silent: true,
+          });
+          return isEqual(current?.ruleList, ruleList) ? current : undefined;
+        }
+      );
+      setRulesUpdated(false);
+      pushUpdatedNotify();
+    } catch (error) {
+      const title = reviewPolicy.name;
+      setFailure(
+        isUnconfirmed(error)
+          ? t("settings.general.workspace.save-unconfirmed", { title })
+          : t("settings.general.workspace.failed-to-update-setting", { title })
+      );
+    } finally {
+      setSaving(false);
+      savingRef.current = false;
+    }
   }, [
     store,
+    hasUpdatePermission,
+    t,
     reviewPolicy.id,
     reviewPolicy.name,
     ruleMapByEngine,
@@ -265,15 +302,22 @@ export function SQLReviewDetailPage({
             />
           ) : (
             <h1
-              className="flex-1 text-2xl font-semibold truncate cursor-text px-0.5"
+              className="min-w-0 max-w-full flex-1 text-2xl font-semibold truncate px-0.5"
               title={reviewPolicy.name}
-              onClick={() => {
-                if (hasUpdatePermission) {
-                  setEditingTitle(true);
-                }
-              }}
             >
-              {reviewPolicy.name}
+              {hasUpdatePermission && !rulesUpdated ? (
+                <Button
+                  appearance="ghost"
+                  type="button"
+                  className="block h-auto max-w-full truncate px-0 text-left text-2xl font-semibold text-main cursor-text"
+                  aria-label={`${t("common.edit")}: ${reviewPolicy.name}`}
+                  onClick={() => setEditingTitle(true)}
+                >
+                  {reviewPolicy.name}
+                </Button>
+              ) : (
+                reviewPolicy.name
+              )}
             </h1>
           )}
           <div className="flex flex-wrap gap-2">
@@ -281,7 +325,7 @@ export function SQLReviewDetailPage({
               {reviewPolicy.enforce ? (
                 <Button
                   appearance="outline"
-                  disabled={!hasUpdatePermission}
+                  disabled={!hasUpdatePermission || rulesUpdated}
                   onClick={(event) => {
                     setActionAnchor(event.currentTarget);
                     setShowDisableModal(true);
@@ -292,7 +336,7 @@ export function SQLReviewDetailPage({
               ) : (
                 <Button
                   appearance="outline"
-                  disabled={!hasUpdatePermission}
+                  disabled={!hasUpdatePermission || rulesUpdated}
                   onClick={() => void onRestore()}
                 >
                   {t("common.enable")}
@@ -302,7 +346,7 @@ export function SQLReviewDetailPage({
             <PermissionGuard permissions={["bb.policies.update"]}>
               <Button
                 appearance="outline"
-                disabled={!hasWorkspacePermissionV2("bb.policies.update")}
+                disabled={rulesUpdated || !canAttach}
                 onClick={() => setShowResourcePanel(true)}
               >
                 {t("sql-review.attach-resource.change-resources")}
@@ -310,7 +354,7 @@ export function SQLReviewDetailPage({
             </PermissionGuard>
             <PermissionGuard permissions={["bb.reviewConfigs.update"]}>
               <Button
-                disabled={!hasUpdatePermission}
+                disabled={!hasUpdatePermission || rulesUpdated}
                 onClick={() => setEditMode(true)}
               >
                 {t("sql-review.create.configure-rule.change-template")}
@@ -335,16 +379,18 @@ export function SQLReviewDetailPage({
                 </div>
               }
               actions={
-                <AlertActions>
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover"
-                    onClick={() => setShowResourcePanel(true)}
-                  >
-                    {t("sql-review.attach-resource.self")}
-                  </Button>
-                </AlertActions>
+                canAttach && !rulesUpdated ? (
+                  <AlertActions>
+                    <Button
+                      appearance="outline"
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover"
+                      onClick={() => setShowResourcePanel(true)}
+                    >
+                      {t("sql-review.attach-resource.self")}
+                    </Button>
+                  </AlertActions>
+                ) : undefined
               }
             />
           )}
@@ -364,7 +410,7 @@ export function SQLReviewDetailPage({
               <RuleTableWithFilter
                 engine={engine}
                 ruleList={ruleList}
-                editable={hasUpdatePermission}
+                editable={hasUpdatePermission && !saving}
                 onRuleUpsert={markChange}
                 onRuleRemove={removeRule}
               />
@@ -380,7 +426,7 @@ export function SQLReviewDetailPage({
               variant="destructive"
               appearance="outline"
               className="self-start"
-              disabled={!hasDeletePermission}
+              disabled={!hasDeletePermission || rulesUpdated}
               onClick={(event) => {
                 setActionAnchor(event.currentTarget);
                 setShowDeleteConfirm(true);
@@ -393,16 +439,31 @@ export function SQLReviewDetailPage({
         </div>
       </div>
 
-      {/* Sticky save bar when rules changed */}
+      {rulesUpdated && failure && (
+        <Alert className="mx-4 mb-2" variant="error">
+          {failure}
+        </Alert>
+      )}
       {rulesUpdated && (
         <StickyActionFooter
           className="shrink-0 border-control-border"
           left={
-            <Button appearance="outline" onClick={onCancelChanges}>
+            <Button
+              appearance="outline"
+              disabled={saving}
+              onClick={onCancelChanges}
+            >
               {t("common.cancel")}
             </Button>
           }
-          right={<Button onClick={onApplyChanges}>{t("common.update")}</Button>}
+          right={
+            <Button
+              disabled={saving || !hasUpdatePermission}
+              onClick={onApplyChanges}
+            >
+              {t("common.update")}
+            </Button>
+          }
         />
       )}
 

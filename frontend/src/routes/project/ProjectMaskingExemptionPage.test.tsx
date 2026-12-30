@@ -80,7 +80,7 @@ describe("ProjectMaskingExemptionPage revocation scope", () => {
   test("an authoritatively absent policy finishes as an empty list", async () => {
     mocks.read.mockResolvedValueOnce(null);
     const page = render(<ProjectMaskingExemptionPage projectId="a" />);
-    expect((await screen.findAllByText("project.masking-exemption.no-exemptions")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("project.masking-exemption.no-exemptions")).length).toBe(1);
     expect(page.container.querySelector(".animate-spin")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(mocks.write).not.toHaveBeenCalled();
@@ -96,6 +96,9 @@ describe("ProjectMaskingExemptionPage revocation scope", () => {
     act(() => { retry.click(); retry.click(); });
     expect(mocks.read).toHaveBeenCalledTimes(2);
     await act(async () => finish(policy()));
+    const member=await screen.findByTestId("exemption-member-item");
+    expect(member.tagName).toBe("BUTTON");
+    expect(member).toHaveAttribute("aria-pressed","true");
     expect((await screen.findAllByRole("button", { name: "common.revoke" }))[0]).toBeEnabled();
   });
 

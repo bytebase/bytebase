@@ -18,20 +18,20 @@ export function RiskAssessmentPage() {
 
       <div className="flex flex-col gap-6">
         <div>
-          <h3 className="text-base font-semibold text-main mb-2">
+          <h2 className="text-base font-semibold text-main mb-2">
             {t("custom-approval.risk.how-it-works")}
-          </h3>
+          </h2>
           <p className="text-control-light">
             {t("custom-approval.risk.how-it-works-description")}
           </p>
         </div>
 
         <div>
-          <h3 className="text-base font-semibold text-main mb-3">
+          <h2 className="text-base font-semibold text-main mb-3">
             {t("custom-approval.risk.risk-levels")}
-          </h3>
-          <div className="flex flex-col gap-3">
-            <div className="flex items-start gap-x-3">
+          </h2>
+          <div className="grid grid-cols-[auto_1fr] gap-3 items-start justify-items-start">
+            <div className="contents">
               <Badge variant="destructive">
                 {t("custom-approval.risk-rule.risk.risk-level.high")}
               </Badge>
@@ -39,7 +39,7 @@ export function RiskAssessmentPage() {
                 {t("custom-approval.risk.risk-level-high")}
               </p>
             </div>
-            <div className="flex items-start gap-x-3">
+            <div className="contents">
               <Badge variant="warning">
                 {t("custom-approval.risk-rule.risk.risk-level.moderate")}
               </Badge>
@@ -47,7 +47,7 @@ export function RiskAssessmentPage() {
                 {t("custom-approval.risk.risk-level-moderate")}
               </p>
             </div>
-            <div className="flex items-start gap-x-3">
+            <div className="contents">
               <Badge>
                 {t("custom-approval.risk-rule.risk.risk-level.low")}
               </Badge>
@@ -59,9 +59,9 @@ export function RiskAssessmentPage() {
         </div>
 
         <div>
-          <h3 className="text-base font-semibold text-main mb-2">
+          <h2 className="text-base font-semibold text-main mb-2">
             {t("custom-approval.risk.integration")}
-          </h3>
+          </h2>
           <p className="text-control-light">
             {t("custom-approval.risk.integration-description")}
           </p>

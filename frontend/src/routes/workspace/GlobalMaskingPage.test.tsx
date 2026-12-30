@@ -2182,6 +2182,7 @@ describe("GlobalMaskingPage", () => {
     });
     fireEvent.click(trigger);
     const popup = await screen.findByRole("dialog");
+    expect(popup.querySelector("code")).toHaveTextContent(fixtures[0].condition?.expression || "true");
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     fireEvent.click(

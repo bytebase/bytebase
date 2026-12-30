@@ -229,6 +229,24 @@ describe("SQLReviewStandardRulesSection", () => {
     expect(ruleSwitch("syntax")).toHaveAttribute("aria-checked", "true");
   });
 
+  test("verifies the submitted policy after a lost response without retrying the write", async () => {
+    mocks.upsertPolicy.mockImplementationOnce(({ policy }) => {
+      seedPolicies({ [WORKSPACE]: policy });
+      throw new Error("Lost response");
+    });
+    render(<Harness />);
+    await findSwitches();
+    fireEvent.click(ruleSwitch("require-where"));
+    await act(async () => {
+      fireEvent.click(screen.getByText("save"));
+    });
+    expect(mocks.upsertPolicy).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchPolicy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ parentPath: WORKSPACE, refresh: true })
+    );
+    expect(screen.getByTestId("saved")).toHaveTextContent("true");
+  });
+
   test("keeps the draft when the save fails", async () => {
     mocks.upsertPolicy.mockRejectedValue(new Error("denied"));
     render(<Harness />);

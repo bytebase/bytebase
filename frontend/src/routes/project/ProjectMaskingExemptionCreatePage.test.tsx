@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
   currentChatId: "chat",
   openAgent: vi.fn(),
   upsertPolicy: vi.fn(),
-  getOrFetchPolicyByParentAndType: vi.fn(),
+  fetchPolicyByParentAndType: vi.fn(),
   getOrFetchSettingByName: vi.fn(),
   classification: vi.fn(() => []),
   buildCELExpr: vi.fn(),
@@ -231,7 +231,7 @@ vi.mock("@/stores/app", () => ({
     {
       getState: () => ({
         getOrFetchSettingByName: mocks.getOrFetchSettingByName,
-        getOrFetchPolicyByParentAndType: mocks.getOrFetchPolicyByParentAndType,
+        fetchPolicyByParentAndType: mocks.fetchPolicyByParentAndType,
         upsertPolicy: mocks.upsertPolicy,
         classification: mocks.classification,
         currentUser: { name: mocks.identity.userName, email: mocks.identity.userName.slice("users/".length), workspace: mocks.identity.workspaceName },
@@ -328,7 +328,7 @@ const selectResourceMode = async (
 const clickConfirm = async (container: HTMLElement) => {
   const confirm = Array.from(
     container.querySelectorAll<HTMLButtonElement>("button")
-  ).find((b) => b.textContent === "common.confirm");
+  ).find((b) => b.textContent === "project.masking-exemption.grant-exemption");
   expect(confirm).toBeTruthy();
   expect(confirm?.disabled).toBe(false);
   await click(confirm!);
@@ -360,7 +360,7 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     mocks.markDraftCreated.mockReset();
     mocks.recordActionReceipt.mockReset();
     vi.mocked(pushNotification).mockClear();
-    mocks.getOrFetchPolicyByParentAndType.mockReset();
+    mocks.fetchPolicyByParentAndType.mockReset().mockResolvedValue(null);
     mocks.refreshSubscription.mockResolvedValue({});
     mocks.validateDraft.mockImplementation(async (draft) => draft);
     mocks.parseDraftCondition.mockResolvedValue({ type: "ConditionGroup", args: ["draft"] });
@@ -398,13 +398,34 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     unmount();
   });
 
+  test("guards manual edits and never replaces exemptions after a failed read", async () => {
+    mocks.fetchPolicyByParentAndType.mockResolvedValueOnce(undefined);
+    const { container } = render();
+    expect(isNavigationGuarded()).toBe(false);
+    await click(
+      container.querySelector<HTMLElement>(
+        '[data-testid="account-multi-select"]'
+      )!
+    );
+    expect(isNavigationGuarded()).toBe(true);
+    await clickConfirm(container);
+    expect(mocks.upsertPolicy).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent(
+      "project.masking-exemption.read-failed"
+    );
+    expect(isNavigationGuarded()).toBe(true);
+    await clickConfirm(container);
+    expect(mocks.upsertPolicy).toHaveBeenCalledOnce();
+    expect(isNavigationGuarded()).toBe(false);
+  });
+
   test("opens Agent beside Resources without submitting or changing the exemption form", async () => {
     const context = { workspaceName: "workspaces/default", userName: "users/member@example.com", chatId: "chat" };
     const { container } = render();
     await click(container.querySelector<HTMLElement>('[data-testid="account-multi-select"]')!);
     await click(container.querySelector<HTMLElement>('[data-testid="set-expiration"]')!);
     const before = await getMaskingExemptionEditorSnapshot(context);
-    expect(container).not.toHaveTextContent("project.masking-exemption.grant-exemption");
+    expect(container).toHaveTextContent("project.masking-exemption.grant-exemption");
     const help = Array.from(container.querySelectorAll("button")).find(button => button.textContent === "agent.masking.ask-agent-short");
 
     expect(help?.parentElement).toHaveTextContent("common.resources");
@@ -424,7 +445,7 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     mocks.buildCELExpr.mockResolvedValue({ parsed: true });
     mocks.batchConvertParsedExprToCELString.mockResolvedValue([draft.condition]);
     const existing = { members: ["user:existing@example.com"], condition: { expression: "existing" } };
-    mocks.getOrFetchPolicyByParentAndType.mockResolvedValue({ policy: { case: "maskingExemptionPolicy", value: { exemptions: [existing] } } });
+    mocks.fetchPolicyByParentAndType.mockResolvedValue({ policy: { case: "maskingExemptionPolicy", value: { exemptions: [existing] } } });
     const { container, unmount } = render();
     await act(async () => { await openMaskingExemptionDraftInEditor(draft, context); });
     expect(mocks.upsertPolicy).not.toHaveBeenCalled();
@@ -464,7 +485,7 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     expect(window.confirm).not.toHaveBeenCalled();
     expect(mocks.navigationBlocked).toBe(false);
     expect(isNavigationGuarded()).toBe(false);
-    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "common.confirm")!;
+    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "project.masking-exemption.grant-exemption")!;
     expect(confirm.disabled).toBe(true);
     await click(confirm);
     expect(mocks.upsertPolicy).toHaveBeenCalledOnce();
@@ -585,7 +606,7 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     expect(mocks.markDraftCreated).toHaveBeenCalledExactlyOnceWith("chat", "message-1", "exemption-1");
     expect(pushNotification).toHaveBeenCalledWith({ module: "bytebase", style: "SUCCESS", title: "common.created" });
     expect(isNavigationGuarded()).toBe(false);
-    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "common.confirm")!;
+    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "project.masking-exemption.grant-exemption")!;
     expect(confirm.disabled).toBe(true);
     await click(confirm);
     expect(mocks.upsertPolicy).toHaveBeenCalledOnce();
@@ -718,13 +739,13 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     expect(isNavigationGuarded()).toBe(true);
     expect(mocks.routerBack).not.toHaveBeenCalled();
     expect(mocks.routerPush).not.toHaveBeenCalled();
-    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "common.confirm")!;
+    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "project.masking-exemption.grant-exemption")!;
     expect(confirm.disabled).toBe(false);
 
     const firstReceipt = store.getState().getMessages(chat.id)[0].metadata?.actionReceipts?.[0];
     expect(firstReceipt).toMatchObject({ kind: "masking-exemption", draftId: "exemption-1", exemption: { members: draft.members } });
     const firstSaved = mocks.upsertPolicy.mock.calls[0][0].policy.policy.value.exemptions[0];
-    mocks.getOrFetchPolicyByParentAndType.mockResolvedValueOnce({
+    mocks.fetchPolicyByParentAndType.mockResolvedValueOnce({
       policy: {case: "maskingExemptionPolicy", value: {exemptions: [firstSaved]}},
     });
     await clickConfirm(container);

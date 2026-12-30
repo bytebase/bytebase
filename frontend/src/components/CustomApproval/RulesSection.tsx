@@ -13,11 +13,12 @@ import {
 import {
   arrayMove,
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -28,6 +29,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import { IconButton } from "@/components/ui/icon-button";
 import { useColumnWidths } from "@/hooks/useColumnWidths";
 import { createApprovalRuleActionReceipt } from "@/modules/agent/logic/actionReceipt";
 import {
@@ -104,7 +106,10 @@ function SortableRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: rule.uid, disabled: mutationsLocked });
+  } = useSortable({
+    id: rule.uid,
+    disabled: !allowAdmin || !hasFeature || mutationsLocked,
+  });
 
   const style = {
     ...gridStyle,
@@ -130,11 +135,20 @@ function SortableRow({
       }`}
     >
       <div className="flex items-center justify-center px-2 py-2">
-        <GripVertical
-          className="h-4 w-4 cursor-grab text-control-placeholder active:cursor-grabbing"
-          {...attributes}
-          {...listeners}
-        />
+        {allowAdmin && hasFeature ? (
+          <IconButton
+            {...attributes}
+            {...listeners}
+            icon={GripVertical}
+            aria-label={t("common.reorder-target", { name: rule.title })}
+            size="xs"
+            appearance="ghost"
+            disabled={mutationsLocked}
+            className="cursor-grab active:cursor-grabbing"
+          />
+        ) : (
+          index + 1
+        )}
       </div>
       <div className="truncate px-3 py-2" title={rule.title}>
         {rule.title || "-"}
@@ -154,11 +168,15 @@ function SortableRow({
           disabled={mutationsLocked}
           appearance="secondary"
           size="xs"
-          aria-label={t("common.edit")}
+          aria-label={allowAdmin ? t("common.edit") : t("common.view")}
           className="hover:bg-control-bg-hover"
           onClick={handleEditClick}
         >
-          <Pencil className="size-3" />
+          {allowAdmin ? (
+            <Pencil className="size-3" />
+          ) : (
+            <Eye className="size-3" />
+          )}
         </Button>
         {allowAdmin && (
           <ConfirmationPopover
@@ -345,7 +363,7 @@ export function RulesSection({
 
   const sensors = useSensors(
     useSensor(PointerSensor),
-    useSensor(KeyboardSensor)
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   const handleAddRule = () => {
@@ -403,12 +421,19 @@ export function RulesSection({
     const { active, over } = event;
     setActiveId(null);
 
-    if (mutationsLocked || !over || active.id === over.id) return;
+    if (
+      !allowAdmin ||
+      !canEdit ||
+      mutationsLocked ||
+      !over ||
+      active.id === over.id
+    )
+      return;
 
     const oldIndex = localRules.findIndex((r) => r.uid === active.id);
     const newIndex = localRules.findIndex((r) => r.uid === over.id);
 
-    if (oldIndex === newIndex) return;
+    if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
 
     if (!hasFeature) {
       onShowFeatureModal();
@@ -557,6 +582,7 @@ export function RulesSection({
           collisionDetection={closestCenter}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
+          onDragCancel={() => setActiveId(null)}
         >
           <SortableContext
             items={localRules.map((r) => r.uid)}
@@ -567,7 +593,7 @@ export function RulesSection({
                 key={rule.uid}
                 rule={rule}
                 index={index}
-                allowAdmin={allowAdmin}
+                allowAdmin={allowAdmin && canEdit}
                 hasFeature={hasFeature}
                 gridStyle={gridStyle}
                 mutationsLocked={mutationsLocked}
@@ -602,7 +628,7 @@ export function RulesSection({
         source={source}
         rule={editingRule}
         isFallback={isFallback}
-        allowAdmin={allowAdmin}
+        allowAdmin={allowAdmin && canEdit}
         hasFeature={hasFeature}
         onShowFeatureModal={onShowFeatureModal}
         initialAgentDraft={initialAgentDraft}

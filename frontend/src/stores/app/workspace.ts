@@ -1,4 +1,4 @@
-import { create as createProto } from "@bufbuild/protobuf";
+import { create as createProto, equals } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { Code, createContextValues } from "@connectrpc/connect";
 import dayjs from "dayjs";
@@ -503,13 +503,23 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
           }),
           callOptions(report)
         );
+      const verifyClassification =
+        name === Setting_SettingName.DATA_CLASSIFICATION &&
+        value.value.case === "dataClassification";
       const response =
-        verifyAI && name === Setting_SettingName.AI && !validateOnly
+        !validateOnly &&
+        (verifyClassification || (verifyAI && name === Setting_SettingName.AI))
           ? await saveAndVerify(write, async () => {
               const current = await settingServiceClientConnect.getSetting(
                 { name: `${settingNamePrefix}${Setting_SettingName[name]}` },
                 callOptions(report)
               );
+              if (verifyClassification) {
+                return current.value &&
+                  equals(SettingValueSchema, current.value, value)
+                  ? current
+                  : undefined;
+              }
               const actual = current.value?.value;
               const paths = updateMask?.paths.map((path) =>
                 path.replace(/^value\.ai\./, "")

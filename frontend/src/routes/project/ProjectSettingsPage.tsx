@@ -108,10 +108,7 @@ function ApprovalFlowIndicator({
 
   useEffect(() => {
     if (!hasWorkspacePermissionV2("bb.settings.get")) return;
-    useWorkspaceApprovalSettingStore
-      .getState()
-      .fetchConfig()
-      .then(() => setReady(true));
+    useWorkspaceApprovalSettingStore.getState().fetchConfig().then(setReady);
   }, []);
 
   const status = useMemo((): "source" | "fallback" | "none" => {

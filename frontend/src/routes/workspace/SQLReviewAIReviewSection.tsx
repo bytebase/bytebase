@@ -42,9 +42,7 @@ export interface WorkspaceAIReview {
   isDirty: boolean;
   saving: boolean;
   revert: () => void;
-  // Resolves whether the switch saved. The page reports the update; a failure
-  // is reported by the response middleware and keeps the draft.
-  save: () => Promise<boolean>;
+  save: (onError?: (error: unknown) => void) => Promise<boolean>;
 }
 
 // The page owns the draft so the switch saves with the standard rules, from
@@ -62,12 +60,14 @@ export function useWorkspaceAIReview(): WorkspaceAIReview {
   const [saving, setSaving] = useState(false);
   const isDirty = draft !== undefined && draft !== stored;
 
-  const save = async () => {
+  const save = async (onError?: (error: unknown) => void) => {
     if (draft === undefined) return true;
     setSaving(true);
     try {
       await useAppStore.getState().upsertSetting({
         name: Setting_SettingName.AI,
+        verifyAI: true,
+        report: { byCaller: true },
         value: create(SettingValueSchema, {
           value: {
             case: "ai",
@@ -81,7 +81,8 @@ export function useWorkspaceAIReview(): WorkspaceAIReview {
       });
       setDraft(undefined);
       return true;
-    } catch {
+    } catch (error) {
+      onError?.(error);
       return false;
     } finally {
       setSaving(false);

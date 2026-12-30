@@ -235,6 +235,7 @@ export function SemanticTypesPage() {
   const upsertSetting = useCallback(
     async (types: SemanticTypeSetting_SemanticType[], notification: string) => {
       await useAppStore.getState().upsertSetting({
+        report: { byCaller: true },
         name: Setting_SettingName.SEMANTIC_TYPES,
         value: create(SettingSettingValueSchema, {
           value: {
@@ -250,20 +251,6 @@ export function SemanticTypesPage() {
       });
     },
     []
-  );
-
-  const notifySaveFailure = useCallback(
-    (err: unknown, target: "page" | "popover" = "page") => {
-      if (!mounted.current) return;
-      if (target === "page") setSaveError({ detail: getErrorDetail(err) });
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("settings.sensitive-data.semantic-types.error.save-failed"),
-        description: err instanceof Error ? err.message : undefined,
-      });
-    },
-    [t]
   );
 
   const onAdd = useCallback(() => {
@@ -308,15 +295,12 @@ export function SemanticTypesPage() {
         await upsertSetting(types, t("common.deleted"));
         if (mounted.current && hasCurrentOwner()) setItems(next);
         return true;
-      } catch (err) {
-        notifySaveFailure(err, "popover");
-        throw err;
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
       }
     },
-    [upsertSetting, notifySaveFailure, t, items, hasCurrentOwner]
+    [upsertSetting, t, items, hasCurrentOwner]
   );
 
   const saveAgentDraft = useCallback(
@@ -395,7 +379,6 @@ export function SemanticTypesPage() {
           return;
         }
 
-        // A local access check can block the write before the RPC notifier runs.
         let detail: string | undefined;
         if (!writeStarted && !hasCurrentOwner()) {
           detail = !hasWorkspacePermissionV2("bb.policies.update")
@@ -403,12 +386,6 @@ export function SemanticTypesPage() {
                 permissions: "bb.policies.update",
               })
             : t("agent.masking.unmask-method.exemption-feature-unavailable");
-          pushNotification({
-            module: "bytebase",
-            style: "CRITICAL",
-            title: t("agent.semantic-type-draft.save-failed"),
-            description: detail,
-          });
         }
         setSaveError({ draft: true, detail });
       } finally {
@@ -452,21 +429,14 @@ export function SemanticTypesPage() {
           setEditorDirty(false);
         }
       } catch (err) {
-        notifySaveFailure(err);
+        if (mounted.current && hasCurrentOwner())
+          setSaveError({ detail: getErrorDetail(err) });
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
       }
     },
-    [
-      editorState,
-      saveAgentDraft,
-      hasCurrentOwner,
-      items,
-      t,
-      upsertSetting,
-      notifySaveFailure,
-    ]
+    [editorState, saveAgentDraft, hasCurrentOwner, items, t, upsertSetting]
   );
 
   const hasAnyLegacyFallback = useMemo(
@@ -713,7 +683,12 @@ function SemanticTypeRow({
                   title={t(
                     "settings.sensitive-data.semantic-types.table.delete"
                   )}
-                  description={item.title}
+                  description={
+                    <>
+                      {item.title}
+                      <code className="block break-all text-xs">{item.id}</code>
+                    </>
+                  }
                   confirmLabel={t("common.delete")}
                   failureTitle={t("common.failed")}
                   disabled={saving}

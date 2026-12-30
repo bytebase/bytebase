@@ -3614,7 +3614,9 @@
       "n-exemptions_other": "{{n}} exenciones",
       "no-exemptions": "Aún no se han concedido exenciones de enmascaramiento",
       "no-reason": "No se proporcionó motivo",
+      "read-failed": "No se pudieron cargar las exenciones existentes. No se hicieron cambios. Inténtalo de nuevo.",
       "revoke-exemption-title": "¿Eliminar la exención de enmascaramiento para {{member}}?",
+      "save-failed": "No se pudo conceder la exención. Revisa el borrador e inténtalo de nuevo.",
       "self": "Exenciones de Enmascaramiento",
       "show-raw-cel-condition": "Mostrar condición CEL sin procesar"
     },
@@ -4742,7 +4744,10 @@
         "guide-hierarchy": "Los ID utilizan una jerarquía separada por guiones (por ejemplo, \"1\" es un padre, \"1-1\" y \"1-2\" son sus hijos).",
         "guide-intro": "Edite el JSON de clasificación a continuación. Se proporciona una plantilla de ejemplo cuando no hay ninguna clasificación configurada.",
         "guide-levels": "\"levels\" define niveles de sensibilidad con números consecutivos a partir de 1 (por ejemplo, 1 = Público, 2 = Interno, 3 = Confidencial).",
+        "invalid-category": "Asigna un ID único a cada categoría y usa solo los niveles definidos en la lista.",
         "invalid-json": "Formato JSON no válido",
+        "invalid-levels": "Numera los niveles desde 1 sin omisiones ni duplicados.",
+        "invalid-title": "Usa texto para cada título.",
         "missing-classification": "Falta el campo \"classification\"",
         "missing-levels": "Falta el campo \"levels\""
       },

@@ -3614,7 +3614,9 @@
       "n-exemptions_other": "{{n}} miễn trừ",
       "no-exemptions": "Chưa có miễn trừ che giấu nào được cấp",
       "no-reason": "Không có lý do được cung cấp",
+      "read-failed": "Không thể tải các ngoại lệ hiện có. Chưa có thay đổi nào. Hãy thử lại.",
       "revoke-exemption-title": "Xóa miễn trừ che giấu cho {{member}}?",
+      "save-failed": "Không thể cấp ngoại lệ. Kiểm tra bản nháp và thử lại.",
       "self": "Miễn trừ Che giấu",
       "show-raw-cel-condition": "Hiện điều kiện CEL thô"
     },
@@ -4742,7 +4744,10 @@
         "guide-hierarchy": "ID sử dụng cấu trúc phân cấp ngăn cách bằng dấu gạch ngang (ví dụ, \"1\" là cha, \"1-1\" và \"1-2\" là con của nó).",
         "guide-intro": "Chỉnh sửa JSON phân loại bên dưới. Một mẫu ví dụ được cung cấp khi chưa cấu hình phân loại nào.",
         "guide-levels": "\"levels\" xác định các bậc nhạy cảm với các số liên tiếp bắt đầu từ 1 (ví dụ, 1 = Công khai, 2 = Nội bộ, 3 = Bảo mật).",
+        "invalid-category": "Đặt một ID duy nhất cho mỗi danh mục và chỉ dùng các cấp độ đã định nghĩa trong danh sách.",
         "invalid-json": "Định dạng JSON không hợp lệ",
+        "invalid-levels": "Đánh số cấp độ liên tiếp từ 1, không trùng lặp.",
+        "invalid-title": "Mỗi tiêu đề phải là văn bản.",
         "missing-classification": "Thiếu trường \"classification\"",
         "missing-levels": "Thiếu trường \"levels\""
       },

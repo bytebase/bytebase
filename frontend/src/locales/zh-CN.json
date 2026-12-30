@@ -3614,7 +3614,9 @@
       "n-exemptions_other": "{{n}} 项豁免",
       "no-exemptions": "尚未授予脱敏豁免",
       "no-reason": "未提供原因",
+      "read-failed": "无法加载已有的脱敏例外。未做任何更改，请重试。",
       "revoke-exemption-title": "是否撤销 {{member}} 的脱敏豁免？",
+      "save-failed": "无法授予脱敏例外。请检查草稿并重试。",
       "self": "脱敏豁免",
       "show-raw-cel-condition": "显示原始 CEL 条件"
     },
@@ -4742,7 +4744,10 @@
         "guide-hierarchy": "ID 使用短横线分隔的层级结构（例如 \"1\" 为父分类，\"1-1\" 和 \"1-2\" 为其子分类）。",
         "guide-intro": "在下方编辑分类分级的 JSON 配置。未配置时将显示示例模板。",
         "guide-levels": "\"levels\" 定义敏感级别，级别编号从 1 开始连续递增（例如 1 = 公开、2 = 内部、3 = 机密）。",
+        "invalid-category": "请为每个分类指定唯一的 ID，且仅使用列表中定义的级别。",
         "invalid-json": "JSON 格式无效",
+        "invalid-levels": "请从 1 开始连续编号，级别编号不能重复。",
+        "invalid-title": "标题必须是文本。",
         "missing-classification": "缺少 \"classification\" 字段",
         "missing-levels": "缺少 \"levels\" 字段"
       },

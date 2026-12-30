@@ -40,7 +40,7 @@ const isCurrentScope = (scope: ReturnType<typeof approvalScope>) => {
 export type WorkspaceApprovalSettingState = {
   config: LocalApprovalConfig;
   deletingRuleUid?: string;
-  fetchConfig: () => Promise<void>;
+  fetchConfig: (silent?: boolean) => Promise<boolean>;
   getRulesBySource: (
     source: WorkspaceApprovalSetting_Rule_Source
   ) => LocalApprovalRule[];
@@ -75,7 +75,7 @@ export const useWorkspaceApprovalSettingStore =
 
     // Optimistically apply `nextConfig`, persist it, and roll back on failure.
     const applyAndPersist = async (nextConfig: LocalApprovalConfig) => {
-      if (get().deletingRuleUid) {
+      if (get().deletingRuleUid || pendingOptimisticWrites > 0) {
         throw new ConnectError(
           "An approval setting update is in progress.",
           Code.FailedPrecondition
@@ -100,13 +100,16 @@ export const useWorkspaceApprovalSettingStore =
     return {
       config: { rules: [] },
 
-      fetchConfig: async () => {
+      fetchConfig: async (silent = false) => {
         const originalConfig = get().config;
         const scope = approvalScope();
         try {
           const setting = await useAppStore
             .getState()
-            .getOrFetchSettingByName(Setting_SettingName.WORKSPACE_APPROVAL);
+            .getOrFetchSettingByName(
+              Setting_SettingName.WORKSPACE_APPROVAL,
+              silent
+            );
           if (setting?.value?.value?.case === "workspaceApproval") {
             const config = await resolveLocalApprovalConfig(
               setting.value.value.value
@@ -118,9 +121,11 @@ export const useWorkspaceApprovalSettingStore =
             ) {
               set({ config });
             }
+            return isCurrentScope(scope);
           }
-        } catch (ex) {
-          console.error(ex);
+          return false;
+        } catch {
+          return false;
         }
       },
 

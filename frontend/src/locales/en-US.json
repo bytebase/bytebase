@@ -3614,7 +3614,9 @@
       "n-exemptions_other": "{{n}} exemptions",
       "no-exemptions": "No masking exemptions granted yet",
       "no-reason": "No reason provided",
+      "read-failed": "Could not load existing exemptions. No changes were made. Try again.",
       "revoke-exemption-title": "Remove masking exemption for {{member}}?",
+      "save-failed": "Could not grant the exemption. Review the draft and try again.",
       "self": "Masking Exemptions",
       "show-raw-cel-condition": "Show raw CEL condition"
     },
@@ -4742,7 +4744,10 @@
         "guide-hierarchy": "IDs use a dash-separated hierarchy (e.g., \"1\" is a parent, \"1-1\" and \"1-2\" are its children).",
         "guide-intro": "Edit the classification JSON below. An example template is provided when no classification is configured.",
         "guide-levels": "\"levels\" defines sensitivity tiers with consecutive numbers starting from 1 (e.g., 1 = Public, 2 = Internal, 3 = Confidential).",
+        "invalid-category": "Give each category a unique ID and use only levels defined in the list.",
         "invalid-json": "Invalid JSON format",
+        "invalid-levels": "Number the levels from 1 without gaps or duplicates.",
+        "invalid-title": "Use text for each title.",
         "missing-classification": "Missing \"classification\" field",
         "missing-levels": "Missing \"levels\" field"
       },
