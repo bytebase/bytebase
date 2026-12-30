@@ -13,6 +13,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -284,6 +285,10 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 		return nil, storeUpdateError(err, func(err error) error {
 			return connect.Errorf(connect.CodeInternal, "failed to update service account: %v", err).WithCause(err)
 		})
+	}
+
+	if patch.ServiceKeyHash != nil {
+		clearLoginAttempt(ctx, s.store, updatedSA.Email, storepb.LoginAttemptKind_PASSWORD)
 	}
 
 	result := convertToServiceAccount(updatedSA)

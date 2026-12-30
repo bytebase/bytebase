@@ -193,8 +193,7 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name string
-		// caller is the signed-in user making the change.
+		name   string
 		caller string
 		// locked are the kinds locked beforehand. A kind the change must prove
 		// cannot be among them.
@@ -315,6 +314,58 @@ func TestCredentialChangeClearsItsLockout(t *testing.T) {
 // "corpldap/alice@corp.com" share — lock out, and on success clear — the
 // bucket of LDAP user "alice@corp.com" on IDP "corpldap". ":" is legal in
 // neither alphabet, so an LDAP identity can never be a valid email.
+func TestServiceKeyRotationClearsItsLockout(t *testing.T) {
+	const (
+		workspaceID = "default"
+		email       = "ci@service.bytebase.com"
+		otherEmail  = "other@service.bytebase.com"
+	)
+	password, mfa := storepb.LoginAttemptKind_PASSWORD, storepb.LoginAttemptKind_MFA
+
+	for _, tc := range []struct {
+		name    string
+		mask    string
+		cleared bool
+	}{
+		{name: "rotating the key", mask: "service_key", cleared: true},
+		{name: "renaming the account", mask: "title"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stores := newAuthTestStore(t)
+			ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, workspaceID)
+			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspaceID}, "admin@example.com")
+			require.NoError(t, err)
+			for _, e := range []string{email, otherEmail} {
+				_, err := stores.CreateServiceAccount(ctx, &store.CreateServiceAccountMessage{
+					Email: e, Name: "CI", Workspace: workspaceID, ServiceKeyHash: "old-key-hash",
+				})
+				require.NoError(t, err)
+				for _, kind := range []storepb.LoginAttemptKind{password, mfa} {
+					for range loginAttemptMax {
+						require.NoError(t, claimLoginAttempt(ctx, stores, e, kind))
+					}
+				}
+			}
+
+			updated, err := NewServiceAccountService(stores, &config.Profile{}).UpdateServiceAccount(ctx, &v1pb.UpdateServiceAccountRequest{
+				ServiceAccount: &v1pb.ServiceAccount{Name: common.FormatServiceAccountEmail(email), Title: "Renamed"},
+				UpdateMask:     &fieldmaskpb.FieldMask{Paths: []string{tc.mask}},
+			})
+			require.NoError(t, err)
+
+			auth := &AuthService{store: stores, profile: &config.Profile{}}
+			_, err = auth.getAndVerifyUser(ctx, &v1pb.LoginRequest{Email: email, Password: updated.ServiceKey})
+			if tc.cleared {
+				require.NoError(t, err)
+			} else {
+				require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+			}
+			require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(claimLoginAttempt(ctx, stores, email, mfa)))
+			require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(claimLoginAttempt(ctx, stores, otherEmail, password)))
+		})
+	}
+}
+
 func TestLDAPLoginIdentity(t *testing.T) {
 	t.Parallel()
 	// The submitted username is kept verbatim: a case-exact directory

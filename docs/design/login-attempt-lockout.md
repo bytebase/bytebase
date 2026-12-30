@@ -160,6 +160,7 @@ do for a password reset:
 | `UpdateUser` with `password` (an admin sets another user's password) | `PASSWORD` |
 | `ChangePassword`, whichever proof it was given | `PASSWORD` |
 | Recovery CLI `reset-password` | `PASSWORD` |
+| `UpdateServiceAccount` with `service_key` (a service account signs in with its key as the password) | `PASSWORD` |
 | `DisableMFA`, by the user or an admin | `MFA` |
 
 Replacing a live factor needs no clear of its own: it is proven with the old factor, which already
