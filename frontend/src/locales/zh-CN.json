@@ -2923,13 +2923,12 @@
   },
   "landing": {
     "ai-placeholder": "询问此工作区，或输入 @ 选择资源",
-    "ai-setup": {
-      "action": "配置 AI",
-      "description": "配置服务提供方和模型，以在此工作区使用 AI。",
-      "title": "设置 AI 助手"
-    },
+    "approval-error": "无法加载待审批工单。",
+    "awaiting-approval": "待你审批",
     "changelog-for-version": "{{version}} 的更新日志",
-    "last-visit": "上次访问",
+    "created-issues": "你创建的未关闭工单",
+    "last-visit": "上次访问的项目",
+    "no-shortcuts": "尚未选择快捷链接。",
     "onboarding": {
       "completed-progress": "已完成 {{completed}} / {{total}} 项",
       "connect-action": "连接实例",
@@ -2942,7 +2941,9 @@
       "visit-issues": "访问工单",
       "visit-prjects": "访问项目",
       "yours": "你的快捷链接"
-    }
+    },
+    "resume": "继续工作",
+    "task-heading": "想完成什么任务？"
   },
   "list": {
     "append-failed": "{{resource}}：无法加载更多结果。",
@@ -3571,14 +3572,12 @@
       "connect-description": "将数据库服务器连接到此项目。",
       "create-database": "创建数据库",
       "create-database-description": "在已连接的实例中创建首个数据库。",
-      "created-by-you": "由你创建",
       "customize": "自定义",
       "databases": "数据库",
       "databases-load-error": "无法加载数据库。",
       "databases-unavailable": "你无法查看此项目的数据库。",
       "members": "管理成员",
       "members-optional-description": "可选：授予团队成员访问权限，以便协作和审核。",
-      "needs-review": "等待你审核",
       "next-step": "下一步",
       "no-active-issues": "此项目中没有你创建或等待你审核的未完成工单。",
       "no-databases": "暂无可访问的数据库。",
@@ -3590,8 +3589,7 @@
       "query-database": "查询数据库",
       "transfer-databases": "转移数据库",
       "transfer-databases-description": "将未分配的数据库转入此项目。",
-      "view-all": "查看全部",
-      "view-issues": "查看工单"
+      "view-all": "查看全部"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -5108,8 +5106,9 @@
       "open-query": "打开查询",
       "open-query-error": "无法打开此查询，授权或数据库可能已发生变化。",
       "open-saved-query": "打开已保存的查询",
-      "query-database": "查询数据库",
+      "query-database": "新建查询",
       "recent-queries": "最近的查询",
+      "task-heading": "你想探索什么？",
       "unavailable": "你无权访问此列表。",
       "unsaved-projectless-description": "未选择项目时创建的查询无法在切换项目后恢复。是否放弃这些查询并打开此项目？",
       "unsaved-projectless-title": "未保存的查询",

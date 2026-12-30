@@ -2,7 +2,7 @@
 
 **Status:** Stage 1.1 (frontend colors) implemented. [Stage 2.3 navigation](#7-left-sidebar-and-top-bar-e)
 is a proposal for review. [Stage 2.4](#dashboard-layouts) covers dashboard page layouts.
-[Stage 3.1 Home and onboarding](#f5-home) covers responsive layout and touch targets.
+[Stage 3.1 Home and onboarding](#f5-home) covers page composition, approvals and setup.
 The original design is from 2026-12-13. Code references are to `main` at
 `c90703ebcc`.
 
@@ -833,7 +833,7 @@ existing panel without leaving the page; the Home composer is not a replacement 
 **One page title.** The dashboard top bar owns the destination heading. Start the page
 with its description, metadata, controls or first section, not a second title or back link.
 For example, `MCP` leads straight into the integration description and Access policy;
-Project Home starts with the available actions, without a name or ID row. Keep a distinct resource title when
+Project Home keeps the project name and ID in the header only. Keep a distinct resource title when
 the bar only identifies it by number or ID, as on plan and issue details.
 
 **Hidden sidebar.** Remember the desktop preference. Hide the entire column rather than leaving
@@ -887,7 +887,7 @@ Issues has 1184px with the 208px sidebar and 1392px without it. At 390px it has 
 
 | Surface | Layout and rationale |
 | --- | --- |
-| Workspace and Project Home | Keep both fluid and retain the current quick links, section spacing and responsive overview. Review changes to Home content in F5. |
+| Workspace and Project Home | Keep the shell fluid and center Home content as described in [F5](#f5-home). |
 | My Issues and project Issues | Let long titles and status information use the pane. Align filters, rows and pagination without a second inset. |
 | Plan and deployment details | Keep the full width for SQL, tasks and file comparisons. Align the sticky title, metadata and phase area. Narrow the marker gutter on phones. |
 | Operational tables | Scroll wide columns locally. Keep the create action aligned to the trailing edge when filters wrap. Center loading and empty states in the visible area. Align recovery alerts with the toolbar. Leave one 16px gap above the pager. |
@@ -1032,72 +1032,67 @@ AI is off.
 
 ### F5. Home
 
-**Stage 3.1.** Keep the current desktop layout. On phones,
-address cramped labels, wrapping and touch targets using the existing
-[UX contract](../agents/frontend-ux.md#home-and-onboarding). Stage 3 applies
-the foundations and shared patterns from Stages 1 and 2. It does not redefine
-them or introduce new workflows.
+Stage 3.1 centers an 800px content group in the existing dashboard pane.
+Use the full inset width on phones. Keep the shared header, scroller and
+[Home UX contract](../agents/frontend-ux.md#home-and-onboarding).
+See the [full-page comparisons](https://docs.google.com/document/d/13tOzRnGCyFws3642QPIB54XE6wbU9CTSNqnnA3mYrgE/edit).
 
-Each design mockup pairs the unchanged 1440px reference with a 390px preview based
-on [`6ed1abb3a2`](https://github.com/bytebase/bytebase/commit/6ed1abb3a2b7318ba1b3a14debce88c0fa26dc09)
-using synthetic data. The mobile header illustrates the shared
-[navigation rule](../agents/frontend-ux.md#dashboard-navigation): center 28px
-icon buttons inside separate 44px targets. Keep that treatment in the shared
-header rather than overriding it on Home.
+#### Workspace Home
 
-#### Workspace Home with AI
+[Workspace Home](../../frontend/src/routes/workspace/LandingPage.tsx) leads
+with a question and the existing composer where supported. Keep starter
+prompts, scope and Send inside. Neither Home page shows a composer or
+AI setup notice in self-hosted releases, regardless of settings access.
+Keep AI settings and the global Agent entry point separate from Home.
 
-Keep the [composer](../../frontend/src/modules/agent/components/LandingAgentComposer.tsx)
-and its embedded prompt selector, scope and Send action. Allow
-the empty field on both Home pages to fit a wrapped placeholder without
-changing the height or scrolling behavior of typed drafts. Leave
-room for phone touch targets without changing the shared control sizes or
-intercepting input taps.
+[Getting started](../../frontend/src/modules/workspace-setup-guide/WorkspaceHomeGettingStarted.tsx)
+shows the resolved journey inline with progress and one current action.
+Preserve the bottom guide, blocked steps, completion and dismissal.
 
-Preserve the [Quick links grid](../../frontend/src/routes/workspace/LandingPage.tsx):
-individual outlined tiles with 12px gaps, the same icons, responsive columns,
-saved order and destinations. On phones, place Last visit below the heading
-to give it room beside Customize.
+**Awaiting your approval** previews up to three open issues for the current
+approver, newest update first. Show the project for each. View all goes to
+My Issues with its existing default filter. This bounded preview is not a
+deployment or risk feed. Hide it when empty and offer retry on failure.
 
-![Workspace Home with Agent and separate shortcut tiles](product-ui-redesign/home.webp)
-
-#### Workspace Home without AI
-
-Keep **Set up AI Assistant** first for eligible administrators. Use the
-[shared alert](../agents/frontend-ux.md#alerts-and-recovery-messages) unchanged:
-**Configure AI** stays inside the alert below the description, aligned with
-the title and body at both widths. Preserve the settings destination and
-[eligibility rules](#9-decisions-still-open).
-
-![Workspace Home with Configure AI below the alert message at both widths](product-ui-redesign/home-without-ai.webp)
-
-#### Workspace Home with onboarding
-
-Keep [Getting started](../../frontend/src/routes/workspace/WorkspaceLandingGettingStarted.tsx)
-inline above Quick links. On phones, let the action wrap under its explanation
-so the description has room. Keep the progress, steps, bottom guide and
-dismissal behavior. When setup is complete, keep the dismiss icon beside
-the completion message, even on phones.
-
-![Workspace Home with the same guide and a stacked phone action](product-ui-redesign/home-new-workspace.webp)
+**Jump back in** opens the last accessible project at the saved path. Omit
+it without a resolved destination. Preserve ordered, customizable shortcut
+tiles with 12px gaps. Keep Customize available with no selections.
 
 #### Project Home
 
-Preserve the [project actions](../../frontend/src/routes/project/ProjectHomePage.tsx),
-compact composer, list styling and next steps. Keep the original button sizes
-and let commands wrap as a group. On phones, move the timestamp to its own
-line without a trailing separator on the previous line. Put Manage members
-below its description so the text can use the available width.
+[Project Home](../../frontend/src/routes/project/ProjectHomePage.tsx) keeps
+the optional compact composer. Split the existing issue queries into the
+project's pending approvals and the user's other open issues. Show up to three
+per section, with timestamps and permission-aware links. Give reviews priority
+when an issue is in both sets. Keep successful results during partial failures.
 
-![Project Home with the same lists and responsive metadata and next step](product-ui-redesign/home-project.webp)
+Place Databases between the previews. Align permitted Query and Change actions
+with that heading and wrap them underneath on phones. Preserve SQL Editor
+entry and the default project's restrictions. Show eligible next steps last,
+or first after the composer when both lists are confirmed empty. Never infer
+an empty project from unavailable or failed discovery. Archived projects
+retain their read-only notice.
 
-Keep My Issues, worksheets, query behavior, permissions, loading and error
-states unchanged. No new data requests, approval feed, setup page or landing
-preference.
+#### SQL Editor Home
+
+[SQL Editor Home](../../frontend/src/modules/sql-editor/components/Welcome.tsx)
+shares the 800px Home column, not the dashboard's issue feed. Keep the editor
+shell and landing preference. At the root, put the task heading inside the
+optional composer section, followed by the searchable project directory.
+Without a composer, start with Projects. On self-hosted releases, omit setup
+prompts on both views; keep the Agent shortcut when already configured.
+
+In a project, lead with the name, resource ID and optional composer. Stack
+Databases, Recent queries and eligible access grants. Place **New query**
+beside **Find database** rather than above the composer. New query starts a
+fresh worksheet; Find database browses the project's databases. Keep setup
+permission-aware and distinguish empty results from loading or failure.
+Stack database and instance names in narrow rows. Below 800px, keep
+**Open saved query** with recent queries while the sidebar is hidden.
 
 ### F6. SQL Editor
 
-**Stage 3.5** covers SQL Editor presentation. Keep the
+**Stage 3.5** covers the editor workbench, separate from [Home](#sql-editor-home). Keep the
 [entry contract](../agents/frontend-ux.md#sql-editor-entry); a new worksheet
 or database picker flow requires separate product review.
 

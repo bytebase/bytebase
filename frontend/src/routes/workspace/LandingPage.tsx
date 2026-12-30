@@ -3,6 +3,7 @@ import { createContextValues } from "@connectrpc/connect";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronRight,
   CircleDot,
   Database,
   GalleryHorizontalEnd,
@@ -58,11 +59,6 @@ import {
   WORKSPACE_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import {
-  Alert,
-  AlertActions,
-  alertActionLinkClassName,
-} from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { IconButton } from "@/components/ui/icon-button";
@@ -83,11 +79,6 @@ import {
   useWorkspacePermission,
 } from "@/hooks/useAppState";
 import { useRecentVisit } from "@/hooks/useRecentVisit";
-import {
-  AI_ASSISTANT_PRODUCT_INTRO,
-  PRODUCT_INTRO_QUERY_KEY,
-} from "@/lib/productIntro";
-import { cn } from "@/lib/utils";
 import { LandingAgentComposer } from "@/modules/agent/components/LandingAgentComposer";
 import { getLandingStarterIds } from "@/modules/agent/logic/landingStarters";
 import { useAppStore } from "@/stores/app";
@@ -102,6 +93,7 @@ import {
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { extractProjectResourceName, storageKeyQuickAccess } from "@/utils";
 import { isSaaSOrDev } from "@/utils/featureGates";
+import { WorkspaceApprovals } from "./WorkspaceApprovals";
 import { WorkspaceLandingGettingStarted } from "./WorkspaceLandingGettingStarted";
 
 // ---------------------------------------------------------------------------
@@ -347,13 +339,24 @@ function useLastVisitedProject() {
       .then((p) => {
         if (cancelled) return;
         setProject(p.name === UNKNOWN_PROJECT_NAME ? undefined : p);
+      })
+      .catch(() => {
+        if (!cancelled) setProject(undefined);
       });
     return () => {
       cancelled = true;
     };
   }, [lastVisitProjectPath]);
 
-  return { project, projectPath: lastVisitProjectPath };
+  return {
+    project:
+      lastVisitProjectPath &&
+      project?.name ===
+        `${projectNamePrefix}${extractProjectResourceName(lastVisitProjectPath)}`
+        ? project
+        : undefined,
+    projectPath: lastVisitProjectPath,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -513,7 +516,6 @@ export function LandingPage(_: Record<string, never> = {}) {
   const [showConfigDrawer, setShowConfigDrawer] = useState(false);
   const workspace = useWorkspace();
   const aiEnabled = useAppStore((state) => state.serverInfo?.aiEnabled);
-  const canConfigureAI = useWorkspacePermission("bb.settings.set");
 
   const currentUser = useOptionalCurrentUser();
   const email = currentUser?.email ?? "";
@@ -630,68 +632,63 @@ export function LandingPage(_: Record<string, never> = {}) {
   return (
     <>
       <WorkspacePageLayout>
-        <div className="flex min-w-0 flex-col gap-y-8">
+        <div className="mx-auto flex w-full max-w-200 min-w-0 flex-col gap-y-6 md:gap-y-8 md:pt-8">
           {landingAgentEnabled && aiEnabled && workspace?.name && (
-            <LandingAgentComposer
-              key={workspace.name}
-              contextName={workspace.name}
-              contextTitle={workspace.title}
-              workspaceName={workspace.name}
-              placeholder={t("landing.ai-placeholder")}
-              starterIds={landingStarterIds}
+            <section className="flex flex-col gap-4">
+              <h2 className="text-center text-2xl font-semibold text-main">
+                {t("landing.task-heading")}
+              </h2>
+              <LandingAgentComposer
+                key={workspace.name}
+                contextName={workspace.name}
+                contextTitle={workspace.title}
+                workspaceName={workspace.name}
+                placeholder={t("landing.ai-placeholder")}
+                starterIds={landingStarterIds}
+              />
+            </section>
+          )}
+          <WorkspaceLandingGettingStarted />
+          {currentUser?.name && workspace?.name && (
+            <WorkspaceApprovals
+              key={workspace.name + ":" + currentUser.name}
+              memberName={currentUser.name}
             />
           )}
-
-          {aiEnabled === false && canConfigureAI && !isSaaSMode && (
-            <Alert
-              role="region"
-              aria-label={t("landing.ai-setup.title")}
-              variant="info"
-              actions={
-                <AlertActions>
-                  <RouterLink
-                    to={{
-                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                      hash: "#ai-assistant",
-                      query: {
-                        [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
-                      },
-                    }}
-                    className={cn(
-                      alertActionLinkClassName(),
-                      "touch-ui:hit-area"
-                    )}
-                  >
-                    {t("landing.ai-setup.action")}
-                  </RouterLink>
-                </AlertActions>
-              }
-            >
-              <h2 className="font-semibold">{t("landing.ai-setup.title")}</h2>
-              <p className="mt-1">{t("landing.ai-setup.description")}</p>
-            </Alert>
+          {lastProject && lastVisitProjectPath && (
+            <section className="min-w-0 flex flex-col gap-3">
+              <h2 className="text-base font-semibold text-main">
+                {t("landing.resume")}
+              </h2>
+              <RouterLink
+                to={{ path: lastVisitProjectPath }}
+                className="outline-item flex min-w-0 items-center gap-3 rounded-sm border border-block-border px-3 py-3 text-main no-underline hover:bg-control-bg"
+              >
+                <GalleryHorizontalEnd
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-control-light"
+                />
+                <span className="min-w-0 flex-1 wrap-anywhere text-sm font-medium">
+                  {lastProject.title}
+                </span>
+                <span className="max-w-1/2 wrap-anywhere text-xs text-control-light">
+                  {t("landing.last-visit")}
+                </span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-control-light"
+                />
+              </RouterLink>
+            </section>
           )}
-
-          <WorkspaceLandingGettingStarted />
-
           <section className="min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-block-border pb-4 max-md:items-start">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-2 max-md:flex-1 max-md:flex-col">
-                <h2
-                  id="workspace-home-quick-links"
-                  className="text-base font-semibold text-main"
-                >
-                  {t("landing.quick-link.yours")}
-                </h2>
-                {lastProject && lastVisitProjectPath && (
-                  <RouterLink
-                    to={{ path: lastVisitProjectPath }}
-                    className="normal-link max-w-full text-sm underline wrap-anywhere touch-ui:hit-area"
-                  >
-                    {t("landing.last-visit")}: {lastProject.title}
-                  </RouterLink>
-                )}
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="workspace-home-quick-links"
+                className="text-base font-semibold text-main"
+              >
+                {t("landing.quick-link.yours")}
+              </h2>
               <Button
                 type="button"
                 appearance="outline"
@@ -705,15 +702,20 @@ export function LandingPage(_: Record<string, never> = {}) {
             <div
               role="group"
               aria-labelledby="workspace-home-quick-links"
-              className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+              className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 lg:grid-cols-4"
             >
+              {!quickLinkList.length && (
+                <p className="col-span-full text-sm text-control-light">
+                  {t("landing.no-shortcuts")}
+                </p>
+              )}
               {quickLinkList.map((link) => {
                 if (link.route) {
                   return (
                     <QuickLinkLink
                       key={link.id}
                       to={{ name: link.route }}
-                      className="min-w-0 justify-start py-3"
+                      className="min-w-0 justify-start px-3 py-3 text-left wrap-anywhere"
                       icon={<link.icon className="size-4 text-control-light" />}
                     >
                       {link.title}
@@ -725,7 +727,7 @@ export function LandingPage(_: Record<string, never> = {}) {
                     key={link.id}
                     type="button"
                     onClick={() => handleClick(link)}
-                    className="min-w-0 justify-start py-3"
+                    className="min-w-0 justify-start px-3 py-3 text-left wrap-anywhere"
                     icon={<link.icon className="size-4 text-control-light" />}
                   >
                     {link.title}

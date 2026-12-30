@@ -503,27 +503,33 @@ Stage 3 page proposals MUST follow the existing [foundations](#foundations)
 and shared component contracts. A mockup does not create an exception. Review
 any necessary change to a shared pattern separately before adopting it on a page.
 
-The [Home review](../design/product-ui-redesign.md#f5-home) covers presentation
-only. Keep the existing [dashboard layouts](#dashboard-layouts), section order,
-permissions, requests, destinations and keyboard behavior.
+Follow the [Home design](../design/product-ui-redesign.md#f5-home). Center
+Home content in the available pane (up to 800px) without changing the shell,
+page insets, or main scroller. Use full-page comparisons at 1440px and 390px.
+Include scenarios omitted from the artwork.
 
 - Keep the [Agent starter](#agent-controls) inside the composer. Retain its
   wrapping 12px label and the [compact composer](#compact-composer) footer.
   Let the empty field fit the translated placeholder. Preserve the existing
   draft height and scrolling once the user starts typing.
-- For eligible administrators without AI, keep the setup alert first. Follow
-  [Alerts and recovery messages](#alerts-and-recovery-messages): put Configure
-  AI inside the alert, below the message and aligned with the start of the copy
-  at every width.
+- Self-hosted release builds MUST NOT show a Home composer or AI setup
+  notice, even for administrators. Keep approvals independent of AI.
+- On the dashboard, show up to three open issues awaiting the user's approval across accessible
+  projects on Workspace Home and only the current project on Project Home.
+  Hide the preview after a successful empty response. View all opens the
+  corresponding filtered issue list. Avoid duplicates in the separate
+  creator preview. Preserve partial results, retry and access checks.
 - Preserve the [Quick link components](../../frontend/src/components/ui/quick-link.tsx),
   individual borders, 12px grid gaps, responsive columns and saved order.
-  Let Last visit wrap below the heading without squeezing Customize.
-- Keep Getting started inline above Quick links, with the same progress and
+  Keep Customize with no shortcuts. Show Jump back in separately only when
+  the saved project resolves; preserve its original path.
+- Keep Getting started inline with ordered steps, current action, progress and
   bottom guide. At narrow widths let the setup and project next-step actions
   wrap below their descriptions. Keep the completed guide's dismiss
   [IconButton](#buttons-and-icon-buttons) beside its message.
-- Keep the project actions, composer, issue and database lists and next steps.
-  Wrap issue metadata without leaving a separator at the end of a line.
+- Place Query and Change with Databases, wrapping below its heading on
+  phones. Promote next steps above the lists only when both are known empty.
+  Keep archived projects read-only.
 
 **Review checks.** Compare the same data and permissions at 1440px and 390px.
 Check the AI, setup and project states shown in F5, long translations, empty
@@ -540,7 +546,15 @@ Verify adjacent targets do not overlap each other or the text input. Keep
   accessible new-tab description and project and database targets. Do not change
   navigation within the editor or replace its header with the dashboard bar.
 
-- Project Home's Query database command MUST create and select a fresh,
+- Center SQL Editor Home in the same 800px content column as dashboard Home.
+  Show the workspace prompt heading only with its composer. Keep the project
+  directory usable without AI. On both Home views, hide the unconfigured
+  Agent fallback on self-hosted release builds. Preserve configured Agent access.
+- On SQL Editor Project Home, stack Databases, Recent queries and access
+  grants in that order. Keep New query and Find database with Databases;
+  when discovery confirms no databases, omit New query and offer instance
+  setup only where permitted. Below 800px, put Open saved query with history.
+- SQL Editor Project Home's New query command MUST create and select a fresh,
   disconnected local worksheet before opening the project-scoped database
   drawer. Selecting a database connects that same worksheet without executing
   SQL. Dismissing the drawer preserves the worksheet and returns editor focus.
@@ -905,8 +919,9 @@ inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dia
 
 - **Width.** Use the remaining pane after sidebars, panels and scrollbars. Apply
   [page insets](#spacing) once. At 768-1023px the desktop sidebar and 16px insets
-  coexist. Home, Issues, plans, deployments, split views and operational tables
-  MUST NOT inherit a reading-column maximum. Preserve the existing Home layouts.
+  coexist. Issues, plans, deployments, split views and operational tables MUST
+  NOT inherit a reading-column maximum. Home centers its content inside
+  the fluid shell; see [Home and onboarding](#home-and-onboarding).
 - **Alignment.** Align filters, rows and pagination. Use a single 16px gap before
   the pager. Keep table scrolling local and center loading and empty states
   in the visible scroll area. Align plan metadata and phases with the sticky title,

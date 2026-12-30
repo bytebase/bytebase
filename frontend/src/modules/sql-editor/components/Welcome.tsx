@@ -45,6 +45,7 @@ import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database as ProjectDatabase } from "@/types/proto-es/v1/database_service_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { isValidDatabaseName } from "@/types/v1/database";
+import { isSaaSOrDev } from "@/utils/featureGates";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
 import { extractProjectResourceName } from "@/utils/v1/project";
 import { OpenAIButton } from "./OpenAIButton";
@@ -88,6 +89,13 @@ export function Welcome({
   const openSidebar = useOpenSQLEditorSidebar();
   const retainedProjectName = useSQLEditorEditorState((s) => s.project);
   const projectName = workspaceLanding ? "" : retainedProjectName;
+  const showAgentEntry = useAppStore(
+    (state) =>
+      state.serverInfo?.aiEnabled === true || isSaaSOrDev(state.isSaaSMode())
+  );
+  const agentEntry = showAgentEntry ? (
+    <OpenAIButton fallback size="sm" />
+  ) : null;
   const currentUser = useAppStore((s) => s.currentUser);
   const workspaceName = useAppStore((s) => s.serverInfo?.workspace ?? "");
   const workspaceTitle =
@@ -426,6 +434,7 @@ export function Welcome({
     <PermissionGuard permissions={["bb.instances.create"]} project={project}>
       <Button
         type="button"
+        className="touch-ui:hit-area"
         data-testid="create-project-instance"
         disabled={!canCreateInstance}
         onClick={handleCreateInstance}
@@ -439,9 +448,9 @@ export function Welcome({
   const connectDatabaseAction = (
     <Button
       type="button"
-      appearance={databaseState === "empty" ? "outline" : "solid"}
+      className="touch-ui:hit-area"
       data-testid="connect-database"
-      disabled={databaseState === "loading" || databaseState === "empty"}
+      disabled={databaseState === "loading"}
       onClick={handleQueryDatabase}
     >
       <Database size={16} />
@@ -460,31 +469,101 @@ export function Welcome({
             {t("sql-editor.self")}
           </h1>
         )}
-        {projectName && (
-          <header
-            role="none"
-            className="flex min-w-0 flex-wrap items-center justify-between gap-4"
-          >
-            <div className="min-w-0 flex-1 basis-full lg:basis-0">
-              <h1
-                id={headingId}
-                className="max-w-full break-words text-2xl font-semibold text-main"
+        <div className="mx-auto flex min-w-0 w-full max-w-200 flex-col gap-6 md:gap-8 md:pt-6">
+          <div className="flex min-w-0 flex-col gap-4 empty:hidden">
+            {projectName && (
+              <header
+                role="none"
+                className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
               >
-                {project?.title || t("common.loading")}
-              </h1>
-              {projectName && (
-                <p className="mt-1 break-all text-sm text-control-light">
+                <h1
+                  id={headingId}
+                  className="min-w-0 wrap-anywhere text-2xl font-semibold text-main"
+                >
+                  {project?.title || t("common.loading")}
+                </h1>
+                <p className="min-w-0 grow wrap-anywhere font-mono text-compact text-control-light">
                   {projectName}
                 </p>
-              )}
-            </div>
-            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-              {project && !isDefaultProject && databaseState === "empty"
-                ? createInstanceAction
-                : null}
-              {project ? connectDatabaseAction : null}
-              {project && (
-                <div className="min-[800px]:hidden">
+                {agentEntry}
+              </header>
+            )}
+            <WelcomeAgentComposer
+              project={project}
+              workspaceTitle={workspaceTitle}
+              workspaceLanding={workspaceLanding}
+            />
+          </div>
+          {navigationFailed && (
+            <Alert variant="error">
+              {t("sql-editor.landing.open-project-error")}
+            </Alert>
+          )}
+          {!projectName && (
+            <WelcomeProjects
+              action={agentEntry}
+              onSelectProject={(selectedProject, event) => {
+                void handleSelectProject(selectedProject, event);
+              }}
+            />
+          )}
+          {project && (
+            <>
+              <WelcomeDatabases
+                databases={
+                  databaseDiscovery.key === discoveryKey
+                    ? databaseDiscovery.databases
+                        .filter(
+                          (database) =>
+                            database.project === projectName &&
+                            database.state === State.ACTIVE &&
+                            isValidDatabaseName(database.name)
+                        )
+                        .slice(0, 5)
+                    : []
+                }
+                onSelectDatabase={handleSelectDatabase}
+                onBrowse={onChangeConnection}
+                action={
+                  databaseState === "empty"
+                    ? !isDefaultProject && createInstanceAction
+                    : connectDatabaseAction
+                }
+              >
+                {databaseState !== "available" || databaseDiscovery.pending ? (
+                  <div className="min-w-0 text-sm text-control-light">
+                    {(databaseState === "loading" ||
+                      databaseDiscovery.pending) && (
+                      <p role="status">{t("sql-editor.loading-databases")}</p>
+                    )}
+                    {databaseState === "empty" && (
+                      <p role="status">
+                        {t("sql-editor.database-discovery-empty")}
+                      </p>
+                    )}
+                    {databaseState === "unavailable" && (
+                      <Alert
+                        className="mt-3"
+                        variant="error"
+                        actions={
+                          <AlertActions>
+                            <AlertRetryButton
+                              disabled={databaseDiscovery.pending}
+                              onClick={() => retryDatabaseDiscovery.current()}
+                            >
+                              {t("common.retry")}
+                            </AlertRetryButton>
+                          </AlertActions>
+                        }
+                      >
+                        {t("sql-editor.database-discovery-unavailable")}
+                      </Alert>
+                    )}
+                  </div>
+                ) : undefined}
+              </WelcomeDatabases>
+              <WelcomeQueries project={project}>
+                <div className="mt-2 min-[800px]:hidden">
                   <PermissionGuard
                     permissions={["bb.savedQueries.search"]}
                     project={project}
@@ -493,6 +572,7 @@ export function Welcome({
                       type="button"
                       appearance="secondary"
                       size="sm"
+                      className="touch-ui:hit-area"
                       disabled={!canBrowseSavedQueries}
                       onClick={(event) =>
                         openSidebar("SAVED_QUERY", event.currentTarget)
@@ -503,88 +583,14 @@ export function Welcome({
                     </Button>
                   </PermissionGuard>
                 </div>
-              )}
-              <OpenAIButton fallback size="sm" />
-            </div>
-          </header>
-        )}
-        <WelcomeAgentComposer
-          project={project}
-          workspaceTitle={workspaceTitle}
-          workspaceLanding={workspaceLanding}
-        />
-        {navigationFailed && (
-          <Alert variant="error">
-            {t("sql-editor.landing.open-project-error")}
-          </Alert>
-        )}
-        {!projectName && (
-          <WelcomeProjects
-            action={<OpenAIButton fallback size="sm" />}
-            onSelectProject={(selectedProject, event) => {
-              void handleSelectProject(selectedProject, event);
-            }}
-          />
-        )}
-        {project && (
-          <div className="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-2">
-            <WelcomeDatabases
-              databases={
-                databaseDiscovery.key === discoveryKey
-                  ? databaseDiscovery.databases
-                      .filter(
-                        (database) =>
-                          database.project === projectName &&
-                          database.state === State.ACTIVE &&
-                          isValidDatabaseName(database.name)
-                      )
-                      .slice(0, 5)
-                  : []
-              }
-              onSelectDatabase={handleSelectDatabase}
-              onBrowse={onChangeConnection}
-            >
-              {databaseState !== "available" || databaseDiscovery.pending ? (
-                <div className="min-w-0 text-sm text-control-light">
-                  {(databaseState === "loading" ||
-                    databaseDiscovery.pending) && (
-                    <p role="status">{t("sql-editor.loading-databases")}</p>
-                  )}
-                  {databaseState === "empty" && (
-                    <p role="status">
-                      {t("sql-editor.database-discovery-empty")}
-                    </p>
-                  )}
-                  {databaseState === "unavailable" && (
-                    <Alert
-                      className="mt-3"
-                      variant="error"
-                      actions={
-                        <AlertActions>
-                          <AlertRetryButton
-                            disabled={databaseDiscovery.pending}
-                            onClick={() => retryDatabaseDiscovery.current()}
-                          >
-                            {t("common.retry")}
-                          </AlertRetryButton>
-                        </AlertActions>
-                      }
-                    >
-                      {t("sql-editor.database-discovery-unavailable")}
-                    </Alert>
-                  )}
-                </div>
-              ) : undefined}
-            </WelcomeDatabases>
-            <WelcomeQueries project={project} />
-          </div>
-        )}
-        {project && (
-          <WelcomeAccessGrants
-            project={project}
-            onViewAll={(trigger) => openSidebar("ACCESS", trigger)}
-          />
-        )}
+              </WelcomeQueries>
+              <WelcomeAccessGrants
+                project={project}
+                onViewAll={(trigger) => openSidebar("ACCESS", trigger)}
+              />
+            </>
+          )}
+        </div>
         <Dialog
           open={confirmSwitch}
           onOpenChange={(open) => {

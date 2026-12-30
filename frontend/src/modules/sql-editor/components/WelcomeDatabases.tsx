@@ -10,6 +10,7 @@ export type WelcomeDatabasesProps = {
   databases: Database[];
   onSelectDatabase: (database: Database) => void;
   onBrowse: () => void;
+  action?: ReactNode;
   children?: ReactNode;
 };
 
@@ -17,6 +18,7 @@ export function WelcomeDatabases({
   databases,
   onSelectDatabase,
   onBrowse,
+  action,
   children,
 }: WelcomeDatabasesProps) {
   const { t } = useTranslation();
@@ -32,32 +34,37 @@ export function WelcomeDatabases({
         >
           {title}
         </h2>
-        <Button
-          type="button"
-          appearance="secondary"
-          size="sm"
-          aria-label={t("sql-editor.landing.find-database")}
-          onClick={onBrowse}
-        >
-          {t("sql-editor.landing.find-database")}
-        </Button>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 touch-ui:gap-y-4">
+          <Button
+            className="touch-ui:hit-area"
+            type="button"
+            appearance="secondary"
+            size="sm"
+            aria-label={t("sql-editor.landing.find-database")}
+            onClick={onBrowse}
+          >
+            {t("sql-editor.landing.find-database")}
+          </Button>
+          {action}
+        </div>
       </div>
-      <Separator />
-      {children ?? (
-        <ul className="min-w-0">
+      {children ? (
+        <>
+          <Separator />
+          {children}
+        </>
+      ) : (
+        <ul className="@container min-w-0 divide-y divide-block-border rounded-sm border border-block-border">
           {databases.slice(0, 5).map((database) => {
             const instanceTitle =
               database.instanceResource?.title ||
               extractDatabaseResourceName(database.name).instanceName;
             return (
-              <li
-                key={database.name}
-                className="min-w-0 border-b border-block-border"
-              >
+              <li key={database.name} className="min-w-0">
                 <Button
                   type="button"
                   appearance="secondary"
-                  className="h-auto w-full min-w-0 flex-col items-start justify-start gap-1 rounded-none px-1 py-3 text-left"
+                  className="h-auto w-full min-w-0 flex-col items-start justify-start gap-1 rounded-xs px-3 py-3 text-left @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4"
                   aria-label={database.name}
                   title={database.name}
                   onClick={() => onSelectDatabase(database)}
@@ -67,10 +74,10 @@ export function WelcomeDatabases({
                     showInstance={false}
                     showEnvironment
                     size="sm"
-                    className="w-full"
+                    className="w-full min-w-0 @lg:flex-1"
                   />
                   <span
-                    className="min-w-0 max-w-full truncate text-xs font-normal text-control-light"
+                    className="min-w-0 max-w-full truncate text-xs font-normal text-control-light @lg:max-w-1/2"
                     title={instanceTitle}
                   >
                     {instanceTitle}
