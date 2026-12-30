@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Separator } from "@/components/ui/separator";
 import { BlockTooltip } from "@/components/ui/tooltip";
 import {
   useIntroStateByKey,
@@ -395,60 +396,75 @@ export function ProfileMenuTrigger({
 
               <DropdownMenuSeparator />
 
-              {workspaceTitle &&
-                (linkWorkspace ? (
-                  <DropdownMenuItem
-                    className="py-1.5"
-                    render={
-                      <RouterLink
-                        to={{ name: WORKSPACE_ROUTE_LANDING }}
-                        target={isInSQLEditor ? "_blank" : undefined}
-                        rel={isInSQLEditor ? "noopener noreferrer" : undefined}
-                        aria-label={workspaceTitle}
-                        aria-description={
-                          isInSQLEditor
-                            ? t("sql-editor.open-in-new-tab")
-                            : t("common.workspace-home")
-                        }
-                      >
-                        {workspaceIdentity}
-                        {isInSQLEditor ? (
-                          <ArrowUpRight
-                            className="size-3.5 shrink-0 text-control-light"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <ChevronRight
-                            className="size-4 shrink-0 text-control-light"
-                            aria-hidden="true"
+              {(workspaceTitle || showSwitch) && (
+                <>
+                  <div className="flex items-center gap-1">
+                    {workspaceTitle &&
+                      (linkWorkspace ? (
+                        <DropdownMenuItem
+                          className="min-w-0 flex-1 py-1.5"
+                          render={
+                            <RouterLink
+                              to={{ name: WORKSPACE_ROUTE_LANDING }}
+                              target={isInSQLEditor ? "_blank" : undefined}
+                              rel={
+                                isInSQLEditor
+                                  ? "noopener noreferrer"
+                                  : undefined
+                              }
+                              aria-label={workspaceTitle}
+                              aria-description={
+                                isInSQLEditor
+                                  ? t("sql-editor.open-in-new-tab")
+                                  : t("common.workspace-home")
+                              }
+                            >
+                              {workspaceIdentity}
+                              {isInSQLEditor && (
+                                <ArrowUpRight
+                                  className="size-3.5 shrink-0 text-control-light"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </RouterLink>
+                          }
+                        />
+                      ) : (
+                        <div className="min-w-0 flex-1 px-2 py-1.5">
+                          {workspaceIdentity}
+                        </div>
+                      ))}
+                    {showSwitch && (
+                      <>
+                        {workspaceTitle && (
+                          <Separator
+                            orientation="vertical"
+                            className="h-6 shrink-0"
                           />
                         )}
-                      </RouterLink>
-                    }
-                  />
-                ) : (
-                  <div className="px-2 py-1.5">{workspaceIdentity}</div>
-                ))}
-              {showSwitch && (
-                <DropdownMenuItem
-                  ref={switchRef}
-                  closeOnClick={false}
-                  onClick={() => setChoosing(true)}
-                >
-                  <ArrowLeftRight
-                    className="size-4 shrink-0 text-control-light"
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    {t("common.switch-workspace")}
-                  </span>
-                  <ChevronRight
-                    className="size-4 shrink-0 text-control-light"
-                    aria-hidden="true"
-                  />
-                </DropdownMenuItem>
+                        <BlockTooltip
+                          content={t("common.switch-workspace")}
+                          render={
+                            <DropdownMenuItem
+                              ref={switchRef}
+                              closeOnClick={false}
+                              aria-label={t("common.switch-workspace")}
+                              className="size-8 shrink-0 justify-center p-0 text-control-light hover:text-main max-md:min-h-11 max-md:min-w-11"
+                              onClick={() => setChoosing(true)}
+                            />
+                          }
+                        >
+                          <ArrowLeftRight
+                            className="size-4"
+                            aria-hidden="true"
+                          />
+                        </BlockTooltip>
+                      </>
+                    )}
+                  </div>
+                  <DropdownMenuSeparator />
+                </>
               )}
-              {(workspaceTitle || showSwitch) && <DropdownMenuSeparator />}
               <DropdownMenuSubmenu>
                 <DropdownMenuSubmenuTrigger>
                   <Globe

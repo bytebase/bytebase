@@ -270,11 +270,11 @@ describe("ProfileMenuTrigger", () => {
       const menu=within(view.container);
       expect(menu.queryByText("project.picker.workspace-instances")).toBeNull();
       expect(menu.queryByText("common.workspace-settings")).toBeNull();
-      act(()=>menu.getByText("common.switch-workspace").click());
+      act(()=>menu.getByRole("button", {name:"common.switch-workspace"}).click());
       expect(view.container.querySelector('[aria-current="true"]')).toHaveTextContent("One");
       act(()=>menu.getByText("common.back").click());
       expect(change).not.toHaveBeenCalled();
-      act(()=>menu.getByText("common.switch-workspace").click());
+      act(()=>menu.getByRole("button", {name:"common.switch-workspace"}).click());
       act(()=>menu.getByText("Two").click());
       expect(change).toHaveBeenCalledWith("workspaces/two",expect.anything());
     } finally {
