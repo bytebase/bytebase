@@ -291,13 +291,13 @@ func TestSensitiveData(t *testing.T) {
 
 	// The refusal carries what an access grant that lifts it needs.
 	const refusedStatement = "SELECT name FROM tech_book WHERE author = 'bber'; -- by author"
-	refusedResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: refusedStatement})
+	refusedResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: refusedStatement, Limit: 100})
 	a.NoError(err)
 	refusal := refusedResp.Results[0].GetMaskingRefusal()
 	a.Equal(v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION, refusal.GetReason())
 	a.Equal([]string{fmt.Sprintf("%s.public.%s.author", databaseName, tableName)}, refusal.GetObjects())
 	a.Equal([]string{database.Name}, refusal.GetDatabases())
-	a.Equal(refusedStatement, refusedResp.Results[0].Statement, "a grant applies to the text the request sent")
+	a.Equal(refusedStatement, refusedResp.Results[0].Statement, "a grant applies to the text the request sent, without the row limit a driver adds")
 	scriptResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: refusedStatement + "\nDELETE FROM tech_book"})
 	a.NoError(err)
 	a.Len(scriptResp.Results, 1)
@@ -323,7 +323,7 @@ func TestSensitiveData(t *testing.T) {
 	a.NoError(err)
 	_, err = ctl.issueServiceClient.ApproveIssue(ctx, &v1pb.ApproveIssueRequest{Name: grant.Issue})
 	a.NoError(err)
-	grantedResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: refusedStatement})
+	grantedResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: refusedStatement, Limit: 100})
 	a.NoError(err)
 	a.Equal(grant.Name, grantedResp.AppliedAccessGrant)
 	a.Empty(grantedResp.Results[0].Error)
