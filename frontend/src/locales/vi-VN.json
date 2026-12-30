@@ -2915,13 +2915,12 @@
   },
   "landing": {
     "ai-placeholder": "Hỏi về không gian làm việc này hoặc nhập @ để chọn tài nguyên",
-    "ai-setup": {
-      "action": "Cấu hình AI",
-      "description": "Cấu hình nhà cung cấp và mô hình để sử dụng AI trong không gian làm việc này.",
-      "title": "Thiết lập Trợ lý AI"
-    },
+    "approval-error": "Không thể tải các yêu cầu chờ phê duyệt.",
+    "awaiting-approval": "Đang chờ bạn phê duyệt",
     "changelog-for-version": "Nhật ký thay đổi cho phiên bản {{version}}",
-    "last-visit": "Lần truy cập cuối",
+    "created-issues": "Các vấn đề đang mở do bạn tạo",
+    "last-visit": "Dự án truy cập gần nhất",
+    "no-shortcuts": "Chưa chọn liên kết nhanh nào.",
     "onboarding": {
       "completed-progress": "Đã hoàn thành {{completed}}/{{total}}",
       "connect-action": "Kết nối một instance",
@@ -2934,7 +2933,9 @@
       "visit-issues": "Truy cập Vấn đề",
       "visit-prjects": "Truy cập Dự án",
       "yours": "Liên kết nhanh của bạn"
-    }
+    },
+    "resume": "Tiếp tục công việc",
+    "task-heading": "Bạn muốn làm gì?"
   },
   "list": {
     "append-failed": "{{resource}}: Không tải thêm được kết quả.",
@@ -3563,14 +3564,12 @@
       "connect-description": "Kết nối máy chủ cơ sở dữ liệu với dự án này.",
       "create-database": "Tạo cơ sở dữ liệu",
       "create-database-description": "Tạo cơ sở dữ liệu đầu tiên trên một phiên bản đã kết nối.",
-      "created-by-you": "Bạn đã tạo",
       "customize": "Tùy chỉnh",
       "databases": "Cơ sở dữ liệu",
       "databases-load-error": "Không thể tải cơ sở dữ liệu.",
       "databases-unavailable": "Bạn không thể xem cơ sở dữ liệu trong dự án này.",
       "members": "Quản lý thành viên",
       "members-optional-description": "Tùy chọn: cấp quyền truy cập để đồng đội cộng tác và đánh giá.",
-      "needs-review": "Cần bạn xem xét",
       "next-step": "Bước tiếp theo",
       "no-active-issues": "Không có yêu cầu đang mở nào do bạn tạo hoặc đang chờ bạn xem xét trong dự án này.",
       "no-databases": "Chưa có cơ sở dữ liệu nào có thể truy cập.",
@@ -3582,8 +3581,7 @@
       "query-database": "Truy vấn cơ sở dữ liệu",
       "transfer-databases": "Chuyển cơ sở dữ liệu",
       "transfer-databases-description": "Chuyển một cơ sở dữ liệu chưa được gán vào dự án này.",
-      "view-all": "Xem tất cả",
-      "view-issues": "Xem yêu cầu"
+      "view-all": "Xem tất cả"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -5095,8 +5093,9 @@
       "open-query": "Mở truy vấn",
       "open-query-error": "Không thể mở truy vấn này. Quyền truy cập hoặc cơ sở dữ liệu có thể đã thay đổi.",
       "open-saved-query": "Mở truy vấn đã lưu",
-      "query-database": "Truy vấn cơ sở dữ liệu",
+      "query-database": "Truy vấn mới",
       "recent-queries": "Truy vấn gần đây",
+      "task-heading": "Bạn muốn khám phá điều gì?",
       "unavailable": "Bạn không có quyền truy cập danh sách này.",
       "unsaved-projectless-description": "Các truy vấn được tạo khi chưa chọn dự án không thể khôi phục sau khi chuyển dự án. Hủy chúng và mở dự án này?",
       "unsaved-projectless-title": "Truy vấn chưa lưu",

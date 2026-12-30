@@ -2915,13 +2915,12 @@
   },
   "landing": {
     "ai-placeholder": "Pregunta sobre este espacio de trabajo o escribe @ para seleccionar un recurso",
-    "ai-setup": {
-      "action": "Configurar IA",
-      "description": "Configura un proveedor y un modelo para usar la IA en este espacio de trabajo.",
-      "title": "Configurar el asistente de IA"
-    },
+    "approval-error": "No se pudieron cargar las aprobaciones pendientes.",
+    "awaiting-approval": "Pendientes de tu aprobación",
     "changelog-for-version": "Registro de cambios para {{version}}",
-    "last-visit": "Última visita",
+    "created-issues": "Incidencias abiertas que creaste",
+    "last-visit": "Último proyecto visitado",
+    "no-shortcuts": "No hay accesos directos seleccionados.",
     "onboarding": {
       "completed-progress": "{{completed}} de {{total}} completados",
       "connect-action": "Conectar una instancia",
@@ -2934,7 +2933,9 @@
       "visit-issues": "Problemas de visita",
       "visit-prjects": "Visitar Proyectos",
       "yours": "Tus enlaces rápidos"
-    }
+    },
+    "resume": "Retomar el trabajo",
+    "task-heading": "¿Qué quieres hacer?"
   },
   "list": {
     "append-failed": "{{resource}}: No se pudieron cargar más resultados.",
@@ -3563,14 +3564,12 @@
       "connect-description": "Conecta un servidor de bases de datos a este proyecto.",
       "create-database": "Crear una base de datos",
       "create-database-description": "Crea la primera base de datos en una instancia conectada.",
-      "created-by-you": "Creado por ti",
       "customize": "Personalizar",
       "databases": "Bases de datos",
       "databases-load-error": "No se pudieron cargar las bases de datos.",
       "databases-unavailable": "Las bases de datos de este proyecto no están disponibles para ti.",
       "members": "Administrar miembros",
       "members-optional-description": "Opcional: concede acceso a tus compañeros para colaborar y revisar.",
-      "needs-review": "Necesita tu revisión",
       "next-step": "Siguiente paso",
       "no-active-issues": "No hay solicitudes abiertas creadas por ti ni pendientes de tu revisión en este proyecto.",
       "no-databases": "Aún no hay bases de datos accesibles.",
@@ -3582,8 +3581,7 @@
       "query-database": "Consultar una base de datos",
       "transfer-databases": "Transferir bases de datos",
       "transfer-databases-description": "Mueve una base de datos sin asignar a este proyecto.",
-      "view-all": "Ver todas",
-      "view-issues": "Ver solicitudes"
+      "view-all": "Ver todas"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -5095,8 +5093,9 @@
       "open-query": "Abrir consulta",
       "open-query-error": "No se pudo abrir esta consulta. La concesión o la base de datos pueden haber cambiado.",
       "open-saved-query": "Abrir consulta guardada",
-      "query-database": "Consultar base de datos",
+      "query-database": "Nueva consulta",
       "recent-queries": "Consultas recientes",
+      "task-heading": "¿Qué quieres explorar?",
       "unavailable": "Esta lista no está disponible para ti.",
       "unsaved-projectless-description": "Las consultas creadas sin un proyecto no se pueden restaurar al cambiar de proyecto. ¿Descartarlas y abrir este proyecto?",
       "unsaved-projectless-title": "Consultas sin guardar",

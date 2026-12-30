@@ -2915,13 +2915,12 @@
   },
   "landing": {
     "ai-placeholder": "Ask about this workspace or type @ to select a resource",
-    "ai-setup": {
-      "action": "Configure AI",
-      "description": "Configure a provider and model to use AI in this workspace.",
-      "title": "Set up AI Assistant"
-    },
+    "approval-error": "Couldn’t load pending approvals.",
+    "awaiting-approval": "Awaiting your approval",
     "changelog-for-version": "Changelog for {{version}}",
-    "last-visit": "Last visit",
+    "created-issues": "Open issues you created",
+    "last-visit": "Last visited project",
+    "no-shortcuts": "No quick links selected.",
     "onboarding": {
       "completed-progress": "{{completed}} of {{total}} complete",
       "connect-action": "Connect an instance",
@@ -2934,7 +2933,9 @@
       "visit-issues": "Visit Issues",
       "visit-prjects": "Visit Projects",
       "yours": "Your quick links"
-    }
+    },
+    "resume": "Jump back in",
+    "task-heading": "What do you want to get done?"
   },
   "list": {
     "append-failed": "{{resource}}: Could not load more results.",
@@ -3563,14 +3564,12 @@
       "connect-description": "Connect a database server to this project.",
       "create-database": "Create a database",
       "create-database-description": "Create the first database on a connected instance.",
-      "created-by-you": "You created",
       "customize": "Customize",
       "databases": "Databases",
       "databases-load-error": "Databases could not be loaded.",
       "databases-unavailable": "Databases are not available to you in this project.",
       "members": "Manage members",
       "members-optional-description": "Optional: grant teammates access to collaborate and review.",
-      "needs-review": "Needs your review",
       "next-step": "Next step",
       "no-active-issues": "No open issues created by you or awaiting your review in this project.",
       "no-databases": "No accessible databases yet.",
@@ -3582,8 +3581,7 @@
       "query-database": "Query a database",
       "transfer-databases": "Transfer databases",
       "transfer-databases-description": "Move an unassigned database into this project.",
-      "view-all": "View all",
-      "view-issues": "View issues"
+      "view-all": "View all"
     },
     "masking-exemption": {
       "advanced-search": {
@@ -5095,8 +5093,9 @@
       "open-query": "Open query",
       "open-query-error": "Couldn't open this query. The grant or database may have changed.",
       "open-saved-query": "Open saved query",
-      "query-database": "Query database",
+      "query-database": "New query",
       "recent-queries": "Recent queries",
+      "task-heading": "What do you want to explore?",
       "unavailable": "This list is not available to you.",
       "unsaved-projectless-description": "Queries created without a project can't be restored after switching projects. Discard them and open this project?",
       "unsaved-projectless-title": "Unsaved queries",
