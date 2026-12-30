@@ -272,7 +272,7 @@ importers:
         version: 1.4.7
       elkjs:
         specifier: ^0.12.0
-        version: 0.12.1
+        version: 0.12.2
       emittery:
         specifier: ^2.0.0
         version: 2.2.0
@@ -2526,8 +2526,8 @@ packages:
   electron-to-chromium@1.5.471:
     resolution: {integrity: sha512-Lo7jyyneHRYUQYM3WZ2rBEei9FcUIwValFPLifTbr4NTpc6oyUB+nN2rrOtbn3CE5pgz930mYxRJeD+glR7d6Q==}
 
-  elkjs@0.12.1:
-    resolution: {integrity: sha512-IhMYKHE4S2vtx0QrhBP3lYOIKDeIiJXBrdq9MGYkuB8ZHqhrBnHNfSUndjXFewrX1CPK8chwq+2NA0K0hliYuw==}
+  elkjs@0.12.2:
+    resolution: {integrity: sha512-YC42gyUwsOeKWB/EVTr1abEnNhDEoz+qeLshCBufNW0qrJPcxk+/s1lih4Sbke4BOgjficJGvJ2D9jL/QTC/ew==}
 
   emittery@2.2.0:
     resolution: {integrity: sha512-zpmLSuVIqrtTPDR2IYiTbxXB6XgrS7+rRk5uT4w6qgmxeNvtdnSaAOGNNbVokgm+0F6zrRufshUfSlnsPc7d8g==}
@@ -5887,7 +5887,7 @@ snapshots:
 
   electron-to-chromium@1.5.471: {}
 
-  elkjs@0.12.1: {}
+  elkjs@0.12.2: {}
 
   emittery@2.2.0: {}
 
