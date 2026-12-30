@@ -10,16 +10,10 @@ import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import { passedReading, type TimeReading } from "@/utils/datetime";
 
 export type AccessGrantFilterStatus =
-  | "ACTIVE"
-  | "PENDING"
-  | "REVOKED"
-  | "EXPIRED";
+  "ACTIVE" | "PENDING" | "REVOKED" | "EXPIRED";
 
 export type AccessGrantDisplayStatus =
-  | AccessGrantFilterStatus
-  | "REJECTED"
-  | "CANCELED"
-  | "UNKNOWN";
+  AccessGrantFilterStatus | "REJECTED" | "CANCELED" | "UNKNOWN";
 
 /**
  * The fixed deadline of a grant, if it has one. A pending grant holds a ttl

@@ -5,10 +5,7 @@ import {
 import type { DatabaseResource } from "@/types";
 
 export type DatabaseResourceType =
-  | "databases"
-  | "schemas"
-  | "tables"
-  | "columns";
+  "databases" | "schemas" | "tables" | "columns";
 
 export const parseStringToResource = (
   key: string

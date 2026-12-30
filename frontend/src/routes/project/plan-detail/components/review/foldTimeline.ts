@@ -9,8 +9,7 @@ export interface FoldableEntry {
 }
 
 export type FoldedItem<T extends FoldableEntry> =
-  | { type: "entry"; entry: T }
-  | { type: "fold"; count: number };
+  { type: "entry"; entry: T } | { type: "fold"; count: number };
 
 export const FOLD_HEAD = 3;
 export const FOLD_TAIL = 3;

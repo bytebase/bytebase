@@ -95,14 +95,14 @@
     --field-ink: var(--color-indicator);
 
     &:hover:where(
-        :not(
-          :disabled,
-          [aria-disabled="true"],
-          [readonly],
-          [data-disabled],
-          :has(input:disabled, textarea:disabled)
-        )
-      ) {
+      :not(
+        :disabled,
+        [aria-disabled="true"],
+        [readonly],
+        [data-disabled],
+        :has(input:disabled, textarea:disabled)
+      )
+    ) {
       border-color: color-mix(
         in srgb,
         rgb(var(--color-control-outline)),

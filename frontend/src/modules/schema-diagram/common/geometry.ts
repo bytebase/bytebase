@@ -36,12 +36,7 @@ export const calcBBox = (geometries: Geometry[]): Rect => {
 };
 
 export type SegmentOverlap1D =
-  | "BEFORE"
-  | "OVERLAPS"
-  | "CONTAINS"
-  | "OVERLAPPED"
-  | "CONTAINED"
-  | "AFTER";
+  "BEFORE" | "OVERLAPS" | "CONTAINS" | "OVERLAPPED" | "CONTAINED" | "AFTER";
 
 export const segmentOverlap1D = (
   a: number,

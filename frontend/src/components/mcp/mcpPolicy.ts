@@ -17,8 +17,7 @@ export type MCPMode =
  * instead of by a comparison at each call site.
  */
 export type MCPServingMode =
-  | MCPSetting_Capability.READ_ONLY
-  | MCPSetting_Capability.READ_WRITE;
+  MCPSetting_Capability.READ_ONLY | MCPSetting_Capability.READ_WRITE;
 
 /**
  * How a mode identifies itself wherever it appears: the locale-key stem, the
