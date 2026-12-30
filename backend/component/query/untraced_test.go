@@ -489,13 +489,46 @@ func TestFailureToReadASchemaIsNotTheStatements(t *testing.T) {
 	getSchema := func(context.Context, *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) {
 		return nil, failing
 	}
-	for _, engine := range []storepb.Engine{storepb.Engine_CASSANDRA, storepb.Engine_POSTGRES} {
+	for _, engine := range []storepb.Engine{storepb.Engine_CASSANDRA, storepb.Engine_COCKROACHDB, storepb.Engine_ORACLE, storepb.Engine_POSTGRES} {
 		instance := &store.InstanceMessage{ResourceID: "i", Metadata: &storepb.Instance{Engine: engine}}
 		_, err := BuildAccesses(ctx, nil, getSchema, instance, &store.DatabaseMessage{InstanceID: "i", DatabaseName: "app"}, []omnianalysis.QuerySpanStatement{{Text: "SELECT id FROM t"}}, "")
 		var catalog *catalogError
 		require.ErrorAs(t, err, &catalog, engine)
 		require.ErrorIs(t, err, failing, engine)
 	}
+}
+
+func TestWatchCatalog(t *testing.T) {
+	t.Parallel()
+	ctx, failing := context.Background(), errors.New("connection lost")
+	catalog := omnianalysis.Catalog{
+		ListDatabaseNames: func(context.Context) ([]string, error) { return nil, failing },
+		GetDatabase:       func(context.Context, string) (*omnianalysis.Database, error) { return nil, failing },
+		GetInstanceDatabase: func(context.Context, string, string) (*omnianalysis.Database, error) {
+			return nil, failing
+		},
+		GetLinkedDatabase: func(context.Context, string, string, string) (*omnianalysis.Database, error) {
+			return nil, failing
+		},
+	}
+	for name, lookup := range map[string]func(omnianalysis.Catalog) error{
+		"list":     func(c omnianalysis.Catalog) error { _, err := c.ListDatabaseNames(ctx); return err },
+		"database": func(c omnianalysis.Catalog) error { _, err := c.GetDatabase(ctx, "db"); return err },
+		"instance": func(c omnianalysis.Catalog) error { _, err := c.GetInstanceDatabase(ctx, "i", "db"); return err },
+		"link":     func(c omnianalysis.Catalog) error { _, err := c.GetLinkedDatabase(ctx, "i", "link", ""); return err },
+	} {
+		watched := catalog
+		failure := watchCatalog(&watched)
+		require.NoError(t, failure(), name)
+		require.ErrorIs(t, lookup(watched), failing, name)
+		var got *catalogError
+		require.ErrorAs(t, failure(), &got, name)
+	}
+
+	var withoutLinks omnianalysis.Catalog
+	watchCatalog(&withoutLinks)
+	require.Nil(t, withoutLinks.GetInstanceDatabase)
+	require.Nil(t, withoutLinks.GetLinkedDatabase)
 }
 
 func TestUntracedSourceNamesWhatTheStatementNames(t *testing.T) {
