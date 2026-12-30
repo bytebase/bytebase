@@ -27,12 +27,12 @@ events, and it stopped counting when the console stopped sending one of them. No
 event now.
 
 **The audit log marks MCP calls, but not all of them.** A row whose payload has the `mcp_delegation`
-field (`proto/store/store/audit_log.proto`, stored under the key `mcpDelegation`) came through MCP. The interceptor stores a row when a call
-reaches its handler and either its method is audited or the user confirmed the request in a form
-(`backend/api/v1/audit.go`). Three refusals also store a row: a consent the workspace's mode refuses
-on the server (`backend/api/oauth2/consent_audit.go`), a connection it refuses
-(`backend/api/mcp/connection_audit.go`), and a decision `decide_issue` refuses itself. Nothing else is
-stored:
+field (`proto/store/store/audit_log.proto`, stored under the key `mcpDelegation`) came through MCP.
+The interceptor stores a row when a call reaches its handler and either its method is audited or the
+user confirmed the request in a form (`backend/api/v1/audit.go`). Three refusals also store a row: a
+consent the workspace's mode refuses on the server (`backend/api/oauth2/consent_audit.go`), a
+connection it refuses (`backend/api/mcp/connection_audit.go`), and a decision `decide_issue` refuses
+itself. Nothing else is stored:
 
 - A read through a method that is not audited. `get_schema` reads
   `DatabaseService/GetDatabaseMetadata`, which is not, and `search_api` calls no API method at all.
@@ -47,9 +47,10 @@ stores an authorization code that lives ten minutes. The refresh token that foll
 workspace, the person and the client, lives 30 days, and is replaced at every refresh, so its
 `created_at` is the last refresh, not the approval. A client that registered without the refresh
 grant gets no refresh token and leaves no sign-in row at all, and on Cloud a real share of registered
-clients did. A cancel returns before the server works out who the user is, and stores nothing. The registered client, which holds the AI tool's name, is deleted
-after 30 idle days (`backend/runner/cleaner/data_cleaner.go`). The marked row's user agent is the
-server's own (`bytebase-mcp/internal`), not the tool's.
+clients did. A cancel returns before the server works out who the user is, and stores nothing. The
+registered client, which holds the AI tool's name, is deleted after 30 idle days
+(`backend/runner/cleaner/data_cleaner.go`). The marked row's user agent is the server's own
+(`bytebase-mcp/internal`), not the tool's.
 
 **The console's events cannot order a step.** On Cloud the console sends PostHog a `page session` when
 a route is left inside the app (`frontend/src/app/analytics/`). It exists for the MCP settings page,
@@ -69,7 +70,7 @@ configuration (`backend/component/telemetry/reporter.go`).
 
 What follows from it:
 
-- A step has one source, and it is a record the server keeps.
+- A step is derived only from records the server keeps.
 - A console event can be shown beside the funnel as a weekly count. It is a floor, because a browser
   that blocks PostHog sends none, and its time cannot be trusted to order it against a server record.
 - PostHog receives marks, never records, and only from the weekly export.
@@ -125,35 +126,39 @@ A unit's first call needs no milestone. It is the unit's first `mcp_call` mark.
 
 Labels are values from fixed lists, never free text:
 
-- **`tool`**, on every `mcp_` mark that comes from a row or a sign-in: the AI tool family. Every source gives a client ID: a marked row
-  holds it, and so does a sign-in. One ordered rule table in the export reads that client's
-  registered name and redirect addresses, the two things
+- **`tool`**, on every `mcp_` mark that comes from a row or a sign-in: the AI tool family. Every
+  source gives a client ID: a marked row holds it, and so does a sign-in. One ordered rule table in
+  the export reads that client's registered name and redirect addresses, the two things
   `frontend/src/routes/auth/consentClientName.ts` reads for the consent page, and gives one of Claude
-  Code, Claude Desktop, Claude (claude.ai), Cursor, ChatGPT, VS Code, Google Antigravity or `other`.
-  A redirect address decides before a name does, as on the consent page. The family is resolved in
-  the week it is exported, while the client still exists: a call needs a token refreshed within the
-  hour, and a refresh keeps the client. A record whose client is gone, or that names none, gets
-  `unknown`.
-- **`mode`**, on the same marks: the workspace's mode when the week is exported, read as
-  `store.MCPMode` reads it. A workspace with no stored setting is served Read-write. A workspace that
-  changed mode during the week is counted under the later mode.
-- **Backfilled weeks** are exported long after they happened, so their labels are weaker: `tool` is
-  `unknown` wherever the client has since been deleted, and `mode` is left off. The charts by AI tool
-  and by mode are reliable from the week the export first runs.
+  Code, Claude Desktop, Claude (claude.ai), Cursor, ChatGPT, VS Code, Google Antigravity or `other`. A
+  redirect address decides before a name does, as on the consent page. The family is resolved in the
+  week it is exported, while the client still exists: a call needs a token refreshed within the hour,
+  and a refresh keeps the client. A record whose client is gone, or that names none, gets `unknown`.
+- **`mode`**, on the call marks and `mcp_signed_in`: the workspace's mode when the week is exported,
+  read as `store.MCPMode` reads it. A workspace with no stored setting is served Read-write. A
+  workspace that changed mode during the week is counted under the later mode.
+- **Backfilled weeks**, the ones exported more than a week after they ended, have weaker labels:
+  `tool` is `unknown` wherever the client has since been deleted, and `mode` is left off. The charts
+  by AI tool and by mode are reliable from the week the export first runs.
 - **`reason`**, on `mcp_call_failed`: a class from the row's status code, by one fixed table: refused
   for permission, bad request, not found, server error, other. The message is never exported.
 - **`seen`**, on `mcp_connected`: `sign_in` when the export found a sign-in before the unit's first
   call, and `call` when the call is the first sign of the connection.
 
-The kind of a call comes from its method alone, through one table in the export:
+An API method is a `bytebase.v1` procedure. The two rows under `/bytebase.mcp.` methods, for a refused
+connection and a refused consent, are never a call and feed only their own marks. The kind of a call
+comes from its method alone, through one table in the export:
 
 - `mcp_query`: the methods of the dashboard's `query` mark.
 - `mcp_change`: `PlanService/CreatePlan` and `UpdatePlan`, which propose a change, and
   `RolloutService/CreateRollout`, `BatchRunTasks`, `BatchSkipTasks` and `BatchCancelTaskRuns`, which
-  roll one out.
+  start, run or stop its rollout.
 - `mcp_approval`: `IssueService/ApproveIssue` and `RejectIssue`.
-- `mcp_other`: every other method: access requests, plan checks, a resubmitted issue, and the reads
-  that are audited. The export's weekly report lists a method it has not seen before.
+- No kind: `SheetService/CreateSheet`, `PlanService/RunPlanChecks` and `IssueService/CreateIssue`.
+  They accompany a proposed change, and `CreateIssue` files a role request as well, so the method
+  does not say which. They count as `mcp_call` only, or every proposed change would also be "other".
+- `mcp_other`: every other method: access grants, a resubmitted issue, workspace administration, and
+  the reads that are audited. The export's weekly report lists a method it has not seen before.
 
 A call succeeded when its row has no status, which is the dashboard's rule, so `mcp_query` and the
 `query` mark compare like with like. A query request the server answered counts in both even when a
@@ -176,15 +181,16 @@ order below always holds.
 
 - **It needs no change to Bytebase.** Both records exist today.
 - **Its day is approximate for a unit that has not called.** The sign-in's `created_at` is its last
-  refresh. After the export's first run it is at most a week late, because the export runs every
-  week and a sign-in lives 30 days. At the first run, a unit already signed in is dated by its last
-  refresh.
+  refresh, so the day is at most a week late: the export runs every week and a sign-in lives 30
+  days.
+- **Sign-ins that exist at the export's first run connect nobody.** Their approval could be a month
+  old. Such a unit gets `mcp_signed_in`, and gets `mcp_connected` only from a call.
 - **A client without the refresh grant is seen only through its calls.** It leaves no sign-in row, so
   a unit that connected such a client and made no audited call is not counted as connected.
-- **Sign-ins do not backfill.** A week's sign-ins cannot be read again later. So `mcp_signed_in`, and
-  `mcp_connected` for a unit that never called, start in the week the export first runs, and the
-  export sends `mcp_connected` once by reading back the units it has already marked. Every kind that
-  comes from the audit log backfills from the first marked row.
+- **Sign-ins do not backfill.** A week's sign-ins cannot be read again later. So `mcp_signed_in`
+  starts in the week the export first runs, a week whose run was missed is a gap and not a zero, and
+  the export sends `mcp_connected` once by reading back from PostHog the units it has already
+  marked. Every kind that comes from the audit log backfills from the first marked row.
 - **A second approval is not seen.** A person who connects a second AI tool, or signs in again after
   a lapse, shows through the `tool` label of `mcp_signed_in`, not as a new connection.
 
@@ -285,16 +291,17 @@ each is a separate decision.
 
 | Change | What it adds | Cost |
 |---|---|---|
-| An audit log entry when a consent is approved | The approval itself, at its time, with the client's ID and the scope. Connections get their exact day, backfill like every other kind, count a second approval, and include a client without the refresh grant. An admin reading the audit log sees who approved a connection and when, which nothing shows after 30 days today | One writer in `backend/api/oauth2`, beside the refusal's, under the method name that exists (`/bytebase.mcp.Consent/Approve`). Customers' audit logs gain one entry per approval |
+| An audit log entry when a consent is approved | The approval itself, at its time, with the client's ID and the scope. Connections get their exact day, backfill like every other kind, count a second approval, and include a client without the refresh grant. An admin reading the audit log sees who approved a connection and when, which nothing shows after 30 days today. The same writer could record a Cancel, which would give the cancelled count from the server and not from the console | One writer in `backend/api/oauth2`, beside the refusal's, under the method name that exists (`/bytebase.mcp.Consent/Approve`). Customers' audit logs gain one entry per approval |
 | Three console events | How many connections follow a recorded visit to the MCP settings page, and the consent outcomes that are seen directly: shown the offer, cancelled, stopped by the mode. All floors, shown beside the funnel and never as a step | Three named events, in [what is sent](#what-is-sent) |
 | The usage record | Use that only reads, and calls refused before a handler | In [use that only reads](#use-that-only-reads) |
 
 ## What is sent
 
-**The marks** hold a hashed workspace, a hashed person, a kind, a day, a week, and the labels `tool`,
-`mode`, `reason` and `seen`. Both hashes are HMAC-SHA256 under a key that is used for nothing else and is
-never rotated, and events are sent without a PostHog person profile, as `cloud_workspace_v1` is today.
-The dashboard already sends one funnel's stages per person under a keyed hash.
+**The marks** hold a hashed workspace, a hashed person, a kind, a time with its day and week, and the
+labels `tool`, `mode`, `reason` and `seen`. Both hashes are HMAC-SHA256 under a key that is used for
+nothing else and is never rotated, and events are sent without a PostHog person profile, as
+`cloud_workspace_v1` is today. The dashboard already sends one funnel's stages per person under a
+keyed hash.
 
 **Never sent in a mark:** SQL or any statement text, the name or ID of a database, instance or
 project, an email address, a workspace ID, a client's name, ID or redirect address, an IP address, a
@@ -407,3 +414,4 @@ Later, each only after its own decision:
   separately.
 - Session replay and PostHog's own page views and clicks on Cloud, which this doc does not change.
 - A daily export. The dashboard is exported weekly, and these marks follow it.
+
