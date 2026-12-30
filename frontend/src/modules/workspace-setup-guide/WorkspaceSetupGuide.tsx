@@ -258,7 +258,7 @@ export function WorkspaceSetupGuide({
     <>
       <div
         data-testid="workspace-setup-guide"
-        className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-block-border bg-background px-3 py-2 md:px-4 md:py-3 2xl:gap-x-4 2xl:px-5 2xl:py-4 touch-ui:min-h-12 touch-ui:gap-x-4"
+        className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-block-border bg-background px-3 py-2 md:px-4 md:py-3 2xl:gap-x-4 2xl:px-5 2xl:py-4 touch-ui:min-h-12 touch-ui:gap-4"
       >
         <div className="flex min-w-0 flex-[1_1_26rem] items-center gap-x-2 max-sm:basis-60 2xl:gap-x-4 touch-ui:gap-x-4">
           <div className="flex shrink-0 items-center gap-x-1">
@@ -284,7 +284,7 @@ export function WorkspaceSetupGuide({
           <div
             ref={stepViewportRef}
             data-testid="guide-step-viewport"
-            className="relative min-w-0 flex-1 overflow-x-clip pr-1 2xl:pr-2"
+            className="relative min-w-0 flex-1 overflow-x-clip pr-1 touch-ui:pr-2 2xl:pr-2"
           >
             <div
               ref={stepMeasurementRef}

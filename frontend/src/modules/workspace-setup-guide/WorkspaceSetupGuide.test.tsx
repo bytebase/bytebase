@@ -999,6 +999,13 @@ describe("WorkspaceSetupGuide", () => {
 
     render(<WorkspaceSetupGuide />);
 
+    expect(screen.getByTestId("workspace-setup-guide")).toHaveClass(
+      "touch-ui:gap-4"
+    );
+    expect(screen.getByTestId("guide-step-viewport")).toHaveClass(
+      "touch-ui:pr-2"
+    );
+
     for (const testId of [
       "open-product-model",
       "active-action",
