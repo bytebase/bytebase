@@ -658,6 +658,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.QueryResult.MaskingRefusal"><span class="badge">M</span>QueryResult.MaskingRefusal</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.QueryResult.Message"><span class="badge">M</span>QueryResult.Message</a>
                 </li>
               
@@ -708,6 +712,10 @@
               
                 <li>
                   <a href="#bytebase.v1.QueryResult.CommandError.Type"><span class="badge">E</span>QueryResult.CommandError.Type</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.QueryResult.MaskingRefusal.Reason"><span class="badge">E</span>QueryResult.MaskingRefusal.Reason</a>
                 </li>
               
                 <li>
@@ -8733,6 +8741,13 @@ The types come from the Golang SQL driver. </p></td>
                 </tr>
               
                 <tr>
+                  <td>masking_refusal</td>
+                  <td><a href="#bytebase.v1.QueryResult.MaskingRefusal">QueryResult.MaskingRefusal</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
                   <td>messages</td>
                   <td><a href="#bytebase.v1.QueryResult.Message">QueryResult.Message</a></td>
                   <td>repeated</td>
@@ -8776,6 +8791,53 @@ Examples include PostgreSQL&#39;s RAISE NOTICE, MSSQL&#39;s PRINT, or Oracle&#39
                   <td><a href="#bytebase.v1.QueryResult.CommandError.Type">QueryResult.CommandError.Type</a></td>
                   <td></td>
                   <td><p>Disallowed command_type. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.QueryResult.MaskingRefusal">QueryResult.MaskingRefusal</h3>
+        <p>Data masking refuses the statement, since the rows its conditions select</p><p>would tell about masked values. An access grant that unmasks lifts it,</p><p>unless databases is empty.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>reason</td>
+                  <td><a href="#bytebase.v1.QueryResult.MaskingRefusal.Reason">QueryResult.MaskingRefusal.Reason</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>objects</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The masked columns the conditions use, or the tables and views whose
+columns cannot be traced: dot-separated names to show, not to parse.
+Empty when Bytebase cannot name them, and always for document databases,
+where the error of the result names the field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>databases</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The databases an access grant for the statement must target: the one it
+runs on, then the others it names in the same project. This is not every
+database it reads: those of other projects and those Bytebase does not
+manage are left out. Empty when no grant can cover the statement as it
+ran: a grant takes read-only statements alone, and one that ran after
+others of its script may read something else by itself.
+Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} </p></td>
                 </tr>
               
             </tbody>
@@ -9409,6 +9471,37 @@ SHOWPLAN_XML.</p></td>
                 <td>NON_READ_ONLY</td>
                 <td>3</td>
                 <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="bytebase.v1.QueryResult.MaskingRefusal.Reason">QueryResult.MaskingRefusal.Reason</h3>
+        <p></p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>REASON_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>MASKED_CONDITION</td>
+                <td>1</td>
+                <td><p>The conditions use masked columns or fields.</p></td>
+              </tr>
+            
+              <tr>
+                <td>UNTRACED_COLUMNS</td>
+                <td>2</td>
+                <td><p>Bytebase cannot trace the columns that the statement, or an earlier
+one of its script, reads, so the conditions may use masked ones. After
+an earlier one, the statement may need no grant when run by itself.</p></td>
               </tr>
             
           </tbody>

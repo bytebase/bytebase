@@ -125,11 +125,11 @@ func numberRowValue(n json.Number) *v1pb.RowValue {
 
 // planDocumentMasking plans the masking of the document results of the
 // statements of spans, or says why masking does not let them run.
-func (r *request) planDocumentMasking(ctx context.Context, spans []*omnianalysis.ResolvedSpan) (*documentMaskingPlan, string, error) {
+func (r *request) planDocumentMasking(ctx context.Context, spans []*omnianalysis.ResolvedSpan) (*documentMaskingPlan, *maskingRefusal, error) {
 	engine := r.instance.Metadata.GetEngine()
 	docMasker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
-		return nil, "", connect.Errorf(connect.CodeInternal, "engine %v offers document masking but omni has no DocumentMasker for it", engine)
+		return nil, nil, connect.Errorf(connect.CodeInternal, "engine %v offers document masking but omni has no DocumentMasker for it", engine)
 	}
 	maskerSet := newDocumentMaskerSet()
 	req := omnianalysis.DocumentMaskingRequest{
@@ -143,16 +143,16 @@ func (r *request) planDocumentMasking(ctx context.Context, spans []*omnianalysis
 	}
 	dm, err := docMasker.DocumentMasking(req)
 	if err != nil {
-		return nil, "", connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if err := checkDocumentMasking(ctx, dm); err != nil {
 		var refusal *document.Refusal
 		if errors.As(err, &refusal) {
-			return nil, refusal.Message, nil
+			return nil, &maskingRefusal{message: refusal.Message, reason: v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION}, nil
 		}
-		return nil, "", err
+		return nil, nil, err
 	}
-	return &documentMaskingPlan{masking: dm, maskers: maskerSet}, "", nil
+	return &documentMaskingPlan{masking: dm, maskers: maskerSet}, nil, nil
 }
 
 type mappingReader struct{ document.MappingReader }

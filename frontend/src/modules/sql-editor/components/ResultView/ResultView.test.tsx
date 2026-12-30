@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { orgPolicyServiceClientConnect } from "@/api";
 import { RequestQueryButton } from "@/modules/sql-editor/components/RequestQueryButton";
+import { RequestUnmaskButton } from "@/modules/sql-editor/components/RequestUnmaskButton";
 import { useAppStore } from "@/stores/app";
 import type { SQLEditorQueryParams } from "@/types";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
@@ -25,6 +26,7 @@ import {
   QueryDataPolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import {
+  QueryResult_MaskingRefusal_Reason,
   QueryResult_QueryPlanSchema,
   QueryResult_PostgresErrorSchema,
   QueryResultSchema,
@@ -42,6 +44,7 @@ const {
   exportRequest,
   executionAgent,
   useExportGrantBypass,
+  accessGrants,
 } = vi.hoisted(() => ({
   exportData: vi.fn(),
   exportAccess: { databasesWithExport: [] as string[] },
@@ -60,6 +63,7 @@ const {
     setup: { tabMode: "SAVED_QUERY" },
   },
   useExportGrantBypass: vi.fn(),
+  accessGrants: { available: true as boolean | undefined },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -82,6 +86,14 @@ vi.mock("@/modules/sql-editor/components/RequestExportButton", () => ({
 
 vi.mock("@/modules/sql-editor/components/RequestQueryButton", () => ({
   RequestQueryButton: vi.fn(() => null),
+}));
+
+vi.mock("@/modules/sql-editor/components/RequestUnmaskButton", () => ({
+  RequestUnmaskButton: vi.fn(() => null),
+}));
+
+vi.mock("@/modules/sql-editor/hooks/useAccessGrantsAvailable", () => ({
+  useAccessGrantsAvailable: () => accessGrants.available,
 }));
 
 vi.mock("@/modules/sql-editor/components/useExportGrantBypass", () => ({
@@ -243,6 +255,8 @@ describe("ResultView", () => {
   afterEach(() => vi.restoreAllMocks());
   beforeEach(() => {
     vi.mocked(RequestQueryButton).mockReset();
+    vi.mocked(RequestUnmaskButton).mockReset();
+    accessGrants.available = true;
     vi.mocked(hasProjectPermissionV2).mockReset();
     vi.mocked(extractDatabaseResourceName).mockReset();
     vi.spyOn(orgPolicyServiceClientConnect, "getPolicy").mockImplementation(
@@ -616,6 +630,110 @@ describe("ResultView", () => {
       permissionDeniedDetail: denied.detailedError.value,
     });
   });
+
+  const CONTACT_ADMIN = "sql-editor.masking-refusal.contact-admin";
+  const RUN_BY_ITSELF = "sql-editor.masking-refusal.run-by-itself";
+  const refusedStatement = (databases = [database.name]) =>
+    create(QueryResultSchema, {
+      statement: "SELECT id FROM users WHERE ssn = 'x'",
+      error: "Using sensitive columns in query conditions is not allowed",
+      detailedError: {
+        case: "maskingRefusal",
+        value: {
+          reason: QueryResult_MaskingRefusal_Reason.MASKED_CONDITION,
+          objects: ["main.public.users.ssn"],
+          databases,
+        },
+      },
+    });
+
+  test("offers an unmask request for a statement masking refused", () => {
+    vi.mocked(RequestUnmaskButton).mockReturnValue(
+      <button type="button">Request unmask</button>
+    );
+    const refused = refusedStatement();
+    const params = {
+      ...executeParams,
+      statement: `${refused.statement}; DELETE FROM users`,
+      connection: { ...executeParams.connection, schema: "public" },
+    };
+    const { rerender } = render(
+      <ResultView
+        executeParams={params}
+        database={database}
+        resultSet={{ error: "", results: [refused] }}
+      />
+    );
+    expect(
+      screen.getByRole("alert").querySelector('[data-slot="alert-actions"]')
+    ).toContainElement(screen.getByRole("button", { name: "Request unmask" }));
+    expect(vi.mocked(RequestUnmaskButton).mock.lastCall?.[0]).toEqual({
+      statement: refused.statement,
+      schema: "public",
+      container: "",
+      refusal: refused.detailedError.value,
+    });
+    expect(screen.queryByText(CONTACT_ADMIN)).toBeNull();
+    expect(screen.queryByText(RUN_BY_ITSELF)).toBeNull();
+
+    rerender(
+      <ResultView
+        executeParams={params}
+        database={database}
+        resultSet={{
+          error: "",
+          results: [
+            refused,
+            create(QueryResultSchema, { statement: "SELECT 1" }),
+          ],
+        }}
+      />
+    );
+    expect(vi.mocked(RequestUnmaskButton).mock.lastCall?.[0].statement).toBe(
+      refused.statement
+    );
+  });
+
+  test.each([
+    [false, 1],
+    [undefined, 0],
+  ])(
+    "points to an admin instead where access grants are available: %s",
+    (available, hints) => {
+      accessGrants.available = available;
+      render(
+        <ResultView
+          executeParams={executeParams}
+          database={database}
+          resultSet={{ error: "", results: [refusedStatement()] }}
+        />
+      );
+      expect(RequestUnmaskButton).not.toHaveBeenCalled();
+      expect(screen.queryAllByText(CONTACT_ADMIN)).toHaveLength(hints);
+    }
+  );
+
+  test.each([
+    [true, RUN_BY_ITSELF],
+    [false, CONTACT_ADMIN],
+    [undefined, undefined],
+  ])(
+    "offers no request no grant can cover, where access grants are available: %s",
+    (available, hint) => {
+      accessGrants.available = available;
+      render(
+        <ResultView
+          executeParams={executeParams}
+          database={database}
+          resultSet={{ error: "", results: [refusedStatement([])] }}
+        />
+      );
+      expect(RequestUnmaskButton).not.toHaveBeenCalled();
+      expect(
+        [RUN_BY_ITSELF, CONTACT_ADMIN].filter((text) => screen.queryByText(text))
+      ).toEqual(hint ? [hint] : []);
+    }
+  );
 
   function renderMissingDatabase(canSync: boolean) {
     vi.mocked(hasProjectPermissionV2).mockReturnValue(canSync);

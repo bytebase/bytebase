@@ -882,6 +882,8 @@ var auditRecordedFields = []string{
 	"bytebase.v1.QueryRequest.schema",
 	"bytebase.v1.QueryRequest.statement",
 	"bytebase.v1.QueryResponse.applied_access_grant",
+	"bytebase.v1.QueryResult.MaskingRefusal.databases",
+	"bytebase.v1.QueryResult.MaskingRefusal.objects",
 	"bytebase.v1.QueryResult.PostgresError.code",
 	"bytebase.v1.QueryResult.PostgresError.column_name",
 	"bytebase.v1.QueryResult.PostgresError.constraint_name",

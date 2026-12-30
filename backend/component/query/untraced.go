@@ -125,24 +125,28 @@ func (l *lineage) untracedAccesses() []StatementAccess {
 // about the values the conditions use, so refusal says why it is not run.
 // Where nothing can be masked for the user, masks is false and nothing is
 // withheld.
-func (m *queryMasker) withholdUntraced(ctx context.Context, known *lineage) (masks bool, refusal string, err error) {
+func (m *queryMasker) withholdUntraced(ctx context.Context, known *lineage) (masks bool, refusal *maskingRefusal, err error) {
 	untraced := known.untracedAccesses()
 	if masks, err = m.masksUntraced(ctx, known); err != nil {
-		return false, "", err
+		return false, nil, err
 	}
 	if !masks {
 		known.spans, known.untraced = nil, false
-		return false, "", nil
+		return false, nil, nil
 	}
 	if !slices.ContainsFunc(untraced, func(access StatementAccess) bool { return access.HasConditions }) {
-		return true, "", nil
+		return true, nil, nil
 	}
+	refusal = &maskingRefusal{reason: v1pb.QueryResult_MaskingRefusal_UNTRACED_COLUMNS}
 	if known.afterUntraced {
-		return true, "Bytebase cannot trace the columns that an earlier statement of this script reads, so it cannot check whether the conditions of this one use masked data. " +
-			"Run this statement by itself, or request access to the unmasked data.", nil
+		refusal.message = "Bytebase cannot trace the columns that an earlier statement of this script reads, so it cannot check whether the conditions of this one use masked data. " +
+			"Run this statement by itself, or request access to the unmasked data."
+		return true, refusal, nil
 	}
-	return true, fmt.Sprintf("Bytebase cannot trace the columns %s, so it cannot check whether the conditions use masked data. "+
-		"Check the names and sync the database if its schema has changed, remove the conditions to see the result fully masked, or request access to the unmasked data.", untracedSource(untraced)), nil
+	refusal.objects = untracedObjects(untraced)
+	refusal.message = fmt.Sprintf("Bytebase cannot trace the columns %s, so it cannot check whether the conditions use masked data. "+
+		"Check the names and sync the database if its schema has changed, remove the conditions to see the result fully masked, or request access to the unmasked data.", untracedSource(untraced))
+	return true, refusal, nil
 }
 
 // masksUntraced reports whether a column that the untraced statements of known
@@ -210,10 +214,10 @@ func readsAnotherServer(access StatementAccess) bool {
 	return false
 }
 
-// untracedSource says which columns are not traced, by the names the
-// statements themselves use: a name behind a view may not be the reader's to
-// see.
-func untracedSource(accesses []StatementAccess) string {
+// untracedObjects are the tables and views whose columns are not traced, among
+// those the statements themselves name: a name behind a view may not be the
+// reader's to see.
+func untracedObjects(accesses []StatementAccess) []string {
 	var names []string
 	for _, access := range accesses {
 		for object := range access.Unexpanded {
@@ -222,11 +226,17 @@ func untracedSource(accesses []StatementAccess) string {
 			}
 		}
 	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// untracedSource says which columns are not traced.
+func untracedSource(accesses []StatementAccess) string {
+	names := untracedObjects(accesses)
 	if len(names) == 0 {
 		return "this query reads"
 	}
-	slices.Sort(names)
-	return "of " + strings.Join(slices.Compact(names), ", ")
+	return "of " + strings.Join(names, ", ")
 }
 
 // maskUntraced masks in full the results of the untraced statements, among the

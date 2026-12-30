@@ -65,8 +65,8 @@ func (r *request) stream(ctx context.Context, run execution, text string, sink S
 		}
 		return 0, err
 	}
-	if refusal != "" {
-		return 0, exportError(refusal)
+	if refusal != nil {
+		return 0, exportError(refusal.message)
 	}
 
 	stream := r.newExportStream(ctx, masking, sink)
@@ -214,8 +214,8 @@ func (s *exportResultStream) withholdIfUntraced() error {
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())
 	}
-	if refusal != "" {
-		return exportError(refusal)
+	if refusal != nil {
+		return exportError(refusal.message)
 	}
 	s.masking.columns = masks
 	return nil
@@ -387,8 +387,8 @@ func (s *exportResultStream) syncMissingMetadata() error {
 	if err != nil {
 		return err
 	}
-	if refusal != "" {
-		return exportError(refusal)
+	if refusal != nil {
+		return exportError(refusal.message)
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
@@ -73,6 +74,20 @@ func spansReadVerdict(spans []*omnianalysis.ResolvedSpan) readVerdict {
 func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engine, statement string) (bool, error) {
 	verdict, _, err := classifyRead(ctx, engine, statement)
 	return verdict == verdictRead, err
+}
+
+// clearUngrantableRefusals leaves no database to request on a masking refusal
+// whose statement CreateAccessGrant would not take.
+func clearUngrantableRefusals(ctx context.Context, engine storepb.Engine, results []*v1pb.QueryResult) {
+	for _, result := range results {
+		refusal := result.GetMaskingRefusal()
+		if refusal == nil {
+			continue
+		}
+		if readOnly, err := isReadOnlyStatementForAccessGrant(ctx, engine, result.Statement); err != nil || !readOnly {
+			refusal.Databases = nil
+		}
+	}
 }
 
 func getQuerySpansForStatement(ctx context.Context, engine storepb.Engine, statement string) ([]*omnianalysis.ResolvedSpan, error) {

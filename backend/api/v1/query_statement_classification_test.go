@@ -94,3 +94,34 @@ func TestExplainGateOnMongoDB(t *testing.T) {
 	instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_MONGODB}}
 	require.NoError(t, validateExplainStatements(context.Background(), instance, `db.t.find({})`, v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
 }
+
+// TestUngrantableRefusalNamesNoDatabase checks that a masking refusal names
+// databases to request only where CreateAccessGrant takes the statement.
+func TestUngrantableRefusalNamesNoDatabase(t *testing.T) {
+	t.Parallel()
+	databases := []string{"instances/inst-1/databases/app"}
+	for _, tc := range []struct {
+		engine    storepb.Engine
+		statement string
+		want      []string
+	}{
+		{storepb.Engine_MSSQL, "SELECT id FROM users WHERE ssn = 'x'", databases},
+		{storepb.Engine_MSSQL, "SET NOCOUNT ON; SELECT id FROM users WHERE ssn = 'x'", databases},
+		{storepb.Engine_MSSQL, "DECLARE @ssn char(11) = 'x'; SELECT id FROM users WHERE ssn = @ssn", nil},
+		{storepb.Engine_MSSQL, "UPDATE users SET id = 2 WHERE id = 1; SELECT id FROM users WHERE ssn = 'x'", nil},
+		{storepb.Engine_POSTGRES, "SELECT id FROM users WHERE ssn = 'x'; -- by ssn", databases},
+		{storepb.Engine_POSTGRES, "INSERT INTO picked SELECT id FROM users WHERE ssn = 'x'", nil},
+		{storepb.Engine_MONGODB, `db.users.find({ssn: "x"})`, databases},
+		{storepb.Engine_COSMOSDB, "SELECT c.id FROM c WHERE c.ssn = 'x'", databases},
+		{storepb.Engine_ELASTICSEARCH, "GET /users/_search\n{\"query\": {\"term\": {\"ssn\": \"x\"}}}", databases},
+	} {
+		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
+			t.Parallel()
+			refused := &v1pb.QueryResult{Statement: tc.statement, DetailedError: &v1pb.QueryResult_MaskingRefusal_{
+				MaskingRefusal: &v1pb.QueryResult_MaskingRefusal{Databases: databases},
+			}}
+			clearUngrantableRefusals(context.Background(), tc.engine, []*v1pb.QueryResult{{Statement: "SELECT 1"}, refused})
+			require.Equal(t, tc.want, refused.GetMaskingRefusal().GetDatabases())
+		})
+	}
+}

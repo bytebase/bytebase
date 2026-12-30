@@ -268,6 +268,11 @@ type queryResult struct {
 		RequiredPermissions []permission.Permission `json:"requiredPermissions"`
 		Resources           []string                `json:"resources"`
 	} `json:"permissionDenied"`
+	// MaskingRefusal is set when masking refused the statement for its
+	// conditions. Databases is empty when no access grant can cover it.
+	MaskingRefusal *struct {
+		Databases []string `json:"databases"`
+	} `json:"maskingRefusal"`
 }
 
 // maskingReason holds the MaskingReason fields the tool reports.
@@ -456,6 +461,16 @@ func queryFailure(results []queryResult, failed int, database string) *queryErro
 	if denied != nil && grantLifts(denied.RequiredPermissions) && withinDatabase(denied.Resources, database) {
 		advice = append(advice, grantAdvice)
 	}
+	if refused := results[failed].MaskingRefusal; refused != nil {
+		switch {
+		case len(refused.Databases) == 0:
+			advice = append(advice, unmaskNotGrantableAdvice)
+		case withinDatabase(refused.Databases, database):
+			advice = append(advice, unmaskGrantAdvice)
+		default:
+			advice = append(advice, unmaskGrantAcrossDatabasesAdvice)
+		}
+	}
 	qe.Suggestion = strings.Join(advice, "; ")
 	return qe
 }
@@ -594,3 +609,17 @@ func withinDatabase(resources []string, database string) bool {
 // to the exact read-only statement it names (hashAccessGrantQuery).
 const grantAdvice = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
 	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+
+// unmaskGrantAdvice advises on a refusal by masking.
+const unmaskGrantAdvice = "to run it as written, in a Read-write session, request an access grant with unmask for failedStatement with request_access_grant and, " +
+	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests unmasked access in the SQL Editor"
+
+// unmaskGrantAcrossDatabasesAdvice is for a statement that names several
+// databases. request_access_grant names one, so its approver would not see that
+// the grant unmasks the others.
+const unmaskGrantAcrossDatabasesAdvice = "to run it as written, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"
+
+// unmaskNotGrantableAdvice is for a statement no access grant can cover as it
+// ran, as a SQL Server script that declares a variable or a query after USE.
+const unmaskNotGrantableAdvice = "no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
+	"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too"

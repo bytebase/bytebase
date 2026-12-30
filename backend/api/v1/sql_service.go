@@ -426,6 +426,7 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 	// #20487 review for the cross-DB exfiltration scenario this guards.
 	optionalAccessCheck := s.accessCheckWithGrant(user, instance, database, queryContext, accessGrant, false /* export */)
 	results, duration, queryErr := s.queryEnv().Run(ctx, user, instance, database, driver, statement, queryContext, optionalAccessCheck)
+	clearUngrantableRefusals(ctx, instance.Metadata.GetEngine(), results)
 	slog.Debug("query finished",
 		log.BBError(queryErr),
 		slog.Duration("duration", time.Since(startTime)),
