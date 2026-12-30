@@ -267,6 +267,12 @@ func TestCredentialWriteIsSavedBeforeItsLockoutIsCleared(t *testing.T) {
 			waitForTransactionBlock(ctx, t, f.db, attempt)
 			require.True(t, tc.saved(ctx, t, f))
 			hangUp()
+			// Give a clear that follows the caller's cancel time to give up.
+			select {
+			case err := <-written:
+				t.Fatalf("the clear stopped when the caller hung up, write error: %v", err)
+			case <-time.After(200 * time.Millisecond):
+			}
 			require.NoError(t, attempt.Commit())
 			require.NoError(t, <-written)
 
