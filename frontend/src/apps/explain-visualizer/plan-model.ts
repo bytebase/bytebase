@@ -22,9 +22,7 @@ export type PlanWarningSource = "engine" | "heuristic";
 
 /** A warning this viewer raises itself, named by the words it shows for it. */
 export type PlanWarningKey =
-  | "full-table-scan"
-  | "full-index-scan"
-  | "data-redistribution";
+  "full-table-scan" | "full-index-scan" | "data-redistribution";
 
 /**
  * Something about a node worth a reader's attention, and what it means.

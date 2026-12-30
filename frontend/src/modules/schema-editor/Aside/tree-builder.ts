@@ -143,11 +143,7 @@ export interface TreeNodeForGroup<T extends GroupNodeType = GroupNodeType>
 }
 
 export type PlaceholderNodeType =
-  | "table"
-  | "column"
-  | "view"
-  | "procedure"
-  | "function";
+  "table" | "column" | "view" | "procedure" | "function";
 
 export interface TreeNodeForPlaceholder<
   T extends PlaceholderNodeType = PlaceholderNodeType,

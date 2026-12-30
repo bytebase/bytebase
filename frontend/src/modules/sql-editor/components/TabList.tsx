@@ -29,11 +29,7 @@ import { TabContextMenu, type TabContextMenuHandle } from "./TabContextMenu";
 import { TabItem } from "./TabItem/TabItem";
 
 type CloseTabAction =
-  | "CLOSE"
-  | "CLOSE_OTHERS"
-  | "CLOSE_TO_THE_RIGHT"
-  | "CLOSE_SAVED"
-  | "CLOSE_ALL";
+  "CLOSE" | "CLOSE_OTHERS" | "CLOSE_TO_THE_RIGHT" | "CLOSE_SAVED" | "CLOSE_ALL";
 
 type PendingClose = {
   tab: SQLEditorTab;

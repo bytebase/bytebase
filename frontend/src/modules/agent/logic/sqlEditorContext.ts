@@ -98,8 +98,7 @@ export function isAgentSqlExecutionAttachment(
 }
 
 export type AgentSqlContextCapture =
-  | { kind: "pending" }
-  | { kind: "ready"; snapshot: AgentSqlEditorSnapshot };
+  { kind: "pending" } | { kind: "ready"; snapshot: AgentSqlEditorSnapshot };
 
 // Only a valid legacy turn with no SQL on either message has no SQL context.
 export function getAgentSourceSqlEditorContext(

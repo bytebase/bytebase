@@ -118,11 +118,7 @@ export interface ReleaseSpineFile {
 
 // "pending" is a file the task will apply; the rest describe the run.
 export type SpineFileStatus =
-  | "applied"
-  | "running"
-  | "failed"
-  | "canceled"
-  | "pending";
+  "applied" | "running" | "failed" | "canceled" | "pending";
 
 export interface SpineFileSection {
   kind: "file";
@@ -169,10 +165,7 @@ export interface SpineRunFailed {
 }
 
 export type SpineItem =
-  | SpineAppliedEarlier
-  | SpineFileSection
-  | SpineStepSection
-  | SpineRunFailed;
+  SpineAppliedEarlier | SpineFileSection | SpineStepSection | SpineRunFailed;
 
 export interface ReleaseSpine {
   items: SpineItem[];

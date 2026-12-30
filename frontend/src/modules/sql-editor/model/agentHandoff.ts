@@ -21,9 +21,7 @@ import { canShareSqlExecutionEvidence } from "./executionEvidencePolicy";
 import { captureSqlEditorConnection } from "./sqlEditorAgentContext";
 
 export type SqlEditorAgentAction =
-  | "explain-code"
-  | "find-problems"
-  | "new-chat";
+  "explain-code" | "find-problems" | "new-chat";
 
 export function handoffSqlEditorAction(
   action: SqlEditorAgentAction,

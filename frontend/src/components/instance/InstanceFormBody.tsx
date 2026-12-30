@@ -737,10 +737,7 @@ const CONNECTION_STRING_PLACEHOLDERS: Record<ConnectionStringEngine, string> = {
 };
 
 type ConnectionUrlFillState =
-  | "complete"
-  | "missing-password"
-  | "missing-token"
-  | "neon-pooled";
+  "complete" | "missing-password" | "missing-token" | "neon-pooled";
 type ConnectionUrlFocusTarget = "password" | "host";
 
 function ConnectionStringImportPopover({

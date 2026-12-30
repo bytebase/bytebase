@@ -247,11 +247,7 @@ interface DomLine {
 }
 
 type InteractiveReason =
-  | "native"
-  | "role"
-  | "editable"
-  | "pointer"
-  | "registered";
+  "native" | "role" | "editable" | "pointer" | "registered";
 
 interface WalkContext {
   lines: DomLine[];

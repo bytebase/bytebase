@@ -69,12 +69,7 @@ interface AgentResourcePickerProps {
 
 type PickerView = "categories" | "projects" | "databases" | "issues" | "plans";
 type SearchStatus =
-  | "idle"
-  | "loading"
-  | "loaded"
-  | "loading-more"
-  | "error"
-  | "more-error";
+  "idle" | "loading" | "loaded" | "loading-more" | "error" | "more-error";
 
 const PICKER_VIEWPORT_PADDING = 8;
 

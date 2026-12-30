@@ -37,11 +37,7 @@ import { getPasswordErrors } from "../profile/UserPasswordSection";
 import { generatePassword } from "./generatePassword";
 
 type OpenDialog =
-  | "none"
-  | "reset-password"
-  | "reset-mfa"
-  | "change-email"
-  | "lifecycle";
+  "none" | "reset-password" | "reset-mfa" | "change-email" | "lifecycle";
 
 interface UserRowMenuProps {
   user: User;

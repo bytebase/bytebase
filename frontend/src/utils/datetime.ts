@@ -430,9 +430,7 @@ export const countdownReading: TimeReading<number, Countdown> = {
  * last day. Unlike `hasPassed`, the deadline instant itself counts as passed.
  */
 export type DaysLeft =
-  | { kind: "passed" }
-  | { kind: "today" }
-  | { kind: "days"; days: number };
+  { kind: "passed" } | { kind: "today" } | { kind: "days"; days: number };
 
 function readDaysLeft(targetMs: number): DaysLeft {
   const remainingMs = targetMs - Date.now();

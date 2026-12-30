@@ -33,11 +33,7 @@ export const getClassificationLevelOptions = () => {
 };
 
 export type MaskingType =
-  | "full-mask"
-  | "range-mask"
-  | "md5-mask"
-  | "inner-outer-mask"
-  | "sha256-mask";
+  "full-mask" | "range-mask" | "md5-mask" | "inner-outer-mask" | "sha256-mask";
 
 export const getMaskingType = (
   algorithm: Algorithm | undefined

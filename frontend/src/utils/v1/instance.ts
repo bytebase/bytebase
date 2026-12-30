@@ -380,10 +380,7 @@ export const instanceV1SupportsSchemaRollback = (engine: Engine): boolean => {
 };
 
 export type IsolationLevel =
-  | "READ_UNCOMMITTED"
-  | "READ_COMMITTED"
-  | "REPEATABLE_READ"
-  | "SERIALIZABLE";
+  "READ_UNCOMMITTED" | "READ_COMMITTED" | "REPEATABLE_READ" | "SERIALIZABLE";
 
 export const ISOLATION_LEVELS: IsolationLevel[] = [
   "READ_UNCOMMITTED",

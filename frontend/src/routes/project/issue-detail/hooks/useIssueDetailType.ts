@@ -3,10 +3,7 @@ import { Issue_Type } from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
 
 export type IssueDetailType =
-  | "DATABASE_CHANGE"
-  | "CREATE_DATABASE"
-  | "ROLE_GRANT"
-  | "ACCESS_GRANT";
+  "DATABASE_CHANGE" | "CREATE_DATABASE" | "ROLE_GRANT" | "ACCESS_GRANT";
 
 export const resolveIssueDetailType = (
   issue?: Issue,

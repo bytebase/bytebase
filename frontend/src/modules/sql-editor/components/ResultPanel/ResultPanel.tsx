@@ -298,10 +298,7 @@ function ResultPanelContent() {
 }
 
 type CloseAction =
-  | "CLOSE"
-  | "CLOSE_OTHERS"
-  | "CLOSE_TO_THE_RIGHT"
-  | "CLOSE_ALL";
+  "CLOSE" | "CLOSE_OTHERS" | "CLOSE_TO_THE_RIGHT" | "CLOSE_ALL";
 
 const CLOSE_ACTIONS: readonly CloseAction[] = [
   "CLOSE",

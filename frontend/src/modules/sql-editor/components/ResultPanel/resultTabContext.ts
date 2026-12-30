@@ -1,10 +1,7 @@
 import Emittery from "emittery";
 
 export type CloseTabAction =
-  | "CLOSE"
-  | "CLOSE_OTHERS"
-  | "CLOSE_TO_THE_RIGHT"
-  | "CLOSE_ALL";
+  "CLOSE" | "CLOSE_OTHERS" | "CLOSE_TO_THE_RIGHT" | "CLOSE_ALL";
 
 /**
  * Module-level singleton emittery used by `BatchQuerySelect`'s
