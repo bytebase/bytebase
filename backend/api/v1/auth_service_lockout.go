@@ -15,8 +15,9 @@ import (
 
 // Login-attempt lockout (docs/design/login-attempt-lockout.md): every
 // guessable credential claims a per-identity slot before it is checked, and
-// success forgets the counter. The store owns the atomic mechanism; this file
-// owns the kinds, the shared limit, and the lockout answers.
+// success, or replacing the credential, forgets the counter. The store owns
+// the atomic mechanism; this file owns the kinds, the shared limit, and the
+// lockout answers.
 
 const (
 	errMsgTooManyPassword  = "too many failed login attempts, please try again later"
@@ -65,9 +66,10 @@ func claimLoginAttempt(ctx context.Context, stores *store.Store, identity string
 }
 
 // clearLoginAttempt forgets the identity's failed attempts after a successful
-// verification. Success has already consumed a slot, so a swallowed failure
-// here would hold a lock against a proven credential — retry once, then log;
-// a still-standing counter expires on its own within the window.
+// verification or a credential change. Success has already consumed a slot, so
+// a swallowed failure here would hold a lock against a proven credential —
+// retry once, then log; a still-standing counter expires on its own within the
+// window.
 func (s *AuthService) clearLoginAttempt(ctx context.Context, identity string, kind storepb.LoginAttemptKind) {
 	clearLoginAttempt(ctx, s.store, identity, kind)
 }

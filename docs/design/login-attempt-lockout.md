@@ -88,6 +88,10 @@ Every kind shares one limit: `N` = 5 attempts, `D` = 10 minutes.
 2. **The counter forgets after `D` of quiet.** A claim more than `D` after the latest attempt
    restarts at one. Locked attempts do not claim, so a lock lasts exactly `D` from the `N`th.
 3. **Success deletes the row.**
+4. **Replacing or removing a credential deletes its row.** The counted guesses were against a
+   credential that no longer exists, and a user who was just given a new one must be able to use it.
+   The row goes after the credential write, whoever made it and whatever proved the request. Only
+   the row of the credential that changed goes: a new password does not touch `MFA`.
 
 The `identity` is the globally-unique subject of the attack, resolved by the server so a caller
 cannot merge two identities into one bucket or split one across buckets (G1):
@@ -136,7 +140,7 @@ disagree. A slot spent on a non-credential error (database failure mid-verificat
 unreachable LDAP directory) is not refunded — during such an outage login fails regardless, and
 the residual lock expires on its own within `D`.
 
-The store exposes exactly three operations: claim an attempt, clear on success, purge stale rows.
+The store exposes exactly three operations: claim an attempt, clear (rules 3 and 4), purge stale rows.
 
 ### Where the claims happen
 
@@ -144,10 +148,23 @@ Password login claims `PASSWORD` once, before the credential is checked — unde
 local password, under the provider-scoped identity for an LDAP bind — and clears it on success. Verifying an emailed code claims `EMAIL_CODE` before the code row is even loaded, for
 login and password-reset codes alike, and clears it on a match. Completing MFA — during login or
 when switching workspaces — claims `MFA` for the email inside the signed temp token, and refuses a
-request carrying no code at all before claiming, since nothing is compared. A successful password
-reset also clears `PASSWORD` — the API path and the recovery CLI alike, as Grafana and Mattermost
-do — so a user who locked themselves out is not still locked with the new password. The three
+request carrying no code at all before claiming, since nothing is compared. The three
 audit-counting checks they replace are deleted.
+
+Every path that replaces or removes a credential clears its row (rule 4), as Grafana and Mattermost
+do for a password reset:
+
+| Path | Clears |
+|---|---|
+| `ResetPassword` (emailed code) | `PASSWORD` |
+| `UpdateUser` with `password` (an admin sets another user's password) | `PASSWORD` |
+| `ChangePassword`, whichever proof it was given | `PASSWORD` |
+| Recovery CLI `reset-password` | `PASSWORD` |
+| `DisableMFA`, by the user or an admin | `MFA` |
+
+Replacing a live factor needs no clear of its own: it is proven with the old factor, which already
+deletes the `MFA` row under rule 3. A new emailed code is the deliberate exception, since a bound that
+survives code rotation is the point of `EMAIL_CODE`.
 
 ### `email_verification_code`
 

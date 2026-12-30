@@ -2,17 +2,22 @@ package v1
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
 	"connectrpc.com/connect/v2"
+	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/runner/cleaner"
@@ -164,6 +169,145 @@ func TestResetPasswordClearsPasswordLockout(t *testing.T) {
 	user, err := service.getAndVerifyUser(ctx, &v1pb.LoginRequest{Email: email, Password: newPassword})
 	require.NoError(t, err, "a successful password reset must also clear the PASSWORD lock")
 	require.Equal(t, email, user.Email)
+}
+
+// TestCredentialChangeClearsItsLockout pins rule 4 of the design's semantics:
+// a changed credential forgets its own failed attempts, and nothing else does.
+func TestCredentialChangeClearsItsLockout(t *testing.T) {
+	const (
+		workspaceID = "default"
+		adminEmail  = "admin@example.com"
+		userEmail   = "user@example.com"
+		otherEmail  = "other@example.com"
+		oldPassword = "Old-password-1024"
+		newPassword = "New-password-1024"
+		otpSecret   = "JBSWY3DPEHPK3PXP"
+	)
+	userName := common.FormatUserEmail(userEmail)
+	password, mfa := storepb.LoginAttemptKind_PASSWORD, storepb.LoginAttemptKind_MFA
+
+	otpProof := func(t *testing.T) *v1pb.CredentialProof {
+		code, err := totp.GenerateCode(otpSecret, time.Now())
+		require.NoError(t, err)
+		return &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_OtpCode{OtpCode: code}}
+	}
+
+	for _, tc := range []struct {
+		name string
+		// caller is the signed-in user making the change.
+		caller string
+		// locked are the kinds locked beforehand. A kind the change must prove
+		// cannot be among them.
+		locked  []storepb.LoginAttemptKind
+		change  func(ctx context.Context, t *testing.T, users *UserService) error
+		wantErr connect.Code
+		cleared []storepb.LoginAttemptKind
+	}{
+		{
+			name:   "an admin sets a user's password",
+			caller: adminEmail,
+			locked: []storepb.LoginAttemptKind{password, mfa},
+			change: func(ctx context.Context, _ *testing.T, users *UserService) error {
+				_, err := users.UpdateUser(ctx, &v1pb.UpdateUserRequest{
+					User:       &v1pb.User{Name: userName, Password: newPassword},
+					UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"password"}},
+				})
+				return err
+			},
+			cleared: []storepb.LoginAttemptKind{password},
+		},
+		{
+			name:   "an admin edits something other than the password",
+			caller: adminEmail,
+			locked: []storepb.LoginAttemptKind{password, mfa},
+			change: func(ctx context.Context, _ *testing.T, users *UserService) error {
+				_, err := users.UpdateUser(ctx, &v1pb.UpdateUserRequest{
+					User:       &v1pb.User{Name: userName, Title: "Renamed"},
+					UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+				})
+				return err
+			},
+		},
+		{
+			name:   "an admin's password change is refused",
+			caller: adminEmail,
+			locked: []storepb.LoginAttemptKind{password, mfa},
+			change: func(ctx context.Context, _ *testing.T, users *UserService) error {
+				_, err := users.UpdateUser(ctx, &v1pb.UpdateUserRequest{
+					User:       &v1pb.User{Name: userName, Password: oldPassword},
+					UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"password"}},
+				})
+				return err
+			},
+			wantErr: connect.CodeInvalidArgument,
+		},
+		{
+			name:   "a user changes their password with an OTP",
+			caller: userEmail,
+			locked: []storepb.LoginAttemptKind{password},
+			change: func(ctx context.Context, t *testing.T, users *UserService) error {
+				_, err := users.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
+					Name: userName, NewPassword: newPassword, Credential: otpProof(t),
+				})
+				return err
+			},
+			cleared: []storepb.LoginAttemptKind{password},
+		},
+		{
+			name:   "an admin turns off a user's MFA",
+			caller: adminEmail,
+			locked: []storepb.LoginAttemptKind{password, mfa},
+			change: func(ctx context.Context, _ *testing.T, users *UserService) error {
+				_, err := users.DisableMFA(ctx, &v1pb.DisableMFARequest{Name: userName})
+				return err
+			},
+			cleared: []storepb.LoginAttemptKind{mfa},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stores := newAuthTestStore(t)
+			ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, workspaceID)
+			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspaceID}, adminEmail)
+			require.NoError(t, err)
+			for _, email := range []string{adminEmail, userEmail, otherEmail} {
+				user := createLockoutTestUser(ctx, t, stores, email, oldPassword)
+				_, err := stores.UpdateUser(ctx, user, &store.UpdateUserMessage{MFAConfig: &storepb.MFAConfig{OtpSecret: otpSecret}})
+				require.NoError(t, err)
+			}
+			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, false, "")
+			require.NoError(t, err)
+			users := NewUserService(stores, "test-secret", licenses, &config.Profile{}, iam.NewManager(stores, false))
+
+			for _, kind := range tc.locked {
+				for _, email := range []string{userEmail, otherEmail} {
+					for range loginAttemptMax {
+						require.NoError(t, claimLoginAttempt(ctx, stores, email, kind))
+					}
+					require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(claimLoginAttempt(ctx, stores, email, kind)))
+				}
+			}
+
+			caller, err := stores.GetUserByEmail(ctx, tc.caller)
+			require.NoError(t, err)
+			err = tc.change(context.WithValue(ctx, common.UserContextKey, caller), t, users)
+			if tc.wantErr != 0 {
+				require.Equal(t, tc.wantErr, connect.CodeOf(err))
+			} else {
+				require.NoError(t, err)
+			}
+
+			for _, kind := range tc.locked {
+				err := claimLoginAttempt(ctx, stores, userEmail, kind)
+				if slices.Contains(tc.cleared, kind) {
+					require.NoError(t, err, "%s must be cleared", kind)
+				} else {
+					require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err), "%s must stay locked", kind)
+				}
+				require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(claimLoginAttempt(ctx, stores, otherEmail, kind)),
+					"another user's %s must stay locked", kind)
+			}
+		})
+	}
 }
 
 // TestLDAPLoginIdentity pins the provider-scoped lockout key. "/" is legal in
