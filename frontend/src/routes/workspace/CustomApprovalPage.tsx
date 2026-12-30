@@ -5,7 +5,7 @@ import { RulesSection } from "@/components/CustomApproval/RulesSection";
 import { APPROVAL_SOURCES } from "@/components/CustomApproval/utils";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { usePermissionCheck } from "@/components/PermissionGuard";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import {
   WorkspacePageInfo,
   WorkspacePageLayout,
@@ -29,7 +29,11 @@ export function CustomApprovalPage() {
   const store = useWorkspaceApprovalSettingStore();
   const featureAttentionRef = useRef<HTMLDivElement>(null);
 
-  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadState, setLoadState] = useState<"pending" | "ready" | "failed">(
+    "pending"
+  );
+  const ready = loadState === "ready";
   const [helpError, setHelpError] = useState(false);
   const workspaceName = useAppStore((state) => state.workspaceResourceName());
   const userName = useAppStore((state) => state.currentUser?.name);
@@ -56,11 +60,18 @@ export function CustomApprovalPage() {
   }, []);
 
   useEffect(() => {
-    store
-      .fetchConfig()
-      .then(() => setReady(true))
-      .catch(() => setReady(true));
-  }, []);
+    let current = true;
+    setLoadState("pending");
+    void useWorkspaceApprovalSettingStore
+      .getState()
+      .fetchConfig(true)
+      .then((loaded) => {
+        if (current) setLoadState(loaded ? "ready" : "failed");
+      });
+    return () => {
+      current = false;
+    };
+  }, [workspaceName, userName, attempt]);
 
   const showReviewerHelp = ready && canReadReviewers && agentAvailable;
   return (
@@ -104,7 +115,21 @@ export function CustomApprovalPage() {
         </Alert>
       )}
 
-      {!ready ? (
+      {loadState === "failed" ? (
+        <Alert
+          variant="error"
+          description={t("list.load-failed", {
+            resource: t("custom-approval.self"),
+          })}
+          actions={
+            <AlertActions>
+              <AlertRetryButton onClick={() => setAttempt((n) => n + 1)}>
+                {t("common.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        />
+      ) : !ready ? (
         <div className="flex justify-center py-8">
           <Loader2 className="animate-spin" />
         </div>

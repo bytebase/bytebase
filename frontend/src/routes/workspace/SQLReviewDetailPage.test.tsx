@@ -1,3 +1,5 @@
+import { Engine } from "@/types/proto-es/v1/common_pb";
+import { SQLReviewRule_Type } from "@/types/proto-es/v1/review_config_service_pb";
 import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   getOrFetchReviewPolicyByName: vi.fn(),
   getReviewPolicyByName: vi.fn(),
   removeReviewPolicy: vi.fn(),
+  guard: vi.fn(),
   replace: vi.fn(),
   upsertReviewPolicy: vi.fn(),
   attachResourcesPanel: vi.fn(),
@@ -21,6 +24,9 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/hooks/useUnsavedChangesGuard", () => ({
+  useUnsavedChangesGuard: mocks.guard,
+}));
 vi.mock("@/app/router", () => ({
   router: {
     replace: mocks.replace,
@@ -46,11 +52,19 @@ vi.mock("@/components/sql-review/RuleTable", () => ({
   RuleTableWithFilter: ({
     onRuleUpsert,
   }: {
-    onRuleUpsert: (rule: { engine: number; type: number }, update: object) => void;
+    onRuleUpsert: (
+      rule: { engine: number; type: number },
+      update: object
+    ) => void;
   }) => (
     <button
       type="button"
-      onClick={() => onRuleUpsert({ engine: 1, type: 1 }, { level: 2 })}
+      onClick={() =>
+        onRuleUpsert(
+          { engine: Engine.MYSQL, type: SQLReviewRule_Type.NAMING_TABLE },
+          { level: 2 }
+        )
+      }
     >
       Change rule
     </button>
@@ -118,7 +132,9 @@ beforeEach(async () => {
     id: "policy-1",
     enforce: true,
     name: "Sample SQL Review Config",
-    ruleList: [],
+    ruleList: [
+      { engine: Engine.MYSQL, type: SQLReviewRule_Type.NAMING_TABLE, level: 1 },
+    ],
     resources: ["projects/sample"],
   });
   ({ SQLReviewDetailPage } = await import("./SQLReviewDetailPage"));
@@ -137,7 +153,7 @@ describe("SQLReviewDetailPage", () => {
       <SQLReviewDetailPage sqlReviewPolicySlug="policy-1" />
     );
     const action = [...container.querySelectorAll("button")].find(
-      button => button.textContent === "sql-review.attach-resource.self"
+      (button) => button.textContent === "sql-review.attach-resource.self"
     )!;
     const actions = action.closest('[data-slot="alert-actions"]');
     expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
@@ -145,7 +161,9 @@ describe("SQLReviewDetailPage", () => {
     expect(footer).toHaveAttribute("data-slot", "alert-footer");
     expect(footer?.parentElement?.lastElementChild).toBe(footer);
     expect(actions?.closest('[role="alert"]')).toContainElement(action);
-    expect(actions?.textContent).not.toContain("sql-review.attach-resource.label");
+    expect(actions?.textContent).not.toContain(
+      "sql-review.attach-resource.label"
+    );
     expect(action).toHaveClass(
       "min-h-7",
       "text-xs",
@@ -162,6 +180,29 @@ describe("SQLReviewDetailPage", () => {
     unmount();
   });
 
+  test("prevents a second attachment action while rules are dirty", () => {
+    mocks.getReviewPolicyByName.mockReturnValue({
+      id: "policy-1",
+      enforce: true,
+      name: "Review standards",
+      ruleList: [],
+      resources: [],
+    });
+    const { container, unmount } = renderIntoContainer(
+      <SQLReviewDetailPage sqlReviewPolicySlug="policy-1" />
+    );
+    const button = (label: string) => [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === label
+    );
+    act(() => button("Change rule")!.click());
+    expect(button("sql-review.attach-resource.self")).toBeUndefined();
+    expect(button("sql-review.attach-resource.change-resources")).toBeDisabled();
+    expect(container.querySelector("h1")).toHaveTextContent("Review standards");
+    act(() => button("common.cancel")!.click());
+    expect(button("sql-review.attach-resource.self")).toBeEnabled();
+    unmount();
+  });
+
   test("does not show attachment recovery when resources are linked", () => {
     const { container, unmount } = renderIntoContainer(
       <SQLReviewDetailPage sqlReviewPolicySlug="policy-1" />
@@ -172,6 +213,32 @@ describe("SQLReviewDetailPage", () => {
       )
     ).toBe(false);
     expect(container.querySelector('[data-slot="alert-footer"]')).toBeNull();
+    unmount();
+  });
+
+  test("protects rule changes and does not overwrite the policy name", async () => {
+    const { container, unmount } = renderIntoContainer(
+      <SQLReviewDetailPage sqlReviewPolicySlug="policy-1" />
+    );
+    const button = (text: string) =>
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === text
+      )!;
+    act(() => button("Change rule").click());
+    expect(mocks.guard).toHaveBeenLastCalledWith(true);
+    expect(button("sql-review.delete")).toBeDisabled();
+    mocks.upsertReviewPolicy.mockRejectedValueOnce(new Error("lost"));
+    await act(async () => button("common.update").click());
+    expect(mocks.upsertReviewPolicy).toHaveBeenCalledOnce();
+    expect(mocks.upsertReviewPolicy.mock.calls[0][0]).not.toHaveProperty(
+      "title"
+    );
+    expect(container.querySelector("[role=alert]")).toHaveTextContent(
+      "save-unconfirmed"
+    );
+    expect(mocks.guard).toHaveBeenLastCalledWith(true);
+    act(() => button("common.cancel").click());
+    expect(mocks.guard).toHaveBeenLastCalledWith(false);
     unmount();
   });
 
@@ -194,7 +261,9 @@ describe("SQLReviewDetailPage", () => {
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    const footer = container.querySelector('[data-slot="sticky-action-footer"]');
+    const footer = container.querySelector(
+      '[data-slot="sticky-action-footer"]'
+    );
     const scrollContent = container.querySelector(
       '[data-slot="sql-review-detail-content"]'
     );

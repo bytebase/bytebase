@@ -12,6 +12,7 @@ import { DatabaseResourceSelector } from "@/components/DatabaseResourceSelector"
 import { ExprEditor } from "@/components/ExprEditor";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { FeatureBadge } from "@/components/FeatureBadge";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
 import { FeatureModal } from "@/components/ui/feature-modal";
@@ -59,6 +60,7 @@ import {
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
+import { isUnconfirmed, saveAndVerify } from "@/utils/settingsSave";
 import { batchConvertParsedExprToCELString } from "@/utils/v1/cel";
 
 type RadioValue = "ALL" | "EXPRESSION" | "SELECT";
@@ -177,7 +179,12 @@ export function ProjectMaskingExemptionCreatePage({
       _origin?: MaskingExemptionDraftOrigin
     ) => {},
   });
-  useUnsavedChangesGuard(Boolean(chatId) && signature !== savedSignature);
+  const initialSignature = useRef(signature);
+  const [failure, setFailure] = useState<string>();
+  const submitting = useRef(false);
+  useUnsavedChangesGuard(
+    signature !== (savedSignature ?? initialSignature.current)
+  );
 
   const assertAvailable = (
     originatingChatId: string,
@@ -420,7 +427,17 @@ export function ProjectMaskingExemptionCreatePage({
   }, []);
 
   const onSubmit = useCallback(async () => {
-    if (processing || draftOperation.current || submitDisabled) return;
+    if (
+      submitting.current ||
+      processing ||
+      draftOperation.current ||
+      submitDisabled
+    )
+      return;
+    submitting.current = true;
+    setFailure(undefined);
+    let saved = false;
+    let writing = false;
     const submittedOrigin = draftOrigin.current;
     setProcessing(true);
 
@@ -434,32 +451,58 @@ export function ProjectMaskingExemptionCreatePage({
         expirationTimestamp,
       });
 
-      const policy = await useAppStore
-        .getState()
-        .getOrFetchPolicyByParentAndType({
+      const appStore = useAppStore.getState();
+      const read = () =>
+        appStore.fetchPolicyByParentAndType({
           parentPath: projectName,
           policyType: PolicyType.MASKING_EXEMPTION,
           refresh: true,
         });
-      const existed =
-        policy?.policy?.case === "maskingExemptionPolicy"
+      const policy = await read();
+      // Only a confirmed absence permits starting with an empty policy.
+      if (
+        policy === undefined ||
+        (policy && policy.policy.case !== "maskingExemptionPolicy")
+      ) {
+        setFailure(t("project.masking-exemption.read-failed"));
+        return;
+      }
+      if (
+        !mounted.current ||
+        currentFields.current.projectName !== projectName ||
+        useAppStore.getState().currentUser?.name !== userName ||
+        useAppStore.getState().workspaceResourceName() !== workspaceResourceName
+      )
+        return;
+      const existing =
+        policy?.policy.case === "maskingExemptionPolicy"
           ? policy.policy.value.exemptions
           : [];
-
-      await useAppStore.getState().upsertPolicy({
-        parentPath: projectName,
-        policy: {
-          name: policy?.name,
-          type: PolicyType.MASKING_EXEMPTION,
-          resourceType: PolicyResourceType.PROJECT,
-          policy: {
-            case: "maskingExemptionPolicy",
-            value: create(MaskingExemptionPolicySchema, {
-              exemptions: [...existed, exemption],
-            }),
-          },
-        },
+      const value = create(MaskingExemptionPolicySchema, {
+        exemptions: [...existing, exemption],
       });
+      writing = true;
+      await saveAndVerify(
+        () =>
+          appStore.upsertPolicy({
+            parentPath: projectName,
+            report: { byCaller: true },
+            policy: {
+              name: policy?.name,
+              type: PolicyType.MASKING_EXEMPTION,
+              resourceType: PolicyResourceType.PROJECT,
+              policy: { case: "maskingExemptionPolicy", value },
+            },
+          }),
+        async () => {
+          const current = await read();
+          return current?.policy.case === "maskingExemptionPolicy" &&
+            isEqual(current.policy.value, value)
+            ? current
+            : undefined;
+        }
+      );
+      saved = true;
 
       if (mounted.current) {
         // Commit the saved baseline before navigation checks the dirty guard.
@@ -518,12 +561,16 @@ export function ProjectMaskingExemptionCreatePage({
         });
       }
     } catch (error) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: `${error}`,
-      });
+      if (!saved)
+        setFailure(
+          writing && isUnconfirmed(error)
+            ? t("settings.general.workspace.save-unconfirmed", {
+                title: t("project.masking-exemption.self"),
+              })
+            : t("project.masking-exemption.save-failed")
+        );
     } finally {
+      submitting.current = false;
       setProcessing(false);
     }
   }, [
@@ -665,20 +712,44 @@ export function ProjectMaskingExemptionCreatePage({
         </div>
       </div>
 
-      {/* Footer */}
+      {failure && (
+        <div className="px-4 pb-3 sm:px-6">
+          <Alert variant="error">{failure}</Alert>
+        </div>
+      )}
       <StickyActionFooter
         left={
-          <Button appearance="outline" onClick={onDismiss}>
+          <Button
+            appearance="outline"
+            disabled={processing}
+            onClick={onDismiss}
+          >
             {t("common.cancel")}
           </Button>
         }
         right={
-          <Button
-            disabled={submitDisabled || processing || draftPreparing}
-            onClick={onSubmit}
-          >
-            {t("common.confirm")}
-          </Button>
+          <>
+            {memberList.length > 0 && (
+              <span className="text-xs text-control-light wrap-anywhere">
+                {t("common.members")} ({memberList.length}) ·{" "}
+                {radioValue === "ALL"
+                  ? t("issue.role-grant.all-databases")
+                  : radioValue === "SELECT"
+                    ? `${t("common.resources")} (${databaseResources.length})`
+                    : t("issue.role-grant.use-cel")}{" "}
+                ·{" "}
+                {expirationTimestamp
+                  ? dayjs(expirationTimestamp).format("YYYY-MM-DD HH:mm")
+                  : t("settings.sensitive-data.never-expires")}
+              </span>
+            )}
+            <Button
+              disabled={submitDisabled || processing || draftPreparing}
+              onClick={onSubmit}
+            >
+              {t("project.masking-exemption.grant-exemption")}
+            </Button>
+          </>
         }
       />
 

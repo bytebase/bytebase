@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { useAgentDiagnosticHelpAvailable } from "@/modules/agent/components/AgentDiagnosticHelpButton";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import {
@@ -175,6 +176,10 @@ export function RuleEditSheet({
   const { title, description, conditionExpr, flow, noApprovalRequired } =
     fields;
   const fieldsRef = useRef(fields);
+  const baseline = useRef(fields);
+  useUnsavedChangesGuard(
+    open && allowAdmin && !isEqual(fields, baseline.current)
+  );
   const revision = useRef(0);
   const mounted = useRef(false);
   useEffect(() => {
@@ -303,6 +308,8 @@ export function RuleEditSheet({
   const [titleTouched, setTitleTouched] = useState(false);
   const titleError = allowAdmin && titleTouched && !title.trim();
   const allowSave =
+    conditionReady &&
+    !conditionLoading &&
     title.trim() !== "" &&
     validateSimpleExpr(conditionExpr) === true &&
     isApprovalFlowValid(flow.roles, noApprovalRequired);
@@ -327,6 +334,7 @@ export function RuleEditSheet({
         : undefined;
     appliedDraft.current = undefined;
     updateFields(emptyFields());
+    baseline.current = fieldsRef.current;
     if (mode === "create" && initialAgentDraft) {
       const { draft, origin } = initialAgentDraft;
       try {
@@ -357,8 +365,12 @@ export function RuleEditSheet({
         flow: cloneDeep({ roles: [...rule.flow.roles] }),
         noApprovalRequired: rule.flow.roles.length === 0,
       });
+      baseline.current = fieldsRef.current;
       const sessionId = editorScope.current?.sessionId;
-      if (rule.condition) {
+      if (!rule.condition) {
+        conditionReadyRef.current = true;
+        setConditionReady(true);
+      } else {
         conditionLoadingRef.current = true;
         setConditionLoading(true);
         batchConvertCELStringToParsedExpr([rule.condition])
@@ -381,6 +393,7 @@ export function RuleEditSheet({
               )
                 return;
               updateFields({ conditionExpr });
+              baseline.current = { ...baseline.current, conditionExpr };
               conditionReadyRef.current = true;
               setConditionReady(true);
             }
@@ -689,7 +702,12 @@ export function RuleEditSheet({
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!savingRef.current) onOpenChange(next);
+      }}
+    >
       <SheetContent width="wide">
         <SheetHeader
           className="items-center"
@@ -723,7 +741,7 @@ export function RuleEditSheet({
           <SheetTitle>{t("custom-approval.rule.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="gap-4">
+        <SheetBody inert={saving} className="gap-4">
           {visibleSaveError && (
             <Alert
               ref={saveErrorRef}
@@ -889,19 +907,22 @@ export function RuleEditSheet({
         </SheetBody>
 
         <SheetFooter data-slot="sheet-footer">
-          <Button appearance="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            appearance="outline"
+            disabled={saving}
+            onClick={() => onOpenChange(false)}
+          >
             {t("common.cancel")}
           </Button>
-          <Button
-            disabled={!allowSave || !allowAdmin || saving}
-            onClick={handleSave}
-          >
-            {saving
-              ? t("custom-approval.agent-draft.saving")
-              : mode === "create"
-                ? t("common.create")
-                : t("common.update")}
-          </Button>
+          {allowAdmin && (
+            <Button disabled={!allowSave || saving} onClick={handleSave}>
+              {saving
+                ? t("custom-approval.agent-draft.saving")
+                : mode === "create"
+                  ? t("common.create")
+                  : t("common.update")}
+            </Button>
+          )}
         </SheetFooter>
       </SheetContent>
     </Sheet>

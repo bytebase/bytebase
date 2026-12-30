@@ -3600,7 +3600,9 @@
       "n-exemptions_other": "{{n}} 件の免除",
       "no-exemptions": "マスキング免除はまだ付与されていません",
       "no-reason": "理由が提供されていません",
+      "read-failed": "既存の除外設定を読み込めませんでした。変更はありません。もう一度お試しください。",
       "revoke-exemption-title": "{{member}} のマスキング免除を削除しますか？",
+      "save-failed": "除外を付与できませんでした。下書きを確認して再試行してください。",
       "self": "マスキング免除",
       "show-raw-cel-condition": "生の CEL 条件を表示"
     },
@@ -4726,7 +4728,10 @@
         "guide-hierarchy": "ID はダッシュ区切りの階層を使用します（例: 「1」は親、「1-1」と「1-2」はその子）。",
         "guide-intro": "下の分類 JSON を編集してください。分類が未設定の場合はサンプルテンプレートが提供されます。",
         "guide-levels": "「levels」は 1 から始まる連続した番号で機密度の階層を定義します（例: 1 = 公開、2 = 社内、3 = 機密）。",
+        "invalid-category": "各カテゴリに一意の ID を指定し、リストで定義したレベルのみを使用してください。",
         "invalid-json": "無効な JSON 形式です",
+        "invalid-levels": "レベル番号は 1 から始まる重複のない連番にしてください。",
+        "invalid-title": "タイトルには文字列を使用してください。",
         "missing-classification": "「classification」フィールドがありません",
         "missing-levels": "「levels」フィールドがありません"
       },

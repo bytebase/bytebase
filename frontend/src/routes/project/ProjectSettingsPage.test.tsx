@@ -60,7 +60,7 @@ vi.mock("@/stores/sqlReview", () => {
   };
 });
 vi.mock("@/stores/workspaceApprovalSetting", () => ({
-  useWorkspaceApprovalSettingStore: { getState: () => ({fetchConfig:async()=>{}, getRulesBySource:()=>[]}) },
+  useWorkspaceApprovalSettingStore: { getState: () => ({fetchConfig:async()=>true, getRulesBySource:()=>[]}) },
 }));
 vi.mock("@/types", () => ({ isDefaultProject: () => false }));
 vi.mock("@/utils", () => ({

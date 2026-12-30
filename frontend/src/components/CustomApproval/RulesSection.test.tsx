@@ -138,6 +138,7 @@ test("a delete blocked by an in-flight reorder can retry after the reorder settl
   await waitFor(() => expect(mocks.persist).toHaveBeenCalledTimes(1));
   fireEvent.click(confirm);
   try {
+    await expect(useWorkspaceApprovalSettingStore.getState().reorderRules(Source.REQUEST_ACCESS,1,0)).rejects.toThrow("in progress");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("common.failed");
     expect(within(dialog).queryByText("common.action-outcome-unknown")).not.toBeInTheDocument();
     expect(confirm).toBeEnabled();
@@ -179,6 +180,16 @@ test("a scope change before delete dispatch is known, but a scope change after d
   expect(await within(dialog).findByText("common.action-outcome-unknown")).toBeVisible();
   expect(confirm).toBeDisabled();
   expect(screen.getByText(rule.title)).toBeVisible();
+});
+
+test("viewers can inspect rules without mutation or drag controls", () => {
+  render(<RulesSection {...props()} rules={[rule]} allowAdmin={false} />);
+  expect(screen.getByRole("button", { name: "common.view" })).toBeEnabled();
+  expect(
+    screen.queryByRole("button", {
+      name: /common\.(edit|delete|reorder-target)/,
+    })
+  ).toBeNull();
 });
 
 test("keeps approval row actions in place while reviewing deletion", () => {

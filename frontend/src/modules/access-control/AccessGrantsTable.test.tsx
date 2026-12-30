@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { DurationSchema, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import {
   cleanup,
   fireEvent,
@@ -24,6 +24,8 @@ import {
   AccessGrant_Status,
   AccessGrantSchema,
 } from "@/types/proto-es/v1/access_grant_service_pb";
+import { ApprovalStatus } from "@/types/proto-es/v1/common_pb";
+import { IssueSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { getAccessGrantDisplayStatusText } from "@/utils/accessGrant";
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -66,6 +68,69 @@ describe("AccessGrantsTable", () => {
       query: "SELECT 1",
     }),
   ];
+
+  test("shows pending duration, permissions and the full scope independently of the query", async () => {
+    const pending = create(AccessGrantSchema, {
+      ...grants[0],
+      status: AccessGrant_Status.PENDING,
+      targets: ["one", "two", "three"].map(
+        (name) => "instances/demo/databases/" + name
+      ),
+      unmask: true,
+      export: true,
+      expiration: {
+        case: "ttl",
+        value: create(DurationSchema, { seconds: 3600n }),
+      },
+    });
+    const { rerender } = render(<AccessGrantsTable rows={[pending]} />);
+    expect(
+      screen.getByText("issue.access-grant.duration-after-approval")
+    ).toBeVisible();
+    expect(screen.getByText("sql-editor.grant-type-unmask")).toBeVisible();
+    expect(screen.getByText("sql-editor.grant-type-export")).toBeVisible();
+    expect(screen.getByText(pending.query)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "common.databases (3)" })
+    );
+    expect(await screen.findByText("three")).toBeVisible();
+    rerender(
+      <AccessGrantsTable
+        rows={[pending]}
+        issueByGrantName={
+          new Map([
+            [
+              pending.name,
+              create(IssueSchema, { approvalStatus: ApprovalStatus.REJECTED }),
+            ],
+          ])
+        }
+      />
+    );
+    expect(
+      screen.getByText(getAccessGrantDisplayStatusText("REJECTED"))
+    ).toBeVisible();
+    expect(
+      screen.queryByText("issue.access-grant.duration-after-approval")
+    ).toBeNull();
+  });
+
+  test("distinguishes expired access from active access using the actual deadline", () => {
+    const rows = grants.map((grant, i) =>
+      create(AccessGrantSchema, {
+        ...grant,
+        expiration: {
+          case: "expireTime",
+          value: timestampFromMs(Date.now() + (i ? -60000 : 60000)),
+        },
+      })
+    );
+    render(<AccessGrantsTable rows={rows} />);
+    for (const status of ["ACTIVE", "EXPIRED"] as const)
+      expect(
+        screen.getByText(getAccessGrantDisplayStatusText(status))
+      ).toBeVisible();
+  });
 
   test("delegates sorting without rearranging controlled rows", () => {
     const onSort = vi.fn();

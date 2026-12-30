@@ -283,7 +283,14 @@ function SortableMaskingRuleRow({
             open={confirmingDelete}
             onOpenChange={setConfirmingDelete}
             title={t("settings.sensitive-data.global-rules.delete-rule-tip")}
-            description={title}
+            description={
+              <>
+                <span className="block break-words">{title}</span>
+                <code className="mt-1 block max-h-32 overflow-auto break-all text-xs">
+                  {expression || "true"}
+                </code>
+              </>
+            }
             confirmLabel={t("common.delete")}
             failureTitle={t("common.failed")}
             disabled={actionsDisabled}
@@ -998,6 +1005,7 @@ export function GlobalMaskingPage() {
       await useAppStore.getState().upsertPolicy({
         parentPath: useAppStore.getState().workspaceResourceName(),
         policy: patch,
+        report: { byCaller: true },
       });
     },
     []

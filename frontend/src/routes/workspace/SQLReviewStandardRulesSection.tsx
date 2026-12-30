@@ -17,6 +17,7 @@ import {
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import type { ReviewRuleType } from "@/types/proto-es/v1/review_rule_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { saveReviewPolicy } from "@/utils/settingsSave";
 
 export interface WorkspaceStandardRules {
   // The rules in force; undefined until read, or when the read failed.
@@ -30,9 +31,7 @@ export interface WorkspaceStandardRules {
   isDirty: boolean;
   saving: boolean;
   revert: () => void;
-  // Resolves whether the rules saved. The page reports the update; a failure
-  // is reported by the response middleware and keeps the draft.
-  save: () => Promise<boolean>;
+  save: (onError?: (error: unknown) => void) => Promise<boolean>;
 }
 
 // The page owns the draft so its sticky footer can sit at the end of the page,
@@ -77,11 +76,11 @@ export function useWorkspaceStandardRules(
     stored !== undefined &&
     !sameStandardRules(draft, stored);
 
-  const save = async () => {
+  const save = async (onError?: (error: unknown) => void) => {
     if (!draft) return true;
     setSaving(true);
     try {
-      await useAppStore.getState().upsertPolicy({
+      await saveReviewPolicy(useAppStore.getState(), {
         parentPath: workspace,
         policy: {
           type: PolicyType.REVIEW_RULE,
@@ -95,7 +94,8 @@ export function useWorkspaceStandardRules(
       });
       setDraft(undefined);
       return true;
-    } catch {
+    } catch (error) {
+      onError?.(error);
       return false;
     } finally {
       setSaving(false);
