@@ -26,6 +26,7 @@ type AIRequestMessage struct {
 	// A canceled request is not a failed one.
 	Failed bool
 	// Nil when the provider did not report the count, which is not zero.
+	// Input includes the cached and cache-write tokens.
 	InputTokens       *int32
 	CachedInputTokens *int32
 	CacheWriteTokens  *int32

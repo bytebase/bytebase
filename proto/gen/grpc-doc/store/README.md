@@ -737,8 +737,7 @@ Status represents the result status of the advice.
 <a name="bytebase-store-AIUsage"></a>
 
 ### AIUsage
-AIUsage is one record of the ai_usage table: the AI requests of one session
-in one hour, added up.
+AIUsage only holds the Feature enum of the ai_usage table.
 
 
 
@@ -755,7 +754,7 @@ ai_usage.feature column.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |
-| FEATURE_UNSPECIFIED | 0 |  |
+| FEATURE_UNSPECIFIED | 0 | The caller did not set the feature. Saved all the same, so that the request still counts. |
 | AGENT | 1 | The Agent, which also runs SQL Editor chat. |
 | SQL_EDITOR_SUGGESTION | 2 |  |
 | AI_SQL_REVIEW | 3 |  |

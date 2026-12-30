@@ -2668,7 +2668,7 @@ TODO: use range instead. </p></td>
 
       
         <h3 id="bytebase.store.AIUsage">AIUsage</h3>
-        <p>AIUsage is one record of the ai_usage table: the AI requests of one session</p><p>in one hour, added up.</p>
+        <p>AIUsage only holds the Feature enum of the ai_usage table.</p>
 
         
 
@@ -2687,7 +2687,8 @@ TODO: use range instead. </p></td>
               <tr>
                 <td>FEATURE_UNSPECIFIED</td>
                 <td>0</td>
-                <td><p></p></td>
+                <td><p>The caller did not set the feature. Saved all the same, so that the request
+still counts.</p></td>
               </tr>
             
               <tr>

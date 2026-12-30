@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -32,7 +33,8 @@ func newAIRequest() *store.AIRequestMessage {
 	}
 }
 
-// Each change gives a request another value in one key column.
+// Each change gives a request another value in one key column. An unspecified
+// feature or provider is saved like any other, so that the request still counts.
 var aiUsageKeyChanges = []struct {
 	column string
 	apply  func(*store.AIRequestMessage)
@@ -41,9 +43,9 @@ var aiUsageKeyChanges = []struct {
 	{"hour", func(r *store.AIRequestMessage) { r.StartTime = r.StartTime.Add(time.Hour) }},
 	{"actor", func(r *store.AIRequestMessage) { r.Actor = joannActor }},
 	{"project", func(r *store.AIRequestMessage) { r.ProjectID = "project-b" }},
-	{"feature", func(r *store.AIRequestMessage) { r.Feature = storepb.AIUsage_OTHER }},
+	{"feature", func(r *store.AIRequestMessage) { r.Feature = storepb.AIUsage_FEATURE_UNSPECIFIED }},
 	{"session", func(r *store.AIRequestMessage) { r.Session = "session-b" }},
-	{"provider", func(r *store.AIRequestMessage) { r.Provider = storepb.AISetting_GEMINI }},
+	{"provider", func(r *store.AIRequestMessage) { r.Provider = storepb.AISetting_PROVIDER_UNSPECIFIED }},
 	{"model", func(r *store.AIRequestMessage) { r.Model = "model-b" }},
 }
 
@@ -118,15 +120,15 @@ func TestAddAIUsageAddsUp(t *testing.T) {
 	t.Parallel()
 	db, s := setupAIUsage(t)
 
-	succeeded, failed, unreported := newAIRequest(), newAIRequest(), newAIRequest()
-	setTokens(succeeded, [4]*int32{new(int32(1)), new(int32(2)), new(int32(3)), new(int32(4))})
-	setTokens(failed, [4]*int32{new(int32(10)), new(int32(20)), new(int32(30)), new(int32(40))})
-	failed.Failed = true
-	addAIUsage(t, s, succeeded, failed, unreported)
+	succeeded, failed, unreported, refused := newAIRequest(), newAIRequest(), newAIRequest(), newAIRequest()
+	setTokens(succeeded, [4]*int32{new(int32(100)), new(int32(20)), new(int32(30)), new(int32(4))})
+	setTokens(failed, [4]*int32{new(int32(1000)), new(int32(200)), new(int32(300)), new(int32(40))})
+	failed.Failed, refused.Failed = true, true
+	addAIUsage(t, s, succeeded, failed, unreported, refused, refused)
 
-	want := recordOf(succeeded, 3)
-	want.failed, want.reported = 1, 2
-	want.tokens = [4]sql.NullInt64{{Int64: 11, Valid: true}, {Int64: 22, Valid: true}, {Int64: 33, Valid: true}, {Int64: 44, Valid: true}}
+	want := recordOf(succeeded, 5)
+	want.failed, want.reported = 3, 2
+	want.tokens = [4]sql.NullInt64{{Int64: 1100, Valid: true}, {Int64: 220, Valid: true}, {Int64: 330, Valid: true}, {Int64: 44, Valid: true}}
 	require.Equal(t, []aiUsageRecord{want}, listAIUsage(t, db))
 }
 
@@ -157,6 +159,7 @@ func TestAddAIUsageKeepsUnknownApartFromZero(t *testing.T) {
 		{name: "only unknown", counts: []*int32{nil, nil}},
 		{name: "reported zero", counts: []*int32{new(int32(0))}, want: sql.NullInt64{Valid: true}, reported: 1},
 		{name: "unknown then zero", counts: []*int32{nil, new(int32(0))}, want: sql.NullInt64{Valid: true}, reported: 1},
+		{name: "zero then unknown", counts: []*int32{new(int32(0)), nil}, want: sql.NullInt64{Valid: true}, reported: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -278,6 +281,25 @@ func TestUpdateUserEmailMovesAIUsage(t *testing.T) {
 	require.ElementsMatch(t, want, listAIUsage(t, db))
 }
 
+func TestFailedUserEmailChangeLeavesAIUsage(t *testing.T) {
+	t.Parallel()
+	db, s := setupAIUsage(t)
+	addAIUsage(t, s, newAIRequest())
+	// Fails at commit, after every statement of the email change succeeded.
+	_, err := db.ExecContext(t.Context(), `
+		CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$;
+		CREATE CONSTRAINT TRIGGER refuse AFTER UPDATE ON principal DEFERRABLE INITIALLY DEFERRED
+			FOR EACH ROW EXECUTE FUNCTION refuse();
+	`)
+	require.NoError(t, err)
+
+	user, err := s.GetUserByEmail(t.Context(), "ann@example.com")
+	require.NoError(t, err)
+	_, err = s.UpdateUserEmail(t.Context(), user, "bea@example.com")
+	require.ErrorContains(t, err, "refused at commit")
+	require.Equal(t, []aiUsageRecord{recordOf(newAIRequest(), 1)}, listAIUsage(t, db))
+}
+
 func TestUpdateUserEmailAndAddAIUsageBothCommit(t *testing.T) {
 	t.Parallel()
 	moved := newAIRequest()
@@ -305,7 +327,8 @@ func TestUpdateUserEmailAndAddAIUsageBothCommit(t *testing.T) {
 			t.Parallel()
 			db, s := setupAIUsage(t)
 			addAIUsage(t, s, newAIRequest())
-			barrier := newMaintenanceLockBarrier(t.Context(), t, db, tc.barrierID)
+			// The barrier releases its lock in a cleanup, after t.Context() is canceled.
+			barrier := newMaintenanceLockBarrier(context.WithoutCancel(t.Context()), t, db, tc.barrierID)
 			installMaintenanceLockBarrier(t, db, tc.barrierID, "AFTER UPDATE ON ai_usage FOR EACH STATEMENT")
 
 			rename := func() error {

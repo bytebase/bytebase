@@ -203,7 +203,6 @@ CREATE TABLE ai_usage (
     actor text NOT NULL,
     -- Project ID only, not projects/{id}. Empty means No project.
     project text NOT NULL,
-    -- AGENT, SQL_EDITOR_SUGGESTION, AI_SQL_REVIEW, RELEASE_CHECK or OTHER.
     -- Enum: AIUsage.Feature (proto/store/store/ai_usage.proto)
     feature text NOT NULL,
     -- One chat, review run or release check. Empty means none.
@@ -213,9 +212,10 @@ CREATE TABLE ai_usage (
     model text NOT NULL,
     requests integer NOT NULL,
     failed_requests integer NOT NULL,
-    -- Requests that reported their tokens.
+    -- Requests that reported at least one token count.
     reported_requests integer NOT NULL,
     -- Sums of the reported counts. NULL means no request reported the count.
+    -- Input includes cached input and cache writes.
     input_tokens bigint,
     cached_input_tokens bigint,
     cache_write_tokens bigint,

@@ -26,6 +26,8 @@ const (
 type AIUsage_Feature int32
 
 const (
+	// The caller did not set the feature. Saved all the same, so that the request
+	// still counts.
 	AIUsage_FEATURE_UNSPECIFIED AIUsage_Feature = 0
 	// The Agent, which also runs SQL Editor chat.
 	AIUsage_AGENT                 AIUsage_Feature = 1
@@ -83,8 +85,7 @@ func (AIUsage_Feature) EnumDescriptor() ([]byte, []int) {
 	return file_store_ai_usage_proto_rawDescGZIP(), []int{0, 0}
 }
 
-// AIUsage is one record of the ai_usage table: the AI requests of one session
-// in one hour, added up.
+// AIUsage only holds the Feature enum of the ai_usage table.
 type AIUsage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
