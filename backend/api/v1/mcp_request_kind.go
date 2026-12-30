@@ -9,12 +9,14 @@ import (
 
 	"connectrpc.com/connect/v2"
 	celast "github.com/google/cel-go/common/ast"
+	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -748,12 +750,13 @@ func mcpRowAllowed(ctx context.Context, row mcpRow) bool {
 	return ok && slices.Contains(auth.MCPAllowedRows(settings, mcpGrantScope(ctx)), row)
 }
 
-// approvalRulesError reports approval rules that could not be evaluated. The
-// cause can quote a stored rule, so a session that may not read the rules gets
-// only where they are fixed.
+// approvalRulesError reports approval rules that could not be evaluated. A
+// session that may not read the rules is told where a broken one is fixed, not
+// what it says. Any other cause is the request's own, or the server's.
 func approvalRulesError(ctx context.Context, code connect.Code, what string, err error) error {
-	if _, overMCP := mcpSettingsFromContext(ctx); overMCP && !mcpRowAllowed(ctx, mcpRowReadPolicies) {
-		return connect.Errorf(code, "%s: the approval rules could not be evaluated. A workspace admin checks them in the Bytebase console", what).WithCause(err)
+	broken := (*review.RuleError)(nil)
+	if _, overMCP := mcpSettingsFromContext(ctx); overMCP && errors.As(err, &broken) && !mcpRowAllowed(ctx, mcpRowReadPolicies) {
+		return connect.Errorf(code, "%s: a stored approval rule is broken. A workspace admin fixes it in the Bytebase console", what).WithCause(err)
 	}
 	return connect.Errorf(code, "%s: %v", what, err).WithCause(err)
 }

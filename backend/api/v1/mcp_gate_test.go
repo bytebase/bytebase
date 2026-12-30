@@ -35,6 +35,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -1572,8 +1573,8 @@ func TestMCPCreatesReplyWithWhatTheyWereSent(t *testing.T) {
 	want := &v1pb.Issue{Name: "projects/hr/issues/1", Title: "mine", ApprovalStatus: v1pb.ApprovalStatus_PENDING}
 	require.Contains(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, request, issue), auth.MCPRowLabel(mcpRowReadChanges))
 	require.True(t, proto.Equal(want, issue), issue)
-	sent := &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Title: " mine ", Labels: []string{"a"}}}
-	require.Empty(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, sent, &v1pb.Issue{Title: "mine", Labels: []string{"a"}}), "all of it was sent")
+	sent := &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Title: " mine ", Description: "text\n", Labels: []string{"b", "a"}}}
+	require.Empty(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, sent, &v1pb.Issue{Title: "mine", Description: "text\n", Labels: []string{"a", "b"}}), "all of it was sent")
 }
 
 // TestMCPApprovalRuleErrorsQuoteNoRule finds every place of this package that
@@ -1597,7 +1598,7 @@ func TestMCPApprovalRuleErrorsQuoteNoRule(t *testing.T) {
 	}
 	require.NotZero(t, found)
 
-	cause := errors.New(`undeclared reference: resource.secret_factor == "payroll-db"`)
+	cause := errors.Wrap(&review.RuleError{Err: errors.New(`undeclared reference: resource.secret_factor == "payroll-db"`)}, "failed")
 	for name, tc := range map[string]struct {
 		ctx    context.Context
 		quotes bool
@@ -1609,6 +1610,7 @@ func TestMCPApprovalRuleErrorsQuoteNoRule(t *testing.T) {
 		err := approvalRulesError(tc.ctx, connect.CodeFailedPrecondition, "not filed", cause)
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), name)
 		require.Equal(t, tc.quotes, strings.Contains(err.Error(), "secret_factor"), name)
+		require.ErrorContains(t, approvalRulesError(tc.ctx, connect.CodeFailedPrecondition, "not filed", errors.New("no such database")), "no such database", "a mistake in the request")
 	}
 }
 

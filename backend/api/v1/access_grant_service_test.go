@@ -556,7 +556,7 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	_, err = service.RetryIssueApproval(mcpCtx, broken)
 	require.ErrorContains(t, err, "secret_factor")
 	_, err = service.RetryIssueApproval(withMCPSettings(mcpCtx, customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting), broken)
-	require.ErrorContains(t, err, "the approval rules could not be evaluated")
+	require.ErrorContains(t, err, "a stored approval rule is broken")
 	require.NotContains(t, err.Error(), "secret_factor")
 
 	setRules(roleRule("true", "roles/projectOwner"))

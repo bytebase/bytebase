@@ -1326,6 +1326,30 @@ func TestARolloutReportsWhatItsFailureMeans(t *testing.T) {
 	}
 }
 
+// A client that shows no forms is not asked, so its first request may run.
+func TestARolloutWithoutAFormMayHaveStarted(t *testing.T) {
+	for operation, body := range map[string]map[string]any{
+		"RolloutService/CreateRollout": {"parent": "projects/hr-system/plans/2002"},
+		"RolloutService/BatchRunTasks": {"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []any{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"}},
+	} {
+		for _, status := range []int{http.StatusInternalServerError, http.StatusGatewayTimeout} {
+			api := newRolloutAPI()
+			failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/bytebase.v1."+operation {
+					api.ServeHTTP(w, r)
+					return
+				}
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"message":"it failed"}`))
+			})
+			_, _, session := connectToGatedServer(t, failing, newCustomizedStore(), nil)
+			result, text := callRolloutTool(t, session, "administer_workspace", map[string]any{"operationId": operation, "body": body})
+			require.True(t, result.IsError, operation)
+			require.Contains(t, text, "may have started some of this", "%s: %d", operation, status)
+		}
+	}
+}
+
 // Each step of filing a change is a write of its own, so its failure says whether
 // that step may have been saved.
 func TestProposeDatabaseChangeSaysWhatAFailedStepLeft(t *testing.T) {

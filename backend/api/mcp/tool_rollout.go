@@ -323,6 +323,8 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 			}
 		}
 	}
+	// The server runs the tasks at once for a client that shows no forms.
+	onlyAsked := canShowConfirmation(req) && !confirmed && procedure == v1connect.RolloutServiceBatchRunTasksProcedure
 	resp, required, err := s.startRollout(ctx, req, run)
 	if err != nil {
 		return formatToolError(err), nil, nil
@@ -335,7 +337,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 		return result, nil, nil
 	}
 	if resp.Status >= http.StatusBadRequest {
-		return formatToolError(s.failedRollout(ctx, resp, link, !confirmed && procedure == v1connect.RolloutServiceBatchRunTasksProcedure)), nil, nil
+		return formatToolError(s.failedRollout(ctx, resp, link, onlyAsked)), nil, nil
 	}
 	text := "Created the rollout."
 	if procedure == v1connect.RolloutServiceBatchRunTasksProcedure {

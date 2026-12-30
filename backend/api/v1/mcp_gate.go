@@ -21,6 +21,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // mcpSettingsReader is the whole of what the gate needs from the store: one
@@ -261,12 +262,16 @@ func leaveOutCopied(ctx context.Context, request *v1pb.CreateIssueRequest, issue
 	if issue == nil || mcpRowAllowed(ctx, mcpRowReadChanges) {
 		return ""
 	}
-	sent, created, cleared := request.GetIssue().ProtoReflect(), issue.ProtoReflect(), false
+	stored := proto.CloneOf(request.GetIssue())
+	if stored != nil {
+		stored.Labels = store.CanonicalizeIssueLabels(stored.Labels)
+	}
+	sent, created, cleared := stored.ProtoReflect(), issue.ProtoReflect(), false
 	created.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		same := value.Equal(sent.Get(field))
 		if field.Kind() == protoreflect.StringKind && !field.IsList() {
-			// The server trims what it stores.
-			same = value.String() == strings.TrimSpace(sent.Get(field).String())
+			// The server may trim what it stores.
+			same = strings.TrimSpace(value.String()) == strings.TrimSpace(sent.Get(field).String())
 		}
 		if !same && !slices.Contains(newIssueFields, field.Name()) {
 			created.Clear(field)
