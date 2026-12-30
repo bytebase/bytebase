@@ -1170,6 +1170,40 @@ editors and the [Agent composer](#compact-composer) on their own sizing rules.
 
 See the [field mockups](../design/product-ui-redesign.md#input-and-textarea).
 
+### Add Instance
+
+- Follow the [Add instance design](../design/product-ui-redesign.md#f7-add-instance)
+  for manual creation in both scopes. Start with the selected engine and expand
+  the full grid on request. Use at most three columns and one at 390px.
+  Keep PostgreSQL **Hosted on** choices visible beside the collapsed engine
+  selector when space permits, otherwise below it.
+- Treat **Hosted on** as a compact radio group, not another engine grid.
+  Match the `md` Engine trigger: 32px for one line, 12px horizontal padding,
+  13/20px text and 16px vendor icons. Keep the radio, border and selected
+  fill. Allow longer labels to wrap. Preserve 44px touch targets without
+  enlarging the visible border; leave at least 12px between stacked options
+  so their targets do not overlap.
+- Align the unframed form and sticky actions within the same `max-w-5xl`
+  wrapper. Follow [Dense Horizontal Forms](#dense-horizontal-forms) on desktop;
+  stack labels above controls below 560px of available form width. Give name,
+  environment, username and password separate full control rows. Keep host
+  and port together. Pair simple authentication and TLS when they fit;
+  stack complex fields. Keep supported TLS modes outside **More options**.
+- Offer **Setup guide** at the Connection heading only when an example is
+  available. Expand it inline above the connection fields, aligned with the
+  controls. Keep Copy at the top right of the bounded, keyboard-scrollable
+  SQL preview, clear of the text. Copy the full statement.
+- Summarize **More options** with the names of supported settings until
+  configured, then show only configured settings (SSH state, connection
+  database and counts). Omit parameter values and credentials. Preserve
+  collapsed drafts. Open the options before focusing an invalid field.
+- Show the Test Connection result once in the form. Offer a direct way back
+  to the host for network errors. Associate the host with the single diagnosis
+  before **More options** only for a direct host lookup failure. Offer SSH
+  setup when supported. Recovery actions focus the relevant control (host,
+  SSH, authentication or TLS) without changing it. Preserve confirmation
+  before creating an instance after a failed connection check.
+
 ### Dense Horizontal Forms
 
 Multi-option connection forms MAY use horizontal fields through shared form

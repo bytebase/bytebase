@@ -1793,6 +1793,7 @@
     "ask-agent-about-error": "このエラーを Agent に相談",
     "authentication": "認証",
     "authentication-database": "認証データベース",
+    "before-connect": "接続する前に",
     "cloud-sql-ip-type": {
       "description": "インスタンスにパブリック IP がなく、Bytebase が同じ VPC 内で実行されている場合は、プライベート IP を使用してください。",
       "label": "Cloud SQL IP タイプ",
@@ -1800,7 +1801,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "パブリック IP"
     },
-    "connect-database-to-project": "データベースをプロジェクトに接続",
     "connect-instance": "インスタンスを接続",
     "connect-using": "接続方式",
     "connecting-database-to-project": "データベースを接続中...",
@@ -1994,6 +1994,7 @@
     "gcp-endpoint-tip": "省略可能。デフォルトの Google API エンドポイントを上書きします（例：Private Service Connect エンドポイント {{example}}）。",
     "gcp-endpoint-toggle": "カスタム API エンドポイントを設定",
     "grants": "権限",
+    "host-not-found": "ホストが見つかりません",
     "hostname": "ホスト名",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2525,9 @@
     "no-extra-params-configured": "追加の接続パラメーターは構成されていません",
     "no-params-yet-add-above": "まだ構成されていません。\n上記のフォームを使用してパラメーターを追加します。",
     "open-data-source": "このデータソースを開いて、何が必要か確認してください。",
+    "options": {
+      "title": "その他のオプション"
+    },
     "parameter-name-placeholder": "パラメーター名",
     "parameter-value-placeholder": "パラメーター値",
     "password-source": {
@@ -2543,11 +2547,15 @@
       "password": "パスワード"
     },
     "port": "ポート",
+    "postgres-setup": "この例は自己管理の PostgreSQL 専用です。マネージド環境では SUPERUSER ではなく、プロバイダーの管理画面から必要なロールを付与してください。",
     "prepare-sample-instance-failed": "サンプルプロジェクトインスタンスの準備に失敗しました。",
     "preparing-sample-instance": "サンプルプロジェクトインスタンスを準備しています…",
     "project-bound-description": "このインスタンスはこのプロジェクトに紐付けられています。すべてのデータベースは自動的にこのプロジェクトへ移管され、移管や割り当て解除はできません。",
     "project-bound-title": "プロジェクトに紐付けられたインスタンス",
     "project-id": "プロジェクトID",
+    "review-authentication": "認証を確認",
+    "review-host": "ホストを確認",
+    "review-tls": "TLS を確認",
     "role-arn": "ロール ARN",
     "role-arn-description": "クロスアカウントアクセス用の IAM ロール。同一アカウントアクセスの場合は空のままにしてください。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2626,6 +2634,8 @@
     },
     "service-name": "サービス名",
     "service-name-placeholder": "例: sales.example.com",
+    "set-up-ssh-tunnel": "SSH トンネルを設定",
+    "setup-guide": "セットアップガイド",
     "show-how-to-create": "作成方法",
     "sid": "SID",
     "sid-placeholder": "例: ORCL",

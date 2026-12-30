@@ -1113,17 +1113,36 @@ before removing it.
 **Files:** `components/instance/`, mainly `InstanceFormBody.tsx`, `DataSourceForm.tsx`,
 `InstanceFormButtons.tsx`, `ConnectionRecovery.tsx`, `CreateDataSourceExample.tsx`.
 
-- Labels above fields, two fields to a row, in one framed form.
-- Rare options (SSH tunnel, parameters, labels, databases to sync) fold into one line that shows their
-  current values. TLS stays visible, because it's a security choice.
-- The SQL that creates the database user sits beside the form.
+- Keep the full form width available for connection details. Align the form
+  and footer without an enclosing card or a permanent help column. Use
+  horizontal labels on desktop and stacked labels on phones. Give instance
+  name, environment, username and password their own rows.
+- Start with the selected engine. Expand the engine grid on request, up to
+  three columns on desktop and one on phones. Keep both PostgreSQL **Hosted
+  on** choices visible, alongside the collapsed engine selector when they fit.
+  Align the bordered radio choices with the 32px Engine trigger on desktop
+  and use the same compact appearance on phones. Keep the 44px tap area
+  independent of the visible border. Stack choices when space is limited.
+- At **Connection**, open the engine-specific **Setup guide** in place
+  above the fields. The SQL example scrolls independently while Copy stays
+  visible at the top right. Omit the disclosure for engines without examples.
+- Keep TLS visible alongside authentication when space permits. Group host
+  and port together. **More options** lists available settings such as SSH
+  tunnel, connection database, sync scope, parameters and labels. Once set,
+  summarize only configured options, using counts for collections.
 - The button says **Add instance**.
-- A failed connection shows one message inside the form, in plain words, with the field at fault in
-  red and the fix as a button. No pop-up as well. For an error we don't recognize, show the raw text.
+- A failed test shows one actionable message after the connection fields,
+  before **More options**. A direct DNS failure marks the host and links it
+  to that message. Offer **Review host** for network failures and **Set up
+  SSH tunnel** where available. Open the options and focus the switch, without
+  enabling SSH. Authentication and TLS failures point back to their respective
+  controls. Keep technical details redacted and available on demand.
+  Do not add a second notification. Creating
+  after a failed preflight still requires explicit confirmation.
 
 **Keep:** the order of engine, name, connection; all engines; Neon import; pasting a connection URL;
-secret managers; Ask Agent. The contract's "Dense Horizontal Forms" section describes today's layout,
-so update it here.
+secret managers; Ask Agent. Follow the [creation guidelines](../agents/frontend-ux.md#add-instance)
+without changing the edit workflow or Neon import.
 
 ### F8. Audit logs
 

@@ -55,15 +55,265 @@ const hostname = () => page.getByRole("textbox", { name: "Hostname *" });
 const port = () => page.getByRole("textbox", { name: "Port", exact: true });
 const username = () => page.getByRole("textbox", { name: "Username", exact: true });
 const testConnection = () => page.getByRole("button", { name: INSTANCE["test-connection"], exact: true });
-const create = () => page.getByRole("button", { name: "Create", exact: true });
+const create = () => page.getByRole("button", { name: COMMON["add-instance"], exact: true });
 
 async function gotoNewPostgresInstance(): Promise<void> {
   await page.goto(`${env.baseURL}/instances/new`);
+  await page.getByRole("button", { name: /^Engine:/ }).click();
   await page.getByRole("radiogroup", { name: "Engine", exact: true })
     .getByText("PostgreSQL", { exact: true }).click();
   await expect(hostname()).toBeVisible();
   await expect(hostname()).toHaveValue("");
 }
+
+for (const width of [1440, 960, 390, 320]) {
+  test(`Hosted on matches the engine control while retaining its touch area at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    try {
+      await gotoNewPostgresInstance();
+      const engine = (await page.getByRole("button", { name: /^Engine:/ }).boundingBox())!;
+      expect(engine.height).toBe(32);
+      const group = page.getByRole("radiogroup", { name: INSTANCE.vendor.self });
+      for (const name of [INSTANCE.vendor.neon, INSTANCE.vendor.generic]) {
+        const radio = group.getByRole("radio", { name, exact: true });
+        const label = group.locator("label").filter({ hasText: name });
+        const box = (await label.boundingBox())!;
+        expect(box.height).toBe(engine.height);
+        if (width === 1440) expect(box.y).toBeCloseTo(engine.y, 0);
+        await expect(label.getByText(name, { exact: true })).toHaveCSS("font-size", "13px");
+        await expect(label.locator("svg, img")).toHaveCSS("width", "16px");
+        if (width < 768) {
+          // Hit the outer edges of the 44px target, outside the visible border.
+          const y = name === INSTANCE.vendor.neon ? box.y - 5 : box.y + box.height + 5;
+          await page.mouse.click(box.x + box.width / 2, y);
+          await expect(radio).toBeChecked();
+        }
+      }
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+  });
+
+  test(`manual setup keeps TLS outside the options and retains collapsed drafts at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    try {
+      await gotoNewPostgresInstance();
+      const options = page.locator("[data-instance-options]");
+      const summary = options.locator("summary");
+      await expect(summary).toContainText(INSTANCE.options.title);
+      await expect(options).not.toHaveAttribute("open");
+      const tls = page.getByRole("combobox", {
+        name: enUS["data-source"].ssl.posture.self,
+        exact: true,
+      });
+      await expect(tls).toBeVisible();
+      const auth = page.getByRole("combobox", {
+        name: INSTANCE.authentication,
+        exact: true,
+      });
+      const a = (await auth.boundingBox())!;
+      const b = (await tls.boundingBox())!;
+      if (width === 1440 || width === 390) {
+        expect(b.y).toBeCloseTo(a.y, 0);
+        expect(b.x - a.x - a.width).toBeGreaterThanOrEqual(12);
+      } else {
+        expect(b.y).toBeGreaterThan(a.y + a.height);
+      }
+      const name = page.locator("#name");
+      const field = (await name.boundingBox())!;
+      if (width === 1440) expect(field.width).toBe(736);
+      if (width === 390) expect(field.width).toBe(358);
+      for (const input of [
+        username(),
+        page.locator("input[type=password]").first(),
+      ]) {
+        const box = (await input.boundingBox())!;
+        expect(box.x).toBeCloseTo(field.x, 0);
+        expect(box.width).toBeCloseTo(field.width, 0);
+      }
+      const guide = page.getByRole("button", { name: INSTANCE["setup-guide"] });
+      const example = page.locator("pre").filter({ hasText: "CREATE USER" });
+      await expect(guide).toHaveAttribute("aria-expanded", "false");
+      await expect(example).toBeHidden();
+      await guide.press("Enter");
+      await expect(guide).toHaveAttribute("aria-expanded", "true");
+      await expect(example).toBeVisible();
+      const preview = (await example.boundingBox())!;
+      expect(preview.x).toBeCloseTo(field.x, 0);
+      expect(preview.width).toBeCloseTo(field.width, 0);
+      expect(preview.y + preview.height).toBeLessThan(
+        (await auth.boundingBox())!.y
+      );
+      await guide.press("Space");
+      await expect(example).toBeHidden();
+      await expect(summary).toContainText(INSTANCE["connection-database"]);
+      await expect(summary).not.toContainText("0");
+      await summary.click();
+      const database = options.getByPlaceholder(COMMON.database, {
+        exact: true,
+      });
+      await database.fill("orders");
+      await summary.click();
+      await expect(summary).toContainText("orders");
+      await expect(summary).not.toContainText(COMMON.labels);
+      await expect(database).toBeHidden();
+      await summary.click();
+      await expect(database).toHaveValue("orders");
+      expect(
+        await page.getByTestId("instance-form-scroll").evaluate(
+          (scroller) => scroller.scrollWidth - scroller.clientWidth
+        )
+      ).toBeLessThanOrEqual(1);
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+  });
+}
+
+for (const message of [
+  "lookup unavailable.example.com: no such host",
+  "getaddrinfo ENOTFOUND unavailable.example.com",
+]) {
+  test(`a DNS failure shows one diagnosis and clears after correction: ${message}`, async () => {
+    await gotoNewPostgresInstance();
+    await hostname().fill("unavailable.example.com");
+    const rpc = "**/bytebase.v1.InstanceService/CreateInstance*";
+    await page.route(rpc, (route) =>
+      route.fulfill({
+        status: 400,
+        headers: {
+          "bytebase-connection-failure-category": "network_unreachable",
+        },
+        json: { code: "invalid_argument", message },
+      })
+    );
+    try {
+      await testConnection().click();
+      const alert = page
+        .getByRole("alert")
+        .filter({ hasText: INSTANCE["host-not-found"] });
+      await expect(alert).toHaveCount(1);
+      await expect(
+        page.getByText(INSTANCE["host-not-found"], { exact: true })
+      ).toHaveCount(1);
+      expect((await alert.boundingBox())!.y).toBeLessThan(
+        (await page.locator("[data-instance-options]").boundingBox())!.y
+      );
+      expect((await alert.boundingBox())!.x).toBeCloseTo(
+        (await hostname().boundingBox())!.x,
+        0
+      );
+      await expect(hostname()).toHaveAttribute("aria-invalid", "true");
+      await expect(hostname()).toHaveAccessibleDescription(
+        INSTANCE["host-not-found"]
+      );
+      await alert
+        .getByRole("button", { name: INSTANCE["review-host"] })
+        .click();
+      await expect(hostname()).toBeFocused();
+      await hostname().fill("db.example.com");
+      await expect(hostname()).not.toHaveAttribute("aria-invalid", "true");
+      await expect(alert).toHaveCount(0);
+    } finally {
+      await page.unroute(rpc);
+    }
+  });
+}
+
+for (const [category, action, name] of [
+  ["auth_failed", INSTANCE["review-authentication"], INSTANCE.authentication],
+  [
+    "ssl_tls_failed",
+    INSTANCE["review-tls"],
+    enUS["data-source"].ssl.posture.self,
+  ],
+  [
+    "network_unreachable",
+    INSTANCE["set-up-ssh-tunnel"],
+    enUS["data-source"]["ssh-connection"],
+  ],
+] as const) {
+  test(`${action} focuses the appropriate control without changing the connection`, async () => {
+    await gotoNewPostgresInstance();
+    await hostname().fill("db.example.com");
+    const rpc = "**/bytebase.v1.InstanceService/CreateInstance*";
+    await page.route(rpc, (route) =>
+      route.fulfill({
+        status: 400,
+        headers: { "bytebase-connection-failure-category": category },
+        json: { code: "invalid_argument", message: "Connection test failed" },
+      })
+    );
+    try {
+      await testConnection().click();
+      const alert = page.getByRole("alert").filter({ hasText: action });
+      await alert.getByRole("button", { name: action }).click();
+      const ssh = category === "network_unreachable";
+      const control = page.getByRole(ssh ? "switch" : "combobox", {
+        name,
+        exact: true,
+      });
+      await expect(control).toBeFocused();
+      await expect(control).toBeInViewport();
+      if (ssh) {
+        await expect(page.locator("[data-instance-options]")).toHaveAttribute(
+          "open",
+          ""
+        );
+        await expect(control).not.toBeChecked();
+      }
+      await expect(hostname()).not.toHaveAttribute("aria-invalid", "true");
+      await expect(alert).toBeVisible();
+    } finally {
+      await page.unroute(rpc);
+    }
+  });
+}
+
+test("DynamoDB authentication recovery focuses the current credential control", async () => {
+  await page.goto(`${env.baseURL}/instances/new`);
+  await page.getByRole("button", { name: /^Engine:/ }).click();
+  await page.getByRole("radiogroup", { name: "Engine", exact: true })
+    .getByText("DynamoDB", { exact: true }).click();
+  const source = page.getByRole("switch", {
+    name: INSTANCE["iam-extension"]["credential-source"],
+  });
+  const rpc = "**/bytebase.v1.InstanceService/CreateInstance*";
+  await page.route(rpc, (route) =>
+    route.fulfill({
+      status: 400,
+      headers: { "bytebase-connection-failure-category": "auth_failed" },
+      json: { code: "invalid_argument", message: "Authentication failed" },
+    })
+  );
+  const review = page.getByRole("button", { name: INSTANCE["review-authentication"] });
+  try {
+    await testConnection().click();
+    await review.click();
+    await expect(source).toBeFocused();
+    await expect(source).not.toBeChecked();
+
+    await source.click();
+    await page.getByPlaceholder(INSTANCE["database-region-placeholder"]).fill("us-east-1");
+    const accessKey = page.getByRole("textbox", { name: "Access Key ID" });
+    await accessKey.fill("example");
+    await testConnection().click();
+    await review.click();
+    await expect(accessKey).toBeFocused();
+    await expect(accessKey).toBeInViewport();
+    await expect(accessKey).toHaveValue("example");
+    await expect(source).toBeChecked();
+
+    const role = page.getByRole("textbox", { name: INSTANCE["role-arn"], exact: true });
+    await role.fill("arn:aws:iam::123456789012:role/example");
+    await testConnection().click();
+    await review.click();
+    await expect(role).toBeFocused();
+    await expect(role).toBeInViewport();
+  } finally {
+    await page.unroute(rpc);
+  }
+});
 
 test("both actions focus the empty hostname without testing or creating", async () => {
   await gotoNewPostgresInstance();
@@ -122,6 +372,7 @@ test("Create focuses invalid metadata in order even with valid connection fields
   await expect(id).toBeFocused();
   await id.fill(original);
   await expect(id).not.toHaveAttribute("aria-invalid", "true");
+  await page.locator("[data-instance-options] summary").click();
   await page.getByRole("button", { name: "Add label", exact: true }).click();
   const key = page.getByPlaceholder("Label key...");
   await create().press("Enter");
@@ -132,6 +383,7 @@ test("Create focuses invalid metadata in order even with valid connection fields
 
 test("Hive restores the Kerberos draft and focuses its missing keytab", async () => {
   await page.goto(`${env.baseURL}/instances/new`);
+  await page.getByRole("button", { name: /^Engine:/ }).click();
   await page.getByRole("radiogroup", { name: "Engine", exact: true }).getByText("Hive", {exact:true}).click();
   await hostname().fill("hive.example.com");
   const authentication = page.getByRole("combobox", { name: INSTANCE.authentication });
@@ -194,7 +446,11 @@ test.describe("Test Connection explains an unreachable host (I2)", () => {
     await gotoNewPostgresInstance();
     await hostname().fill("127.0.0.1");
     const tunnel = page.getByRole("switch", { name: enUS["data-source"]["ssh-connection"] });
+    const options = page.locator("[data-instance-options]");
+    await options.locator("summary").click();
     await tunnel.click();
+    await options.locator("summary").click();
+    await expect(options).not.toHaveAttribute("open");
     await expect(testConnection()).toBeEnabled();
     await testConnection().press("Enter");
     await expect(page.locator("#sshHost")).toBeFocused();

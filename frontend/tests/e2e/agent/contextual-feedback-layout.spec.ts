@@ -258,6 +258,7 @@ for (const width of [390, 1440]) {
     });
     await preparePage(page, width);
     await page.goto(`${env.baseURL}/instances/new`);
+    await page.getByRole("button", { name: /^Engine:/ }).click();
     await page.getByRole("radiogroup", { name: "Engine", exact: true }).getByText("PostgreSQL", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Engine: PostgreSQL", exact: true })).toBeVisible();
     await page.getByRole("textbox", { name: "Instance Name *", exact: true }).fill(`Feedback footer ${width}`);
@@ -266,15 +267,13 @@ for (const width of [390, 1440]) {
     await page.getByRole("textbox", { name: "Username", exact: true }).fill(admin.username);
     expect(validations).toBe(0);
     expect(creates).toBe(0);
-    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await page.getByRole("button", { name: "Add instance", exact: true }).click();
     const alert = page.getByRole("alert").filter({ hasText: "Instance creation failed" });
     await expect(alert).toBeVisible({ timeout: 30_000 });
     await expect(alert).toContainText("Instance registration is temporarily unavailable for this isolated test.");
     const notifications = page.getByRole("region", { name: "Notifications", exact: true });
     const notificationTitle = notifications.getByText("Code 14: Unavailable", { exact: true });
-    await expect(notificationTitle).toBeVisible();
-    await notifications.getByLabel("Close", { exact: true }).click();
-    await expect(notificationTitle).toBeHidden();
+    await expect(notificationTitle).toHaveCount(0);
     const help = alert.getByRole("button", { name: "Ask Agent about this error", exact: true });
     expect(validations).toBe(1);
     expect(creates).toBe(1);

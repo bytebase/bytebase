@@ -3,6 +3,7 @@ import type { Duration } from "@bufbuild/protobuf/wkt";
 import { isEqual, omit } from "lodash-es";
 import {
   AlertCircle,
+  ChevronDown,
   ExternalLink,
   Info,
   Link,
@@ -10,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -109,6 +111,7 @@ import {
 import { DataSourceForm, RedisSentinelFields } from "./DataSourceForm";
 import { DataSourceSection } from "./DataSourceSection";
 import { useInstanceFormContext } from "./InstanceFormContext";
+import { InstanceOptions } from "./InstanceOptions";
 import { hasInfoContent, type InfoSection } from "./info-content";
 import { isNeonPooledHost } from "./neon-import";
 import { ScanIntervalInput } from "./ScanIntervalInput";
@@ -360,27 +363,31 @@ function BigQueryHostInput({
   );
 }
 
-function VendorIcon({
-  vendor,
-  className,
+function HostingChoice({
+  value,
+  children,
 }: {
-  vendor: Vendor;
-  className?: string;
+  value: "generic" | "neon";
+  children: ReactNode;
 }) {
-  if (vendor === Vendor.NEON) {
-    return (
-      <img
-        src={neonIcon}
-        alt=""
-        className={cn("shrink-0 object-contain", className)}
-      />
-    );
-  }
   return (
-    <Server
-      aria-hidden="true"
-      className={cn("shrink-0 text-control-light", className)}
-    />
+    <RadioGroupItem
+      value={value}
+      card
+      className="relative min-h-8 items-center py-1 before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2"
+      radioClassName="relative mt-0"
+      contentClassName="relative flex items-center gap-2 text-compact font-medium text-main"
+    >
+      {value === "neon" ? (
+        <img src={neonIcon} alt="" className="size-4 shrink-0 object-contain" />
+      ) : (
+        <Server
+          aria-hidden="true"
+          className="size-4 shrink-0 text-control-light"
+        />
+      )}
+      <span className="min-w-0">{children}</span>
+    </RadioGroupItem>
   );
 }
 
@@ -893,7 +900,7 @@ function ConnectionStringImportPopover({
             appearance="soft"
             size="sm"
             disabled={disabled}
-            className="group relative gap-1.5 pl-2 pr-2.5 transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.97] data-[popup-open]:bg-control-bg-hover data-[popup-open]:text-control-hover after:absolute after:-inset-y-2 after:inset-x-0 motion-reduce:transition-none"
+            className="group relative gap-1.5 pl-2 pr-2.5 @min-[560px]:order-first transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.97] data-[popup-open]:bg-control-bg-hover data-[popup-open]:text-control-hover after:absolute after:-inset-y-2 after:inset-x-0 motion-reduce:transition-none"
           />
         }
       >
@@ -1118,6 +1125,9 @@ interface InstanceFormBodyProps {
   disabled?: boolean;
   engineOnly?: boolean;
   hideEngine?: boolean;
+  hostNotFound?: boolean;
+  setupGuide?: ReactNode;
+  feedbackRef?: (element: HTMLDivElement | null) => void;
 }
 
 // Engines without a host field (or with a non-local default) drop the local
@@ -1134,6 +1144,9 @@ export function InstanceFormBody({
   disabled = false,
   engineOnly = false,
   hideEngine = false,
+  hostNotFound = false,
+  setupGuide,
+  feedbackRef,
 }: InstanceFormBodyProps) {
   const { t } = useTranslation();
   const ctx = useInstanceFormContext();
@@ -1161,8 +1174,10 @@ export function InstanceFormBody({
 
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
 
+  const guideId = useId();
+  const [guideOpen, setGuideOpen] = useState(false);
   const [isEngineSelectorCollapsed, setIsEngineSelectorCollapsed] =
-    useState(false);
+    useState(engineOnly);
 
   // --- Computed values ---
 
@@ -1562,10 +1577,64 @@ export function InstanceFormBody({
     updateBasicInfo({ vendor });
   };
 
+  const portField = basicInfo.engine !== Engine.DATABRICKS &&
+    basicInfo.engine !== Engine.COSMOSDB &&
+    connectionDataSource.authenticationType !==
+      DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM && (
+      <>
+        {!isCreating && (
+          <FormLabel htmlFor="port" className="mt-1.5">
+            {t("instance.port")}
+          </FormLabel>
+        )}
+        <FormField
+          className={
+            isCreating
+              ? "shrink-0 grid-cols-[auto_5rem]! gap-x-2!"
+              : "w-20 shrink-0"
+          }
+          validationField="port"
+          title={
+            isCreating ? (
+              <FormLabel htmlFor="port">{t("instance.port")}</FormLabel>
+            ) : undefined
+          }
+        >
+          <Input
+            id="port"
+            value={connectionDataSource.port}
+            className="w-20 shrink-0"
+            placeholder={defaultPort}
+            disabled={!allowEdit || !allowEditPort}
+            onChange={handlePortChange}
+          />
+        </FormField>
+      </>
+    );
+
+  const labels = (allowEdit || labelKVList.length > 0) && (
+    <FormField title={t("common.labels")} data-instance-metadata="labels">
+      <LabelListEditor
+        kvList={labelKVList}
+        onChange={setLabelKVList}
+        readonly={!allowEdit}
+        showErrors
+        onErrorsChange={ctx.setLabelErrors}
+      />
+    </FormField>
+  );
+
+  const pairHosting =
+    engineOnly &&
+    basicInfo.engine === Engine.POSTGRES &&
+    isEngineSelectorCollapsed;
   const engineSelection = (
     <>
       {isCreating && (
-        <FormField title={t("database.engine")}>
+        <FormField
+          title={t("database.engine")}
+          className={pairHosting ? "@min-[900px]:items-center!" : undefined}
+        >
           <CollapsibleTilePicker
             label={t("database.engine")}
             value={String(basicInfo.engine)}
@@ -1592,7 +1661,8 @@ export function InstanceFormBody({
               <TileRadioItem
                 key={eng}
                 value={String(eng)}
-                icon={<EngineIcon alt="" engine={eng} className="size-5" />}
+                className="px-2"
+                icon={<EngineIcon alt="" engine={eng} className="size-4" />}
               >
                 {engineNameV1(eng)}
               </TileRadioItem>
@@ -1601,20 +1671,18 @@ export function InstanceFormBody({
         </FormField>
       )}
       {isCreating && basicInfo.engine === Engine.POSTGRES && (
-        <FormField title={t("instance.vendor.self")}>
-          <CollapsibleTilePicker
-            label={t("instance.vendor.self")}
+        <FormField
+          title={t("instance.vendor.self")}
+          className={
+            pairHosting
+              ? "@min-[900px]:grid-cols-[auto_minmax(0,1fr)]! @min-[900px]:items-center!"
+              : undefined
+          }
+        >
+          <RadioGroup
+            aria-label={t("instance.vendor.self")}
             value={isNeon ? "neon" : "generic"}
-            summary={
-              <>
-                <VendorIcon vendor={basicInfo.vendor} className="size-4" />
-                <span className="truncate">
-                  {isNeon
-                    ? t("instance.vendor.neon")
-                    : t("instance.vendor.generic")}
-                </span>
-              </>
-            }
+            className="grid grid-cols-1 items-stretch gap-x-2 gap-y-3 @min-[344px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
             disabled={!allowEdit || disabled}
             onValueChange={(value) =>
               changeVendor(
@@ -1622,33 +1690,28 @@ export function InstanceFormBody({
               )
             }
           >
-            <TileRadioItem
-              value="generic"
-              icon={
-                <VendorIcon
-                  vendor={Vendor.VENDOR_UNSPECIFIED}
-                  className="size-5"
-                />
-              }
-            >
+            <HostingChoice value="generic">
               {t("instance.vendor.generic")}
-            </TileRadioItem>
-            <TileRadioItem
-              value="neon"
-              icon={<VendorIcon vendor={Vendor.NEON} className="size-5" />}
-            >
+            </HostingChoice>
+            <HostingChoice value="neon">
               {t("instance.vendor.neon")}
-            </TileRadioItem>
-          </CollapsibleTilePicker>
+            </HostingChoice>
+          </RadioGroup>
         </FormField>
       )}
     </>
   );
   if (engineOnly) {
     return (
-      <FormFieldGroup density="compact" className="w-full max-w-5xl">
+      <div
+        className={cn(
+          "grid w-full min-w-0 grid-cols-1 gap-4",
+          pairHosting &&
+            "@min-[900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @min-[900px]:gap-6"
+        )}
+      >
         {engineSelection}
-      </FormFieldGroup>
+      </div>
     );
   }
 
@@ -1661,8 +1724,15 @@ export function InstanceFormBody({
       }}
     >
       <div className="w-full max-w-5xl flex flex-col">
-        {/* Basic Info Card */}
-        <FormSection layout="stacked" title={t("instance.section.basic-info")}>
+        <FormSection
+          layout="stacked"
+          title={t("instance.section.basic-info")}
+          className={
+            isCreating
+              ? "pt-2! @max-[560px]:pt-1! @max-[560px]:pb-3!"
+              : undefined
+          }
+        >
           <div className="flex flex-col gap-4">
             {!hideEngine && engineSelection}
 
@@ -1716,21 +1786,7 @@ export function InstanceFormBody({
               />
             </FormField>
 
-            {/* Labels */}
-            {(allowEdit || labelKVList.length > 0) && (
-              <FormField
-                title={t("common.labels")}
-                data-instance-metadata="labels"
-              >
-                <LabelListEditor
-                  kvList={labelKVList}
-                  onChange={setLabelKVList}
-                  readonly={!allowEdit}
-                  showErrors
-                  onErrorsChange={ctx.setLabelErrors}
-                />
-              </FormField>
-            )}
+            {!isCreating && labels}
 
             {/* External link (edit mode only) */}
             {!isCreating && (
@@ -1817,41 +1873,73 @@ export function InstanceFormBody({
           </div>
         </FormSection>
 
-        {/* Connection Card */}
         <FormSection
           ref={connectionSectionRef}
           layout="stacked"
+          className={isCreating ? "@max-[560px]:pt-2!" : undefined}
           title={t("instance.section.connection")}
           action={
             (isCreating && supportsConnectionString(basicInfo.engine)) ||
-            showAskAgent ? (
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                {isCreating && supportsConnectionString(basicInfo.engine) && (
-                  <ConnectionStringImportPopover
-                    key={`${basicInfo.engine}-${basicInfo.vendor}`}
-                    engine={basicInfo.engine}
-                    vendor={basicInfo.vendor}
-                    disabled={!allowEdit || disabled}
-                    resolvePasswordInput={resolvePasswordInput}
-                    resolveHostInput={resolveHostInput}
-                    onParsed={fillFromConnectionString}
-                  />
-                )}
-                {showAskAgent && (
-                  <AgentHelpButton
+            showAskAgent ||
+            setupGuide ? (
+              <div className="contents @min-[560px]:flex @min-[560px]:flex-wrap @min-[560px]:items-center @min-[560px]:gap-3">
+                {setupGuide && (
+                  <Button
                     type="button"
                     size="sm"
-                    className="ml-auto"
-                    onClick={() => onAskAgent()}
+                    appearance="ghost"
+                    className="relative ml-auto after:absolute after:inset-x-0 after:-inset-y-2"
+                    aria-expanded={guideOpen}
+                    aria-controls={guideId}
+                    onClick={() => setGuideOpen((open) => !open)}
                   >
-                    {t("instance.ask-agent")}
-                  </AgentHelpButton>
+                    {t("instance.setup-guide")}
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={cn(guideOpen && "rotate-180")}
+                    />
+                  </Button>
                 )}
+                <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 @min-[560px]:contents">
+                  {isCreating && supportsConnectionString(basicInfo.engine) && (
+                    <ConnectionStringImportPopover
+                      key={`${basicInfo.engine}-${basicInfo.vendor}`}
+                      engine={basicInfo.engine}
+                      vendor={basicInfo.vendor}
+                      disabled={!allowEdit || disabled}
+                      resolvePasswordInput={resolvePasswordInput}
+                      resolveHostInput={resolveHostInput}
+                      onParsed={fillFromConnectionString}
+                    />
+                  )}
+                  {showAskAgent && (
+                    <AgentHelpButton
+                      type="button"
+                      size="sm"
+                      className={cn(
+                        "ml-auto",
+                        setupGuide && "@min-[560px]:ml-0"
+                      )}
+                      onClick={() => onAskAgent()}
+                    >
+                      {t("instance.ask-agent")}
+                    </AgentHelpButton>
+                  )}
+                </div>
               </div>
             ) : undefined
           }
         >
           <FormFieldGroup density="compact">
+            {setupGuide && (
+              <div
+                id={guideId}
+                hidden={!guideOpen}
+                className="min-w-0 @min-[560px]:ml-60"
+              >
+                {setupGuide}
+              </div>
+            )}
             <DataSourceSection
               hideOptions
               hideAuthentication
@@ -1869,6 +1957,7 @@ export function InstanceFormBody({
                 {editingDataSource && (
                   <DataSourceForm
                     authOnly
+                    tlsWithAuth={isCreating}
                     dataSource={connectionDataSource}
                     onDataSourceChange={handleDataSourceChange}
                     onOpenInfoPanel={onOpenInfoPanel}
@@ -1893,102 +1982,94 @@ export function InstanceFormBody({
                     allowEdit={allowEdit}
                   />
                 ) : (
-                  <FormField
-                    validationField="host"
-                    showErrors={
-                      isNeon && isNeonPooledHost(connectionDataSource.host)
-                    }
-                    title={
-                      <span className="flex items-center gap-1">
-                        <FormLabel htmlFor="host">
-                          {basicInfo.engine === Engine.SNOWFLAKE
-                            ? t("instance.account-locator")
-                            : basicInfo.engine === Engine.COSMOSDB
-                              ? t("instance.endpoint")
-                              : connectionDataSource.authenticationType ===
-                                  DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM
-                                ? t(
-                                    "instance.sentence.google-cloud-sql.instance-name"
-                                  )
-                                : t("instance.hostname")}
-                          {basicInfo.engine !== Engine.DYNAMODB && (
-                            <span className="text-error"> *</span>
-                          )}
-                        </FormLabel>
-                        {onOpenInfoPanel && hasHostInfo && (
-                          <Button
-                            appearance="link"
-                            size="xs"
-                            className="h-auto shrink-0 p-0"
-                            aria-label={t("instance.hostname")}
-                            onClick={() => openInfoPanel("host")}
-                          >
-                            <Info className="size-3.5" />
-                          </Button>
-                        )}
-                      </span>
+                  <div
+                    className={
+                      isCreating ? "flex items-start gap-4" : "contents"
                     }
                   >
-                    <div className="flex items-start gap-2">
-                      <Input
-                        id="host"
-                        value={connectionDataSource.host}
-                        required={basicInfo.engine !== Engine.DYNAMODB}
-                        placeholder={
-                          basicInfo.engine === Engine.SNOWFLAKE
-                            ? t("instance.your-snowflake-account-locator")
-                            : isSaaSMode
-                              ? t("instance.sentence.host.saas")
-                              : t("instance.sentence.host.none-snowflake")
-                        }
-                        className="min-w-0 flex-1"
-                        disabled={!allowEdit}
-                        onChange={(e) =>
-                          updateConnectionDataSource({ host: e.target.value })
-                        }
-                      />
-                      {basicInfo.engine !== Engine.DATABRICKS &&
-                        basicInfo.engine !== Engine.COSMOSDB &&
-                        connectionDataSource.authenticationType !==
-                          DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM && (
-                          <>
-                            <FormLabel htmlFor="port" className="mt-1.5">
-                              {t("instance.port")}
-                            </FormLabel>
-                            <FormField
-                              className="w-20 shrink-0"
-                              validationField="port"
+                    <FormField
+                      className={isCreating ? "min-w-0 flex-1" : undefined}
+                      validationField="host"
+                      showErrors={
+                        isNeon && isNeonPooledHost(connectionDataSource.host)
+                      }
+                      title={
+                        <span className="flex items-center gap-1">
+                          <FormLabel htmlFor="host">
+                            {basicInfo.engine === Engine.SNOWFLAKE
+                              ? t("instance.account-locator")
+                              : basicInfo.engine === Engine.COSMOSDB
+                                ? t("instance.endpoint")
+                                : connectionDataSource.authenticationType ===
+                                    DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM
+                                  ? t(
+                                      "instance.sentence.google-cloud-sql.instance-name"
+                                    )
+                                  : t("instance.hostname")}
+                            {basicInfo.engine !== Engine.DYNAMODB && (
+                              <span className="text-error"> *</span>
+                            )}
+                          </FormLabel>
+                          {onOpenInfoPanel && hasHostInfo && (
+                            <Button
+                              appearance="link"
+                              size="xs"
+                              className="h-auto shrink-0 p-0"
+                              aria-label={t("instance.hostname")}
+                              onClick={() => openInfoPanel("host")}
                             >
-                              <Input
-                                id="port"
-                                value={connectionDataSource.port}
-                                className="w-20 shrink-0"
-                                placeholder={defaultPort}
-                                disabled={!allowEdit || !allowEditPort}
-                                onChange={handlePortChange}
-                              />
-                            </FormField>
-                          </>
-                        )}
-                    </div>
-                    {connectionDataSource.authenticationType ===
-                      DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM && (
-                      <p className="text-xs text-control-light">
-                        {t(
-                          "instance.sentence.google-cloud-sql.instance-name-tips",
-                          { instance: "{project-id}:{region}:{instance-name}" }
-                        )}
-                      </p>
-                    )}
-                    {basicInfo.engine === Engine.SNOWFLAKE && (
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                        <span className="text-control-light">
-                          {t("instance.account-locator-description")}
+                              <Info className="size-3.5" />
+                            </Button>
+                          )}
                         </span>
-                        <LearnMoreLink href="https://docs.snowflake.com/en/user-guide/admin-account-identifier#using-an-account-locator-as-an-identifier" />
+                      }
+                    >
+                      <div className="flex items-start gap-2">
+                        <Input
+                          id="host"
+                          aria-invalid={hostNotFound || undefined}
+                          aria-describedby={
+                            hostNotFound ? "host-lookup-error" : undefined
+                          }
+                          value={connectionDataSource.host}
+                          required={basicInfo.engine !== Engine.DYNAMODB}
+                          placeholder={
+                            basicInfo.engine === Engine.SNOWFLAKE
+                              ? t("instance.your-snowflake-account-locator")
+                              : isSaaSMode
+                                ? t("instance.sentence.host.saas")
+                                : t("instance.sentence.host.none-snowflake")
+                          }
+                          className="min-w-0 flex-1"
+                          disabled={!allowEdit}
+                          onChange={(e) =>
+                            updateConnectionDataSource({ host: e.target.value })
+                          }
+                        />
+                        {!isCreating && portField}
                       </div>
-                    )}
-                  </FormField>
+                      {connectionDataSource.authenticationType ===
+                        DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM && (
+                        <p className="text-xs text-control-light">
+                          {t(
+                            "instance.sentence.google-cloud-sql.instance-name-tips",
+                            {
+                              instance: "{project-id}:{region}:{instance-name}",
+                            }
+                          )}
+                        </p>
+                      )}
+                      {basicInfo.engine === Engine.SNOWFLAKE && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                          <span className="text-control-light">
+                            {t("instance.account-locator-description")}
+                          </span>
+                          <LearnMoreLink href="https://docs.snowflake.com/en/user-guide/admin-account-identifier#using-an-account-locator-as-an-identifier" />
+                        </div>
+                      )}
+                    </FormField>
+                    {isCreating && portField}
+                  </div>
                 )}
 
                 {/* MongoDB connection string schema */}
@@ -2179,41 +2260,51 @@ export function InstanceFormBody({
               </div>
             </DataSourceSection>
 
-            {basicInfo.engine !== Engine.DYNAMODB && editingDataSource && (
-              <DataSourceForm
-                dataSource={editingDataSource}
-                optionsOnly
-                onDataSourceChange={handleDataSourceChange}
-                onOpenInfoPanel={onOpenInfoPanel}
+            {feedbackRef && (
+              <div
+                ref={feedbackRef}
+                className="empty:hidden @min-[560px]:ml-60"
               />
             )}
-
-            {basicInfo.engine !== Engine.DYNAMODB &&
-              connectionDataSource.type === DataSourceType.ADMIN && (
-                <SyncDatabases
-                  isCreating={isCreating}
-                  showLabel
-                  allowEdit={
-                    isCreating ? allowEdit && !!allowCreate : allowEdit
-                  }
-                  disabledReason={
-                    isCreating && allowEdit && !allowCreate
-                      ? !adminDataSource.host &&
-                        ![
-                          Engine.SPANNER,
-                          Engine.BIGQUERY,
-                          Engine.DYNAMODB,
-                        ].includes(basicInfo.engine)
-                        ? t("instance.sync-databases.hostname-required")
-                        : t("instance.sync-databases.required-fields")
-                      : undefined
-                  }
-                  projectName={parent}
+            <InstanceOptions>
+              {basicInfo.engine !== Engine.DYNAMODB && editingDataSource && (
+                <DataSourceForm
+                  dataSource={editingDataSource}
+                  optionsOnly
+                  tlsWithAuth={isCreating}
+                  onDataSourceChange={handleDataSourceChange}
                   onOpenInfoPanel={onOpenInfoPanel}
-                  syncDatabases={basicInfo.syncDatabases}
-                  onSyncDatabasesChange={handleChangeSyncDatabases}
                 />
               )}
+
+              {basicInfo.engine !== Engine.DYNAMODB &&
+                connectionDataSource.type === DataSourceType.ADMIN && (
+                  <SyncDatabases
+                    isCreating={isCreating}
+                    showLabel
+                    allowEdit={
+                      isCreating ? allowEdit && !!allowCreate : allowEdit
+                    }
+                    disabledReason={
+                      isCreating && allowEdit && !allowCreate
+                        ? !adminDataSource.host &&
+                          ![
+                            Engine.SPANNER,
+                            Engine.BIGQUERY,
+                            Engine.DYNAMODB,
+                          ].includes(basicInfo.engine)
+                          ? t("instance.sync-databases.hostname-required")
+                          : t("instance.sync-databases.required-fields")
+                        : undefined
+                    }
+                    projectName={parent}
+                    onOpenInfoPanel={onOpenInfoPanel}
+                    syncDatabases={basicInfo.syncDatabases}
+                    onSyncDatabasesChange={handleChangeSyncDatabases}
+                  />
+                )}
+              {isCreating && labels}
+            </InstanceOptions>
           </FormFieldGroup>
         </FormSection>
       </div>

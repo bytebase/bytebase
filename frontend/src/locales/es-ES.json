@@ -1793,6 +1793,7 @@
     "ask-agent-about-error": "Preguntar al agente sobre este error",
     "authentication": "Autenticación",
     "authentication-database": "Base de datos de autenticación",
+    "before-connect": "Antes de conectarse",
     "cloud-sql-ip-type": {
       "description": "Usa IP privada cuando la instancia no tiene IP pública y Bytebase se ejecuta en la misma VPC.",
       "label": "Tipo de IP de Cloud SQL",
@@ -1800,7 +1801,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "IP pública"
     },
-    "connect-database-to-project": "Conectar base de datos al proyecto",
     "connect-instance": "Conectar instancia",
     "connect-using": "Conectar usando",
     "connecting-database-to-project": "Conectando base de datos...",
@@ -1994,6 +1994,7 @@
     "gcp-endpoint-tip": "Opcional. Reemplaza el punto de conexión predeterminado de la API de Google, p. ej., un punto de conexión de Private Service Connect como {{example}}.",
     "gcp-endpoint-toggle": "Configurar un punto de conexión de API personalizado",
     "grants": "Concesiones",
+    "host-not-found": "Host no encontrado",
     "hostname": "Nombre de host",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2525,9 @@
     "no-extra-params-configured": "No hay parámetros de conexión adicionales configurados",
     "no-params-yet-add-above": "No hay parámetros configurados todavía. \nAgregue parámetros usando el formulario anterior.",
     "open-data-source": "Abra esta fuente de datos para ver qué necesita.",
+    "options": {
+      "title": "Más opciones"
+    },
     "parameter-name-placeholder": "Nombre de parámetro",
     "parameter-value-placeholder": "Valor de parámetro",
     "password-source": {
@@ -2543,11 +2547,15 @@
       "password": "Contraseña"
     },
     "port": "Puerto",
+    "postgres-setup": "Use este ejemplo solo en PostgreSQL autogestionado. En bases de datos administradas, asigne los roles necesarios desde la consola del proveedor en lugar de SUPERUSER.",
     "prepare-sample-instance-failed": "No se pudo preparar la instancia de proyecto de muestra.",
     "preparing-sample-instance": "Preparando la instancia de proyecto de muestra…",
     "project-bound-description": "Esta instancia está vinculada a este proyecto. Todas sus bases de datos se transfieren automáticamente al proyecto y no se pueden transferir ni desasignar.",
     "project-bound-title": "Instancia vinculada al proyecto",
     "project-id": "ID del proyecto",
+    "review-authentication": "Revisar autenticación",
+    "review-host": "Revisar host",
+    "review-tls": "Revisar TLS",
     "role-arn": "ARN del rol",
     "role-arn-description": "Rol IAM para asumir en acceso entre cuentas. Dejar vacío para acceso en la misma cuenta.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2626,6 +2634,8 @@
     },
     "service-name": "Nombre del servicio",
     "service-name-placeholder": "p. ej., sales.example.com",
+    "set-up-ssh-tunnel": "Configurar túnel SSH",
+    "setup-guide": "Guía de configuración",
     "show-how-to-create": "Mostrar cómo crear",
     "sid": "SID",
     "sid-placeholder": "p. ej., ORCL",

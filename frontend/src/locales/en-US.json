@@ -1793,6 +1793,7 @@
     "ask-agent-about-error": "Ask Agent about this error",
     "authentication": "Authentication",
     "authentication-database": "Authentication Database",
+    "before-connect": "Before you connect",
     "cloud-sql-ip-type": {
       "description": "Use Private IP when the instance has no public IP and Bytebase runs in the same VPC.",
       "label": "Cloud SQL IP type",
@@ -1800,7 +1801,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "Public IP"
     },
-    "connect-database-to-project": "Connect database to project",
     "connect-instance": "Connect instance",
     "connect-using": "Connect using",
     "connecting-database-to-project": "Connecting database...",
@@ -1994,6 +1994,7 @@
     "gcp-endpoint-tip": "Optional. Overrides the default Google API endpoint, e.g. with a Private Service Connect endpoint like {{example}}.",
     "gcp-endpoint-toggle": "Set a custom API endpoint",
     "grants": "Grants",
+    "host-not-found": "Host not found",
     "hostname": "Hostname",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2524,6 +2525,9 @@
     "no-extra-params-configured": "No extra connection parameters configured",
     "no-params-yet-add-above": "No parameters configured yet. Add parameters using the form above.",
     "open-data-source": "Open this data source to see what it needs.",
+    "options": {
+      "title": "More options"
+    },
     "parameter-name-placeholder": "Parameter name",
     "parameter-value-placeholder": "Parameter value",
     "password-source": {
@@ -2543,11 +2547,15 @@
       "password": "Plain Password"
     },
     "port": "Port",
+    "postgres-setup": "Use this example only on self-hosted PostgreSQL. For managed databases, use the provider’s admin console and grant the required role memberships instead of SUPERUSER.",
     "prepare-sample-instance-failed": "Failed to prepare Sample Project Instance.",
     "preparing-sample-instance": "Preparing Sample Project Instance…",
     "project-bound-description": "This instance is bound to this project. All its databases are automatically transferred to the project and cannot be transferred or unassigned.",
     "project-bound-title": "Project-bound instance",
     "project-id": "Project ID",
+    "review-authentication": "Review authentication",
+    "review-host": "Review host",
+    "review-tls": "Review TLS",
     "role-arn": "Role ARN",
     "role-arn-description": "IAM role to assume for cross-account access. Leave empty for same-account access.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2626,6 +2634,8 @@
     },
     "service-name": "Service name",
     "service-name-placeholder": "e.g. sales.example.com",
+    "set-up-ssh-tunnel": "Set up SSH tunnel",
+    "setup-guide": "Setup guide",
     "show-how-to-create": "Show how to create",
     "sid": "SID",
     "sid-placeholder": "e.g. ORCL",
