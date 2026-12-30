@@ -231,7 +231,8 @@ func (r *request) prepare(ctx context.Context, run execution) (masking *resultMa
 		return nil, "", err
 	}
 	if masking.columns {
-		known.afterUntraced = r.masker.untraced
+		known.database, known.before, known.afterUntraced = r.database.DatabaseName, r.masker.ran, r.masker.untraced
+		defer func() { r.masker.ran = append(r.masker.ran, known.accesses...) }()
 		if err := known.resolveSpans(ctx, false); err != nil {
 			return nil, "", err
 		}
@@ -250,7 +251,9 @@ func (r *request) prepare(ctx context.Context, run execution) (masking *resultMa
 			}
 		}
 	}
-	r.queryContext.MaskingEnabled = masking.columns
+	// An exemption is judged by what the statements name. A procedure call names
+	// nothing that it reads, so the driver withholds its rows all the same.
+	r.queryContext.MaskingEnabled = masking.columns || known.exempt
 	if refusal, err = r.checkMasking(ctx, masking); err != nil || refusal != "" {
 		return nil, refusal, err
 	}

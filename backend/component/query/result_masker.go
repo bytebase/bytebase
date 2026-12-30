@@ -57,6 +57,8 @@ type queryMasker struct {
 	// untraced is set once a statement of the script whose columns are not
 	// traced has run, which leaves those after it untraced too.
 	untraced bool
+	// ran are the accesses of the statements of the script that ran before.
+	ran []StatementAccess
 }
 
 func newQueryMasker(ctx context.Context, stores *store.Store, getSchema parser.GetDBSchemaFunc, instance *store.InstanceMessage, user *store.UserMessage) (*queryMasker, error) {
