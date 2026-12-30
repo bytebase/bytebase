@@ -746,9 +746,9 @@ work that needs the same handler. Whichever lands first builds it.
 
 **Today.** On Bytebase Cloud, the audit log marks every recorded call that came through MCP, so the
 workspaces and people who ran a query or made a change through MCP can be counted by week. A sign-in
-is stored only while it is valid, so sign-ins have no history. PostHog receives page visits and a few
-named clicks from the console, and a weekly export of activity counts from Cloud. Neither has a step
-for MCP. A self-hosted server reports nothing about MCP.
+is stored only while it is valid, so sign-ins have no history. From Cloud, PostHog receives page visits
+and a few named clicks in the console, and a weekly export of activity counts. Neither has a step for
+MCP. A self-hosted server reports nothing about MCP.
 
 **Problem.** Nobody can see how many workspaces open the MCP settings page, connect an AI tool, make a
 first call and come back, or at which step they stop. Use that only reads a schema or searches the API
