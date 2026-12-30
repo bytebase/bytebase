@@ -83,7 +83,8 @@ workspace basics.
 - **R1. A call passes only if every row it uses is allowed.** A request can use several: an approval
   rule list that changes both kinds of rule uses both policy rows.
 - **R2. A call uses the row of what it does, and the row of what it returns.** Comparing two schemas
-  is part of proposing a change, and it returns schema, so it uses "Read database schemas" too. A
+  is part of proposing a change, and it returns schema, so it uses "Read database schemas" too, and
+  the changelogs' row when one of the two is a changelog's. A
   changelog read with its full schema does as well. Any statement can return data, so every query and
   export uses "Run read-only queries", and one that writes uses "Run DML and DDL statements" too.
   Plans, issues and query history contain SQL that names tables and columns, and policies such as
@@ -99,6 +100,21 @@ workspace basics.
   - **A reply holds the whole resource,** also when the request changed nothing. Where the row that
     reads it is off, the reply keeps the name and says what was left out. A create replies in full,
     since it returns what the request made. A new rollout may already have been there, so it does not.
+
+  What counts as shown is **what is stored: its names, its values and its state.** So these use the row
+  too:
+  - A rollout's question gives the plan's title, its environments, databases and approval. Creating a
+    rollout that starts something and running tasks need "Read plans, rollouts, issues and access
+    grants", also in an AI tool that shows no forms, so the policy is not looser there.
+  - A create whose form compares with what is in effect: a policy of review rules says which rules it
+    turns on and off. A test of a sign-in provider that sends no secret runs with the stored one.
+  - A reply that is worked out from stored data and is no stored resource itself, which the reply rule
+    above cannot cut. Checking a release returns schema and earlier deployments, so it uses both of those
+    read rows. For a versioned release it also has the database estimate any SQL it is sent, which is
+    running a query. The plan checks do the same for a filed change, and their results are read with it.
+
+  A **warning is not a read.** It says what else the change does, as a count or a yes: "Stops 3 active
+  access grants at once." The user needs it to decide, so no switch takes it away.
 - **R3. Without "Run DML and DDL statements", every statement is held to reads,** exactly as under
   Read-only, and in a read-only database session where the engine has one.
 - **R4. The row comes before the question.** Nobody is asked to confirm an action whose row is off,
@@ -144,7 +160,9 @@ workspace basics.
     whichever form asks and however the request was sent. This also decides what an AI tool that shows no
     forms is told: the row that is off, before the missing form. Where only what is stored tells the
     row, as for approval rules, the server says it, since it reads that itself.
-  - **Was anything saved?** Only a confirmed write saves. Until it is sent, every failure says that
+  - **Was anything saved?** Only a confirmed write saves. After it is sent, a server failure may have
+    saved some of it, and says so. The gate marks an outage that stopped the request before its handler,
+    so that one says that nothing ran. Until it is sent, every failure says that
     nothing was saved: a failed read, a refused check or connection test, or a database that no longer
     matches. A request that the policy, an outage or a permission stopped says that, not that the
     request or the connection is wrong. So a failed response keeps its status until the one place that
@@ -155,7 +173,9 @@ workspace basics.
   Only the four methods whose handler asks (requests for a role or for data access, and retrying their
   approval) let it through to the handler, which refuses on every path that does not ask.
 
-  Tests hold this for every tool, operation and row, so a new text is covered without a case of its own.
+  Every tool reads a failed request in one place, before and after its write. Only `query_database`
+  passes on the server's own words for a refused statement. "What proves each rule" below lists the
+  tests that hold this.
   A project's members change under "Manage service accounts and workload identities" only as part of
   creating a workload identity, so any other such request needs "Manage users, groups and role
   assignments".
@@ -170,7 +190,7 @@ workspace basics.
 
 Wider Read-write has one server table that maps a request to the rows it uses and the actions it
 asks about (`mcpRequestKindTable`). Customized reads that table, so there is no second list to keep
-in step.
+in step. What a form reads is in one more table (`MCPConfirmingStep`), and tests hold both to the code.
 
 One function turns the policy and the connection's permission into the set of allowed rows, for every
 mode. These points use it:
@@ -178,6 +198,7 @@ mode. These points use it:
 | Point | What it checks |
 |---|---|
 | The per-request gate | Every row the request itself settles. Where either of two rows is enough, or stored data decides between them, it refuses if none is allowed. For a request that asks, also the row of what the form shows (R2) |
+| A handler that decides itself whether a request asks | The row of what the form shows, before it shows any of it: rollouts, and requests for a role or for data access (R2) |
 | The gate, on the way back | The reply to a write keeps only the name of each resource whose read row is off (R2) |
 | The place that asks for a confirmation | The row of each action it is about to ask for, or that a tool's own form already asked for. Every action belongs to exactly one row, so this covers the requests the gate could not settle, such as changing approval rules or a project's members. The row is checked before the contents, such as a condition or a role that does not exist. A save of approval rules that changes none of them belongs to neither kind, so either row is enough, and with both off it is refused |
 | A request that names a stored issue | Sending an issue back for review or retrying its approval check uses the row of what the stored issue asks for: "Request access grants and project roles" for an access or role request, "Propose database changes" for a change. The request may call it something else, and one that still waits for an approver asks nothing, so neither point above settles it. Editing any stored issue uses "Propose database changes". Only the issue's creator may do either, so that is checked first, and then the row, before anything else about the issue such as whether it is a draft |
@@ -188,6 +209,26 @@ mode. These points use it:
 The method classes stay as the outer limit: Customized serves READ and WRITE methods and never an
 excluded or forbidden one, whatever is stored. The list of tools a session sees does not change with
 the policy, as today.
+
+### What proves each rule
+
+A list written by hand is only as complete as its author's memory. So where a rule needs one, a test
+builds the same list from the code or the API definition and compares them. An entry that nobody gave a
+row, or a reason for having none, fails.
+
+| Rule | What the test goes through |
+|---|---|
+| R1 | Every served method has a row (`TestMCPRequestKindTableCoversServedMethods`) |
+| R2, reads | Every stored resource in the reply of every read, however deep (`TestMCPReadsUseTheRowOfWhatTheyReturn`) |
+| R2, forms | Every read in the code of a form or a warning (`TestMCPFormsReadNothingWithoutItsRow`), and every handler that asks (`TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow`) |
+| R2, replies | Every write: its stored resources are cut (`TestMCPWriteRepliesWithNothingTheSessionMayNotRead`), and what it works out has a row (`TestMCPComputedRepliesUseTheRowsTheyRead`) |
+| R2, R3, SQL | Every place in the API that connects to a database (`TestMCPMethodsThatOpenADatabase`) |
+| R4, R6 | Every confirming tool with each of its rows off (`TestToolsRunWithTheirRowsOnly`, `TestConfirmedToolsRefuseARowThatIsOffBeforeAsking`) |
+| R7, next steps | Every tool, row and answer (`TestNoResultNamesAStepTheSessionMayNotTake`, `TestNoRefusalNamesAStepTheSessionMayNotTake`) |
+| R7, failures | Every confirming tool, with each request before, at and after its write failing in turn (`TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile`) |
+
+No test proves that an agent reads a text as it was meant. That is tried in a real AI tool
+(`docs/agents/mcp-testing.md`).
 
 ## Storage
 

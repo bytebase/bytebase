@@ -77,6 +77,10 @@ const MCPLeftOutNoteHeader = "X-Bytebase-Mcp-Left-Out-Note"
 // its items first. Its value is the clause that tells the agent so.
 const MCPPartlyDoneHeader = "X-Bytebase-Mcp-Partly-Done"
 
+// MCPNotRunHeader is on an internal API outage that stopped the request before
+// its handler, so nothing was saved. A handler's own outage does not carry it.
+const MCPNotRunHeader = "X-Bytebase-Mcp-Not-Run"
+
 // MCPHiddenNameHeader is on an internal API response once per item its list
 // left out, holding the item's resource name, path-escaped. The MCP tools read
 // it to decide; it never goes to the agent.

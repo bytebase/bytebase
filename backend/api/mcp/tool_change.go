@@ -293,7 +293,7 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil
 	}
 	if required == nil {
-		rollout, err := createdRollout(resp)
+		rollout, err := s.createdRollout(ctx, resp, output.Plan)
 		if err != nil {
 			failed(err)
 			return nil
@@ -324,8 +324,15 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 // out hears it whatever the change waits for, so the agent promises no rollout.
 func (s *Server) changeResult(ctx context.Context, output *ChangeOutput, warnings []string) (*mcp.CallToolResult, *ChangeOutput) {
 	if !output.RolloutCreated && output.NextAction != nextActionFixSQLRetry {
-		const row = storepb.MCPSetting_Customized_ROLL_OUT_CHANGES
-		allowed, err := s.rowAllowed(ctx, row)
+		// A rollout that starts something also shows the change it runs.
+		row, allowed := storepb.MCPSetting_Customized_ROLL_OUT_CHANGES, true
+		var err error
+		for _, needed := range auth.MCPStepCreateRollout.Rows() {
+			if allowed, err = s.rowAllowed(ctx, needed); !allowed {
+				row = needed
+				break
+			}
+		}
 		if !allowed && output.NextAction == nextActionCreateRollout {
 			output.NextAction = nextActionAwaitUser
 		}
@@ -541,16 +548,19 @@ func (s *Server) createIssue(ctx context.Context, project, title, planName, desc
 	return result.Name, result.ApprovalStatus, nil
 }
 
-// createRollout creates a rollout for a plan.
-func (s *Server) createRollout(ctx context.Context, planName string) (string, error) {
-	resp, err := s.apiRequest(ctx, v1connect.RolloutServiceCreateRolloutProcedure, map[string]any{"parent": planName})
+// createRollout creates the rollout that the user confirmed.
+func (s *Server) createRollout(ctx context.Context, run *rolloutRun) (string, error) {
+	resp, err := s.apiRequest(ctx, run.procedure, run.body)
 	if err != nil {
 		return "", errors.Wrap(err, "create rollouts request failed")
 	}
-	return createdRollout(resp)
+	return s.createdRollout(ctx, resp, run.plan)
 }
 
-func createdRollout(resp *apiResponse) (string, error) {
+func (s *Server) createdRollout(ctx context.Context, resp *apiResponse, plan string) (string, error) {
+	if resp.Status >= http.StatusBadRequest {
+		return "", s.failedRollout(ctx, resp, s.consoleLink(ctx, plan))
+	}
 	return resourceNameIn(resp, "create rollouts", "bb.rollouts.create")
 }
 

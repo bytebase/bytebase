@@ -158,7 +158,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 		return formatToolError(errors.Wrap(err, "failed to update the masking rules")), nil, nil
 	}
 	if resp.Status >= http.StatusBadRequest {
-		return formatToolError(errors.Errorf("failed to update the masking rules: HTTP %d: %s", resp.Status, parseError(resp.Body))), nil, nil
+		return formatToolError(failedWrite(resp, "failed to update the masking rules", unasked)), nil, nil
 	}
 	text := fmt.Sprintf("Applied: the masking rules now hold %s. %s\nMasking rules: %s", countRules(len(diff.requested)), maskingRulesApply, link)
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link}, nil

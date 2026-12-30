@@ -70,6 +70,9 @@ type mcpRequestKinds struct {
 	// one. A confirmation covers at least one, and what reads the stored data
 	// checks that it covers the right ones.
 	oneOf []mcpRequestKind
+	// later are what the handler may still ask under, once it has read stored
+	// data. TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow reads them.
+	later []mcpRequestKind
 	// refused is why no confirmation serves the request, and wayOut what to do
 	// instead.
 	refused, wayOut string
@@ -88,6 +91,7 @@ func (k mcpRequestKinds) and(other mcpRequestKinds) mcpRequestKinds {
 		}
 	}
 	k.oneOf = append(k.oneOf, other.oneOf...)
+	k.later = append(k.later, other.later...)
 	return k
 }
 
@@ -154,7 +158,11 @@ func inRow(row mcpRow) mcpKindsOf { return always(quietKind(row)) }
 // settledLater is for a method whose handler decides, from stored data, whether
 // the request asks under kinds. The gate serves it, and the handler refuses it
 // without a confirmation.
-func settledLater(row mcpRow, _ ...mcpRequestKind) mcpKindsOf { return inRow(row) }
+func settledLater(row mcpRow, kinds ...mcpRequestKind) mcpKindsOf {
+	return func(any) mcpRequestKinds {
+		return mcpRequestKinds{all: []mcpRequestKind{quietKind(row)}, later: kinds}
+	}
+}
 
 // createIssueKinds tells a role request from another issue.
 func createIssueKinds(msg any) mcpRequestKinds {
@@ -344,10 +352,10 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.ReleaseServiceUpdateReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceDeleteReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceUndeleteReleaseProcedure:       inRow(mcpRowPropose),
-	v1connect.ReleaseServiceCheckReleaseProcedure:          inRow(mcpRowPropose),
+	v1connect.ReleaseServiceCheckReleaseProcedure:          checkReleaseKinds,
 	v1connect.RevisionServiceBatchCreateRevisionsProcedure: inRow(mcpRowPropose),
 	v1connect.RevisionServiceDeleteRevisionProcedure:       inRow(mcpRowPropose),
-	v1connect.DatabaseServiceDiffSchemaProcedure:           always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas)),
+	v1connect.DatabaseServiceDiffSchemaProcedure:           diffSchemaKinds,
 	v1connect.DatabaseServiceDiffMetadataProcedure:         always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas)),
 	v1connect.RolloutServiceCreateRolloutProcedure:         settledLater(mcpRowRollOut, rollOutChanges),
 	v1connect.RolloutServiceBatchRunTasksProcedure:         settledLater(mcpRowRollOut, rollOutChanges),
@@ -442,6 +450,26 @@ func changelogKinds(msg any) mcpRequestKinds {
 	kinds := inRow(mcpRowReadChanges)(msg)
 	if r, ok := msg.(interface{ GetView() v1pb.ChangelogView }); ok && r.GetView() == v1pb.ChangelogView_CHANGELOG_VIEW_FULL {
 		return kinds.and(inRow(mcpRowReadSchemas)(msg))
+	}
+	return kinds
+}
+
+// checkReleaseKinds has the rows of what the check returns: the schema and the
+// revisions. A versioned release's SQL also runs through the database's EXPLAIN.
+func checkReleaseKinds(msg any) mcpRequestKinds {
+	kinds := always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas), quietKind(mcpRowReadChanges))(msg)
+	if r, ok := msg.(*v1pb.CheckReleaseRequest); ok && r.GetRelease().GetType() == v1pb.Release_DECLARATIVE {
+		return kinds
+	}
+	return kinds.and(inRow(mcpRowRunQueries)(msg))
+}
+
+// diffSchemaKinds adds the changelogs' row to a diff that shows a changelog's
+// schema.
+func diffSchemaKinds(msg any) mcpRequestKinds {
+	kinds := always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas))(msg)
+	if r, ok := msg.(*v1pb.DiffSchemaRequest); ok && (r.GetChangelog() != "" || strings.Contains(r.GetName(), "/"+common.ChangelogPrefix)) {
+		return kinds.and(inRow(mcpRowReadChanges)(msg))
 	}
 	return kinds
 }

@@ -161,7 +161,7 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 		if err := answer.checkStillAsked(reply, digest[:], "what the user confirmed does not match this call"); err != nil {
 			return formatToolError(err), nil, nil
 		}
-		result, output := s.applyJustInTimeChange(ctx, change, link)
+		result, output := s.applyJustInTimeChange(ctx, change, unasked, link)
 		return result, output, nil
 	}
 
@@ -227,7 +227,7 @@ func (s *Server) justInTimeAnswer(ctx context.Context, change *justInTimeChange,
 }
 
 // applyJustInTimeChange makes the confirmed change.
-func (s *Server) applyJustInTimeChange(ctx context.Context, change *justInTimeChange, link string) (*mcp.CallToolResult, any) {
+func (s *Server) applyJustInTimeChange(ctx context.Context, change *justInTimeChange, unasked unaskedWrite, link string) (*mcp.CallToolResult, any) {
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.project,
@@ -238,8 +238,7 @@ func (s *Server) applyJustInTimeChange(ctx context.Context, change *justInTimeCh
 		return formatToolError(errors.Wrapf(err, "failed to turn %s just-in-time access in %s", change.state(), change.project)), nil
 	}
 	if resp.Status >= 400 {
-		return formatToolError(errors.Errorf("failed to turn %s just-in-time access in %s: HTTP %d: %s",
-			change.state(), change.project, resp.Status, parseError(resp.Body))), nil
+		return formatToolError(failedWrite(resp, fmt.Sprintf("failed to turn %s just-in-time access in %s", change.state(), change.project), unasked)), nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
 			"Turned %s just-in-time access in %s.\nProject settings: %s", change.state(), change.project, link)}}},

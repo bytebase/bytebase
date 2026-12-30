@@ -153,6 +153,11 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(errors.Wrap(err, "failed to build the request")), nil, nil
 	}
 	resp, err := s.apiRequest(confirmedCtx, change.confirmedProcedure(), json.RawMessage(body))
+	if err == nil {
+		if stopped := stoppedWrite(resp, unasked); stopped != nil {
+			return formatToolError(stopped), nil, nil
+		}
+	}
 	if why := refusal(resp, err); why != "" {
 		if mayHaveApplied(resp, err) {
 			return formatToolError(&toolError{

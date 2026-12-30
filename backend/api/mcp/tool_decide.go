@@ -159,7 +159,7 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 		if err := answer.checkStillAsked(reply, digest, fmt.Sprintf("what the user confirmed no longer matches %s as it is now", decision.issue)); err != nil {
 			return formatToolError(err), nil, nil
 		}
-		result, output := s.applyIssueDecision(ctx, decision, issue.UpdateTime, link)
+		result, output := s.applyIssueDecision(ctx, decision, issue.UpdateTime, unasked, link)
 		return result, output, nil
 	}
 
@@ -247,7 +247,7 @@ func (s *Server) decisionAnswer(ctx context.Context, decision *issueDecision, un
 }
 
 // applyIssueDecision records the confirmed decision.
-func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision, issueUpdateTime, link string) (*mcp.CallToolResult, any) {
+func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision, issueUpdateTime string, unasked unaskedWrite, link string) (*mcp.CallToolResult, any) {
 	confirmedAt, err := time.Parse(time.RFC3339Nano, issueUpdateTime)
 	if err != nil {
 		return formatToolError(errors.Wrapf(err, "failed to read the update time of %s, so it was not %s", decision.issue, decision.pastTense())), nil
@@ -270,8 +270,7 @@ func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision
 		return formatToolError(errors.Wrapf(err, "failed to %s %s", decision.verb(), decision.issue)), nil
 	}
 	if resp.Status >= 400 {
-		return formatToolError(errors.Errorf("failed to %s %s: HTTP %d: %s; check the issue's current state: %s",
-			decision.verb(), decision.issue, resp.Status, parseError(resp.Body), link)), nil
+		return formatToolError(failedWrite(resp, fmt.Sprintf("failed to %s %s (check the issue's current state: %s)", decision.verb(), decision.issue, link), unasked)), nil
 	}
 
 	var decided issueView

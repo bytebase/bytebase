@@ -445,7 +445,7 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, reply *confirmationR
 		return formatToolError(errors.Wrapf(err, "failed to update %s", write.policy)), nil, nil
 	}
 	if resp.Status >= http.StatusBadRequest {
-		return formatToolError(errors.Errorf("failed to update %s: HTTP %d: %s", write.policy, resp.Status, parseError(resp.Body))), nil, nil
+		return formatToolError(failedWrite(resp, "failed to update "+write.policy, answer.unasked)), nil, nil
 	}
 	return textResult(done + "\nMasking exemptions: " + output.Link), output, nil
 }

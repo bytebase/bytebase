@@ -58,7 +58,7 @@ var (
 	MCPStepSetJIT        = newMCPStep("set_just_in_time_access", storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES)
 	MCPStepListTaskRuns  = newMCPStep("RolloutService/ListTaskRuns", storepb.MCPSetting_Customized_READ_CHANGES)
 	MCPStepSyncDatabase  = newMCPStep("DatabaseService/SyncDatabase", storepb.MCPSetting_Customized_MANAGE_DATABASES)
-	MCPStepCreateRollout = newMCPStep("administer_workspace with RolloutService/CreateRollout", storepb.MCPSetting_Customized_ROLL_OUT_CHANGES)
+	MCPStepCreateRollout = newMCPStep("administer_workspace with RolloutService/CreateRollout", storepb.MCPSetting_Customized_ROLL_OUT_CHANGES).reading(v1connect.PlanServiceGetPlanProcedure, storepb.MCPSetting_Customized_READ_CHANGES)
 	MCPStepCreateIssue   = newMCPStep("IssueService/CreateIssue", storepb.MCPSetting_Customized_PROPOSE_CHANGES)
 
 	MCPStepGrantExemption  = newMCPStep("grant_masking_exemption", storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS).reading(v1connect.OrgPolicyServiceGetPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES)
@@ -95,6 +95,7 @@ var mcpStoredReads = func() map[string]MCPStep {
 	}
 	const changes, policies = storepb.MCPSetting_Customized_READ_CHANGES, storepb.MCPSetting_Customized_READ_POLICIES
 	add(v1connect.IssueServiceGetIssueProcedure, changes, v1connect.IssueServiceRetryIssueApprovalProcedure)
+	add(v1connect.PlanServiceGetPlanProcedure, changes, v1connect.RolloutServiceCreateRolloutProcedure, v1connect.RolloutServiceBatchRunTasksProcedure)
 	add(v1connect.AccessGrantServiceGetAccessGrantProcedure, changes, v1connect.AccessGrantServiceActivateAccessGrantProcedure)
 	add(v1connect.ProjectServiceGetIamPolicyProcedure, policies, v1connect.ProjectServiceSetIamPolicyProcedure)
 	add(v1connect.WorkspaceServiceGetIamPolicyProcedure, policies, v1connect.WorkspaceServiceSetIamPolicyProcedure)
@@ -131,10 +132,26 @@ func MCPConfirmingStep(procedure string, request any) (step MCPStep, own bool) {
 		if MCPTakesIdentityForm(request) {
 			return MCPStepAdminister.reading(v1connect.ProjectServiceGetIamPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
 		}
+	case *v1pb.CreatePolicyRequest:
+		// The form compares review rules with the ones in effect.
+		if request.GetPolicy().GetType() == v1pb.PolicyType_REVIEW_RULE {
+			return MCPStepAdminister.reading(v1connect.OrgPolicyServiceGetPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
+		}
+	case *v1pb.TestIdentityProviderRequest:
+		if !sendsProviderSecret(request.GetIdentityProvider()) {
+			return MCPStepAdminister.reading(v1connect.IdentityProviderServiceGetIdentityProviderProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
+		}
 	default:
 	}
 	stored := mcpStoredReads[procedure]
 	return MCPStepAdminister.reading(stored.read, stored.readRow), false
+}
+
+// sendsProviderSecret reports whether provider carries its own secret. A test of
+// one that does not runs with the stored one.
+func sendsProviderSecret(provider *v1pb.IdentityProvider) bool {
+	config := provider.GetConfig()
+	return config.GetOauth2Config().GetClientSecret() != "" || config.GetOidcConfig().GetClientSecret() != "" || config.GetLdapConfig().GetBindPassword() != ""
 }
 
 // PolicyTypeInName returns the type that the name of a policy ends with.

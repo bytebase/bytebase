@@ -148,6 +148,11 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(err), nil, nil
 	}
 	resp, err = s.sendInstanceCreation(confirmedCtx, attempt)
+	if err == nil {
+		if stopped := stoppedWrite(resp, unasked); stopped != nil {
+			return formatToolError(stopped), nil, nil
+		}
+	}
 	instanceLink := s.consoleLink(ctx, change.confirmedResource())
 	created, readBack, err := s.createdInstance(ctx, change, attempt.GetInstance().GetDataSources()[0].GetId(), resp, err, instanceLink)
 	if err != nil {

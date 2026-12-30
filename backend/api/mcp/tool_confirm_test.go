@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -99,14 +100,14 @@ var stepNeeds = map[string][]auth.MCPRow{
 	"revoke_masking_exemption":     auth.MCPStepChangeExemption.Rows(),
 	"RolloutService/ListTaskRuns":  auth.MCPStepListTaskRuns.Rows(),
 	"RolloutService/CreateRollout": auth.MCPStepCreateRollout.Rows(),
-	"RolloutService/BatchRunTasks": {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
+	"RolloutService/BatchRunTasks": auth.MCPStepCreateRollout.Rows(),
 	"SQLService/Query":             auth.MCPStepQuery.Rows(),
 	"SettingService/GetSetting":    {storepb.MCPSetting_Customized_READ_POLICIES},
 	"OrgPolicyService/GetPolicy":   {storepb.MCPSetting_Customized_READ_POLICIES},
 	"ProjectService/SetIamPolicy":  {storepb.MCPSetting_Customized_MANAGE_USERS},
 	"get_gitops_workflow":          {storepb.MCPSetting_Customized_READ_POLICIES},
 	"propose_database_change":      {storepb.MCPSetting_Customized_PROPOSE_CHANGES},
-	nextActionCreateRollout:        {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
+	nextActionCreateRollout:        auth.MCPStepCreateRollout.Rows(),
 	nextActionMonitorRollout:       {storepb.MCPSetting_Customized_READ_CHANGES},
 	nextActionWaitPlanCheck:        {storepb.MCPSetting_Customized_READ_CHANGES},
 	// Named only to say that call_api refuses it.
@@ -260,15 +261,73 @@ func (g *gatedAPI) refuseApprovalRules(message proto.Message) error {
 	return nil
 }
 
+// refuseRollout refuses a rollout whose form this session may not read, as the
+// server's handler does behind the gate.
+func (g *gatedAPI) refuseRollout(procedure string, message proto.Message) error {
+	step, _ := auth.MCPConfirmingStep(procedure, message)
+	if refusal := auth.RefuseMCPStep(g.settings(), "", procedure, step); refusal != nil {
+		return connect.NewError(connect.CodePermissionDenied, refusal.Reason)
+	}
+	return nil
+}
+
 // questioningAPI asks about each request sent to learn whether the server does.
 type questioningAPI struct{ next http.Handler }
 
 func (a questioningAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if auth.IsMCPFormPreview(r.Context()) {
-		_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPChangeConfirmationRequired(&auth.MCPChange{Verb: "Request"}))
+		_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPChangeConfirmationRequired(&auth.MCPChange{Verb: "Request", Actions: auth.MCPActions()}))
 		return
 	}
 	a.next.ServeHTTP(w, r)
+}
+
+// confirmedWriteCode names the tool that tests each function sending a confirmed
+// write, or "" for one that only tests a connection.
+var confirmedWriteCode = map[string]string{
+	"administerApprovalRules": "administer_workspace approval rules",
+	"administerIdentity":      "administer_workspace workload identity",
+	"administerInstance":      "administer_workspace instance",
+	"administerMaskingRules":  "administer_workspace masking rules",
+	"answeredRollout":         "administer_workspace rollout",
+	"applyIssueDecision":      "decide_issue",
+	"applyJustInTimeChange":   "set_just_in_time_access",
+	"confirmExemptionWrite":   "grant_masking_exemption",
+	"executeQuery":            "query_database write",
+	"grantIdentityRole":       "administer_workspace workload identity",
+	"sendAsking":              "administer_workspace catalog",
+	"sendCovered":             "",
+	"unaskedRolloutContext":   "administer_workspace rollout",
+}
+
+// codeThatConfirmsWrites lists the functions of this package that send a
+// confirmed write.
+func codeThatConfirmsWrites(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	var functions []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.SelectorExpr); ok && call.Sel.Name == "WithMCPConfirmedDecision" {
+					functions = append(functions, fn.Name.Name)
+				}
+				return true
+			})
+		}
+	}
+	slices.Sort(functions)
+	return slices.Compact(functions)
 }
 
 // failNth answers one request with status: the nth after it is armed.
@@ -276,6 +335,10 @@ type failNth struct {
 	next   http.Handler
 	n      int32
 	status int
+	// onWrite fails the confirmed write, and no request before it.
+	onWrite bool
+	// afterWrite fails every request that follows the confirmed write.
+	afterWrite bool
 
 	armed atomic.Bool
 	seen  atomic.Int32
@@ -292,14 +355,25 @@ func (f *failNth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	saved := f.wrote.Load()
 	if _, confirmed := auth.MCPConfirmedDecisionFromContext(r.Context()); confirmed && !bytes.Contains(body, []byte("validateOnly")) {
 		f.wrote.Store(true)
 	}
-	if f.seen.Add(1) != f.n || f.wrote.Load() {
+	fails := f.seen.Add(1) == f.n && !f.wrote.Load()
+	if f.onWrite {
+		fails = f.wrote.Load()
+	}
+	if f.afterWrite {
+		fails = saved
+	}
+	if !fails {
 		f.next.ServeHTTP(w, r)
 		return
 	}
 	f.failed.Store(&r.URL.Path)
+	if f.status == http.StatusServiceUnavailable {
+		w.Header().Set(auth.MCPNotRunHeader, "true")
+	}
 	w.WriteHeader(f.status)
 	_, _ = w.Write([]byte(`{"message":"it failed"}`))
 }
@@ -350,6 +424,11 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if isRolloutProcedure(procedure) {
+			if err := g.refuseRollout(procedure, message); err != nil {
+				return err
+			}
+		}
 		g.next.ServeHTTP(w, r)
 		if !isWrite && !isCheck {
 			g.reads.Add(1)
@@ -360,6 +439,9 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})(ctx, connect.Spec{Procedure: procedure, StreamType: connect.StreamTypeUnary}, &gateStream{message: message})
 	if err != nil {
+		if connect.CodeOf(err) == connect.CodeUnavailable {
+			w.Header().Set(auth.MCPNotRunHeader, "true")
+		}
 		_ = connecthttp.NewErrorWriter().Write(w, r, err)
 	}
 }
@@ -746,12 +828,12 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 		"query_database":          schemas,
 		"set_just_in_time_access": policies,
 		"grant_masking_exemption": changes, "revoke_masking_exemption": changes,
-		"administer_workspace rollout": changes,
 	}
 	steps := map[string]auth.MCPStep{
 		"decide_issue": auth.MCPStepDecideIssue, "set_just_in_time_access": auth.MCPStepSetJIT,
 		"grant_masking_exemption": auth.MCPStepGrantExemption, "revoke_masking_exemption": auth.MCPStepChangeExemption,
-		"request_access_grant": auth.MCPStepRequestAccess, "query_database": auth.MCPStepQuery, "get_schema": auth.MCPStepGetSchema,
+		"administer_workspace rollout": auth.MCPStepCreateRollout,
+		"request_access_grant":         auth.MCPStepRequestAccess, "query_database": auth.MCPStepQuery, "get_schema": auth.MCPStepGetSchema,
 	}
 	for _, tool := range everyTool(t) {
 		require.Contains(t, worksWith, tool.row)
@@ -1147,7 +1229,7 @@ func TestToolDescriptionsNameAnotherToolOnlyWhereThePolicyAllowsIt(t *testing.T)
 func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 	const off = `"Read plans, rollouts, issues and access grants", which this workspace's MCP access policy does not allow`
 	stores := newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES)
-	for createRollout, deferred := range map[bool]string{true: rolloutPlanCheckUnreadable, false: rolloutNotRequested} {
+	for _, createRollout := range []bool{true, false} {
 		t.Run(fmt.Sprintf("propose_database_change/createRollout %t", createRollout), func(t *testing.T) {
 			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 			changes := newChangeMock(employeeDatabase())
@@ -1160,7 +1242,8 @@ func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 			require.NotNil(t, changes.getCapturedIssue(), "the change is filed")
 			require.Nil(t, changes.getCapturedRollout())
 			require.Contains(t, resultText(t, res), off)
-			require.Contains(t, resultText(t, res), "deferred ("+deferred+")")
+			require.Contains(t, resultText(t, res), "the plan check results could not be read")
+			require.Contains(t, resultText(t, res), "deferred ("+rolloutNotAllowed+")", "rolling out needs the same capability")
 			require.NotContains(t, resultText(t, res), planCheckRunning)
 			require.Contains(t, resultText(t, res), "Next action: AWAIT_USER_REQUEST")
 			require.Zero(t, user.asked.Load())
@@ -1474,6 +1557,10 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 			}}},
 		})
 	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(confirmedWriteCode)), codeThatConfirmsWrites(t), "every place that sends a confirmed write is held by a tool here")
+	for code, name := range confirmedWriteCode {
+		require.True(t, name == "" || slices.ContainsFunc(asked(t), func(tool confirmedTool) bool { return tool.name == name }), code)
+	}
 	answers := map[string]struct {
 		answer func(confirmedTool) *mcp.ElicitResult
 		advice string
@@ -1669,8 +1756,8 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 					if failed == nil {
 						break
 					}
-					// These learn whether to ask by sending the write itself, and report
-					// what became of it in their own words.
+					// These learn whether to ask by sending the write itself, so a failure
+					// can follow what it saved.
 					sentUnasked := !asking.Load() && *failed == tool.procedure && slices.Contains([]string{
 						"query_database write", "administer_workspace rollout", "administer_workspace tasks", "administer_workspace request rules", "administer_workspace catalog",
 					}, tool.name)
@@ -1689,8 +1776,67 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 							}
 						}
 					}
+					if sentUnasked && stopped[status] != "" && tool.name != "query_database write" {
+						assert.Equal(t, stopped[status], resultToolError(t, res).Code, "%s, request %d", tool.name, n)
+					}
 				}
 			}
+		})
+	}
+
+	// Every tool reads the failure of its write the same way.
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable, http.StatusInternalServerError} {
+		t.Run(fmt.Sprintf("the confirmed write fails with %d", status), func(t *testing.T) {
+			t.Parallel()
+			for _, tool := range asked(t) {
+				if slices.Contains([]string{"request_access_grant", "administer_workspace catalog", "administer_workspace request rules"}, tool.name) {
+					tool.api = questioningAPI{next: tool.api}
+				}
+				failing := &failNth{next: tool.api, status: status, onWrite: true}
+				failing.armed.Store(true)
+				_, _, session := connectToGatedServer(t, failing, newCustomizedStore(), &asker{answer: tool.accept()})
+				res := callConfirmedTool(t, session, tool.call)
+				text := allText(res)
+				require.NotNil(t, failing.failed.Load(), "%s: the write arrives: %s", tool.name, text)
+				assert.True(t, res.IsError, tool.name)
+				ownWords := tool.name == "query_database write" && status != http.StatusServiceUnavailable
+				if code := stopped[status]; code != "" && !ownWords {
+					refused := &toolError{}
+					_ = json.Unmarshal([]byte(text[max(strings.Index(text, "{"), 0):]), refused)
+					assert.Equal(t, code, refused.Code, "%s: %s", tool.name, text)
+					assert.NotContains(t, text, "may have", tool.name)
+				}
+				if status == http.StatusInternalServerError {
+					assert.Regexp(t, "may have|could not confirm|"+regexp.QuoteMeta(whatRanUnknown), text, tool.name)
+					assert.NotContains(t, text, "nothing changed", tool.name)
+				}
+			}
+		})
+	}
+
+	// What was saved stays saved, whatever the tool cannot read afterwards.
+	for _, status := range []int{http.StatusForbidden, http.StatusServiceUnavailable, http.StatusInternalServerError} {
+		t.Run(fmt.Sprintf("a request after the write fails with %d", status), func(t *testing.T) {
+			t.Parallel()
+			failed := 0
+			for _, tool := range asked(t) {
+				if slices.Contains([]string{"request_access_grant", "administer_workspace catalog", "administer_workspace request rules"}, tool.name) {
+					tool.api = questioningAPI{next: tool.api}
+				}
+				failing := &failNth{next: tool.api, status: status, afterWrite: true}
+				failing.armed.Store(true)
+				_, _, session := connectToGatedServer(t, failing, newCustomizedStore(), &asker{answer: tool.accept()})
+				res := callConfirmedTool(t, session, tool.call)
+				require.True(t, failing.wrote.Load(), tool.name)
+				assert.False(t, res.IsError, "%s: %s", tool.name, allText(res))
+				if tool.notDone != "" {
+					assert.NotContains(t, allText(res), tool.notDone, tool.name)
+				}
+				if failing.failed.Load() != nil {
+					failed++
+				}
+			}
+			require.Positive(t, failed, "some tool sends a request after its write")
 		})
 	}
 

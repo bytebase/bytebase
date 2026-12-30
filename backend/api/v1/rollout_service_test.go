@@ -824,6 +824,55 @@ func TestMCPRunsTasksWhereTheClientHasNoForm(t *testing.T) {
 	require.Equal(t, 2, countTaskRuns(ctx, t, s, "project-a"))
 }
 
+// A rollout's question shows the plan and its state, so it needs the row that
+// reads them, whether the client has a form or not.
+func TestMCPRollsNothingOutWhereThePlanMayNotBeRead(t *testing.T) {
+	t.Parallel()
+	policy := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, nil, false)
+	policy.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowReadChanges)}
+
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	_, err := service.BatchRunTasks(mcpRolloutSession(ctx), runBothTasks())
+	asked := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, asked, "%v", err)
+	run := func(ctx context.Context) error {
+		_, err := service.BatchRunTasks(ctx, runBothTasks())
+		return err
+	}
+
+	createCtx, creating, created := newCreateRolloutFixture(t)
+	rollOutOnItsOwn(createCtx, t, created, "prod")
+	_, err = creating.CreateRollout(mcpRolloutSession(createCtx), createRollout(201))
+	askedToCreate := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, askedToCreate, "%v", err)
+	create := func(ctx context.Context) error {
+		_, err := creating.CreateRollout(ctx, createRollout(201))
+		return err
+	}
+
+	withoutForm := func(ctx context.Context, procedure string) context.Context {
+		return auth.WithMCPConfirmedDecision(mcpRolloutSession(ctx), auth.MCPConfirmedDecision{Procedure: procedure, Unasked: true})
+	}
+	for name, call := range map[string]struct {
+		send func(context.Context) error
+		ctx  context.Context
+	}{
+		"run tasks":                      {run, mcpRolloutSession(ctx)},
+		"run tasks, confirmed":           {run, confirmedRollout(ctx, v1connect.RolloutServiceBatchRunTasksProcedure, asked)},
+		"run tasks, with no form":        {run, withoutForm(ctx, v1connect.RolloutServiceBatchRunTasksProcedure)},
+		"create a rollout":               {create, mcpRolloutSession(createCtx)},
+		"create a rollout, confirmed":    {create, confirmedRollout(createCtx, v1connect.RolloutServiceCreateRolloutProcedure, askedToCreate)},
+		"create a rollout, with no form": {create, withoutForm(createCtx, v1connect.RolloutServiceCreateRolloutProcedure)},
+	} {
+		err := call.send(withMCPSettings(call.ctx, policy))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), name)
+		require.ErrorContains(t, err, auth.MCPRowLabel(mcpRowReadChanges), name)
+		require.Nil(t, auth.MCPRolloutToConfirm(err), name)
+	}
+	require.Zero(t, countTaskRuns(ctx, t, s, "project-a"))
+	require.Zero(t, countTaskRuns(createCtx, t, created, "project-a"))
+}
+
 func TestGetTaskRunSessionRefusesARunOfAnotherTask(t *testing.T) {
 	t.Parallel()
 	metadata, stores, _ := testcontainer.NewMetadataDB(t)

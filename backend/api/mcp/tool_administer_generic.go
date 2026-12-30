@@ -92,11 +92,12 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 	if field := request.ProtoReflect().Descriptor().Fields().ByName("validate_only"); field != nil {
 		validated = request.ProtoReflect().Get(field).Bool()
 	}
-	resp, asked, ended, err := s.sendAsking(ctx, req, change, load, administrationSubject, unaskedWrite{
+	unasked := unaskedWrite{
 		tool:      "administer_workspace",
 		notDone:   "nothing changed",
 		inConsole: "make the change signed in to the Bytebase console: " + s.consoleLink(ctx, ""),
-	})
+	}
+	resp, asked, ended, err := s.sendAsking(ctx, req, change, load, administrationSubject, unasked)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
@@ -107,7 +108,7 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 		// The answer is the whole catalog, however few columns changed.
 		resp.Body = json.RawMessage("{}")
 	}
-	return administered(input, resp, asked, validated)
+	return administered(input, resp, asked, validated, unasked)
 }
 
 // sendAsking sends change's request, and asks the user first when the server
@@ -208,21 +209,48 @@ func (s *Server) checkAnsweredChange(ctx context.Context, change *administration
 	if err != nil {
 		return notSaved(err, unasked)
 	}
-	if code := connectCodeOf(resp.Body); resp.Status >= http.StatusBadRequest && (code == connect.CodeUnavailable || code == connect.CodePermissionDenied) {
-		return failedUnsaved(resp, unasked)
-	}
-	return nil
+	return neverReached(resp.Status, unasked.failed(resp), unasked)
+}
+
+// failed says that nothing was done, and what the server answered.
+func (u unaskedWrite) failed(resp *apiResponse) string {
+	return fmt.Sprintf("%s: HTTP %d: %s", u.notDone, resp.Status, parseError(resp.Body))
 }
 
 // failedUnsaved reports a request that failed before the user's answer was acted
 // on. The server runs no answered request unconfirmed, so nothing was saved,
 // unlike after a failed write.
 func failedUnsaved(resp *apiResponse, unasked unaskedWrite) error {
-	message := fmt.Sprintf("%s: HTTP %d: %s", unasked.notDone, resp.Status, parseError(resp.Body))
+	message := unasked.failed(resp)
 	if stopped := neverReached(resp.Status, message, unasked); stopped != nil {
 		return stopped
 	}
 	return &toolError{Code: "CHANGE_REFUSED", Message: message}
+}
+
+// stoppedWrite is neverReached for a write that would run once it arrived. A
+// handler's own outage can follow a write that was saved, so only one the gate
+// marked counts. The refusal's own words say what helps, since the console may
+// refuse the write too.
+func stoppedWrite(resp *apiResponse, unasked unaskedWrite) error {
+	unasked.inConsole = ""
+	if resp.Status == http.StatusServiceUnavailable && resp.Headers.Get(auth.MCPNotRunHeader) == "" {
+		return nil
+	}
+	return neverReached(resp.Status, unasked.failed(resp), unasked)
+}
+
+// failedWrite reports a confirmed write that the server answered with an error.
+// what names the write that failed.
+func failedWrite(resp *apiResponse, what string, unasked unaskedWrite) error {
+	if stopped := stoppedWrite(resp, unasked); stopped != nil {
+		return stopped
+	}
+	message := fmt.Sprintf("%s: HTTP %d: %s", what, resp.Status, parseError(resp.Body))
+	if resp.Status >= http.StatusInternalServerError {
+		message = "the server failed and may have saved this, " + checkSaved + ": " + message
+	}
+	return errors.New(message)
 }
 
 // neverReached returns the error for a request stopped before the server looked
@@ -244,19 +272,23 @@ const checkSaved = "so read it again where the MCP access policy allows it, or h
 
 // administered reports a request the server answered. validated is set for one
 // that only checked the change.
-func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth.MCPChange, validated bool) (*mcp.CallToolResult, any, error) {
+func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth.MCPChange, validated bool, unasked unaskedWrite) (*mcp.CallToolResult, any, error) {
 	if resp.Status >= http.StatusBadRequest {
+		done := resp.Headers.Get(auth.MCPPartlyDoneHeader)
+		if stopped := stoppedWrite(resp, unasked); stopped != nil && done == "" {
+			return formatToolError(stopped), nil, nil
+		}
 		code := "CHANGE_REFUSED"
 		if connectCodeOf(resp.Body) == connect.CodePermissionDenied {
 			code = "PERMISSION_DENIED"
 		}
-		outcome := "nothing changed"
+		outcome := unasked.notDone
 		// A failure, unlike a refusal, can follow a write that was saved.
 		failed := resp.Status >= http.StatusInternalServerError && !validated
 		if failed {
 			outcome = "the server failed and may have saved some of this, " + checkSaved
 		}
-		if done := resp.Headers.Get(auth.MCPPartlyDoneHeader); done != "" {
+		if done != "" {
 			outcome = "the batch did not finish, but " + done
 			if failed {
 				outcome += ", and may have saved more, " + checkSaved

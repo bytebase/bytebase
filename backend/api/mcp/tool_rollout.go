@@ -260,6 +260,25 @@ func rolloutPlan(procedure string, body map[string]any) (string, error) {
 	return common.FormatPlan(projectID, planUID), nil
 }
 
+func unaskedRollout(link string) unaskedWrite {
+	return unaskedWrite{tool: "administer_workspace", notDone: "nothing ran", inConsole: "roll it out signed in to the Bytebase console: " + link}
+}
+
+// failedRollout reports a rollout that the server answered with an error.
+func (s *Server) failedRollout(ctx context.Context, resp *apiResponse, link string) error {
+	if stopped := stoppedWrite(resp, unaskedRollout(link)); stopped != nil {
+		return stopped
+	}
+	outcome := "nothing ran"
+	if resp.Status >= http.StatusInternalServerError {
+		outcome = "the server failed and may have started some of this, so the user checks the plan in the Bytebase console before you retry"
+		if _, ok := s.nextStep(ctx, auth.MCPStepListTaskRuns); ok {
+			outcome = "the server failed and may have started some of this, so read the rollout and its task runs before you retry"
+		}
+	}
+	return &toolError{Code: "ROLLOUT_FAILED", Message: outcome + ": " + parseError(resp.Body), Suggestion: "see the plan: " + link}
+}
+
 // administerRollout creates a rollout or runs its tasks once the user confirms.
 func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest, procedure string, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	plan, err := rolloutPlan(procedure, input.Body)
@@ -268,6 +287,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 	}
 	run := &rolloutRun{procedure: procedure, plan: plan, body: input.Body}
 	link := s.consoleLink(ctx, run.plan)
+	unasked := unaskedRollout(link)
 
 	if canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
@@ -276,11 +296,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 				if run.request, err = decodeOperation(procedure, input.Body); err != nil {
 					return formatToolError(err), nil, nil
 				}
-				err := s.checkBeforeAsking(ctx, run, unaskedWrite{
-					tool:      "administer_workspace",
-					notDone:   "nothing ran",
-					inConsole: "roll it out signed in to the Bytebase console: " + link,
-				})
+				err := s.checkBeforeAsking(ctx, run, unasked)
 				if answer.revise {
 					err = refusedRevision(err)
 				}
@@ -313,14 +329,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 		return result, nil, nil
 	}
 	if resp.Status >= http.StatusBadRequest {
-		outcome := "nothing ran"
-		if resp.Status >= http.StatusInternalServerError {
-			outcome = "the server failed and may have started some of this, so the user checks the plan in the Bytebase console before you retry"
-			if _, ok := s.nextStep(ctx, auth.MCPStepListTaskRuns); ok {
-				outcome = "the server failed and may have started some of this, so read the rollout and its task runs before you retry"
-			}
-		}
-		return formatToolError(&toolError{Code: "ROLLOUT_FAILED", Message: outcome + ": " + parseError(resp.Body), Suggestion: "see the plan: " + link}), nil, nil
+		return formatToolError(s.failedRollout(ctx, resp, link)), nil, nil
 	}
 	text := "Created the rollout."
 	if procedure == v1connect.RolloutServiceBatchRunTasksProcedure {
@@ -330,6 +339,9 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 		} else {
 			text += "The plan in the Bytebase console shows what started."
 		}
+	}
+	if note := resp.Headers.Get(auth.MCPLeftOutNoteHeader); note != "" {
+		text += "\n" + note
 	}
 	text += "\nPlan: " + link
 	var response any
@@ -418,7 +430,7 @@ func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest)
 		}
 		return s.changeResult(ctx, output, append(slices.Clone(proposal.Warnings), note))
 	}
-	rollout, err := s.createRollout(answer.confirmed, output.Plan)
+	rollout, err := s.createRollout(answer.confirmed, run)
 	if err != nil {
 		output.RolloutDeferredReason = rolloutCreateFailed
 		return s.changeResult(ctx, output, append(proposal.Warnings, "rollout creation failed: "+err.Error()))

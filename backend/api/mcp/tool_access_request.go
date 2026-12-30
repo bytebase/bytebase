@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
@@ -88,22 +89,20 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 		}
 		return err
 	}
-	const notRequested = "no access was requested"
-	resp, _, ended, err := s.sendAsking(ctx, req, change, load,
-		creationSubject{tool: "request_access_grant", nothing: notRequested},
-		unaskedWrite{
-			tool:      "request_access_grant",
-			notDone:   notRequested,
-			inConsole: "request the access signed in to the Bytebase console: " + s.consoleLink(ctx, ""),
-		})
+	unasked := unaskedWrite{
+		tool:      "request_access_grant",
+		notDone:   "no access was requested",
+		inConsole: "request the access signed in to the Bytebase console: " + s.consoleLink(ctx, ""),
+	}
+	resp, _, ended, err := s.sendAsking(ctx, req, change, load, creationSubject{tool: unasked.tool, nothing: unasked.notDone}, unasked)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
 	if ended != nil {
 		return ended, nil, nil
 	}
-	if err := checkAPIResponse(resp, "request access grants", "bb.accessGrants.create"); err != nil {
-		return formatToolError(err), nil, nil
+	if resp.Status >= http.StatusBadRequest {
+		return formatToolError(failedWrite(resp, "request access grants failed", unasked)), nil, nil
 	}
 	var grant struct {
 		Name   string `json:"name"`

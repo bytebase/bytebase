@@ -402,7 +402,7 @@ func TestRequestAccessGrantPassesPermissionDenialsThrough(t *testing.T) {
 			require.True(t, res.IsError)
 			var denial toolError
 			require.NoError(t, json.Unmarshal([]byte(resultText(t, res)), &denial))
-			require.Equal(t, toolError{Code: "PERMISSION_DENIED", Message: message}, denial, "the server's message is the whole answer")
+			require.Equal(t, toolError{Code: "PERMISSION_DENIED", Message: "no access was requested: HTTP 403: " + message}, denial, "it puts no cause of its own on the refusal")
 		})
 	}
 }

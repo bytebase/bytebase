@@ -266,7 +266,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 				Suggestion: approvalRules.reread(),
 			}), nil, nil
 		}
-		return formatToolError(errors.Errorf("failed to update the approval rules: HTTP %d: %s", resp.Status, parseError(resp.Body))), nil, nil
+		return formatToolError(failedWrite(resp, "failed to update the approval rules", unasked)), nil, nil
 	}
 	text := fmt.Sprintf("Applied: the approval rules now hold %s for database changes. %s\nApproval rules: %s", countRules(len(diff.requested)), approvalRulesApply, link)
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link}, nil

@@ -329,6 +329,9 @@ func (s *Server) executeQuery(ctx context.Context, resolved *resolvedDatabase, i
 		if required := confirmationRequiredIn(resp.Body); required != nil {
 			return nil, required
 		}
+		if stopped := stoppedWrite(resp, unaskedWrite{notDone: "nothing ran"}); stopped != nil && resp.Status == http.StatusServiceUnavailable {
+			return nil, stopped
+		}
 		errMsg := parseError(resp.Body)
 		if errMsg == "" {
 			errMsg = fmt.Sprintf("HTTP %d", resp.Status)

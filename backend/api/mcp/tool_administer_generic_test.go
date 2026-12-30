@@ -549,7 +549,7 @@ func TestAdministerWorkspaceSaysABatchMayHaveChangedInPart(t *testing.T) {
 	res = w.administer(t, user, "DatabaseService/UpdateDatabase", update("b"))
 	require.Contains(t, resultToolError(t, res).Message, "the server failed and may have saved some of this, "+checkSaved)
 	require.NotContains(t, resultToolError(t, res).Message, "nothing changed")
-	res, _, err := administered(AdministerWorkspaceInput{}, &apiResponse{Status: http.StatusInternalServerError}, nil, true)
+	res, _, err := administered(AdministerWorkspaceInput{}, &apiResponse{Status: http.StatusInternalServerError}, nil, true, unaskedWrite{notDone: "nothing changed"})
 	require.NoError(t, err)
 	require.Contains(t, resultToolError(t, res).Message, "nothing changed", "a check saves nothing")
 

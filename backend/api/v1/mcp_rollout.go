@@ -52,6 +52,9 @@ func (s *RolloutService) refuseUnconfirmedMCPRollout(ctx context.Context, r *mcp
 	if !mcpSession(ctx) || (len(r.starting) == 0 && !r.skipsApproval()) {
 		return nil
 	}
+	if err := refuseMCPConfirmation(ctx, r.procedure, r.request); err != nil {
+		return err
+	}
 	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
 	ok = ok && confirmed.Procedure == r.procedure
 	if ok && confirmed.Unasked {

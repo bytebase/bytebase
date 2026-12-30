@@ -159,6 +159,9 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 				// an unreadable ceiling and a broken chain are not policy denials.
 				common.SetPermissionDenied(ctx)
 			}
+			if info, ok := connect.CallInfoForServerContext(ctx); ok {
+				info.ResponseHeader().Set(auth.MCPNotRunHeader, "true")
+			}
 			return err
 		}
 		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(msg any) error {
