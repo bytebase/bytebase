@@ -202,7 +202,6 @@ func TestMCPServesTheReadsTheRedactionFreed(t *testing.T) {
 			Title:         "MCP freed instance",
 			Engine:        v1pb.Engine_POSTGRES,
 			Environment:   new("environments/prod"),
-			Activation:    true,
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
 	})

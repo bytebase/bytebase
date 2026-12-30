@@ -44,7 +44,6 @@ const workspaceDb = create(DatabaseSchema$, {
   instanceResource: create(InstanceResourceSchema, {
     name: "instances/shared",
     engine: Engine.POSTGRES,
-    activation: true,
     dataSources: [{ id: "read-replica", username: "private-user" }],
   }),
 });
@@ -55,7 +54,6 @@ const projectDb = create(DatabaseSchema$, {
   instanceResource: create(InstanceResourceSchema, {
     name: "projects/beta/instances/dedicated",
     engine: Engine.COSMOSDB,
-    activation: true,
     dataSources: [{ id: "admin" }],
   }),
 });
@@ -336,7 +334,6 @@ test.each([
       name: tab.connection.instance,
       state: State.ACTIVE,
       engine: Engine.POSTGRES,
-      activation: true,
       dataSources: sources,
     });
     act(() => {
@@ -574,14 +571,12 @@ test.each([
     "instance archived",
     () =>
       useAppStore.setState({
-        databasesByName: {
-          [workspaceDb.name]: {
-            ...workspaceDb,
-            instanceResource: {
-              ...workspaceDb.instanceResource!,
-              activation: false,
-            },
-          },
+        instancesByName: {
+          [workspaceDb.instanceResource!.name]: create(InstanceSchema, {
+            name: workspaceDb.instanceResource!.name,
+            state: State.DELETED,
+            dataSources: workspaceDb.instanceResource!.dataSources,
+          }),
         },
       }),
   ],

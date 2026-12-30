@@ -138,7 +138,7 @@ Provide plain SQL — the tool handles database resolution, sheet creation, plan
 
 | Parameter     | Required | Description |
 |---------------|----------|-------------|
-| database      | Yes      | Database name or substring |
+| database      | Yes      | Database name or substring, or its full name (e.g., "instances/prod/databases/employee_db"), which matches only that database |
 | sql           | Yes      | SQL statement(s) in plain text (NOT base64) |
 | title         | Yes      | Title for the issue/plan |
 | instance      | No       | Workspace instance ID/name, or the full canonical name for a project instance |

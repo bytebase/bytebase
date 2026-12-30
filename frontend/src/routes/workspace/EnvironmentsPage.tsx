@@ -149,7 +149,7 @@ function RolloutPolicyConfig({
   const { t } = useTranslation();
   const roleList = useAppStore((state) => state.roleList);
   const hasCustomRoleFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
+    s.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
   );
   const canUpdatePolicy = hasWorkspacePermissionV2("bb.policies.update");
 
@@ -723,7 +723,7 @@ function EnvironmentDetail({
   const [sqlReviewDirty, setSqlReviewDirty] = useState(false);
 
   const hasEnvironmentTiers = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
+    s.hasFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
   );
 
   const environmentList = useEnvironmentList();
@@ -1006,7 +1006,7 @@ function CreateSheet({
   const { t } = useTranslation();
 
   const hasEnvironmentTiers = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
+    s.hasFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
   );
 
   const [title, setTitle] = useState("");

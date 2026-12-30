@@ -289,7 +289,6 @@ func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceili
 	s, err := newServerWithStore(stores, profile, revalidationSecret, gated)
 	require.NoError(t, err)
 	s.accessGrantedAtOnce = func(context.Context, string) (string, error) { return "", nil }
-	s.maskingSkipsUnactivated = func(context.Context, string) bool { return false }
 	e := echo.New()
 	s.RegisterRoutes(e)
 	ts := httptest.NewServer(e)

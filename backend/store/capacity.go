@@ -62,14 +62,14 @@ func (s *Store) ReadCapacityTerms(ctx context.Context, tx *sql.Tx, workspace str
 type CapacityResource string
 
 const (
-	CapacitySeats              CapacityResource = "seats"
-	CapacityInstances          CapacityResource = "instances"
-	CapacityActivatedInstances CapacityResource = "activatedInstances"
+	CapacitySeats     CapacityResource = "seats"
+	CapacityInstances CapacityResource = "instances"
 )
 
+// CapacityLimits bounds the seats and the non-deleted instances of a workspace.
 type CapacityLimits struct {
 	Seats     int
-	Instances InstanceLimits
+	Instances int
 }
 
 // CapacityResolver reads the current terms on the writer's transaction after
@@ -97,8 +97,6 @@ func (e *CapacityError) Error() string {
 	switch e.Resource {
 	case CapacityInstances:
 		return fmt.Sprintf("reached the maximum instance count %d", e.Limit)
-	case CapacityActivatedInstances:
-		return fmt.Sprintf("reached the maximum activated instance count %d", e.Limit)
 	default:
 		if e.Count == e.Limit {
 			return fmt.Sprintf("workspace has %d users, reaching the limit of %d", e.Count, e.Limit)

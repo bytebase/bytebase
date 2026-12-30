@@ -79,10 +79,6 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-vi.mock("@/components/InstanceAssignmentSheet", () => ({
-  InstanceAssignmentSheet: () => null,
-}));
-
 vi.mock("@/components/ui/badge", () => ({
   Badge: ({ children }: { children: React.ReactNode }) => (
     <span>{children}</span>
@@ -118,7 +114,6 @@ vi.mock("@/hooks/useAppState", () => ({
   useNotify: () => mocks.notify,
   useServerState: () => ({
     activeVcsUserCount: 2,
-    activatedInstanceCount: 2,
     isSaaSMode: mocks.isSaaSMode,
     totalInstanceCount: 3,
     userCountInIam: mocks.userCountInIam,
@@ -126,9 +121,7 @@ vi.mock("@/hooks/useAppState", () => ({
   }),
   useSubscriptionState: () => ({
     currentPlan: PlanType.ENTERPRISE,
-    hasSplitInstanceLicense: false,
     instanceCountLimit: 10,
-    instanceLicenseCount: 10,
     isExpired: false,
     isFreePlan: false,
     isSelfHostLicense: true,
@@ -236,7 +229,7 @@ describe("SubscriptionPage", () => {
     vi.unstubAllGlobals();
   });
 
-  test("displays unified instance usage as current count over limit", () => {
+  test("displays instance usage as current count over limit", () => {
     act(() => {
       root.render(<SubscriptionPage />);
     });
@@ -249,40 +242,19 @@ describe("SubscriptionPage", () => {
   });
 
   test.each([
-    { currentPlan: PlanType.FREE, assignments: false },
-    { currentPlan: PlanType.PLAN_TYPE_UNSPECIFIED, assignments: false },
-    { currentPlan: PlanType.TEAM, assignments: true },
-    { currentPlan: PlanType.ENTERPRISE, assignments: true },
-  ])(
-    "shows usage and actions for plan $currentPlan",
-    ({ currentPlan, assignments }) => {
-      mocks.subscription = {
-        currentPlan,
-        hasSplitInstanceLicense: assignments,
-        instanceLicenseCount: 5,
-      };
-      const manage = vi.fn();
-      act(() => {
-        root.render(<SubscriptionPage onManageInstanceLicenses={manage} />);
-      });
-      const page = within(container);
-      const stats = page.getByText(
-        assignments ? "subscription.activated-instances" : "common.instances"
-      ).parentElement;
-      expect(stats).toHaveTextContent(assignments ? "2/5" : "3/10");
-      const edit = page.queryByRole("button", {
-        name: "subscription.manage-assignments",
-      });
-      if (assignments) {
-        act(() => edit!.click());
-        expect(manage).toHaveBeenCalledOnce();
-      } else {
-        expect(edit).toBeNull();
-      }
-      act(() => root.unmount());
-      container.remove();
-    }
-  );
+    PlanType.FREE,
+    PlanType.PLAN_TYPE_UNSPECIFIED,
+    PlanType.TEAM,
+    PlanType.ENTERPRISE,
+  ])("shows registered instances against the limit for plan %s", (currentPlan) => {
+    mocks.subscription = { currentPlan };
+    act(() => root.render(<SubscriptionPage />));
+    expect(
+      within(container).getByText("common.instances").parentElement
+    ).toHaveTextContent("3/10");
+    act(() => root.unmount());
+    container.remove();
+  });
 
   test("shows effective limits on Free and catalog defaults on paid plans", () => {
     mocks.subscription = {
@@ -380,10 +352,9 @@ describe("SubscriptionPage", () => {
     container.remove();
   });
 
-  test("shows read-only Enterprise usage without license or assignment actions", () => {
+  test("shows read-only Enterprise usage without license actions", () => {
     mocks.hasWorkspacePermissionV2.mockReturnValue(false);
     mocks.subscription = {
-      hasSplitInstanceLicense: true,
       userCountLimit: Number.MAX_VALUE,
     };
     act(() => root.render(<SubscriptionPage />));
@@ -394,10 +365,55 @@ describe("SubscriptionPage", () => {
         .closest("section")
     ).toHaveTextContent("subscription.current");
     expect(container).not.toHaveTextContent(
-      /replace-license|manage-assignments|contact-sales|activated-instances/
+      /replace-license|contact-sales/
     );
     expect(container).toHaveTextContent("4/common.unlimited");
     expect(container.querySelector('dd[aria-hidden="true"]')).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test.each([
+    { name: "a fixed total", limit: 50, bars: 3 },
+    { name: "an unlimited total", limit: Number.MAX_VALUE, bars: 2 },
+  ])("shows a separate licensed count as plain text beside $name", ({
+    limit,
+    bars,
+  }) => {
+    mocks.subscription = {
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        activeInstances: 10,
+      }),
+      instanceCountLimit: limit,
+    };
+    act(() => root.render(<SubscriptionPage />));
+    const usage = container.querySelector("dl");
+    expect(usage).toHaveTextContent("subscription.licensed-instances 10");
+    // Seats, VCS users and a fixed total have a bar; the licensed count has none.
+    expect(usage?.querySelectorAll('dd[aria-hidden="true"]')).toHaveLength(
+      bars
+    );
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test.each([
+    { name: "equals the total", activeInstances: 10 },
+    { name: "is above the total", activeInstances: 20 },
+    { name: "is unlimited", activeInstances: -1 },
+    { name: "is missing", activeInstances: 0 },
+    { name: "is left from an expired license", activeInstances: 5, free: true },
+  ])("hides a licensed count that $name", ({ activeInstances, free }) => {
+    const plan = free ? PlanType.FREE : PlanType.ENTERPRISE;
+    mocks.subscription = {
+      subscription: create(SubscriptionSchema, { plan, activeInstances }),
+      currentPlan: plan,
+      isFreePlan: !!free,
+    };
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("3/10");
+    expect(container).not.toHaveTextContent("subscription.licensed-instances");
     act(() => root.unmount());
     container.remove();
   });
@@ -476,7 +492,6 @@ describe("SubscriptionPage", () => {
     expect(container).not.toHaveTextContent("subscription.upload-license");
     expect(container).not.toHaveTextContent("subscription.replace-license");
     expect(container).not.toHaveTextContent("subscription.try-for-free");
-    expect(container).not.toHaveTextContent("subscription.manage-assignments");
     expect(container).not.toHaveTextContent("subscription.plan.free.name");
 
     mocks.subscription = {
@@ -1217,7 +1232,6 @@ describe("SubscriptionPage", () => {
     act(() => root.render(<SubscriptionPage />));
     expect(container.textContent).toContain("subscription.load-failed");
     expect(container.textContent).not.toContain("subscription.current");
-    expect(container.textContent).not.toContain("subscription.instance-assignment");
     const retry = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "common.retry"
     );

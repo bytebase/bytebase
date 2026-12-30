@@ -317,7 +317,7 @@ func TestStaleColumnSyncDatabases(t *testing.T) {
 		return &v1pb.QueryResult{ColumnNames: names, Rows: []*v1pb.QueryRow{{Values: make([]*v1pb.RowValue, len(names))}}}
 	}
 	stale := func(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult, synced map[string]bool) map[string]bool {
-		databases, err := qm.staleColumnSyncDatabases(ctx, instanceOn(storepb.Engine_POSTGRES), nil, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{result}, synced)
+		databases, err := qm.staleColumnSyncDatabases(ctx, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{result}, synced)
 		require.NoError(t, err)
 		return databases
 	}
@@ -426,10 +426,9 @@ func (d *recordingQueryDriver) QueryStream(_ context.Context, statement string, 
 	return stream.OnResultEnd(odriver.ResultEnd{})
 }
 
-func TestExecuteStatementsSkipsMaskingOnUnsupportedEngine(t *testing.T) {
+func TestExecuteSkipsMaskingOnUnsupportedEngine(t *testing.T) {
 	t.Parallel()
 	driver := &recordingQueryDriver{}
-	var qm *queryMasker
 	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
 		return []*omnianalysis.ResolvedSpan{{
 			Type:    omnianalysis.Select,
@@ -437,23 +436,16 @@ func TestExecuteStatementsSkipsMaskingOnUnsupportedEngine(t *testing.T) {
 		}}, nil
 	}
 	// Nil Store and License prove non-masking engines skip masking setup completely.
-	results, _, err := (Env{}).executeStatements(
-		context.Background(),
+	request := (Env{}).newRequest(
 		nil,
 		&store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}},
 		&store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"},
-		driver,
-		[]omnianalysis.QuerySpanStatement{{Text: "SELECT c FROM t"}},
-		execution{spans: resolve},
-		"SELECT c FROM t",
-		db.QueryContext{},
-		nil,
-		false,
-		&qm,
+		driver, db.QueryContext{}, nil,
 	)
+	results, _, err := request.execute(context.Background(), execution{spans: resolve}, "SELECT c FROM t")
 	require.NoError(t, err)
 	require.Len(t, results, 1)
-	require.Nil(t, qm)
+	require.Nil(t, request.masker)
 	require.False(t, driver.gotContext.MaskingEnabled)
 }
 

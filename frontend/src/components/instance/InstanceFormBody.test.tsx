@@ -165,12 +165,8 @@ vi.mock("@/stores/app", () => {
     listInstanceDatabases: mocks.listInstanceDatabases,
     updateDataSource: vi.fn(),
     getEnvironmentByName: (name: string) => ({ name }),
-    hasInstanceFeature: () => false,
     hasFeature: () => false,
     getMinimumRequiredPlan: () => mocks.secretPlan ?? PlanType.ENTERPRISE,
-    hasUnifiedInstanceLicense: () => false,
-    instanceLicenseCount: () => 1,
-    activatedInstanceCount: () => 0,
     currentPlan: () => 1,
     isSaaSMode: () => mocks.isSaaSMode,
     environmentList: mockEnvironmentList,
@@ -743,22 +739,13 @@ function mountCreate(engine: Engine) {
   );
   act(() => context.setBasicInfo((previous) => ({ ...previous, engine })));
 }
-const hostingToggle = () =>
-  screen.getByRole("button", { name: /^instance\.vendor\.self/ });
 const hosting = (name: RegExp) => screen.getByRole("radio", { name });
 const selectHosting = (name: RegExp) => {
-  const toggle = hostingToggle();
-  if (toggle.getAttribute("aria-expanded") === "false") {
-    fireEvent.click(toggle);
-  }
   fireEvent.click(hosting(name));
 };
 
 test("PostgreSQL reveals where it is hosted, with self-managed as the default", () => {
   mountCreate(Engine.POSTGRES);
-  const toggle = hostingToggle();
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  expect(toggle).toHaveTextContent("instance.vendor.generic");
   expect(
     screen.getByRole("radiogroup", { name: "instance.vendor.self" })
   ).toBeVisible();
@@ -766,19 +753,18 @@ test("PostgreSQL reveals where it is hosted, with self-managed as the default", 
   const generic = hosting(/^instance.vendor.generic/);
   const neon = hosting(/^instance.vendor.neon/);
   expect(generic).toHaveAttribute("aria-checked", "true");
-  expect(generic.closest("label")).toHaveClass("min-h-9");
-  expect(neon.closest("label")).toHaveClass("min-h-9");
+  for (const radio of [generic, neon]) {
+    const label = radio.closest("label");
+    expect(label).toHaveClass("min-h-8", "py-1");
+    expect(label?.querySelector("img, svg")).toHaveClass("size-4");
+  }
   expect(generic.closest("label")?.textContent).toBe("instance.vendor.generic");
   expect(neon.closest("label")?.textContent).toBe("instance.vendor.neon");
 
   fireEvent.click(neon);
   expect(context.basicInfo.vendor).toBe(Vendor.NEON);
   expect(context.basicInfo.engine).toBe(Engine.POSTGRES);
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(toggle).toHaveTextContent("instance.vendor.neon");
-  expect(
-    screen.queryByRole("radiogroup", { name: "instance.vendor.self" })
-  ).not.toBeInTheDocument();
+  expect(neon).toHaveAttribute("aria-checked", "true");
 });
 
 test("does not ask where other engines are hosted", () => {

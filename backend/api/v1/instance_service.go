@@ -225,8 +225,7 @@ func (s *InstanceService) GetInstance(ctx context.Context, req *v1pb.GetInstance
 	if err != nil {
 		return nil, err
 	}
-	result := s.convertToV1Instance(ctx, instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // ListInstances lists all instances.
@@ -285,10 +284,8 @@ func (s *InstanceService) ListInstances(ctx context.Context, req *v1pb.ListInsta
 	response := &v1pb.ListInstancesResponse{
 		NextPageToken: nextPageToken,
 	}
-	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, instance := range instances {
-		ins := convertToV1Instance(instance, activated(instance))
-		response.Instances = append(response.Instances, ins)
+		response.Instances = append(response.Instances, convertToV1Instance(instance))
 	}
 	return response, nil
 }
@@ -450,8 +447,7 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *v1pb.
 			}
 		}
 
-		result := s.convertToV1Instance(ctx, instanceMessage)
-		return result, nil
+		return convertToV1Instance(instanceMessage), nil
 	}
 
 	instance, err := s.store.CreateInstance(ctx, instanceMessage)
@@ -463,7 +459,7 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *v1pb.
 	}
 
 	if !sync {
-		return s.convertToV1Instance(ctx, instance), nil
+		return convertToV1Instance(instance), nil
 	}
 
 	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, nil /* database */, db.ConnectionContext{})
@@ -485,8 +481,7 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *v1pb.
 		}
 	}
 
-	result := s.convertToV1Instance(ctx, instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // PrepareSampleProjectInstance provisions a Sample Project Instance for the
@@ -507,7 +502,7 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 		return nil, sampleProjectInstanceConnectError(err)
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	if err := s.store.CheckInstanceCapacity(ctx, workspaceID); err != nil {
+	if err := s.store.CheckInstanceCapacity(ctx, workspaceID, 1); err != nil {
 		return nil, instanceWriteError(err)
 	}
 	if err := endOfChecks(ctx); err != nil {
@@ -520,7 +515,7 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 	if err != nil {
 		return nil, sampleProjectInstanceConnectError(err)
 	}
-	return s.convertToV1Instance(ctx, instance), nil
+	return convertToV1Instance(instance), nil
 }
 
 func sampleProjectInstanceConnectError(err error) error {
@@ -607,10 +602,6 @@ func instanceWithMetadata(instance *store.InstanceMessage, metadata *storepb.Ins
 	candidate := *instance
 	candidate.Metadata = metadata
 	return &candidate
-}
-
-func (s *InstanceService) convertToV1Instance(ctx context.Context, instance *store.InstanceMessage) *v1pb.Instance {
-	return convertToV1Instance(instance, s.licenseService.IsInstanceEffectivelyActivated(ctx, common.GetWorkspaceIDFromContext(ctx), instance))
 }
 
 func (s *InstanceService) checkInstanceDataSources(ctx context.Context, instance *store.InstanceMessage, dataSources []*storepb.DataSource) error {
@@ -782,7 +773,7 @@ func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.I
 	}
 
 	if dataSource.GetExternalSecret() != nil {
-		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
+		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER); err != nil {
 			return featureAccessError(err)
 		}
 	}
@@ -935,17 +926,14 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 	}
 
 	metadata := proto.CloneOf(instance.Metadata)
-	// Read here, since the check of the stored instance runs inside the write.
-	unified := mcpSession(ctx) && s.licenseService.IsUnifiedInstanceLicense(ctx, common.GetWorkspaceIDFromContext(ctx))
 	patch := &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
 		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.InstanceMessage) proto.Message {
-			return convertToV1Instance(previous, unified || previous.Metadata.GetActivation())
+			return convertToV1Instance(previous)
 		}),
 	}
-	updateSyncInterval := false
 	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "title":
@@ -986,10 +974,10 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 			patch.Metadata.DataSources = dataSources
 		case "vendor":
 			patch.Metadata.Vendor = storepb.Vendor(req.Instance.Vendor)
-		case "activation":
-			patch.Metadata.Activation = req.Instance.Activation
 		case "sync_interval":
-			updateSyncInterval = true
+			if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME); err != nil {
+				return nil, featureAccessError(err)
+			}
 			patch.Metadata.SyncInterval = req.Instance.SyncInterval
 		case "sync_databases":
 			patch.Metadata.SyncDatabases = convertToStoreSyncDatabases(req.Instance.SyncDatabases)
@@ -1007,22 +995,11 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
-	// Check feature gates after all fields are processed so that activation
-	// changes in the same request are visible to the license check.
-	if updateSyncInterval {
-		patchedInstance := *instance
-		patchedInstance.Metadata = patch.Metadata
-		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME, &patchedInstance); err != nil {
-			return nil, featureAccessError(err)
-		}
-	}
-
 	ins, err := s.store.UpdateInstance(ctx, patch)
 	if err != nil {
 		return nil, instanceWriteError(err)
 	}
-	result := s.convertToV1Instance(ctx, ins)
-	return result, nil
+	return convertToV1Instance(ins), nil
 }
 
 // DeleteInstance deletes an instance.
@@ -1087,11 +1064,6 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, req *v1pb.DeleteIn
 		Deleted:                  &deletePatch,
 		MoveDatabasesToProjectID: moveDatabasesToProjectID,
 	}
-	if instance.ProjectID == nil {
-		metadata := proto.CloneOf(instance.Metadata)
-		metadata.Activation = false
-		patch.Metadata = metadata
-	}
 	if _, err := s.store.UpdateInstance(ctx, patch); err != nil {
 		if common.ErrorCode(err) == common.Conflict {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
@@ -1117,8 +1089,7 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *v1pb.Undele
 	}
 	// Idempotent: if already active, return the instance
 	if !instance.Deleted {
-		result := s.convertToV1Instance(ctx, instance)
-		return result, nil
+		return convertToV1Instance(instance), nil
 	}
 	if s.sampleManager != nil {
 		if err := s.sampleManager.ValidateInstanceRestore(ctx, instance.Workspace, instance.ResourceID); err != nil {
@@ -1152,8 +1123,7 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *v1pb.Undele
 		}
 	}
 
-	result := s.convertToV1Instance(ctx, ins)
-	return result, nil
+	return convertToV1Instance(ins), nil
 }
 
 // SyncInstance syncs the instance.
@@ -1235,13 +1205,13 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 		}
 	}
 	// A checked batch names each instance once.
-	var growth []store.InstanceGrowth
+	var adding int
 	for _, updateReq := range req.GetRequests() {
 		name := updateReq.GetInstance().GetName()
 		instance, err := getInstanceMessage(ctx, s.store, name)
 		if err != nil {
 			if connect.CodeOf(err) == connect.CodeNotFound && updateReq.AllowMissing {
-				growth = append(growth, instanceGrowth(nil, updateReq))
+				adding++
 				continue
 			}
 			return nil, err
@@ -1249,11 +1219,10 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 		if instance.Deleted {
 			return nil, connect.Errorf(connect.CodeNotFound, "instance %q has been deleted", name)
 		}
-		growth = append(growth, instanceGrowth(instance, updateReq))
 	}
 	if checkingOnly(ctx) {
 		// Each item is saved, and checked, by itself.
-		if err := s.store.CheckInstanceGrowth(ctx, common.GetWorkspaceIDFromContext(ctx), growth...); err != nil {
+		if err := s.store.CheckInstanceCapacity(ctx, common.GetWorkspaceIDFromContext(ctx), adding); err != nil {
 			return nil, instanceWriteError(err)
 		}
 	}
@@ -1266,28 +1235,6 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 		response.Instances = append(response.Instances, updated)
 	}
 	return response, nil
-}
-
-// instanceGrowth is what an update adds to a workspace's instances. stored is
-// nil for one that creates its instance.
-func instanceGrowth(stored *store.InstanceMessage, update *v1pb.UpdateInstanceRequest) store.InstanceGrowth {
-	var growth store.InstanceGrowth
-	before := stored != nil && stored.Metadata.GetActivation()
-	after := before
-	if stored == nil {
-		growth.Count = 1
-	}
-	if stored == nil || slices.Contains(update.GetUpdateMask().GetPaths(), "activation") {
-		after = update.GetInstance().GetActivation()
-	}
-	switch {
-	case after && !before:
-		growth.Activated = 1
-	case before && !after:
-		growth.Activated = -1
-	default:
-	}
-	return growth
 }
 
 // AddDataSource adds a data source to an instance.
@@ -1333,7 +1280,7 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *v1pb.AddDataSo
 		return nil, err
 	}
 
-	if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
+	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION); err != nil {
 		return nil, featureAccessError(err)
 	}
 
@@ -1342,8 +1289,7 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *v1pb.AddDataSo
 		if err := s.checkAndLogInstanceConnection(ctx, v1connect.InstanceServiceAddDataSourceProcedure, instance, dataSource); err != nil {
 			return nil, err
 		}
-		result := s.convertToV1Instance(ctx, instanceWithMetadata(instance, metadata))
-		return result, nil
+		return convertToV1Instance(instanceWithMetadata(instance, metadata)), nil
 	}
 
 	if dataSource.GetType() != storepb.DataSourceType_READ_ONLY {
@@ -1362,8 +1308,7 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *v1pb.AddDataSo
 		return nil, instanceWriteError(err)
 	}
 
-	result := s.convertToV1Instance(ctx, instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // UpdateDataSource updates a data source of an instance.
@@ -1405,7 +1350,7 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 	}
 
 	if dataSource.GetType() == storepb.DataSourceType_READ_ONLY {
-		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
+		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION); err != nil {
 			return nil, featureAccessError(err)
 		}
 	}
@@ -1460,8 +1405,7 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 		if err := s.checkAndLogInstanceConnection(ctx, v1connect.InstanceServiceUpdateDataSourceProcedure, instance, dataSource); err != nil {
 			return nil, err
 		}
-		result := s.convertToV1Instance(ctx, instanceWithMetadata(instance, metadata))
-		return result, nil
+		return convertToV1Instance(instanceWithMetadata(instance, metadata)), nil
 	}
 
 	if err := endOfChecks(ctx); err != nil {
@@ -1476,8 +1420,7 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 	if err != nil {
 		return nil, instanceWriteError(err)
 	}
-	result := s.convertToV1Instance(ctx, instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 // storedDataSourceIn returns a data source of an instance by ID, or nil.
@@ -1712,8 +1655,7 @@ func (s *InstanceService) RemoveDataSource(ctx context.Context, req *v1pb.Remove
 		return nil, instanceWriteError(err)
 	}
 
-	result := s.convertToV1Instance(ctx, instance)
-	return result, nil
+	return convertToV1Instance(instance), nil
 }
 
 func getInstanceMessage(ctx context.Context, stores *store.Store, name string) (*store.InstanceMessage, error) {

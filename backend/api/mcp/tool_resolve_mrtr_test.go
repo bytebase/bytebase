@@ -199,23 +199,6 @@ func TestAmbiguousDatabaseElicitsWhenNeitherModeAdvertised(t *testing.T) {
 	require.Equal(t, int32(1), elicited.Load())
 }
 
-// TestAmbiguousDatabaseDeclinedFallsBack pins that declining still fails the
-// call the way it did before the migration: with the candidate listing, not a
-// silent pick.
-func TestAmbiguousDatabaseDeclinedFallsBack(t *testing.T) {
-	_, endpoint, token := newAmbiguousServer(t, ambiguousDatabases())
-	session := connectLegacy(t, endpoint, token, &mcp.ClientOptions{
-		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
-			return &mcp.ElicitResult{Action: "decline"}, nil
-		},
-	})
-
-	res, err := queryAmbiguous(t, session)
-	require.NoError(t, err)
-	require.True(t, res.IsError)
-	require.Contains(t, resultText(t, res), "AMBIGUOUS_TARGET")
-}
-
 // TestAmbiguousDatabaseCompletesForAClientAskingBeyondTheCeiling is the pin on
 // what a client actually negotiated.
 //
@@ -350,8 +333,6 @@ func TestAmbiguousDatabaseNeverRunsAnUnchosenDatabase(t *testing.T) {
 	text := resultText(t, res)
 	require.Contains(t, text, "STALE_TARGET")
 	require.NotContains(t, text, "Query:", "no statement may run")
-	require.NotContains(t, text, "Specify instance or project to narrow",
-		"the ambiguous remedy would send the caller straight back to the database it did not pick")
 }
 
 // mrtrEndpoint serves the same tools behind the same auth chain, over a

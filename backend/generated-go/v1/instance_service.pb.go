@@ -2190,8 +2190,7 @@ type InstanceImport struct {
 	InstanceId string `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
 	// The instance to register, with the same meaning as in CreateInstance.
 	// The source determines engine, vendor, and data_sources, which must be
-	// unset. The workspace license determines activation, so a supplied value
-	// is ignored.
+	// unset.
 	Instance *Instance `protobuf:"bytes,2,opt,name=instance,proto3" json:"instance,omitempty"`
 	// Existing database user for the instance's ADMIN data source. The server
 	// derives the host and port from the source.
@@ -2598,8 +2597,6 @@ type Instance struct {
 	// The environment resource.
 	// Format: environments/prod where prod is the environment resource ID.
 	Environment *string `protobuf:"bytes,9,opt,name=environment,proto3,oneof" json:"environment,omitempty"`
-	// Whether the instance is activated for use.
-	Activation bool `protobuf:"varint,10,opt,name=activation,proto3" json:"activation,omitempty"`
 	// Database roles available in this instance.
 	Roles []*InstanceRole `protobuf:"bytes,11,rep,name=roles,proto3" json:"roles,omitempty"`
 	// How often the instance is synced.
@@ -2702,13 +2699,6 @@ func (x *Instance) GetEnvironment() string {
 		return *x.Environment
 	}
 	return ""
-}
-
-func (x *Instance) GetActivation() bool {
-	if x != nil {
-		return x.Activation
-	}
-	return false
 }
 
 func (x *Instance) GetRoles() []*InstanceRole {
@@ -3491,8 +3481,6 @@ type InstanceResource struct {
 	EngineVersion string `protobuf:"bytes,3,opt,name=engine_version,json=engineVersion,proto3" json:"engine_version,omitempty"`
 	// Data source configurations for the instance.
 	DataSources []*DataSource `protobuf:"bytes,4,rep,name=data_sources,json=dataSources,proto3" json:"data_sources,omitempty"`
-	// Whether the instance is activated.
-	Activation bool `protobuf:"varint,5,opt,name=activation,proto3" json:"activation,omitempty"`
 	// The name of the instance.
 	// Format: instances/{instance} or projects/{project}/instances/{instance}
 	Name string `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
@@ -3559,13 +3547,6 @@ func (x *InstanceResource) GetDataSources() []*DataSource {
 		return x.DataSources
 	}
 	return nil
-}
-
-func (x *InstanceResource) GetActivation() bool {
-	if x != nil {
-		return x.Activation
-	}
-	return false
 }
 
 func (x *InstanceResource) GetName() string {
@@ -4211,7 +4192,7 @@ const file_v1_instance_service_proto_rawDesc = "" +
 	"\vNOT_CREATED\x10\x01\x12\v\n" +
 	"\aUNKNOWN\x10\x02\"-\n" +
 	"\rSyncDatabases\x12\x1c\n" +
-	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\x92\a\n" +
+	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\xf8\x06\n" +
 	"\bInstance\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\x05state\x18\x03 \x01(\x0e2\x12.bytebase.v1.StateR\x05state\x12\x1e\n" +
@@ -4220,11 +4201,7 @@ const file_v1_instance_service_proto_rawDesc = "" +
 	"\x0eengine_version\x18\x06 \x01(\tB\x04\xe2A\x01\x03R\rengineVersion\x12#\n" +
 	"\rexternal_link\x18\a \x01(\tR\fexternalLink\x12:\n" +
 	"\fdata_sources\x18\b \x03(\v2\x17.bytebase.v1.DataSourceR\vdataSources\x12+\n" +
-	"\venvironment\x18\t \x01(\tB\x04\xe2A\x01\x01H\x00R\venvironment\x88\x01\x01\x12\x1e\n" +
-	"\n" +
-	"activation\x18\n" +
-	" \x01(\bR\n" +
-	"activation\x125\n" +
+	"\venvironment\x18\t \x01(\tB\x04\xe2A\x01\x01H\x00R\venvironment\x88\x01\x01\x125\n" +
 	"\x05roles\x18\v \x03(\v2\x19.bytebase.v1.InstanceRoleB\x04\xe2A\x01\x03R\x05roles\x12>\n" +
 	"\rsync_interval\x18\f \x01(\v2\x19.google.protobuf.DurationR\fsyncInterval\x12A\n" +
 	"\x0esync_databases\x18\x0e \x01(\v2\x1a.bytebase.v1.SyncDatabasesR\rsyncDatabases\x12F\n" +
@@ -4235,7 +4212,8 @@ const file_v1_instance_service_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:Y\xeaAV\n" +
 	"\x15bytebase.com/Instance\x12\x14instances/{instance}\x12'projects/{project}/instances/{instance}B\x0e\n" +
-	"\f_environmentJ\x04\b\x02\x10\x03J\x04\b\r\x10\x0e\"\x90\n" +
+	"\f_environmentJ\x04\b\x02\x10\x03J\x04\b\n" +
+	"\x10\vJ\x04\b\r\x10\x0e\"\x90\n" +
 	"\n" +
 	"\x18DataSourceExternalSecret\x12Q\n" +
 	"\vsecret_type\x18\x01 \x01(\x0e20.bytebase.v1.DataSourceExternalSecret.SecretTypeR\n" +
@@ -4385,18 +4363,16 @@ const file_v1_instance_service_proto_rawDesc = "" +
 	"STANDALONE\x10\x01\x12\f\n" +
 	"\bSENTINEL\x10\x02\x12\v\n" +
 	"\aCLUSTER\x10\x03B\x0f\n" +
-	"\riam_extensionJ\x04\b#\x10$J\x04\b2\x108\"\xa9\x02\n" +
+	"\riam_extensionJ\x04\b#\x10$J\x04\b2\x108\"\x9b\x02\n" +
 	"\x10InstanceResource\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12+\n" +
 	"\x06engine\x18\x02 \x01(\x0e2\x13.bytebase.v1.EngineR\x06engine\x12+\n" +
 	"\x0eengine_version\x18\x03 \x01(\tB\x04\xe2A\x01\x03R\rengineVersion\x12:\n" +
-	"\fdata_sources\x18\x04 \x03(\v2\x17.bytebase.v1.DataSourceR\vdataSources\x12\x1e\n" +
-	"\n" +
-	"activation\x18\x05 \x01(\bR\n" +
-	"activation\x12\x12\n" +
+	"\fdata_sources\x18\x04 \x03(\v2\x17.bytebase.v1.DataSourceR\vdataSources\x12\x12\n" +
 	"\x04name\x18\x06 \x01(\tR\x04name\x12%\n" +
 	"\venvironment\x18\a \x01(\tH\x00R\venvironment\x88\x01\x01B\x0e\n" +
-	"\f_environment\"W\n" +
+	"\f_environmentJ\x04\b\x05\x10\x06R\n" +
+	"activation\"W\n" +
 	"\n" +
 	"SASLConfig\x12<\n" +
 	"\n" +

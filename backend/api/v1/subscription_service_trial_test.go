@@ -263,8 +263,7 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	require.Empty(t, policy.Requirements)
 	require.Equal(t, int32(10), policy.MaximumSeatCount)
 	require.Equal(t, int32(10), policy.MaximumInstanceCount)
-	require.Equal(t, policy.MaximumInstanceCount, policy.MaximumActiveInstanceCount)
-	require.False(t, policy.RequiresInstanceActivation)
+	require.True(t, policy.ScheduledInstanceSync)
 	licenses := s.licenseService
 	state, err := licenses.GetVerifiedStateUncached(ctx, workspace)
 	require.NoError(t, err)
@@ -289,10 +288,9 @@ func TestWorkspacePricingVersion(t *testing.T) {
 		require.ErrorContains(t, err, "unavailable")
 		require.NotContains(t, err.Error(), "upgrade")
 	}
-	instance := &store.InstanceMessage{Workspace: workspace, Metadata: &storepb.Instance{Activation: false}}
-	require.True(t, licenses.IsInstanceEffectivelyActivated(ctx, workspace, instance))
-	require.NoError(t, licenses.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, instance))
-	require.NoError(t, licenses.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance))
+	require.True(t, licenses.ScheduledInstanceSync(ctx, workspace))
+	require.NoError(t, licenses.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING))
+	require.NoError(t, licenses.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION))
 
 	legacyPlans, err := s.ListPurchasePlans(legacy, &v1pb.ListPurchasePlansRequest{})
 	require.NoError(t, err)
@@ -379,9 +377,9 @@ func TestCloudSeatsAfterBillingOnlyWrite(t *testing.T) {
 		sub, err := s.GetSubscription(ctx, &v1pb.GetSubscriptionRequest{})
 		require.NoError(t, err)
 		require.EqualValues(t, want, sub.Entitlements.MaximumSeatCount)
-		limit, err := s.licenseService.GetUserLimitUncached(ctx, workspace)
+		state, err := s.licenseService.GetVerifiedStateUncached(ctx, workspace)
 		require.NoError(t, err)
-		require.Equal(t, want, limit)
+		require.Equal(t, want, state.UserLimit)
 		requireSeatGuardLimit(ctx, t, s, want)
 	}
 	check(20)
@@ -472,7 +470,7 @@ func TestUnknownPricingVersion(t *testing.T) {
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		_, err = s.ListPurchasePlans(ctx, &v1pb.ListPurchasePlansRequest{})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		_, err = getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, true /* saas */, 0, "project")
+		_, err = (&SQLService{store: s.store, licenseService: s.licenseService, profile: &config.Profile{SaaS: true}}).getQueryRestriction(ctx, 0, "project")
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		_, err = s.store.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
 			Workspace: "unknown", Member: "users/new@example.com", Roles: []string{common.FormatRole(store.WorkspaceMemberRole)},

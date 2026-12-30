@@ -449,7 +449,6 @@ func createPgInstance(ctx context.Context, t *testing.T, ctl *controller, titleP
 			Title:         titlePrefix,
 			Engine:        v1pb.Engine_POSTGRES,
 			Environment:   new("environments/prod"),
-			Activation:    true,
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
 	})

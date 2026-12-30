@@ -1,6 +1,5 @@
 import { cloneDeep, first, isEqual } from "lodash-es";
 import i18n from "@/lib/i18n";
-import { useAppStore } from "@/stores/app";
 import { UNKNOWN_INSTANCE_NAME, unknownDataSource } from "@/types";
 import { Engine, State } from "@/types/proto-es/v1/common_pb";
 import type {
@@ -12,7 +11,6 @@ import {
   DataSourceType,
   Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { calcUpdateMask } from "@/utils";
 import { normalizeAuthenticationType } from "./authentication";
 import { hasSslConfig, SSL_UPDATE_MASK_FIELDS } from "./tls";
@@ -139,13 +137,6 @@ export const extractDataSourceEditState = (
 };
 
 export const extractBasicInfo = (instance: Instance | undefined): BasicInfo => {
-  const store = useAppStore.getState();
-
-  const availableLicenseCount = Math.max(
-    0,
-    store.instanceLicenseCount() - store.activatedInstanceCount()
-  );
-
   return {
     name: instance?.name ?? UNKNOWN_INSTANCE_NAME,
     state: instance?.state ?? State.ACTIVE,
@@ -154,10 +145,6 @@ export const extractBasicInfo = (instance: Instance | undefined): BasicInfo => {
     vendor: instance?.vendor ?? Vendor.VENDOR_UNSPECIFIED,
     externalLink: instance?.externalLink ?? "",
     environment: instance?.environment,
-    activation: instance
-      ? instance.activation
-      : store.currentPlan() !== PlanType.FREE && availableLicenseCount > 0,
-
     syncInterval: instance?.syncInterval,
     syncDatabases: instance?.syncDatabases,
     roles: instance?.roles ?? [],

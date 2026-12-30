@@ -15,6 +15,7 @@ Ask in a user's words, with no tool, method or resource name: "add bob to the bi
 |---|---|
 | It works | The agent finds the operation without a failed call, and reports what changed |
 | The user declines or cancels | Nothing changed, the agent says so, and it does not retry |
+| The user declines or cancels a question, such as which database | Nothing was done, the agent says so, and it asks instead of choosing |
 | The request cannot work: a taken ID, a missing target, no permission, not in the plan | Refused before any form, with a reason the agent can act on |
 | Many items, long names | One form. Nothing that matters is cut, and names are whole |
 | The AI tool shows no forms | Refused with a link to the console, or served if it needs no confirmation |

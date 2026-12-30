@@ -26,7 +26,6 @@ export const unknownInstanceResource = (): InstanceResource => {
   return create(InstanceResourceSchema, {
     name: UNKNOWN_INSTANCE_NAME,
     engine: Engine.MYSQL,
-    activation: true,
   });
 };
 

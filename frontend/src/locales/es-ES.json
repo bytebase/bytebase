@@ -896,6 +896,7 @@
     "created-at": "Creado",
     "creating": "Creando...",
     "creator": "Creador",
+    "current-workspace": "Espacio de trabajo actual",
     "custom": "Personalizado",
     "danger-zone": "Zona de peligro",
     "database": "Base de datos",
@@ -1004,7 +1005,6 @@
     "next": "Siguiente",
     "no": "No",
     "no-data": "Sin datos",
-    "no-license": "Sin licencia",
     "not-started": "No iniciado",
     "ok": "OK",
     "open": "Abrir",
@@ -1138,7 +1138,6 @@
     "warning": "Advertencia",
     "webhooks": "Webhooks",
     "wecom": "WeCom",
-    "workspace": "Espacio de trabajo",
     "workspace-home": "Inicio del espacio de trabajo",
     "workspace-settings": "Configuración del espacio de trabajo",
     "write-only": "solo escritura",
@@ -1794,6 +1793,7 @@
     "ask-agent-about-error": "Preguntar al agente sobre este error",
     "authentication": "Autenticación",
     "authentication-database": "Base de datos de autenticación",
+    "before-connect": "Antes de conectarse",
     "cloud-sql-ip-type": {
       "description": "Usa IP privada cuando la instancia no tiene IP pública y Bytebase se ejecuta en la misma VPC.",
       "label": "Tipo de IP de Cloud SQL",
@@ -1801,7 +1801,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "IP pública"
     },
-    "connect-database-to-project": "Conectar base de datos al proyecto",
     "connect-instance": "Conectar instancia",
     "connect-using": "Conectar usando",
     "connecting-database-to-project": "Conectando base de datos...",
@@ -1995,6 +1994,7 @@
     "gcp-endpoint-tip": "Opcional. Reemplaza el punto de conexión predeterminado de la API de Google, p. ej., un punto de conexión de Private Service Connect como {{example}}.",
     "gcp-endpoint-toggle": "Configurar un punto de conexión de API personalizado",
     "grants": "Concesiones",
+    "host-not-found": "Host no encontrado",
     "hostname": "Nombre de host",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2525,6 +2525,9 @@
     "no-extra-params-configured": "No hay parámetros de conexión adicionales configurados",
     "no-params-yet-add-above": "No hay parámetros configurados todavía. \nAgregue parámetros usando el formulario anterior.",
     "open-data-source": "Abra esta fuente de datos para ver qué necesita.",
+    "options": {
+      "title": "Más opciones"
+    },
     "parameter-name-placeholder": "Nombre de parámetro",
     "parameter-value-placeholder": "Valor de parámetro",
     "password-source": {
@@ -2544,11 +2547,15 @@
       "password": "Contraseña"
     },
     "port": "Puerto",
+    "postgres-setup": "Use este ejemplo solo en PostgreSQL autogestionado. En bases de datos administradas, asigne los roles necesarios desde la consola del proveedor en lugar de SUPERUSER.",
     "prepare-sample-instance-failed": "No se pudo preparar la instancia de proyecto de muestra.",
     "preparing-sample-instance": "Preparando la instancia de proyecto de muestra…",
     "project-bound-description": "Esta instancia está vinculada a este proyecto. Todas sus bases de datos se transfieren automáticamente al proyecto y no se pueden transferir ni desasignar.",
     "project-bound-title": "Instancia vinculada al proyecto",
     "project-id": "ID del proyecto",
+    "review-authentication": "Revisar autenticación",
+    "review-host": "Revisar host",
+    "review-tls": "Revisar TLS",
     "role-arn": "ARN del rol",
     "role-arn-description": "Rol IAM para asumir en acceso entre cuentas. Dejar vacío para acceso en la misma cuenta.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2627,6 +2634,8 @@
     },
     "service-name": "Nombre del servicio",
     "service-name-placeholder": "p. ej., sales.example.com",
+    "set-up-ssh-tunnel": "Configurar túnel SSH",
+    "setup-guide": "Guía de configuración",
     "show-how-to-create": "Mostrar cómo crear",
     "sid": "SID",
     "sid-placeholder": "p. ej., ORCL",
@@ -3636,14 +3645,16 @@
       "revoke-role-from-member": "¿Revocar '{{role}}' de '{{member}}'?"
     },
     "picker": {
+      "choose": "Elige un proyecto para abrir",
       "editor-home": "Inicio del editor SQL",
       "load-error": "No se pudieron cargar los proyectos.",
       "no-matches": "Ningún proyecto coincide con tu búsqueda.",
       "no-projects": "Aún no hay proyectos accesibles.",
       "no-recent-projects": "No hay proyectos recientes.",
       "recent-error": "No se pudieron cargar los proyectos recientes.",
-      "search": "Buscar proyecto por nombre o ID",
-      "switch": "Cambiar"
+      "recent-only": "No se pudieron cargar todos los proyectos. Se muestran los recientes.",
+      "resume": "La próxima vez volverás a este proyecto.",
+      "search": "Buscar proyecto…"
     },
     "select": "Seleccionar proyecto",
     "settings": {
@@ -4178,7 +4189,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "La vista predeterminada del espacio de trabajo se ha cambiado al Editor SQL.",
           "go-to-sql-editor": "Ir al Editor SQL",
-          "go-to-workspace": "Ir al espacio de trabajo",
           "self": "Página de destino predeterminada",
           "sql-editor": {
             "description": "Utilice el Editor SQL para ejecutar cambios en la base de datos directamente, adecuado para uso de una sola persona o entornos que no requieren supervisión.",
@@ -5397,7 +5407,6 @@
     }
   },
   "subscription": {
-    "activated-instances": "Instancias activadas",
     "contact-sales": "Contactar con ventas",
     "contact-to-upgrade": "Contacta al administrador de tu espacio de trabajo para actualizar el plan.",
     "contact-us": "Contáctenos",
@@ -5406,20 +5415,10 @@
     "disabled-feature": "Función deshabilitada",
     "expired": "expirado",
     "expires-at": "Expira el",
-    "instance-assignment": {
-      "assign-license": "Asignar licencia",
-      "license": "Licencia",
-      "manage-license": "Administrar licencia",
-      "missing-license-attention": "Debe asignar una licencia a la instancia para habilitar esta función.",
-      "n-license-remain": "permanecer {{n}}",
-      "project-instance-hint": "Esta lista solo incluye instancias del espacio de trabajo. Para administrar la licencia de una instancia de proyecto, abra su página de detalles.",
-      "require-license": "Requerir licencia de instancia",
-      "success-notification": "Actualizar correctamente la asignación de licencia",
-      "used-and-total-license": "Licencia asignada / total"
-    },
     "license-key": "Clave de licencia",
+    "licensed-instances_one": "{{count}} instancia con licencia",
+    "licensed-instances_other": "{{count}} instancias con licencia",
     "load-failed": "No se pudieron cargar los detalles de la suscripción.",
-    "manage-assignments": "Gestionar asignaciones",
     "overuse-modal": {
       "description": "Está utilizando funciones no disponibles en {{plan}}. Actualice ahora para garantizar el acceso continuo:"
     },
@@ -5527,9 +5526,7 @@
     "upgrade-now": "Actualizar ahora",
     "upload-license": "Subir licencia",
     "usage": {
-      "activation-limit": "Límite de instancias activadas",
       "exceeded": "En uso: {{count}} de {{limit}}. Aumento solicitado: {{increase}}.",
-      "free-activations": "Desasigna las licencias no utilizadas antes de activar más instancias.",
       "free-seats": "Libera plazas o contacta con el administrador de facturación y vuelve a intentarlo.",
       "instance-count": {
         "runoutof": "En uso: {{count}} de {{total}} instancias. Elimina las instancias que no uses y vuelve a intentarlo.",

@@ -364,46 +364,59 @@ Stage 2.3 proposal for review. Use the shared dashboard shell, not a new
 header on each page. See the
 [desktop and phone mockups](../design/product-ui-redesign.md#7-left-sidebar-and-top-bar-e).
 
-- **Scope.** Workspace pages, including My Issues, MUST share the workspace
-  navigation. Project Issues is project-specific. Keep My Issues directly
-  accessible above the project account row, not inside its menu. Show the
-  person there and the workspace logo only at the top. Preserve account
-  actions and Free-plan help.
-- **Logo.** The dashboard logo links to the current workspace landing page,
-  even in a project. It MUST NOT open the switcher or toggle navigation.
-  The SQL Editor logo is not interactive.
-- **Switching.** Use the same named picker in the dashboard and SQL Editor.
-  Keep the full trigger two lines tall. At workspace scope show **Workspace**
-  above the workspace name. In a project show the workspace name above the
-  project name. The inline trigger shows just the active name. Reserve
-  **All projects** for the list inside the picker. Focus
-  project search on open, even when the workspace row is interactive.
-  Pin workspace name and plan above search and keep permitted project
-  creation beside search. The flush search row has a single continuous
-  `indicator` underline (1px pointer, 2px keyboard), not an offset outline.
-  Preserve separate keyboard focus for the create button.
-- **Picker results.** Use the navigation view of [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx),
-  not the editor directory's tabbed table. Show a single list. With recent
-  projects, use a segmented control: Recent (default, up to three accessible
-  projects in visit order) or All projects (title order). Without recents
-  show All directly. Count only a complete list. Stack name above ID and
-  check the current selection. Search all accessible projects, hiding the
-  segments until cleared. Only results scroll. Append pages, preserve
-  earlier rows on failure and support manual Load more, Retry and Clear.
-- **Switch workspace.** Make the top row a single named button with Switch
-  and a chevron only for multiple workspaces. Otherwise it is informational.
-  Replace the project view in the same popup; focus Back. Show workspace
-  names and IDs. Mark the current workspace and show only its known plan.
-  Back, Escape or selecting it restores the segment, search, scroll and
-  switch action focus. Escape from projects closes the popup and restores
-  trigger focus.
-- **Destination.** A project opens project Home or that project's SQL Editor.
-  No dashboard picker footer: the sidebar logo opens workspace Home and
-  Resources contains Projects. Pin **SQL Editor home** below results only
-  in the editor. A dashboard workspace switch MUST use the
-  explicit workspace Home route (`/landing`), not the workspace's default
-  entry point. Preserve editor-specific permissions. Do not add a dashboard
-  sidebar to SQL Editor.
+- **Scope.** Project Issues is project-specific. My Issues always spans projects:
+  keep it directly above the project account row, mark it current on /issues
+  and retain the last accessible project's sidebar without changing filters or
+  permissions. Opening an issue adopts that issue's project. Without a project,
+  use the workspace sidebar.
+- **Logo and return.** The dashboard logo opens the current project Home. From
+  workspace navigation, return to the project visited in this tab only after
+  verifying access in the current workspace. Fall back to the chooser, not a
+  different recent project. The SQL Editor logo stays noninteractive.
+- **Dashboard sidebar and drawer.** Reserve the same row directly below the
+  logo for a bordered project picker with up/down chevrons (34px desktop,
+  44px phone). In workspace navigation show **Select project**, then use the
+  workspace name as the label of the house link to /landing. Expose the full
+  name and Workspace home description even when truncated. In project navigation
+  show the project name in the picker and **Home** on the house link. Keep both
+  rows aligned across contexts. Open the picker in place and only mark a project
+  current in project context. Omit the sidebar picker on the dedicated chooser.
+- **Entry.** Honor setup, the default editor setting and meaningful visits.
+  Otherwise show the [project chooser](../../frontend/src/routes/workspace/ChooseProjectPage.tsx).
+  Only resume projects for the signed-in user in the active workspace.
+- **Project switching.** Dashboard and SQL Editor use the same single-line project
+  trigger. Focus search on open. Keep its continuous indicator underline (1px
+  pointer, 2px keyboard). Use the navigation view of
+  [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx), not the editor
+  directory's tabbed table. Show one list: accessible recents in visit order,
+  then other projects by title. Deduplicate by resource name. Check the current
+  row; add a muted inline ID for duplicate titles and ID-only matches.
+  Use 32px desktop rows and 44px phone targets. Search all accessible projects
+  by title or ID. Only results scroll. Append pages, preserve loaded rows on
+  failure (including verified recents when the directory fails) and support
+  Load more, Retry and Clear. Arrow keys move between
+  results; Enter chooses a result and Escape returns focus to the trigger.
+- **Destinations.** Open project Home on the dashboard and the project's editor
+  in SQL Editor. Pin New project below dashboard results only with create
+  permission. Pin SQL Editor home instead in the editor.
+- **Account.** Show the workspace under the person's name. Keep Free-plan help.
+  In the menu, label the workspace name **Current workspace** and let it wrap.
+  Make the name itself the single link to /landing, not a separate menu command.
+  Use plain text on /landing or without basic workspace access. Follow dashboard
+  navigation guards in the same tab. From SQL Editor open a new tab with the
+  external arrow and accessible new-tab hint. Keep administrative destinations
+  in the workspace sidebar.
+  Only show Switch workspace for multiple memberships. Replace the menu contents
+  in place, focus Back and mark the current workspace. Back, Escape or selecting
+  the current workspace restores focus to Switch workspace. A dashboard switch
+  resumes the destination workspace's last accessible project or opens the chooser.
+  An editor switch opens its SQL Editor home. Constrain the account menu to the
+  available height at every width. When verification is required, ask for an
+  authenticator or recovery code in a dialog. Keep the current page and edits
+  available on cancellation or failure. Reload other tabs only after success.
+  Record dashboard sidebar destinations and project Home only on permitted
+  arrival. Remove saved subpages when a project becomes inaccessible.
+  Skip unavailable projects and transient visits when restoring a destination.
 - **Unsaved work.** In the dashboard, honor the page's leave guard before
   switching the session. Cancel preserves the draft; confirm switches once.
   In SQL Editor, warn and block same-tab switches to a different project or
@@ -440,8 +453,8 @@ header on each page. See the
   `Releases / #117` for releases and GitOps plans. On Home show the actual
   workspace or project name. Keep the project resource path next to the name
   in the top bar, never in the Home body. Let it wrap below the name on
-  narrow screens. When the sidebar is hidden, the scope picker
-  serves as the Home heading and prefixes other project locations.
+  narrow screens. When the sidebar is hidden, the project picker
+  serves as the Project Home heading and prefixes other project locations.
   The top bar owns the page heading. Do not repeat it in the body, even
   under a longer label (e.g. **MCP Integration** below **MCP**). Keep
   descriptions, resource paths, actions, section headings and distinct
@@ -1156,6 +1169,40 @@ text. Recalculate growth when the available width changes. Keep specialized
 editors and the [Agent composer](#compact-composer) on their own sizing rules.
 
 See the [field mockups](../design/product-ui-redesign.md#input-and-textarea).
+
+### Add Instance
+
+- Follow the [Add instance design](../design/product-ui-redesign.md#f7-add-instance)
+  for manual creation in both scopes. Start with the selected engine and expand
+  the full grid on request. Use at most three columns and one at 390px.
+  Keep PostgreSQL **Hosted on** choices visible beside the collapsed engine
+  selector when space permits, otherwise below it.
+- Treat **Hosted on** as a compact radio group, not another engine grid.
+  Match the `md` Engine trigger: 32px for one line, 12px horizontal padding,
+  13/20px text and 16px vendor icons. Keep the radio, border and selected
+  fill. Allow longer labels to wrap. Preserve 44px touch targets without
+  enlarging the visible border; leave at least 12px between stacked options
+  so their targets do not overlap.
+- Align the unframed form and sticky actions within the same `max-w-5xl`
+  wrapper. Follow [Dense Horizontal Forms](#dense-horizontal-forms) on desktop;
+  stack labels above controls below 560px of available form width. Give name,
+  environment, username and password separate full control rows. Keep host
+  and port together. Pair simple authentication and TLS when they fit;
+  stack complex fields. Keep supported TLS modes outside **More options**.
+- Offer **Setup guide** at the Connection heading only when an example is
+  available. Expand it inline above the connection fields, aligned with the
+  controls. Keep Copy at the top right of the bounded, keyboard-scrollable
+  SQL preview, clear of the text. Copy the full statement.
+- Summarize **More options** with the names of supported settings until
+  configured, then show only configured settings (SSH state, connection
+  database and counts). Omit parameter values and credentials. Preserve
+  collapsed drafts. Open the options before focusing an invalid field.
+- Show the Test Connection result once in the form. Offer a direct way back
+  to the host for network errors. Associate the host with the single diagnosis
+  before **More options** only for a direct host lookup failure. Offer SSH
+  setup when supported. Recovery actions focus the relevant control (host,
+  SSH, authentication or TLS) without changing it. Preserve confirmation
+  before creating an instance after a failed connection check.
 
 ### Dense Horizontal Forms
 

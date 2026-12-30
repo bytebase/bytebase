@@ -381,7 +381,7 @@ func TestWithoutCommitOnlyChecks(t *testing.T) {
 	require.NoError(t, err)
 	seats := 10
 	s.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
-		return store.CapacityLimits{Seats: seats}, nil
+		return store.CapacityLimits{Seats: seats, Instances: 10}, nil
 	})
 	require.NoError(t, setSeatMembers(ctx, s, "one", "users/a@example.com"))
 	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: "one", ID: "team", Title: "Old", Payload: seatGroup()})

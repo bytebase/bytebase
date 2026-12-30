@@ -92,9 +92,8 @@ func CreateMetadata(ctx context.Context, stores *store.Store, registration Regis
 		EnvironmentID: registration.EnvironmentID,
 		ResourceID:    registration.InstanceID,
 		Metadata: &storepb.Instance{
-			Title:      registration.Title,
-			Engine:     storepb.Engine_POSTGRES,
-			Activation: false,
+			Title:  registration.Title,
+			Engine: storepb.Engine_POSTGRES,
 			DataSources: []*storepb.DataSource{
 				registration.AdminDataSource,
 			},

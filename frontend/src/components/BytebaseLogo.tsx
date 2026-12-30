@@ -1,14 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "@/app/router";
 import logoFull from "@/assets/logo-full.svg";
 import logoFullDark from "@/assets/logo-full-dark.svg";
 import { RouterLink } from "@/components/RouterLink";
-import { useRecentVisit, useWorkspace } from "@/hooks/useAppState";
+import { useWorkspace } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  /** Optional route name — when set, the logo is wrapped in a link that records the visit. */
   readonly redirect?: string;
+  readonly projectId?: string;
   readonly className?: string;
   readonly builtinTheme?: "light" | "dark";
 };
@@ -21,11 +20,11 @@ export function BytebaseLogo({
   builtinTheme = "light",
   className,
   redirect,
+  projectId,
 }: Props) {
+  const params = projectId ? { projectId } : undefined;
   const { t } = useTranslation();
   const workspace = useWorkspace();
-  const { record } = useRecentVisit();
-  const navigate = useNavigate();
   const customLogo = workspace?.logo ?? "";
   const builtinLogo = builtinTheme === "dark" ? logoFullDark : logoFull;
 
@@ -61,12 +60,8 @@ export function BytebaseLogo({
     >
       {redirect ? (
         <RouterLink
-          to={{ name: redirect }}
+          to={{ name: redirect, params }}
           className="h-full w-full cursor-pointer"
-          onClick={() => {
-            const route = navigate.resolve({ name: redirect });
-            record(route.fullPath);
-          }}
         >
           {content}
         </RouterLink>

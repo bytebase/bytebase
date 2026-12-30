@@ -30,7 +30,6 @@ func TestDatabaseEnvironment(t *testing.T) {
 			Title:         "test",
 			Engine:        v1pb.Engine_POSTGRES,
 			Environment:   new(prodEnvironment.Name),
-			Activation:    true,
 			SyncDatabases: &v1pb.SyncDatabases{},
 			DataSources:   []*v1pb.DataSource{pgContainer.dataSource(v1pb.DataSourceType_ADMIN, "admin-ds")},
 		},

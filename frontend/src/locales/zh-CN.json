@@ -896,6 +896,7 @@
     "created-at": "创建于",
     "creating": "创建中...",
     "creator": "创建人",
+    "current-workspace": "当前工作空间",
     "custom": "自定义",
     "danger-zone": "危险区域",
     "database": "数据库",
@@ -1004,7 +1005,6 @@
     "next": "下一步",
     "no": "否",
     "no-data": "无数据",
-    "no-license": "无证书",
     "not-started": "未开始",
     "ok": "确定",
     "open": "打开",
@@ -1138,7 +1138,6 @@
     "warning": "警告",
     "webhooks": "Webhook",
     "wecom": "企业微信",
-    "workspace": "工作空间",
     "workspace-home": "工作空间首页",
     "workspace-settings": "工作区设置",
     "write-only": "仅写入",
@@ -1794,6 +1793,7 @@
     "ask-agent-about-error": "向 Agent 咨询此错误",
     "authentication": "身份验证",
     "authentication-database": "认证数据库",
+    "before-connect": "连接前准备",
     "cloud-sql-ip-type": {
       "description": "当实例没有公共 IP 且 Bytebase 运行在同一 VPC 内时，请使用私有 IP。",
       "label": "Cloud SQL IP 类型",
@@ -1801,7 +1801,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "公共 IP"
     },
-    "connect-database-to-project": "连接数据库到项目",
     "connect-instance": "连接实例",
     "connect-using": "连接方式",
     "connecting-database-to-project": "正在连接数据库...",
@@ -1995,6 +1994,7 @@
     "gcp-endpoint-tip": "可选。覆盖默认的 Google API 端点，例如 Private Service Connect 端点 {{example}}。",
     "gcp-endpoint-toggle": "设置自定义 API 端点",
     "grants": "权限",
+    "host-not-found": "找不到主机",
     "hostname": "主机名",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2525,6 +2525,9 @@
     "no-extra-params-configured": "没有配置的额外连接参数",
     "no-params-yet-add-above": "尚未配置参数。\n使用上面的形式添加参数。",
     "open-data-source": "打开该数据源，查看还需要什么。",
+    "options": {
+      "title": "更多选项"
+    },
     "parameter-name-placeholder": "参数名称",
     "parameter-value-placeholder": "参数值",
     "password-source": {
@@ -2544,11 +2547,15 @@
       "password": "密码"
     },
     "port": "端口",
+    "postgres-setup": "此示例仅适用于自托管 PostgreSQL。对于托管数据库，请在云服务商的管理控制台授予所需角色，而不是 SUPERUSER 权限。",
     "prepare-sample-instance-failed": "准备示例项目实例失败。",
     "preparing-sample-instance": "正在准备示例项目实例…",
     "project-bound-description": "此实例已绑定到该项目。其所有数据库都会自动转移到该项目，且无法转移或取消分配。",
     "project-bound-title": "项目绑定实例",
     "project-id": "项目 ID",
+    "review-authentication": "检查身份验证",
+    "review-host": "检查主机",
+    "review-tls": "检查 TLS",
     "role-arn": "角色 ARN",
     "role-arn-description": "用于跨账户访问的 IAM 角色。同账户访问请留空。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2627,6 +2634,8 @@
     },
     "service-name": "服务名",
     "service-name-placeholder": "例如 sales.example.com",
+    "set-up-ssh-tunnel": "设置 SSH 隧道",
+    "setup-guide": "设置指南",
     "show-how-to-create": "如何创建",
     "sid": "SID",
     "sid-placeholder": "例如 ORCL",
@@ -3636,14 +3645,16 @@
       "revoke-role-from-member": "从 '{{member}}' 撤销 '{{role}}' 角色？"
     },
     "picker": {
+      "choose": "选择要打开的项目",
       "editor-home": "SQL 编辑器首页",
       "load-error": "无法加载项目。",
       "no-matches": "没有匹配搜索条件的项目。",
       "no-projects": "暂无可访问的项目。",
       "no-recent-projects": "暂无最近访问的项目。",
       "recent-error": "无法加载最近访问的项目。",
-      "search": "按名称或 ID 查找项目",
-      "switch": "切换"
+      "recent-only": "无法加载所有项目。仅显示最近访问的项目。",
+      "resume": "下次访问时将返回此项目。",
+      "search": "查找项目…"
     },
     "select": "选择项目",
     "settings": {
@@ -4178,7 +4189,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "工作区的默认视图已更改为 SQL 编辑器。",
           "go-to-sql-editor": "转到 SQL 编辑器",
-          "go-to-workspace": "前往工作区",
           "self": "默认首页",
           "sql-editor": {
             "description": "使用 SQL 编辑器直接执行数据库更改，适合单人使用或不需要管控的环境。",
@@ -5397,7 +5407,6 @@
     }
   },
   "subscription": {
-    "activated-instances": "已激活实例",
     "contact-sales": "联系销售",
     "contact-to-upgrade": "请联系工作空间管理员升级套餐。",
     "contact-us": "联系我们",
@@ -5406,20 +5415,10 @@
     "disabled-feature": "禁用功能",
     "expired": "已过期",
     "expires-at": "过期时间",
-    "instance-assignment": {
-      "assign-license": "分配证书",
-      "license": "证书",
-      "manage-license": "管理证书",
-      "missing-license-attention": "请给实例分配证书以解锁该功能。",
-      "n-license-remain": "剩余 {{n}} 个",
-      "project-instance-hint": "此列表仅包含工作空间实例。要管理项目实例的证书，请前往该实例的详情页。",
-      "require-license": "需要实例证书",
-      "success-notification": "证书分配更新成功",
-      "used-and-total-license": "已分配 / 总实例证书"
-    },
     "license-key": "许可证密钥",
+    "licensed-instances_one": "{{count}} 个许可实例",
+    "licensed-instances_other": "{{count}} 个许可实例",
     "load-failed": "无法加载订阅信息。",
-    "manage-assignments": "管理分配",
     "overuse-modal": {
       "description": "您正在使用{{plan}}不可用的功能。请尽快升级以确保正常使用："
     },
@@ -5527,9 +5526,7 @@
     "upgrade-now": "现在升级",
     "upload-license": "上传证书",
     "usage": {
-      "activation-limit": "已激活实例数上限",
       "exceeded": "已用 {{count}}，上限 {{limit}}，本次申请增加 {{increase}}。",
-      "free-activations": "请先取消未使用实例的授权，再激活更多实例。",
       "free-seats": "请释放席位或联系账单管理员，然后重试。",
       "instance-count": {
         "runoutof": "已用 {{count}} 个实例，上限 {{total}} 个。 请先移除不再使用的实例，然后重试。",

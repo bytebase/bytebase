@@ -73,7 +73,7 @@ const queryDatabaseDescription = `Execute a SQL query against a Bytebase databas
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| database  | Yes      | Database name or substring (e.g., "employee_db" or "employee") |
+| database  | Yes      | Database name or substring (e.g., "employee_db" or "employee"), or its full name (e.g., "instances/prod/databases/employee_db"), which matches only that database |
 | statement | Yes      | SQL query to execute |
 | instance  | No       | Workspace instance ID/name, or the full canonical name for a project instance |
 | project   | No       | Project name or ID to narrow resolution |

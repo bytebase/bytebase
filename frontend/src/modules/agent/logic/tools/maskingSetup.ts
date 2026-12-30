@@ -33,7 +33,6 @@ interface FeatureRequirement {
     | "subscription-unverified"
     | "subscription-expired"
     | "plan-does-not-include-feature"
-    | "instance-license-required"
     | "scope-unverified"
     | "feature-unavailable";
 }
@@ -305,17 +304,10 @@ export async function getMaskingSetup({
   const masking = feature(PlanFeature.FEATURE_DATA_MASKING);
   const classification = feature(PlanFeature.FEATURE_DATA_CLASSIFICATION);
   const catalogMasking: FeatureStatus =
-    masking !== "available"
-      ? masking
-      : !instance
-        ? "unknown"
-        : state.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING, instance)
-          ? "available"
-          : "unavailable";
+    masking === "available" && !instance ? "unknown" : masking;
   const requirement = (
     feature: PlanFeature,
-    status: FeatureStatus,
-    instanceLicenseRequired = false
+    status: FeatureStatus
   ): FeatureRequirement => {
     const target = minimumPlan(policy, feature);
     const reason: FeatureRequirement["reason"] =
@@ -327,11 +319,9 @@ export async function getMaskingSetup({
             ? "subscription-expired"
             : target
               ? "plan-does-not-include-feature"
-              : instanceLicenseRequired
-                ? "instance-license-required"
-                : status === "unknown"
-                  ? "scope-unverified"
-                  : "feature-unavailable";
+              : status === "unknown"
+                ? "scope-unverified"
+                : "feature-unavailable";
     return {
       feature: PlanFeature[feature],
       featureTitle: i18n.t(
@@ -392,15 +382,7 @@ export async function getMaskingSetup({
       ),
       catalogMasking: requirement(
         PlanFeature.FEATURE_DATA_MASKING,
-        catalogMasking,
-        Boolean(
-          masking === "available" &&
-            instance &&
-            state.instanceMissingLicense(
-              PlanFeature.FEATURE_DATA_MASKING,
-              instance
-            )
-        )
+        catalogMasking
       ),
     },
     scopeAccess: {

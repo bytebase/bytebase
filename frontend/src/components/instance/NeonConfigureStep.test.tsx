@@ -237,7 +237,7 @@ test("a row inherits a shared value until it is changed on the row", () => {
   expect(latest[0].environment).toBeUndefined();
 });
 
-test("describes sync as scheduled or manual and has no activation control", () => {
+test("describes sync as scheduled or manual", () => {
   const drafts = fixture().slice(0, 2);
   drafts[1] = { ...drafts[1], syncSeconds: 0 };
   render(<Harness initial={drafts} />);
@@ -250,7 +250,7 @@ test("describes sync as scheduled or manual and has no activation control", () =
   expect(screen.queryByRole("switch", { name: /assign-license/ })).toBeNull();
 });
 
-test("says once that instances are not synced on a schedule where the license provides no activation", () => {
+test("says once that instances are not synced on a schedule where the plan has no scheduled sync", () => {
   render(<Harness initial={fixture().slice(0, 2)} schedule="off" />);
   expect(
     screen.getAllByText("instance.neon.sync.unscheduled-help")

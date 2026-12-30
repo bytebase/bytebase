@@ -424,7 +424,6 @@ func projectInstanceTestSpec(title string, pg *Container, syncDatabases ...strin
 		Title:       title,
 		Engine:      v1pb.Engine_POSTGRES,
 		Environment: new("environments/prod"),
-		Activation:  true,
 		DataSources: []*v1pb.DataSource{pg.adminDataSource()},
 	}
 	if len(syncDatabases) > 0 {
@@ -439,31 +438,4 @@ func projectInstanceTestInstanceNames(instances []*v1pb.Instance) []string {
 		names = append(names, instance.Name)
 	}
 	return names
-}
-
-// TestUndeleteProjectInstanceChecksActivationLimit pins that restoring an
-// archived, activated project instance counts against the plan's activated
-// instance limit the way creating one does: with the license gone it is
-// refused, and it comes back once the license is.
-func TestUndeleteProjectInstanceChecksActivationLimit(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	pg := provisionPgInstance(t)
-	instance := createProjectInstanceTestInstance(ctx, t, ctl, &ctl.project.Name, "bot35-activation-limit", "activated project instance", pg)
-	a.True(instance.Activation)
-
-	_, err := ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instance.Name})
-	a.NoError(err)
-
-	a.NoError(ctl.removeLicense(ctx))
-	_, err = ctl.instanceServiceClient.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instance.Name})
-	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
-
-	a.NoError(ctl.setLicense(ctx))
-	restored, err := ctl.instanceServiceClient.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instance.Name})
-	a.NoError(err)
-	a.True(restored.Activation)
 }

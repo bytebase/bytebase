@@ -56,7 +56,7 @@ beforeEach(() => {
         aiEnabled: true,
       }),
       hasWorkspacePermission: (permission) => permission !== "bb.settings.set",
-      hasInstanceFeature: () => true,
+      hasFeature: () => true,
     },
     true
   );

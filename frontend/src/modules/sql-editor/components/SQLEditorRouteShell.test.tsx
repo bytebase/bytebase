@@ -75,7 +75,7 @@ const mocks = vi.hoisted(() => {
     openRequestRoleSheet: vi.fn(),
     notify: vi.fn(),
     getOrFetchProjectByName: vi.fn(),
-    hasInstanceFeature: vi.fn(),
+    hasFeature: vi.fn(),
     roleList: [] as Array<{ name: string; permissions: string[] }>,
     cleanupLegacyPouchDatabases: vi.fn(async () => undefined),
     permissionState: {
@@ -180,7 +180,7 @@ vi.mock("@/stores/app", () => ({
       notify: mocks.notify,
       currentUser: mocks.owner,
       getOrFetchProjectByName: mocks.getOrFetchProjectByName,
-      hasInstanceFeature: mocks.hasInstanceFeature,
+      hasFeature: mocks.hasFeature,
       roleList: mocks.roleList,
       getOrFetchDatabaseByName: mocks.getOrFetchDatabaseByName,
       getOrFetchDatabaseMetadata: mocks.getOrFetchDatabaseMetadata,
@@ -276,7 +276,7 @@ beforeEach(() => {
     name: "projects/proj1",
     allowRequestRole: true,
   });
-  mocks.hasInstanceFeature.mockReturnValue(false);
+  mocks.hasFeature.mockReturnValue(false);
   mocks.roleList = [
     { name: "roles/sqlEditorReadUser", permissions: ["bb.sql.select"] },
   ];

@@ -21,10 +21,6 @@ import (
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
-// instanceNotActivated stays in the message, never the description, which
-// Claude Code's fullscreen renderer cuts to one line.
-const instanceNotActivated = "Not activated, so masking skips it."
-
 // instanceRequestFields are the CreateInstanceRequest fields the instance
 // entry takes. A request that sets any other field is refused before the form,
 // since the form could not state it.
@@ -35,7 +31,6 @@ var instanceRequestFields = map[string]bool{
 	"instance.title":             true,
 	"instance.engine":            true,
 	"instance.environment":       true,
-	"instance.activation":        true,
 	"instance.data_sources":      true,
 	"instance.data_sources.id":   true,
 	"instance.data_sources.type": true,
@@ -113,8 +108,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	if err := s.checkEnvironment(ctx, change); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	maskingSkips := s.maskingSkipsUnactivated(ctx, getWorkspaceID(ctx))
-	form, err := instanceForm(ctx, change, maskingSkips, link)
+	form, err := instanceForm(ctx, change, link)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
@@ -153,7 +147,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	text := s.instanceAddedText(ctx, change, created, maskingSkips, readBack)
+	text := s.instanceAddedText(ctx, change, created, readBack)
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: instanceLink}, nil
 }
 
@@ -355,19 +349,18 @@ func (s *Server) checkEnvironment(ctx context.Context, c *instanceCreation) erro
 
 // instanceForm builds the form that asks to add the instance. The password
 // appears nowhere in it.
-func instanceForm(ctx context.Context, c *instanceCreation, maskingSkips bool, link string) (*adminForm, error) {
-	notActivated := maskingSkips && !c.request.GetInstance().GetActivation()
+func instanceForm(ctx context.Context, c *instanceCreation, link string) (*adminForm, error) {
 	// Whether any layout fits is decided as if the TLS mode had its longest
 	// wording, so a weaker TLS setting never turns a refusal into a form.
-	if fitsALayout(ctx, instanceLayouts(c, c.request.GetInstanceId(), notActivated, tlsNotVerified)) {
-		for _, layout := range instanceLayouts(c, c.request.GetInstanceId(), notActivated, tlsMode(c.dataSource())) {
+	if fitsALayout(ctx, instanceLayouts(c, c.request.GetInstanceId(), tlsNotVerified)) {
+		for _, layout := range instanceLayouts(c, c.request.GetInstanceId(), tlsMode(c.dataSource())) {
 			if form, _ := fitLayout(ctx, layout); form != nil {
 				return form, nil
 			}
 		}
 	}
 	suggestion := "add the instance signed in to the Bytebase console: " + link
-	if fitsALayout(ctx, instanceLayouts(c, shortestID, notActivated, tlsNotVerified)) {
+	if fitsALayout(ctx, instanceLayouts(c, shortestID, tlsNotVerified)) {
 		suggestion = "use a shorter instance ID, or " + suggestion
 	}
 	return nil, &toolError{
@@ -379,10 +372,9 @@ func instanceForm(ctx context.Context, c *instanceCreation, maskingSkips bool, l
 
 // instanceLayouts are the layouts of the form that adds instanceID, fullest
 // first; the form is the first that fits. Each keeps the host, the port, the
-// TLS mode, the environment and the activation in the message: the host
-// receives the password, and the rest decide how it travels and which rules,
-// licenses and masking apply.
-func instanceLayouts(c *instanceCreation, instanceID string, notActivated bool, tls string) []formLayout {
+// TLS mode and the environment in the message: the host receives the password,
+// and the rest decide how it travels and which rules apply.
+func instanceLayouts(c *instanceCreation, instanceID string, tls string) []formLayout {
 	ds := c.dataSource()
 	host := fmt.Sprintf("Host %q, port %s", ds.GetHost(), ds.GetPort())
 	user := fmt.Sprintf("user %q", ds.GetUsername())
@@ -391,31 +383,12 @@ func instanceLayouts(c *instanceCreation, instanceID string, notActivated bool, 
 		placement = fmt.Sprintf("Environment %q.", id)
 	}
 	const forGood = "Its databases join the project for good."
-	whole := []formChange{
-		{text: host + ", " + user + ", " + tls},
-		{text: placement + " " + forGood},
-	}
-	notes := placement
-	if notActivated {
-		whole = append(whole, formChange{text: instanceNotActivated})
-		notes += " " + instanceNotActivated
-	}
-	// Activation can consume a licensed slot, so the form names it in the
-	// question or beside the environment when space is tight.
-	plain := fmt.Sprintf("Add instance %q to %q", instanceID, c.projectID)
-	question, dense := plain, plain
-	if c.request.GetInstance().GetActivation() {
-		question = fmt.Sprintf("Add activated instance %q to %q", instanceID, c.projectID)
-		if dense = question; len(wrapMessageLine(plain)) < len(wrapMessageLine(question)) {
-			dense = plain
-			notes += " Activated."
-		}
-	}
+	question := fmt.Sprintf("Add instance %q to %q", instanceID, c.projectID)
 	details := instanceDescription(c)
 	return []formLayout{
-		{question: question, changes: whole, description: details},
-		{question: dense, changes: []formChange{{text: host + ", " + user + ", " + tls + ". " + notes}}, description: forGood + "\n" + details},
-		{question: dense, changes: []formChange{{text: host + ", " + tls + ". " + notes}}, description: capitalize(user) + ". " + forGood + "\n" + details},
+		{question: question, changes: []formChange{{text: host + ", " + user + ", " + tls}, {text: placement + " " + forGood}}, description: details},
+		{question: question, changes: []formChange{{text: host + ", " + user + ", " + tls + ". " + placement}}, description: forGood + "\n" + details},
+		{question: question, changes: []formChange{{text: host + ", " + tls + ". " + placement}}, description: capitalize(user) + ". " + forGood + "\n" + details},
 	}
 }
 
@@ -455,12 +428,11 @@ func instanceDescription(c *instanceCreation) string {
 	return description
 }
 
-// instanceAddedText reports the added instance: whether Bytebase synced it, and
-// whether masking skips it. The create's response sets last_sync_time only when
-// the instance sync succeeded, and activation when the instance is activated or
-// the license covers every instance. A read-back's last_sync_time shows no sync,
+// instanceAddedText reports the added instance and whether Bytebase synced it.
+// The create's response sets last_sync_time only when the instance sync
+// succeeded. A read-back's last_sync_time shows no sync,
 // since Syncer.SyncInstance writes it before it registers the databases.
-func (s *Server) instanceAddedText(ctx context.Context, c *instanceCreation, created *v1pb.Instance, maskingSkips, readBack bool) string {
+func (s *Server) instanceAddedText(ctx context.Context, c *instanceCreation, created *v1pb.Instance, readBack bool) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Added: instance %q in project %q", c.request.GetInstanceId(), c.projectID)
 	if id := c.environmentID(); id != "" {
@@ -474,9 +446,6 @@ func (s *Server) instanceAddedText(ctx context.Context, c *instanceCreation, cre
 		sb.WriteString(" Bytebase synced its databases into the project.")
 	default:
 		sb.WriteString(" Bytebase has not synced its databases yet; the instance page shows the sync.")
-	}
-	if maskingSkips && !created.GetActivation() {
-		sb.WriteString(" It is not activated, so masking skips it.")
 	}
 	fmt.Fprintf(&sb, "\nInstance: %s", s.consoleLink(ctx, c.confirmedResource()))
 	return sb.String()

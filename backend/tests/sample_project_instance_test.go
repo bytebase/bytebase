@@ -78,10 +78,6 @@ func TestPrepareSampleProjectInstanceLifecycle(t *testing.T) {
 	require.Equal(t, "Sample Project Instance", prepared.Title)
 	require.Equal(t, v1pb.Engine_POSTGRES, prepared.Engine)
 	require.Equal(t, "environments/test", prepared.GetEnvironment())
-	require.False(t, prepared.Activation)
-	activatedInstanceCount, err := fixture.store.GetActivatedInstanceCount(ctx, fixture.workspaceID)
-	require.NoError(t, err)
-	require.Zero(t, activatedInstanceCount)
 
 	record := fixture.sampleRecord(ctx, t)
 	allocation := fixture.allocation(ctx, t)
@@ -618,9 +614,8 @@ func (f *sampleProjectInstanceFixture) createPartialReservation(
 		EnvironmentID: new("test"),
 		ResourceID:    payload.InstanceId,
 		Metadata: &storepb.Instance{
-			Title:      "Sample Project Instance",
-			Engine:     storepb.Engine_POSTGRES,
-			Activation: false,
+			Title:  "Sample Project Instance",
+			Engine: storepb.Engine_POSTGRES,
 			DataSources: []*storepb.DataSource{{
 				Id: "admin", Type: storepb.DataSourceType_ADMIN, Host: f.target.config.Host,
 				Port: fmt.Sprint(f.target.config.Port), Database: allocation.Database,

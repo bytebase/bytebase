@@ -215,7 +215,12 @@ export function OAuth2ConsentPage() {
     if (!workspaceName || workspaceName === currentWorkspace?.name) return;
     setSubmitting(true);
     try {
-      await switchWorkspace(workspaceName, false);
+      const challenge = await switchWorkspace(workspaceName, false);
+      if (challenge) {
+        setError(t("oauth2.consent.error-switch-failed"));
+        setSubmitting(false);
+        return;
+      }
       globalThis.location.reload();
     } catch {
       setError(t("oauth2.consent.error-switch-failed"));

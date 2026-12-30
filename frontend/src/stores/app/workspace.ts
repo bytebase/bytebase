@@ -1,6 +1,6 @@
 import { create as createProto } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
-import { createContextValues } from "@connectrpc/connect";
+import { Code, createContextValues } from "@connectrpc/connect";
 import dayjs from "dayjs";
 import semver from "semver";
 import {
@@ -10,7 +10,7 @@ import {
   subscriptionServiceClientConnect,
   workspaceServiceClientConnect,
 } from "@/api";
-import { silentContextKey } from "@/api/context-key";
+import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
 import { resolvePath } from "@/app/router/navigation";
 import { settingNamePrefix, workspaceNamePrefix } from "@/lib/resourceName";
@@ -21,7 +21,7 @@ import {
 } from "@/stores/workspaceSwitchChannel";
 import { defaultAppProfile } from "@/types/appProfile";
 import { PresetRoleType } from "@/types/iam/role";
-import { effectiveLimit, featureDecision, minimumPlan } from "@/types/plan";
+import { effectiveLimit, minimumPlan, planHasFeature } from "@/types/plan";
 import { SwitchWorkspaceRequestSchema } from "@/types/proto-es/v1/auth_service_pb";
 import {
   DatabaseChangeMode,
@@ -40,7 +40,6 @@ import {
   GetSubscriptionRequestSchema,
   PlanType,
   type Subscription,
-  type SubscriptionEntitlements,
   UploadLicenseRequestSchema,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import { UpdateWorkspaceRequestSchema } from "@/types/proto-es/v1/workspace_service_pb";
@@ -60,12 +59,7 @@ import { formatAbsoluteDateTime } from "@/utils/datetime";
 import { matchesMask, saveAndVerify } from "@/utils/settingsSave";
 import { emptyDatabaseCache } from "./database";
 import { emptyInstanceCache } from "./instance";
-import type {
-  AppSliceCreator,
-  AppStoreState,
-  ErrorReport,
-  WorkspaceSlice,
-} from "./types";
+import type { AppSliceCreator, ErrorReport, WorkspaceSlice } from "./types";
 import { callOptions } from "./utils";
 
 let workspaceSwitchListenerRegistered = false;
@@ -79,14 +73,6 @@ const environmentSettingName = `${settingNamePrefix}${
 const externalUrlPlaceholder =
   "https://docs.bytebase.com/get-started/self-host/external-url";
 
-function resetActivationCache(revision: number) {
-  return {
-    activationRevision: revision + 1,
-    ...emptyInstanceCache(),
-    ...emptyDatabaseCache(),
-  };
-}
-
 function isExpiredSubscription(subscription?: Subscription) {
   // The effective Free plan retains the previous license's expiration.
   if (!subscription?.expiresTime || subscription.plan === PlanType.FREE) {
@@ -97,51 +83,8 @@ function isExpiredSubscription(subscription?: Subscription) {
   );
 }
 
-function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
-  return (
-    !!policy &&
-    effectiveLimit(policy.maximumInstanceCount) <=
-      effectiveLimit(policy.maximumActiveInstanceCount)
-  );
-}
-
-function refreshActivation(state: AppStoreState, subscription: Subscription) {
-  if (!state.subscription) return;
-  const previous = state.subscription.entitlements;
-  const unified = hasUnifiedLicense(subscription.entitlements);
-  if (unified === hasUnifiedLicense(previous)) return;
-
-  // Keep mounted resources and drafts. A unified license masks the stored
-  // assignments, so on leaving it deny activation until each resource reloads.
-  const instancesByName = { ...state.instancesByName };
-  const databasesByName = { ...state.databasesByName };
-  for (const [name, instance] of Object.entries(instancesByName)) {
-    instancesByName[name] = { ...instance, activation: unified };
-  }
-  for (const [name, database] of Object.entries(databasesByName)) {
-    if (!database.instanceResource) continue;
-    databasesByName[name] = {
-      ...database,
-      instanceResource: { ...database.instanceResource, activation: unified },
-    };
-  }
+function subscriptionState(subscription: Subscription) {
   return {
-    ...resetActivationCache(state.activationRevision),
-    instancesByName,
-    databasesByName,
-    // A fresh response replaces the object and is no longer stale.
-    staleActivation: unified
-      ? undefined
-      : new WeakSet([
-          ...Object.values(instancesByName),
-          ...Object.values(databasesByName),
-        ]),
-  };
-}
-
-function subscriptionState(state: AppStoreState, subscription: Subscription) {
-  return {
-    ...refreshActivation(state, subscription),
     subscription,
     subscriptionRequest: undefined,
     subscriptionReadFailed: !subscription.entitlements,
@@ -209,11 +152,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   // from this tab (e.g. the OAuth2 consent page's in-place switch).
   if (!workspaceSwitchListenerRegistered) {
     workspaceSwitchListenerRegistered = true;
-    workspaceSwitchChannel.addEventListener("message", (event) => {
-      get().recordRecentVisit(
-        resolvePath(WORKSPACE_ROUTE_LANDING),
-        typeof event.data === "string" ? event.data : undefined
-      );
+    workspaceSwitchChannel.addEventListener("message", () => {
       window.location.href = "/";
     });
   }
@@ -304,7 +243,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   return {
     workspaceList: [],
     workspaceRevision: 0,
-    activationRevision: 0,
     environmentList: [],
     settingsByName: {},
     settingRequests: {},
@@ -389,15 +327,23 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     switchWorkspace: async (
       workspaceName: string,
-      redirect: boolean | string = true,
-      recordVisit = true
+      redirect = true,
+      recordVisit = true,
+      verification
     ) => {
-      await authServiceClientConnect.switchWorkspace(
+      const contextValues = createContextValues().set(silentContextKey, true);
+      // An invalid code belongs to the challenge, not the signed-in session.
+      if (verification)
+        contextValues.set(ignoredCodesContextKey, [Code.Unauthenticated]);
+      const response = await authServiceClientConnect.switchWorkspace(
         createProto(SwitchWorkspaceRequestSchema, {
           workspace: workspaceName,
           web: true,
-        })
+          ...verification,
+        }),
+        { contextValues }
       );
+      if (response?.mfaTempToken) return response.mfaTempToken;
       if (recordVisit) {
         get().recordRecentVisit(
           resolvePath(WORKSPACE_ROUTE_LANDING),
@@ -406,10 +352,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       }
       publishingLicense = undefined;
       const state = get();
-      const cache = resetActivationCache(state.activationRevision);
       set({
-        ...cache,
-        workspaceRevision: cache.activationRevision,
+        ...emptyInstanceCache(),
+        ...emptyDatabaseCache(),
+        workspaceRevision: state.workspaceRevision + 1,
         serverInfoRequest: undefined,
         subscriptionRequest: undefined,
         // A canceled beforeunload must leave the mounted form intact. Only an
@@ -423,9 +369,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       });
       // Notify other tabs to reload with the new workspace.
       broadcastWorkspaceSwitch(workspaceName);
-      if (redirect) {
+      if (typeof redirect === "function") redirect();
+      else if (redirect)
         window.location.href = redirect === true ? "/" : redirect;
-      }
+      return undefined;
     },
 
     loadWorkspaceProfile: async (force = false, report) => {
@@ -684,8 +631,8 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       );
       if (workspaceRevision !== get().workspaceRevision) return subscription;
 
-      // A license can change which instances count as activated. Publish its
-      // limits and counts together without treating a failed read as a failed upload.
+      // The server info lists the features in use that the license does not cover.
+      // Publish both together, without treating a failed read as a failed upload.
       const serverInfoRequest = actuatorServiceClientConnect
         .getActuatorInfo({}, callOptions({ byCaller: true }))
         .catch(() => undefined);
@@ -693,7 +640,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         if (publishingLicense !== publish) return undefined;
         publishingLicense = undefined;
         set((state) => ({
-          ...subscriptionState(state, subscription),
+          ...subscriptionState(subscription),
           serverInfo: serverInfo ?? state.serverInfo,
           serverInfoRequest: undefined,
         }));
@@ -743,24 +690,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     userCountLimit: () => effectiveLimit(policy()?.maximumSeatCount),
 
-    instanceLicenseCount: () =>
-      effectiveLimit(policy()?.maximumActiveInstanceCount),
+    scheduledInstanceSync: () => policy()?.scheduledInstanceSync ?? false,
 
-    hasUnifiedInstanceLicense: () => hasUnifiedLicense(policy()),
-
-    hasSplitInstanceLicense: () =>
-      policy()?.requiresInstanceActivation ?? false,
-
-    hasFeature: (feature) => get().hasInstanceFeature(feature),
-
-    hasInstanceFeature: (feature, instance) =>
-      !get().isExpired() &&
-      featureDecision(policy(), feature, instance?.activation) === "AVAILABLE",
-
-    instanceMissingLicense: (feature, instance) =>
-      !get().isExpired() &&
-      featureDecision(policy(), feature, instance?.activation) ===
-        "ACTIVATION_REQUIRED",
+    hasFeature: (feature) =>
+      !get().isExpired() && planHasFeature(policy(), feature),
 
     getMinimumRequiredPlan: (...features) => minimumPlan(policy(), ...features),
 
@@ -787,8 +720,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         .split(".")
         .join("-")}/`;
     },
-
-    activatedInstanceCount: () => get().serverInfo?.activatedInstanceCount ?? 0,
 
     totalInstanceCount: () => get().serverInfo?.totalInstanceCount ?? 0,
 
@@ -931,8 +862,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         convertEnvironmentsToSetting(orderedEnvironmentList)
       ),
 
-    setSubscription: (subscription) =>
-      set((state) => subscriptionState(state, subscription)),
+    setSubscription: (subscription) => set(subscriptionState(subscription)),
 
     pollSubscriptionUntil: async (predicate, options = {}) => {
       const { workspaceRevision } = get();

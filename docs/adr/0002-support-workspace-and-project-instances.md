@@ -98,8 +98,8 @@ the existing optional `initial_database_project` behavior.
 
 Validation-only project-instance creation requires the same active parent and
 `bb.instances.create` authorization as persistent creation. It tests the
-connection without persisting the instance or consuming instance and activation
-limits.
+connection without persisting the instance or consuming the
+instance limit.
 
 `Database.project` remains public:
 
@@ -213,8 +213,8 @@ because its databases remain owned by the project.
 Project instances are available in every Bytebase deployment and edition. They
 are not Cloud-specific or feature-gated.
 
-Workspace and project instances share the existing workspace-wide instance and
-activation limits. Scope does not introduce a separate licensing or capacity
+Workspace and project instances share the existing workspace-wide instance
+limit. Scope does not introduce a separate licensing or capacity
 model.
 
 ## Considered alternatives

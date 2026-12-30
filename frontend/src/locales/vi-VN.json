@@ -896,6 +896,7 @@
     "created-at": "Thời gian tạo",
     "creating": "Đang tạo...",
     "creator": "Người tạo",
+    "current-workspace": "Không gian làm việc hiện tại",
     "custom": "Tùy chỉnh",
     "danger-zone": "Vùng nguy hiểm",
     "database": "Cơ sở dữ liệu",
@@ -1004,7 +1005,6 @@
     "next": "Tiếp theo",
     "no": "Không",
     "no-data": "Không có dữ liệu",
-    "no-license": "Không có giấy phép",
     "not-started": "Chưa bắt đầu",
     "ok": "OK",
     "open": "Mở",
@@ -1138,7 +1138,6 @@
     "warning": "Cảnh báo",
     "webhooks": "Webhook",
     "wecom": "WeCom",
-    "workspace": "Không gian làm việc",
     "workspace-home": "Trang chủ không gian làm việc",
     "workspace-settings": "Cài đặt không gian làm việc",
     "write-only": "chỉ ghi",
@@ -1794,6 +1793,7 @@
     "ask-agent-about-error": "Hỏi Agent về lỗi này",
     "authentication": "Xác thực",
     "authentication-database": "Cơ sở dữ liệu xác thực",
+    "before-connect": "Trước khi kết nối",
     "cloud-sql-ip-type": {
       "description": "Dùng IP riêng khi instance không có IP công khai và Bytebase chạy trong cùng một VPC.",
       "label": "Loại IP Cloud SQL",
@@ -1801,7 +1801,6 @@
       "psc": "Private Service Connect (PSC)",
       "public": "IP công khai"
     },
-    "connect-database-to-project": "Kết nối cơ sở dữ liệu với dự án",
     "connect-instance": "Kết nối instance",
     "connect-using": "Kết nối bằng",
     "connecting-database-to-project": "Đang kết nối cơ sở dữ liệu...",
@@ -1995,6 +1994,7 @@
     "gcp-endpoint-tip": "Tùy chọn. Ghi đè điểm cuối Google API mặc định, ví dụ: điểm cuối Private Service Connect như {{example}}.",
     "gcp-endpoint-toggle": "Thiết lập điểm cuối API tùy chỉnh",
     "grants": "Quyền",
+    "host-not-found": "Không tìm thấy máy chủ",
     "hostname": "Tên máy chủ",
     "iam-extension": {
       "client-id": "Client ID",
@@ -2525,6 +2525,9 @@
     "no-extra-params-configured": "Không có thông số kết nối bổ sung được cấu hình",
     "no-params-yet-add-above": "Chưa có thông số nào được cấu hình. \nThêm tham số bằng cách sử dụng biểu mẫu trên.",
     "open-data-source": "Mở nguồn dữ liệu này để xem nó cần gì.",
+    "options": {
+      "title": "Tùy chọn khác"
+    },
     "parameter-name-placeholder": "Tên tham số",
     "parameter-value-placeholder": "Giá trị tham số",
     "password-source": {
@@ -2544,11 +2547,15 @@
       "password": "Mật khẩu"
     },
     "port": "Cổng",
+    "postgres-setup": "Chỉ dùng ví dụ này cho PostgreSQL tự quản lý. Với cơ sở dữ liệu được quản lý, hãy cấp các vai trò cần thiết trong bảng điều khiển của nhà cung cấp thay vì SUPERUSER.",
     "prepare-sample-instance-failed": "Không thể chuẩn bị Phiên bản dự án mẫu.",
     "preparing-sample-instance": "Đang chuẩn bị Phiên bản dự án mẫu…",
     "project-bound-description": "Phiên bản này được gắn với dự án này. Tất cả cơ sở dữ liệu của phiên bản sẽ tự động được chuyển vào dự án và không thể chuyển hoặc hủy gán.",
     "project-bound-title": "Phiên bản gắn với dự án",
     "project-id": "ID dự án",
+    "review-authentication": "Kiểm tra xác thực",
+    "review-host": "Kiểm tra máy chủ",
+    "review-tls": "Kiểm tra TLS",
     "role-arn": "ARN vai trò",
     "role-arn-description": "Vai trò IAM để đảm nhận cho truy cập xuyên tài khoản. Để trống cho truy cập cùng tài khoản.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2627,6 +2634,8 @@
     },
     "service-name": "Tên dịch vụ",
     "service-name-placeholder": "Ví dụ: sales.example.com",
+    "set-up-ssh-tunnel": "Thiết lập đường hầm SSH",
+    "setup-guide": "Hướng dẫn thiết lập",
     "show-how-to-create": "Hiển thị cách tạo",
     "sid": "SID",
     "sid-placeholder": "Ví dụ: ORCL",
@@ -3636,14 +3645,16 @@
       "revoke-role-from-member": "Thu hồi '{{role}}' từ '{{member}}'?"
     },
     "picker": {
+      "choose": "Chọn một dự án để mở",
       "editor-home": "Trang chủ trình soạn thảo SQL",
       "load-error": "Không thể tải dự án.",
       "no-matches": "Không có dự án khớp với tìm kiếm.",
       "no-projects": "Chưa có dự án nào bạn có thể truy cập.",
       "no-recent-projects": "Không có dự án gần đây.",
       "recent-error": "Không thể tải các dự án gần đây.",
-      "search": "Tìm dự án theo tên hoặc ID",
-      "switch": "Chuyển"
+      "recent-only": "Không thể tải tất cả dự án. Đang hiển thị các dự án gần đây.",
+      "resume": "Lần sau bạn sẽ quay lại dự án này.",
+      "search": "Tìm dự án…"
     },
     "select": "Chọn dự án",
     "settings": {
@@ -4178,7 +4189,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "Chế độ xem mặc định của không gian làm việc đã được thay đổi thành SQL Editor.",
           "go-to-sql-editor": "Đi tới Trình soạn thảo SQL",
-          "go-to-workspace": "Đi tới workspace",
           "self": "Trang đích mặc định",
           "sql-editor": {
             "description": "Sử dụng SQL Editor để thực hiện trực tiếp các thay đổi cơ sở dữ liệu, phù hợp cho mục đích sử dụng của một người hoặc môi trường không yêu cầu giám sát.",
@@ -5397,7 +5407,6 @@
     }
   },
   "subscription": {
-    "activated-instances": "Phiên bản đã kích hoạt",
     "contact-sales": "Liên hệ bán hàng",
     "contact-to-upgrade": "Liên hệ với quản trị viên Không gian làm việc của bạn để nâng cấp gói.",
     "contact-us": "Liên hệ chúng tôi",
@@ -5406,20 +5415,10 @@
     "disabled-feature": "Tính năng bị vô hiệu hóa",
     "expired": "đã hết hạn",
     "expires-at": "Hết hạn vào",
-    "instance-assignment": {
-      "assign-license": "Gán giấy phép",
-      "license": "Giấy phép",
-      "manage-license": "Quản lý giấy phép phiên bản",
-      "missing-license-attention": "Bạn cần gán giấy phép cho phiên bản để bật tính năng này.",
-      "n-license-remain": "còn lại {{n}}",
-      "project-instance-hint": "Danh sách này chỉ bao gồm các phiên bản trong không gian làm việc. Để quản lý giấy phép của một phiên bản dự án, hãy mở trang chi tiết của phiên bản đó.",
-      "require-license": "Yêu cầu giấy phép phiên bản",
-      "success-notification": "Đã cập nhật thành công gán giấy phép",
-      "used-and-total-license": "Giấy phép phiên bản đã gán / Tổng số"
-    },
     "license-key": "Khóa giấy phép",
+    "licensed-instances_one": "{{count}} phiên bản được cấp phép",
+    "licensed-instances_other": "{{count}} phiên bản được cấp phép",
     "load-failed": "Không thể tải thông tin gói đăng ký.",
-    "manage-assignments": "Quản lý phân bổ",
     "overuse-modal": {
       "description": "Bạn đang sử dụng các tính năng không có trong {{plan}}. Nâng cấp ngay để đảm bảo quyền truy cập liên tục:"
     },
@@ -5527,9 +5526,7 @@
     "upgrade-now": "Nâng cấp ngay",
     "upload-license": "Tải lên giấy phép",
     "usage": {
-      "activation-limit": "Giới hạn phiên bản đã kích hoạt",
       "exceeded": "Đang dùng: {{count}} trên {{limit}}. Yêu cầu thêm: {{increase}}.",
-      "free-activations": "Hãy bỏ gán giấy phép không dùng trước khi kích hoạt thêm phiên bản.",
       "free-seats": "Hãy giải phóng chỗ hoặc liên hệ quản trị viên thanh toán rồi thử lại.",
       "instance-count": {
         "runoutof": "Đã dùng {{count}} trên {{total}} phiên bản. Hãy xóa các phiên bản không dùng rồi thử lại.",

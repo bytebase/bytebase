@@ -244,7 +244,12 @@ function CredentialSourceForm({
         }
       >
         <div className="flex flex-col gap-y-1">
-          <div className="flex items-center gap-x-3">
+          <div
+            data-connection-default-credentials={
+              credentialSource === "default" || undefined
+            }
+            className="flex items-center gap-x-3"
+          >
             <Switch
               id="specificCredential"
               checked={credentialSource === "specific-credential"}
@@ -542,6 +547,7 @@ function AwsCredentialFields({
       >
         <Input
           aria-label={"Access Key ID"}
+          data-connection-auth={!aws?.roleArn || undefined}
           data-agent-sensitive
           className="w-full"
           disabled={!allowEdit}
@@ -578,6 +584,7 @@ function AwsCredentialFields({
       >
         <Input
           aria-label={t("instance.role-arn")}
+          data-connection-auth={!!aws?.roleArn || undefined}
           className="w-full"
           disabled={!allowEdit}
           placeholder={t("instance.role-arn-placeholder")}

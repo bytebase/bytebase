@@ -34,10 +34,6 @@ const instructions = (
     `${subject} reported an explicit paid-feature requirement. Explain the returned feature and required plan only when provided. This does not establish the current plan, license expiration, or trial eligibility. Do not suggest buying seats.`,
     "Suggest asking the workspace subscription administrator to review the license or plan; do not promise an upgrade destination. Stop questions and actions that depend on this unavailable feature. Never retry the request automatically or imply that failure proves rollback.",
   ],
-  "instance-activation-required": [
-    `${subject} reported that this feature requires an activated instance under the current license. Explain the returned instance and feature. This is not evidence that another subscription plan must be purchased. Do not suggest buying seats.`,
-    "Suggest asking the workspace subscription administrator to review instance activation. Never retry or activate an instance automatically, and do not infer that failure proves rollback.",
-  ],
   "permission-denied": [
     `${subject} reported a structured permission denial. Explain its exact required permissions and resource scope. A permission denial is not a paid-feature restriction.`,
     "Suggest requesting the reported permission from the resource administrator, not an unnecessarily broad role. Do not offer query Access Grant recovery for metadata or other permissions. Never retry, grant permissions, or submit a request automatically, and do not infer that failure proves rollback.",
@@ -225,10 +221,6 @@ export function getAgentApiRecoveryGuidance(
           instances: [
             "instances",
             "Ask the administrator to review unused instances to free up space.",
-          ],
-          activatedInstances: [
-            "activated instances",
-            "Ask the administrator to unassign unused instance licenses.",
           ],
         }[resource];
         addInstruction([

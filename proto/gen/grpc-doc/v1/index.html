@@ -2440,6 +2440,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.RowPolicyMetadata"><span class="badge">M</span>RowPolicyMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.RuleMetadata"><span class="badge">M</span>RuleMetadata</a>
                 </li>
               
@@ -2513,6 +2517,10 @@
               
                 <li>
                   <a href="#bytebase.v1.TriggerMetadata"><span class="badge">M</span>TriggerMetadata</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.UniqueConstraintMetadata"><span class="badge">M</span>UniqueConstraintMetadata</a>
                 </li>
               
                 <li>
@@ -15615,13 +15623,6 @@ Format: workspaces/{id} </p></td>
                 </tr>
               
                 <tr>
-                  <td>activated_instance_count</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>The number of activated database instances. </p></td>
-                </tr>
-              
-                <tr>
                   <td>total_instance_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
@@ -23273,13 +23274,6 @@ Format: environments/prod where prod is the environment resource ID. </p></td>
                 </tr>
               
                 <tr>
-                  <td>activation</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the instance is activated for use. </p></td>
-                </tr>
-              
-                <tr>
                   <td>roles</td>
                   <td><a href="#bytebase.v1.InstanceRole">InstanceRole</a></td>
                   <td>repeated</td>
@@ -23384,8 +23378,7 @@ For example, { &#34;org_group&#34;: &#34;infrastructure&#34;, &#34;environment&#
                   <td></td>
                   <td><p>The instance to register, with the same meaning as in CreateInstance.
 The source determines engine, vendor, and data_sources, which must be
-unset. The workspace license determines activation, so a supplied value
-is ignored. </p></td>
+unset. </p></td>
                 </tr>
               
                 <tr>
@@ -23522,13 +23515,6 @@ derives the host and port from the source. </p></td>
                   <td><a href="#bytebase.v1.DataSource">DataSource</a></td>
                   <td>repeated</td>
                   <td><p>Data source configurations for the instance. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>activation</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the instance is activated. </p></td>
                 </tr>
               
                 <tr>
@@ -26983,6 +26969,23 @@ specific field. </p></td>
                   <td><p>The comment is the comment of a foreign table. </p></td>
                 </tr>
               
+                <tr>
+                  <td>create_options</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The create_options is the statement that creates the external table, for
+an engine whose other fields do not state the table. Hive and Databricks
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>partitions</td>
+                  <td><a href="#bytebase.v1.TablePartitionMetadata">TablePartitionMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The partitions is the list of partitions of an external table. Hive
+specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -27861,6 +27864,15 @@ DEFERRABLE. PostgreSQL specific field. </p></td>
 DEFERRED. PostgreSQL specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>constraint_comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment on the primary key or unique constraint the index backs, where
+the engine keeps it apart from the comment on the index. CockroachDB
+specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -28606,6 +28618,77 @@ beside the range type. </p></td>
 
         
       
+        <h3 id="bytebase.v1.RowPolicyMetadata">RowPolicyMetadata</h3>
+        <p>RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a</p><p>table its users and roles read.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of the policy. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>table</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The table is the table the policy is on, or empty for every table of the
+database (ON db.*). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>restrictive</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>using_expression</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The condition a row meets to be read, or empty for a policy that states
+none. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>apply_to_all</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the policy applies to every user and role but except_roles (TO
+ALL). False for a policy that applies to roles alone. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>roles</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The users and roles the policy applies to. Empty when apply_to_all is set,
+and for a policy that applies to nobody. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>except_roles</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The users and roles a policy that applies to all leaves out (TO ALL
+EXCEPT). </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.RuleMetadata">RuleMetadata</h3>
         <p>RuleMetadata is the metadata for a PostgreSQL rule.</p>
 
@@ -28894,6 +28977,15 @@ alias types and table types. A column or parameter of one names the type.
 SQL Server specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>row_policies</td>
+                  <td><a href="#bytebase.v1.RowPolicyMetadata">RowPolicyMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The row_policies is the list of row policies on the tables of a schema. A
+policy can name a table the database does not have, or every table, so it
+belongs to the schema and not to a table. ClickHouse specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -29135,6 +29227,23 @@ Oracle specific field. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the sequence is UNLOGGED. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>node_cache_size</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The node_cache_size is how many values each node, rather than each
+session, caches (PER NODE CACHE). Empty when the sequence states none.
+CockroachDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>virtual</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+rather than counting. CockroachDB specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -29860,21 +29969,24 @@ not report it. OceanBase specific field. </p></td>
                   <td>row_level_security</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field. </p></td>
+                  <td><p>Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+specific field. </p></td>
                 </tr>
               
                 <tr>
                   <td>force_row_level_security</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field. </p></td>
+                  <td><p>Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+specific field. </p></td>
                 </tr>
               
                 <tr>
                   <td>policies</td>
                   <td><a href="#bytebase.v1.PolicyMetadata">PolicyMetadata</a></td>
                   <td>repeated</td>
-                  <td><p>The row-level security policies on the table. PostgreSQL specific field. </p></td>
+                  <td><p>The row-level security policies on the table. PostgreSQL and CockroachDB
+specific field. </p></td>
                 </tr>
               
                 <tr>
@@ -29926,6 +30038,33 @@ CockroachDB specific field. </p></td>
                   <td>repeated</td>
                   <td><p>The inherits is the list of tables a table inherits from with INHERITS,
 in the order the table names them. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>locality</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The locality is the LOCALITY of a table of a multi-region database,
+without the keyword, e.g. &#34;REGIONAL BY ROW&#34;. Empty for the default,
+REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+CockroachDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>unique_constraints</td>
+                  <td><a href="#bytebase.v1.UniqueConstraintMetadata">UniqueConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
+which no index of the table backs. CockroachDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>partition_all_by</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The partition_all_by is the PARTITION ALL BY clause, which partitions the
+table and every index of it. Empty for a table whose PARTITION BY
+partitions its primary key alone. CockroachDB specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -30112,6 +30251,16 @@ empty when the partition follows its table&#39;s. TiDB specific field. </p></td>
                   <td><p>The NOT NULL constraints of a partition. On a column the list leaves out,
 the partition holds its parent&#39;s NOT NULL constraint, if any, under the
 parent&#39;s name. PostgreSQL 18 and later. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The definition is the statements that give the table this partition, for
+an engine whose table statement does not state its partitions, separated by
+a semicolon and a blank line. Empty for a partition without a statement,
+the one a null value lives in. Hive specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -30333,6 +30482,59 @@ TRUNCATE. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the trigger is disabled and does not fire. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.UniqueConstraintMetadata">UniqueConstraintMetadata</h3>
+        <p>UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's</p><p>UNIQUE WITHOUT INDEX.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of the constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>columns</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The columns are the columns of the constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>predicate</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The condition of the rows the constraint covers, or empty for all. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_validated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the rows that existed when the constraint was added were not
+validated (NOT VALID). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of the constraint. </p></td>
                 </tr>
               
             </tbody>
@@ -39552,13 +39754,6 @@ Seats can remain active during grace, but the term no longer accepts edits. </p>
                 </tr>
               
                 <tr>
-                  <td>instance_features</td>
-                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
-                  <td>repeated</td>
-                  <td><p>Features that can require activation of the target instance. </p></td>
-                </tr>
-              
-                <tr>
                   <td>feature_groups</td>
                   <td><a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</a></td>
                   <td>repeated</td>
@@ -39658,14 +39853,6 @@ referenced groups and the plan-specific features. </p></td>
                 </tr>
               
                 <tr>
-                  <td>requires_instance_activation</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether instance features require assignment when activation capacity
-is lower than registration capacity. </p></td>
-                </tr>
-              
-                <tr>
                   <td>offer</td>
                   <td><a href="#bytebase.v1.PlanOffer">PlanOffer</a></td>
                   <td></td>
@@ -39681,10 +39868,10 @@ the plan without enabling self-service purchase. </p></td>
                 </tr>
               
                 <tr>
-                  <td>activate_all_instances</td>
+                  <td>scheduled_instance_sync</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Every registration is active, regardless of the stored activation bit. </p></td>
+                  <td><p>Whether Bytebase syncs instances on a schedule. </p></td>
                 </tr>
               
             </tbody>
@@ -39969,8 +40156,8 @@ the plan default. </p></td>
                   <td>active_instances</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Licensed activation limit, not the number of instances currently activated.
-Zero means no activation slots; a negative value means unlimited. </p></td>
+                  <td><p>Licensed instance count written in the license. It limits nothing: the
+console shows it until a license that sold it separately is renewed. </p></td>
                 </tr>
               
                 <tr>
@@ -40031,15 +40218,7 @@ field. A present but empty policy grants no features. </p></td>
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
-                  <td><p>Features included in the subscription, before any per-instance checks. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>instance_features</td>
-                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
-                  <td>repeated</td>
-                  <td><p>Catalog-wide list of features subject to instance activation. Membership
-here does not grant access: the feature must also appear in features. </p></td>
+                  <td><p>Features included in the subscription, for every registered instance. </p></td>
                 </tr>
               
                 <tr>
@@ -40054,14 +40233,6 @@ here does not grant access: the feature must also appear in features. </p></td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>Maximum number of instances the workspace can register. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>maximum_active_instance_count</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>Maximum number of activated instances. This can be lower than the
-registration limit when licenses are assigned to individual instances. </p></td>
                 </tr>
               
                 <tr>
@@ -40080,11 +40251,10 @@ entry means there is no upgrade to suggest, not that access was granted. </p></t
                 </tr>
               
                 <tr>
-                  <td>requires_instance_activation</td>
+                  <td>scheduled_instance_sync</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>When true, an included instance feature also requires an activated target.
-False means the plan skips this check or every registrable instance is covered. </p></td>
+                  <td><p>Whether Bytebase syncs instances on a schedule. </p></td>
                 </tr>
               
             </tbody>

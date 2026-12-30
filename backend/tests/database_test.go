@@ -61,7 +61,6 @@ func TestCreateDatabaseRecordsStoredName(t *testing.T) {
 			Title:       "lower case MySQL",
 			Engine:      v1pb.Engine_MYSQL,
 			Environment: new("environments/prod"),
-			Activation:  true,
 			DataSources: []*v1pb.DataSource{{
 				Type:     v1pb.DataSourceType_ADMIN,
 				Id:       "admin",

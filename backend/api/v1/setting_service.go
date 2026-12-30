@@ -1390,7 +1390,8 @@ func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEma
 		if checkingOnly(ctx) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
-		return &v1pb.TestEmailSettingResponse{ //nolint:nilerr
+		//lint:ignore nilerr TestEmailSetting reports delivery failures in the response body.
+		return &v1pb.TestEmailSettingResponse{
 			Success: false,
 			Error:   err.Error(),
 		}, nil
@@ -1405,7 +1406,8 @@ func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEma
 		TextBody: "This is a test email from Bytebase to verify your email configuration.",
 	})
 	if err != nil {
-		return &v1pb.TestEmailSettingResponse{ //nolint:nilerr
+		//lint:ignore nilerr TestEmailSetting reports delivery failures in the response body.
+		return &v1pb.TestEmailSettingResponse{
 			Success: false,
 			Error:   err.Error(),
 		}, nil

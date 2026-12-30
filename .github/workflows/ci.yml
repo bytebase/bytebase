@@ -33,7 +33,7 @@ jobs:
           files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           changed() { grep -qE "$1" <<<"$files" && echo true || echo false; }
           # backend/api/mcp renders these frontend cases too.
-          go=$(changed '^(backend/|action/|proto/.*\.go$|go\.(mod|sum)$|\.golangci\.yaml$|frontend/src/routes/project/gitops-workflow-cases/|\.github/workflows/ci\.yml$)')
+          go=$(changed '^(backend/|action/|proto/.*\.go$|go\.(mod|sum)$|tools/lint/|scripts/lint-go\.sh|frontend/src/routes/project/gitops-workflow-cases/|\.github/workflows/ci\.yml$)')
           # The frontend gate's `prepare` script also reads these backend files.
           frontend=$(changed '^(frontend/|backend/enterprise/pricing/plan\.yaml$|backend/common/permission/permission\.yaml$|backend/api/mcp/gen/openapi\.yaml$|scripts/check_link_test\.go$|\.github/workflows/ci\.yml$)')
           proto=$(changed '^(proto/|\.github/workflows/ci\.yml$)')
@@ -72,7 +72,7 @@ jobs:
         # awk: accumulate sum by test time in seconds
         run: grep --color=never -e '--- PASS:' -e '--- FAIL:' test.log | sed 's/[:()]//g' | awk '{print $2,$3,$4}' | sort -t' ' -nk3 -r | awk '{sum += $3; print $1,$2,$3,sum"s"}'
 
-  golangci-lint:
+  go-lint:
     needs: detect-changed-files
     if: needs.detect-changed-files.outputs.go == 'true'
     runs-on: self-hosted
@@ -83,36 +83,14 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false # Caching is slow.
-      - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          # renovate: datasource=github-releases depName=golangci/golangci-lint
-          version: v2.16.0
-          install-only: true
-          skip-cache: true
-      - name: Verify Go version compatibility
+      - name: Verify tools/lint/go.mod is tidy
         run: |
-          GO_MAJOR_MINOR=$(go env GOVERSION | sed 's/go//' | cut -d. -f1-2)
-          LINT_GO=$(golangci-lint version --json 2>/dev/null | jq -r '.go // empty' || true)
-          if [ -z "$LINT_GO" ]; then
-            echo "Skipping compatibility check: unable to read golangci-lint Go version"
-            exit 0
-          fi
-          LINT_MAJOR_MINOR=$(echo "$LINT_GO" | sed 's/go//' | cut -d. -f1-2)
-          if [ "$GO_MAJOR_MINOR" != "$LINT_MAJOR_MINOR" ]; then
-            echo "::error::Go version mismatch: setup-go provides go${GO_MAJOR_MINOR} but golangci-lint was built with go${LINT_MAJOR_MINOR}. Update golangci-lint to a version built with go${GO_MAJOR_MINOR}."
-            exit 1
-          fi
-      - name: golangci-lint
-        env:
-          # Go's default GOGC=100 collects every time a ~5 GB live heap doubles, which
-          # is the wrong policy for a batch run. Collecting near a target instead is
-          # cheaper on CPU, wall and peak RSS alike. GOMEMLIMIT is a soft limit over
-          # Go-managed memory, not a guaranteed RSS ceiling, but it holds in practice
-          # here: 10.17 GB peak measured, against 11.05 GB with the default.
-          GOGC: "off"
-          GOMEMLIMIT: 10GiB
-        run: golangci-lint run --verbose -j 8 --timeout 30m --max-same-issues=30 --allow-parallel-runners
+          go mod tidy -C tools/lint
+          git diff --exit-code tools/lint
+      - name: Test lint analyzers
+        run: go test -C tools/lint ./...
+      - name: Run Go linters
+        run: ./scripts/lint-go.sh -j 8
 
   frontend-tests:
     needs: detect-changed-files
@@ -167,7 +145,7 @@ jobs:
   # The only check the main ruleset requires, so every job that must pass
   # belongs in `needs`.
   all-checks-passed:
-    needs: [detect-changed-files, go-tests, golangci-lint, frontend-tests, lint-protos]
+    needs: [detect-changed-files, go-tests, go-lint, frontend-tests, lint-protos]
     # always() on the job and its step: a cancelled run must fail this check, not skip it.
     if: always()
     runs-on: ubuntu-latest

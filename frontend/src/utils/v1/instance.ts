@@ -1,5 +1,5 @@
 import i18n from "@/lib/i18n";
-import { isValidInstanceName, unknownInstance } from "@/types";
+import { unknownInstance } from "@/types";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 // Using proto-es types directly, no conversions needed
 import type {
@@ -10,26 +10,15 @@ import {
   type DataSource,
   DataSourceType,
 } from "@/types/proto-es/v1/instance_service_pb";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
-import { appStoreUtilBridge } from "@/utils/app-store-bridge";
 
 type InstanceOrEngine = Instance | InstanceResource | Engine;
 
 export function instanceV1Name(instance: Instance | InstanceResource) {
-  const currentPlan = appStoreUtilBridge()?.currentPlan() ?? PlanType.FREE;
-  let name = instance.title;
   // For unknown instance, we will use the name as the title.
   if (instance.title === unknownInstance().title) {
-    name = extractInstanceResourceName(instance.name);
+    return extractInstanceResourceName(instance.name);
   }
-  if (
-    isValidInstanceName(instance.name) &&
-    !instance.activation &&
-    currentPlan !== PlanType.FREE
-  ) {
-    name += ` (${i18n.t("common.no-license")})`;
-  }
-  return name;
+  return instance.title;
 }
 
 export const extractInstanceResourceName = (name: string) => {

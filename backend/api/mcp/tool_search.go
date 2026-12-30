@@ -205,8 +205,7 @@ func endpointNote(ep *EndpointInfo) string {
 	case v1connect.InstanceServiceCreateInstanceProcedure:
 		return asksFirst + "Send parent \"projects/{project}\" for an instance that belongs to one project, for good, or leave parent out for one whose " +
 			"databases are assigned to projects later; the default project cannot own one. Send instanceId, and instance with title, engine, environment " +
-			"(\"environments/{id}\", or left out for none), activation, and dataSources with one entry of type ADMIN. Masking skips an instance that is " +
-			"not activated unless every instance is licensed, and activation true is refused when no license is free, as on the Free plan. " +
+			"(\"environments/{id}\", or left out for none), and dataSources with one entry of type ADMIN. " +
 			"Bytebase tests the connection first and adds the instance only if it connects."
 	case v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure:
 		return asksFirst + "For GitHub Actions or GitLab CI of one repository, the tool also grants the identity the GitOps Service Agent role in the project. " +

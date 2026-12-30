@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
 import { getLayerRoot } from "@/components/ui/layer";
+import { BASIC_WORKSPACE_PERMISSIONS } from "@/types/iam";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
@@ -13,6 +14,8 @@ import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 const mocks = vi.hoisted(() => ({
   logout: vi.fn(),
+  workspaces: [] as {name:string;title:string}[],
+  permissions: new Set<string>(),
   uploadLicense: vi.fn(),
   emitStorageChangedEvent: vi.fn(),
   push: vi.fn(),
@@ -52,8 +55,6 @@ vi.mock("react-i18next", () => ({
         "common.license": "License",
         "workspace-setup-guide.getting-started": "Getting started",
         "common.logout": "Logout",
-        "settings.general.workspace.default-landing-page.go-to-workspace":
-          "Go to workspace",
         "settings.general.workspace.default-landing-page.go-to-sql-editor":
           "Go to SQL Editor",
         "subscription.plan.free.title": "Free",
@@ -141,7 +142,10 @@ vi.mock("@/hooks/useAppState", () => ({
     subscription: { plan: PlanType.FREE },
     uploadLicense: mocks.uploadLicense,
   }),
+  useWorkspaceList: () => mocks.workspaces,
   useWorkspace: () => ({
+    name: "workspaces/one",
+    title: "One",
     logo: "",
   }),
   useAppFeature: () => mocks.hideQuickStart,
@@ -164,6 +168,7 @@ vi.mock("@/stores/app", () => ({
   useAppStore: Object.assign(
     (selector: (state: unknown) => unknown) =>
       selector({
+        hasWorkspacePermission: (name:string)=>mocks.permissions.has(name),
         workspaceSetupGuideEnabled: (allowMultipleMembers = false) =>
           !mocks.hideQuickStart &&
           mocks.canReadSetupResources &&
@@ -204,6 +209,7 @@ const renderIntoContainer = (element: ReactElement) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.permissions = new Set(BASIC_WORKSPACE_PERMISSIONS);
   mocks.hideQuickStart = false;
   mocks.canReadSetupResources = true;
   mocks.userCountInIam = 1;
@@ -248,6 +254,65 @@ describe("ProfileMenuTrigger", () => {
     }
   );
 
+  test("only exposes allowed workspace actions and switches through the account menu", () => {
+    mocks.workspaces=[{name:"workspaces/one",title:"One"},{name:"workspaces/two",title:"Two"}];
+    mocks.permissions.add("bb.instances.list");
+    mocks.permissions.add("bb.settings.getWorkspaceProfile");
+    const change=vi.fn();
+    const view=renderIntoContainer(<ProfileMenuTrigger sidebar onSwitchWorkspace={change}/>);
+    try {
+      view.render();
+      const menu=within(view.container);
+      expect(menu.queryByText("project.picker.workspace-instances")).toBeNull();
+      expect(menu.queryByText("common.workspace-settings")).toBeNull();
+      act(()=>menu.getByText("common.switch-workspace").click());
+      expect(view.container.querySelector('[aria-current="true"]')).toHaveTextContent("One");
+      act(()=>menu.getByText("common.back").click());
+      expect(change).not.toHaveBeenCalled();
+      act(()=>menu.getByText("common.switch-workspace").click());
+      act(()=>menu.getByText("Two").click());
+      expect(change).toHaveBeenCalledWith("workspaces/two",expect.anything());
+    } finally {
+      view.unmount();
+      mocks.workspaces=[];
+      mocks.permissions.clear();
+    }
+  });
+
+  test.each([
+    ["workspace.project.detail", true, true],
+    ["workspace.project.detail", false, false],
+    ["setting.workspace.general", true, true],
+    [WORKSPACE_ROUTE_LANDING, true, false],
+    ["sql-editor.home", false, false],
+  ] as const)("links the current workspace on %s with basic access %s: %s", (route, permitted, linked) => {
+    mocks.currentRoute.name = route;
+    if (!permitted) mocks.permissions.delete("bb.settings.getWorkspaceProfile");
+    const view = renderIntoContainer(<ProfileMenuTrigger sidebar />);
+    try {
+      view.render();
+      const menu = within(within(view.container).getByTestId("profile-menu-content"));
+      expect(menu.getByText("common.current-workspace")).toBeInTheDocument();
+      expect(menu.getByText("One")).toBeInTheDocument();
+      expect(menu.queryByText("common.workspace-home")).toBeNull();
+      expect(menu.queryByText("common.workspace-settings")).toBeNull();
+      expect(menu.queryByText("project.picker.workspace-instances")).toBeNull();
+      const home = menu.queryByRole("link", {name: "One"});
+      if (!linked) {
+        expect(home).toBeNull();
+        return;
+      }
+      expect(home).toHaveAttribute("href", `/${WORKSPACE_ROUTE_LANDING}`);
+      expect(home).not.toHaveAttribute("target");
+      expect(home).toHaveAccessibleDescription("common.workspace-home");
+      act(() => home!.click());
+      expect(mocks.push).toHaveBeenCalledWith({name: WORKSPACE_ROUTE_LANDING});
+      expect(window.open).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("keeps Free-plan help reachable from the sidebar account", () => {
     mocks.currentRoute.name = "workspace.landing";
     const view = renderIntoContainer(<ProfileMenuTrigger sidebar />);
@@ -262,7 +327,7 @@ describe("ProfileMenuTrigger", () => {
     view.unmount();
   });
 
-  test("expands the profile menu content instead of scrolling it", () => {
+  test("keeps editor account actions scrollable on short desktop viewports", () => {
     const { container, render, unmount } = renderIntoContainer(
       <ProfileMenuTrigger size="medium" link />
     );
@@ -272,8 +337,8 @@ describe("ProfileMenuTrigger", () => {
     const content = container.querySelector(
       "[data-testid='profile-menu-content']"
     );
-    expect(content?.className).toContain("max-h-none");
-    expect(content?.className).toContain("overflow-visible");
+    expect(content?.className).toContain("max-h-[var(--available-height)]");
+    expect(content?.className).toContain("overflow-y-auto");
 
     unmount();
   });
@@ -293,17 +358,12 @@ describe("ProfileMenuTrigger", () => {
     });
     expect(mocks.emitStorageChangedEvent).toHaveBeenCalled();
 
-    const workspaceButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) => button.textContent?.includes("Go to workspace"));
-    act(() => {
-      workspaceButton?.click();
-    });
-    expect(window.open).toHaveBeenCalledWith(
-      `/${WORKSPACE_ROUTE_LANDING}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
+    const workspaceButton = within(container).getByRole("link", {name:"One"});
+    expect(container.textContent).not.toContain("Go to workspace");
+    expect(workspaceButton).toHaveAttribute("href", `/${WORKSPACE_ROUTE_LANDING}`);
+    expect(workspaceButton).toHaveAttribute("target","_blank");
+    expect(workspaceButton).toHaveAttribute("rel","noopener noreferrer");
+    expect(workspaceButton).toHaveAccessibleDescription("sql-editor.open-in-new-tab");
 
     const logoutButton = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("Logout")

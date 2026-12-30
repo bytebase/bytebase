@@ -130,15 +130,18 @@ func (f *untracedFixture) execution() execution {
 	}
 }
 
-func (f *untracedFixture) env() Env {
-	return Env{maskingLicensed: map[string]bool{"inst-1": !f.unlicensed}}
+func (f *untracedFixture) request(driver db.Driver) *request {
+	r := (Env{}).newRequest(nil, instanceOn(storepb.Engine_MSSQL), &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}, driver, db.QueryContext{SkipMasking: f.jit}, nil)
+	r.syncDBs = func(context.Context, map[string]bool) error { return nil }
+	r.maskerLoaded = true
+	if !f.unlicensed {
+		r.masker = f.masker()
+	}
+	return r
 }
 
 func (f *untracedFixture) run(ctx context.Context) ([]*v1pb.QueryResult, error) {
-	qm := f.masker()
-	results, _, err := f.env().executeStatements(ctx, nil, instanceOn(storepb.Engine_MSSQL),
-		&store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}, &f.driver,
-		make([]omnianalysis.QuerySpanStatement, len(f.accesses)), f.execution(), "script", db.QueryContext{SkipMasking: f.jit}, nil, false, &qm)
+	results, _, err := f.request(&f.driver).execute(ctx, f.execution(), "script")
 	return results, err
 }
 
@@ -175,23 +178,8 @@ func (f *untracedFixture) export(ctx context.Context, results ...*v1pb.QueryResu
 		return f.driver.err
 	}}
 	sink := &capturingSink{}
-	// As streamStatements does, with the fixture's masker.
-	qm := f.masker()
-	queryContext := db.QueryContext{SkipMasking: f.jit}
-	instance, database := instanceOn(storepb.Engine_MSSQL), &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
-	masking, refusal, err := f.env().prepare(ctx, nil, instance, database, driver, make([]omnianalysis.QuerySpanStatement, len(f.accesses)), f.execution(), &queryContext, nil, false, &qm)
-	if err != nil {
-		return nil, err
-	}
-	if refusal != nil {
-		return nil, errors.New(refusal.message)
-	}
-	stream := &exportResultStream{
-		ctx: ctx, instance: instance, database: database, driver: driver, queryContext: queryContext,
-		lineage: masking.lineage, qm: qm, columnMasking: masking.columns, sink: sink, syncDBs: func(context.Context, map[string]bool) error { return nil },
-	}
-	err = driver.QueryStream(ctx, "script", queryContext, stream)
-	return sink, stream.resolveError(err)
+	_, err := f.request(driver).stream(ctx, f.execution(), "script", sink)
+	return sink, err
 }
 
 func exportedValues(statement *capturedStatement) []string {
@@ -511,13 +499,46 @@ func TestFailureToReadASchemaIsNotTheStatements(t *testing.T) {
 	getSchema := func(context.Context, *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) {
 		return nil, failing
 	}
-	for _, engine := range []storepb.Engine{storepb.Engine_CASSANDRA, storepb.Engine_POSTGRES} {
+	for _, engine := range []storepb.Engine{storepb.Engine_CASSANDRA, storepb.Engine_COCKROACHDB, storepb.Engine_ORACLE, storepb.Engine_POSTGRES} {
 		instance := &store.InstanceMessage{ResourceID: "i", Metadata: &storepb.Instance{Engine: engine}}
 		_, err := BuildAccesses(ctx, nil, getSchema, instance, &store.DatabaseMessage{InstanceID: "i", DatabaseName: "app"}, []omnianalysis.QuerySpanStatement{{Text: "SELECT id FROM t"}}, "")
 		var catalog *catalogError
 		require.ErrorAs(t, err, &catalog, engine)
 		require.ErrorIs(t, err, failing, engine)
 	}
+}
+
+func TestWatchCatalog(t *testing.T) {
+	t.Parallel()
+	ctx, failing := context.Background(), errors.New("connection lost")
+	catalog := omnianalysis.Catalog{
+		ListDatabaseNames: func(context.Context) ([]string, error) { return nil, failing },
+		GetDatabase:       func(context.Context, string) (*omnianalysis.Database, error) { return nil, failing },
+		GetInstanceDatabase: func(context.Context, string, string) (*omnianalysis.Database, error) {
+			return nil, failing
+		},
+		GetLinkedDatabase: func(context.Context, string, string, string) (*omnianalysis.Database, error) {
+			return nil, failing
+		},
+	}
+	for name, lookup := range map[string]func(omnianalysis.Catalog) error{
+		"list":     func(c omnianalysis.Catalog) error { _, err := c.ListDatabaseNames(ctx); return err },
+		"database": func(c omnianalysis.Catalog) error { _, err := c.GetDatabase(ctx, "db"); return err },
+		"instance": func(c omnianalysis.Catalog) error { _, err := c.GetInstanceDatabase(ctx, "i", "db"); return err },
+		"link":     func(c omnianalysis.Catalog) error { _, err := c.GetLinkedDatabase(ctx, "i", "link", ""); return err },
+	} {
+		watched := catalog
+		failure := watchCatalog(&watched)
+		require.NoError(t, failure(), name)
+		require.ErrorIs(t, lookup(watched), failing, name)
+		var got *catalogError
+		require.ErrorAs(t, failure(), &got, name)
+	}
+
+	var withoutLinks omnianalysis.Catalog
+	watchCatalog(&withoutLinks)
+	require.Nil(t, withoutLinks.GetInstanceDatabase)
+	require.Nil(t, withoutLinks.GetLinkedDatabase)
 }
 
 func TestUntracedSourceNamesWhatTheStatementNames(t *testing.T) {
@@ -568,7 +589,8 @@ func TestRefusalNamesTheDatabasesAGrantCanTarget(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			results, err := Env{Store: stores}.refusedQueryResults(ctx, tc.instance, database, tc.accesses, &maskingRefusal{message: "refused"}, "SELECT 1")
+			r := Env{Store: stores}.newRequest(nil, tc.instance, database, nil, db.QueryContext{}, nil)
+			results, err := r.refusedResults(ctx, tc.accesses, &maskingRefusal{message: "refused"}, "SELECT 1")
 			require.NoError(t, err)
 			require.Len(t, results, 1)
 			require.Equal(t, "refused", results[0].Error)

@@ -47,6 +47,7 @@ export function ConnectionRecovery({
   actions,
   compact = false,
   refused = false,
+  hostNotFound = false,
 }: Readonly<{
   category: ConnectionFailureCategory;
   className?: string;
@@ -54,6 +55,7 @@ export function ConnectionRecovery({
   actions?: ReactNode;
   compact?: boolean;
   refused?: boolean;
+  hostNotFound?: boolean;
 }>) {
   const { t } = useTranslation();
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
@@ -147,9 +149,13 @@ export function ConnectionRecovery({
     <Alert
       variant="warning"
       title={
-        refused
-          ? t("instance.connection-recovery.network.refused")
-          : recovery.title
+        hostNotFound ? (
+          <span id="host-lookup-error">{t("instance.host-not-found")}</span>
+        ) : refused ? (
+          t("instance.connection-recovery.network.refused")
+        ) : (
+          recovery.title
+        )
       }
       description={compact ? recovery.steps[0] : recovery.description}
       className={className}
