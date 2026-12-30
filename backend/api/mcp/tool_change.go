@@ -693,10 +693,15 @@ func formatChangeStepError(err error, defaultCode string, partialRefs map[string
 			PartialRefs: partialRefs,
 		})
 	}
+	suggestion := "check the error and retry"
+	// A failure, unlike a refusal, can follow a write that was saved.
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) && refused.status >= http.StatusInternalServerError {
+		suggestion = "the server failed and may have saved this, " + checkSaved
+	}
 	return formatChangeError(&changeError{
 		Code:        defaultCode,
 		Message:     err.Error(),
-		Suggestion:  "check the error and retry",
+		Suggestion:  suggestion,
 		PartialRefs: partialRefs,
 	})
 }

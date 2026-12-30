@@ -89,13 +89,13 @@ func (s *Server) apiRequest(ctx context.Context, path string, body any) (*apiRes
 
 	resp, err := s.internalClient.Do(httpReq)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to execute API request")
+		return noAnswer(err)
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to read response body")
+		return noAnswer(err)
 	}
 
 	return &apiResponse{
@@ -103,6 +103,20 @@ func (s *Server) apiRequest(ctx context.Context, path string, body any) (*apiRes
 		Body:    json.RawMessage(respBody),
 		Headers: resp.Header,
 	}, nil
+}
+
+// noAnswer is the response to a request that was sent and got none, such as one
+// past its deadline. The server may have acted on it, so it reads as the failure
+// that a handler's own deadline is.
+func noAnswer(cause error) (*apiResponse, error) {
+	if sent := (*url.Error)(nil); errors.As(cause, &sent) {
+		cause = sent.Err
+	}
+	body, err := json.Marshal(map[string]string{"code": "deadline_exceeded", "message": "the server did not answer: " + cause.Error()})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to report a request without an answer")
+	}
+	return &apiResponse{Status: http.StatusGatewayTimeout, Body: body, Headers: http.Header{}}, nil
 }
 
 // hiddenNames returns the resource names a list left out because their projects

@@ -330,6 +330,9 @@ func codeThatConfirmsWrites(t *testing.T) []string {
 	return slices.Compact(functions)
 }
 
+// noAnswerStatus makes failNth hand the request on and then never answer it.
+const noAnswerStatus = 0
+
 // failNth answers one request with status: the nth after it is armed.
 type failNth struct {
 	next   http.Handler
@@ -371,6 +374,11 @@ func (f *failNth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.failed.Store(&r.URL.Path)
+	if f.status == noAnswerStatus {
+		f.next.ServeHTTP(httptest.NewRecorder(), r)
+		<-r.Context().Done()
+		return
+	}
 	if f.status == http.StatusServiceUnavailable {
 		w.Header().Set(auth.MCPNotRunHeader, "true")
 	}
@@ -1729,7 +1737,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 		status  int
 		atStart bool
 	}{
-		{http.StatusBadRequest, false}, {http.StatusInternalServerError, false},
+		{http.StatusBadRequest, false}, {http.StatusInternalServerError, false}, {http.StatusGatewayTimeout, false},
 		{http.StatusForbidden, false}, {http.StatusServiceUnavailable, false},
 		{http.StatusUnauthorized, true}, {http.StatusForbidden, true}, {http.StatusServiceUnavailable, true},
 	} {
@@ -1785,7 +1793,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 	}
 
 	// Every tool reads the failure of its write the same way.
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable, http.StatusInternalServerError} {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable, http.StatusInternalServerError, noAnswerStatus} {
 		t.Run(fmt.Sprintf("the confirmed write fails with %d", status), func(t *testing.T) {
 			t.Parallel()
 			for _, tool := range asked(t) {
@@ -1794,7 +1802,10 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 				}
 				failing := &failNth{next: tool.api, status: status, onWrite: true}
 				failing.armed.Store(true)
-				_, _, session := connectToGatedServer(t, failing, newCustomizedStore(), &asker{answer: tool.accept()})
+				s, _, session := connectToGatedServer(t, failing, newCustomizedStore(), &asker{answer: tool.accept()})
+				if status == noAnswerStatus {
+					s.internalAPITimeoutOverride = 500 * time.Millisecond
+				}
 				res := callConfirmedTool(t, session, tool.call)
 				text := allText(res)
 				require.NotNil(t, failing.failed.Load(), "%s: the write arrives: %s", tool.name, text)
@@ -1806,7 +1817,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 					assert.Equal(t, code, refused.Code, "%s: %s", tool.name, text)
 					assert.NotContains(t, text, "may have", tool.name)
 				}
-				if status == http.StatusInternalServerError {
+				if status == http.StatusInternalServerError || status == noAnswerStatus {
 					assert.Regexp(t, "may have|could not confirm|"+regexp.QuoteMeta(whatRanUnknown), text, tool.name)
 					assert.NotContains(t, text, "nothing changed", tool.name)
 				}

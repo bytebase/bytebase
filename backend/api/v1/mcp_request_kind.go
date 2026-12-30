@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	celast "github.com/google/cel-go/common/ast"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -73,6 +74,9 @@ type mcpRequestKinds struct {
 	// later are what the handler may still ask under, once it has read stored
 	// data. TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow reads them.
 	later []mcpRequestKind
+	// alwaysAsks is set where the handler asks about every such request, so the
+	// gate holds it to what the form shows before the handler answers anything.
+	alwaysAsks bool
 	// refused is why no confirmation serves the request, and wayOut what to do
 	// instead.
 	refused, wayOut string
@@ -162,6 +166,13 @@ func settledLater(row mcpRow, kinds ...mcpRequestKind) mcpKindsOf {
 	return func(any) mcpRequestKinds {
 		return mcpRequestKinds{all: []mcpRequestKind{quietKind(row)}, later: kinds}
 	}
+}
+
+// runTasksKinds is settledLater for a request that always asks.
+func runTasksKinds(msg any) mcpRequestKinds {
+	kinds := settledLater(mcpRowRollOut, rollOutChanges)(msg)
+	kinds.alwaysAsks = true
+	return kinds
 }
 
 // createIssueKinds tells a role request from another issue.
@@ -281,8 +292,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.InstanceServiceListInstancesProcedure:                  inRow(mcpRowReadWorkspace),
 	v1connect.DatabaseServiceGetDatabaseProcedure:                    inRow(mcpRowReadWorkspace),
 	v1connect.DatabaseServiceBatchGetDatabasesProcedure:              inRow(mcpRowReadWorkspace),
-	v1connect.DatabaseServiceListDatabasesProcedure:                  inRow(mcpRowReadWorkspace),
-	v1connect.DatabaseServiceSearchDatabasesProcedure:                inRow(mcpRowReadWorkspace),
+	v1connect.DatabaseServiceListDatabasesProcedure:                  listDatabasesKinds,
+	v1connect.DatabaseServiceSearchDatabasesProcedure:                listDatabasesKinds,
 	v1connect.DatabaseGroupServiceListDatabaseGroupsProcedure:        inRow(mcpRowReadWorkspace),
 	v1connect.DatabaseGroupServiceGetDatabaseGroupProcedure:          inRow(mcpRowReadWorkspace),
 	v1connect.WorkloadIdentityServiceGetWorkloadIdentityProcedure:    inRow(mcpRowReadWorkspace),
@@ -358,7 +369,7 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.DatabaseServiceDiffSchemaProcedure:           diffSchemaKinds,
 	v1connect.DatabaseServiceDiffMetadataProcedure:         always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas)),
 	v1connect.RolloutServiceCreateRolloutProcedure:         settledLater(mcpRowRollOut, rollOutChanges),
-	v1connect.RolloutServiceBatchRunTasksProcedure:         settledLater(mcpRowRollOut, rollOutChanges),
+	v1connect.RolloutServiceBatchRunTasksProcedure:         runTasksKinds,
 	v1connect.RolloutServiceBatchSkipTasksProcedure:        inRow(mcpRowRollOut),
 	v1connect.RolloutServiceBatchCancelTaskRunsProcedure:   inRow(mcpRowRollOut),
 
@@ -443,6 +454,28 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.OrgPolicyServiceCreatePolicyProcedure:                createPolicyKinds,
 	v1connect.OrgPolicyServiceUpdatePolicyProcedure:                updatePolicyKinds,
 	v1connect.OrgPolicyServiceDeletePolicyProcedure:                deletePolicyKinds,
+}
+
+// listDatabasesKinds adds the schemas row to a filter by table, whose matches
+// tell which tables a database has. The handler refuses a filter it cannot parse.
+func listDatabasesKinds(msg any) mcpRequestKinds {
+	kinds := inRow(mcpRowReadWorkspace)(msg)
+	r, ok := msg.(interface{ GetFilter() string })
+	if !ok || r.GetFilter() == "" {
+		return kinds
+	}
+	filter, err := common.ParseCELFilter(r.GetFilter())
+	if err != nil {
+		return kinds
+	}
+	byTable := false
+	celast.PostOrderVisit(filter.NativeRep().Expr(), celast.NewExprVisitor(func(expr celast.Expr) {
+		byTable = byTable || expr.Kind() == celast.IdentKind && expr.AsIdent() == "table"
+	}))
+	if byTable {
+		return kinds.and(inRow(mcpRowReadSchemas)(msg))
+	}
+	return kinds
 }
 
 // changelogKinds adds the schemas row to a read that returns the schema.
@@ -672,7 +705,7 @@ func refuseByRequestRow(ctx context.Context, procedure string, msg any) error {
 			return err
 		}
 	}
-	if len(kinds.actions())+len(actionsOf(kinds.oneOf)) == 0 {
+	if len(kinds.actions())+len(actionsOf(kinds.oneOf)) == 0 && !kinds.alwaysAsks {
 		return nil
 	}
 	return refuseMCPConfirmation(ctx, procedure, msg)

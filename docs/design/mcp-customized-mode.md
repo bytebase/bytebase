@@ -107,14 +107,22 @@ workspace basics.
     rollout that starts something and running tasks need "Read plans, rollouts, issues and access
     grants", also in an AI tool that shows no forms, so the policy is not looser there.
   - A create whose form compares with what is in effect: a policy of review rules says which rules it
-    turns on and off. A test of a sign-in provider that sends no secret runs with the stored one.
+    turns on and off. A test of a sign-in provider or a mail server that sends no secret runs with the
+    stored one.
+  - A filter that matches on it. Listing databases by table tells which tables a database has, so it uses
+    "Read database schemas", though database names are workspace basics.
+  - What a create takes from something stored. A new issue takes the title and description it is not sent
+    from its plan, so its reply leaves those two out.
   - A reply that is worked out from stored data and is no stored resource itself, which the reply rule
     above cannot cut. Checking a release returns schema and earlier deployments, so it uses both of those
     read rows. For a versioned release it also has the database estimate any SQL it is sent, which is
     running a query. The plan checks do the same for a filed change, and their results are read with it.
 
   A **warning is not a read.** It says what else the change does, as a count or a yes: "Stops 3 active
-  access grants at once." The user needs it to decide, so no switch takes it away.
+  access grants at once." The user needs it to decide, so no switch takes it away. Neither is a refusal
+  that says why this request cannot be done, such as an issue that is not approved. But a request that
+  always asks is held to the row of its form first: no refusal then sends the agent to fix something that
+  would not help.
 - **R3. Without "Run DML and DDL statements", every statement is held to reads,** exactly as under
   Read-only, and in a read-only database session where the engine has one.
 - **R4. The row comes before the question.** Nobody is asked to confirm an action whose row is off,
@@ -162,7 +170,8 @@ workspace basics.
     row, as for approval rules, the server says it, since it reads that itself.
   - **Was anything saved?** Only a confirmed write saves. After it is sent, a server failure may have
     saved some of it, and says so. The gate marks an outage that stopped the request before its handler,
-    so that one says that nothing ran. Until it is sent, every failure says that
+    so that one says that nothing ran. A write that gets no answer in time is a server failure too.
+    Until the write is sent, every failure says that
     nothing was saved: a failed read, a refused check or connection test, or a database that no longer
     matches. A request that the policy, an outage or a permission stopped says that, not that the
     request or the connection is wrong. So a failed response keeps its status until the one place that
@@ -214,18 +223,19 @@ the policy, as today.
 
 A list written by hand is only as complete as its author's memory. So where a rule needs one, a test
 builds the same list from the code or the API definition and compares them. An entry that nobody gave a
-row, or a reason for having none, fails.
+row, or a reason for having none, fails. **The row or the reason itself is a person's judgment**: a test
+only keeps it from changing unnoticed.
 
 | Rule | What the test goes through |
 |---|---|
-| R1 | Every served method has a row (`TestMCPRequestKindTableCoversServedMethods`) |
-| R2, reads | Every stored resource in the reply of every read, however deep (`TestMCPReadsUseTheRowOfWhatTheyReturn`) |
-| R2, forms | Every read in the code of a form or a warning (`TestMCPFormsReadNothingWithoutItsRow`), and every handler that asks (`TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow`) |
-| R2, replies | Every write: its stored resources are cut (`TestMCPWriteRepliesWithNothingTheSessionMayNotRead`), and what it works out has a row (`TestMCPComputedRepliesUseTheRowsTheyRead`) |
-| R2, R3, SQL | Every place in the API that connects to a database (`TestMCPMethodsThatOpenADatabase`) |
+| R1 | Every served method has a row (`TestMCPRequestKindTableCoversServedMethods`), the one the capability ladder publishes (`TestMCPRowsHoldTheseMethods`) |
+| R2, reads | Every stored resource in the reply of every read, however deep (`TestMCPReadsUseTheRowOfWhatTheyReturn`), and every field a list filter matches on (`TestMCPFiltersMatchOnlyOnWhatTheirRowReads`) |
+| R2, forms | Every read in the code of a form or a warning (`TestMCPFormsReadNothingWithoutItsRow`), and every handler that asks has the row in the table (`TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow`). That each checks it is tried for a rollout (`TestMCPRollsNothingOutWhereThePlanMayNotBeRead`) and for access and role requests (`TestMCPRetryOfAnAccessOrRoleRequest`) |
+| R2, replies | Every write: its stored resources are cut (`TestMCPWriteRepliesWithNothingTheSessionMayNotRead`), what it works out has a row (`TestMCPComputedRepliesUseTheRowsTheyRead`), and every create is named with whether it takes something from storage (`TestMCPCreatesReplyWithWhatTheyWereSent`) |
+| R2, R3, SQL | Every place in the API package that connects to a database itself (`TestMCPMethodsThatOpenADatabase`); a helper in another package that does so is not seen |
 | R4, R6 | Every confirming tool with each of its rows off (`TestToolsRunWithTheirRowsOnly`, `TestConfirmedToolsRefuseARowThatIsOffBeforeAsking`) |
 | R7, next steps | Every tool, row and answer (`TestNoResultNamesAStepTheSessionMayNotTake`, `TestNoRefusalNamesAStepTheSessionMayNotTake`) |
-| R7, failures | Every confirming tool, with each request before, at and after its write failing in turn (`TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile`) |
+| R7, failures | Every confirming tool, with each request before, at and after its write failing in turn, and the write getting no answer (`TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile`) |
 
 No test proves that an agent reads a text as it was meant. That is tried in a real AI tool
 (`docs/agents/mcp-testing.md`).

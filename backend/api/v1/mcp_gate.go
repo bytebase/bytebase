@@ -164,7 +164,9 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 			}
 			return err
 		}
+		var request any
 		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(msg any) error {
+			request = msg
 			if err := refuseByRequestShape(ctx, spec.Procedure, msg); err != nil {
 				common.SetPermissionDenied(ctx)
 				return err
@@ -175,7 +177,7 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 			if !ok {
 				return nil
 			}
-			note := leaveOutUnreadable(ctx, spec.Procedure, message)
+			note := leaveOutUnreadable(ctx, spec.Procedure, request, message)
 			if info, ok := connect.CallInfoForServerContext(ctx); ok && note != "" {
 				info.ResponseHeader().Set(auth.MCPLeftOutNoteHeader, note)
 			}
@@ -216,10 +218,14 @@ func methodOf(procedure string) (protoreflect.MethodDescriptor, error) {
 // leaveOutUnreadable keeps only the name of each stored resource in the reply to
 // a write that this session may not read. A write replies with the whole
 // resource, however little of it the request set. A create replies with what the
-// request itself made. It returns the note that tells the agent, if any.
-func leaveOutUnreadable(ctx context.Context, procedure string, reply proto.Message) string {
+// request itself made, but for what it took from a stored plan. It returns the
+// note that tells the agent, if any.
+func leaveOutUnreadable(ctx context.Context, procedure string, request any, reply proto.Message) string {
 	if class, _, err := auth.MCPAnnotationsOfProcedure(procedure); err == nil && class == v1pb.MCPMethodClass_READ {
 		return ""
+	}
+	if procedure == v1connect.IssueServiceCreateIssueProcedure {
+		return leaveOutPlanTexts(ctx, messageAs[*v1pb.CreateIssueRequest](request), messageAs[*v1pb.Issue](reply))
 	}
 	// A plan's rollout may be there already.
 	if mcpCreates(procedure) && procedure != v1connect.RolloutServiceCreateRolloutProcedure {
@@ -240,6 +246,25 @@ func leaveOutUnreadable(ctx context.Context, procedure string, reply proto.Messa
 		return ""
 	}
 	return fmt.Sprintf("This reply shows only the name of what the request changes. Reading the rest uses %s, which this workspace's MCP access policy does not allow.", strings.Join(hidden, " and "))
+}
+
+// leaveOutPlanTexts clears the texts of a new issue that its plan gave it, where
+// this session may not read the plan.
+func leaveOutPlanTexts(ctx context.Context, request *v1pb.CreateIssueRequest, issue *v1pb.Issue) string {
+	if issue == nil || mcpRowAllowed(ctx, mcpRowReadChanges) {
+		return ""
+	}
+	sent := request.GetIssue()
+	if issue.Title == sent.GetTitle() && issue.Description == sent.GetDescription() {
+		return ""
+	}
+	if issue.Title != sent.GetTitle() {
+		issue.Title = ""
+	}
+	if issue.Description != sent.GetDescription() {
+		issue.Description = ""
+	}
+	return fmt.Sprintf("This reply leaves out the title or description that the issue took from its plan. Reading them uses %q, which this workspace's MCP access policy does not allow.", auth.MCPRowLabel(mcpRowReadChanges))
 }
 
 func mcpCreates(procedure string) bool {

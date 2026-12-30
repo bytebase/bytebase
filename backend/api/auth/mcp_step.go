@@ -141,6 +141,10 @@ func MCPConfirmingStep(procedure string, request any) (step MCPStep, own bool) {
 		if !sendsProviderSecret(request.GetIdentityProvider()) {
 			return MCPStepAdminister.reading(v1connect.IdentityProviderServiceGetIdentityProviderProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
 		}
+	case *v1pb.TestEmailSettingRequest:
+		if usesStoredMailPassword(request.GetEmailSetting()) {
+			return MCPStepAdminister.reading(v1connect.SettingServiceGetSettingProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
+		}
 	default:
 	}
 	stored := mcpStoredReads[procedure]
@@ -152,6 +156,13 @@ func MCPConfirmingStep(procedure string, request any) (step MCPStep, own bool) {
 func sendsProviderSecret(provider *v1pb.IdentityProvider) bool {
 	config := provider.GetConfig()
 	return config.GetOauth2Config().GetClientSecret() != "" || config.GetOidcConfig().GetClientSecret() != "" || config.GetLdapConfig().GetBindPassword() != ""
+}
+
+// usesStoredMailPassword reports whether a test of setting runs with the stored
+// password, or says that setting differs from the stored one.
+func usesStoredMailPassword(setting *v1pb.EmailSetting) bool {
+	smtp := setting.GetSmtp()
+	return smtp != nil && smtp.GetPassword() == "" && smtp.GetAuthentication() != v1pb.EmailSetting_SMTPConfig_AUTHENTICATION_NONE
 }
 
 // PolicyTypeInName returns the type that the name of a policy ends with.

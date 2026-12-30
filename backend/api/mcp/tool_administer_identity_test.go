@@ -949,7 +949,7 @@ func TestAdministerIdentityReadsBackAGrantThatDidNotFinish(t *testing.T) {
 		"a read that holds the grant, after a timeout with the grant still running": {fails: timesOutAfterStore, want: journeyFourResult},
 		"a read that holds the grant, after a 5xx":                                  {fails: fails500AfterStore, want: journeyFourResult},
 		"a read without the grant, after a 5xx":                                     {fails: fails500BeforeStore, wantPrefix: unconfirmed + "HTTP 500: failed to begin transaction. "},
-		"a read without the grant, after a timeout":                                 {fails: timesOutBeforeStore, wantPrefix: unconfirmed + "failed to execute API request: "},
+		"a read without the grant, after a timeout":                                 {fails: timesOutBeforeStore, wantPrefix: unconfirmed + "HTTP 504: the server did not answer: context deadline exceeded. "},
 		"a read that holds the identity only in an expired binding of the role": {
 			fails: fails500BeforeStore, heldExpired: true, wantPrefix: unconfirmed + "HTTP 500: failed to begin transaction. ",
 		},
