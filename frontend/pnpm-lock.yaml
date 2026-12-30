@@ -531,7 +531,7 @@ importers:
         version: 9.3.2
       ws:
         specifier: ^8.20.0
-        version: 8.22.1
+        version: 8.23.4
 
 packages:
 
@@ -3911,8 +3911,8 @@ packages:
     resolution: {integrity: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==}
     engines: {node: '>=10'}
 
-  ws@8.22.1:
-    resolution: {integrity: sha512-oyL6OPYme/CmiFvNuGzeoxCJ4nOrZE2O1FwM9MWM1AsGri6nLXB2pg+lNA8aLeXMSav0J6eIVS1j6vUPzUtK9g==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4747,7 +4747,7 @@ snapshots:
       chalk: 4.1.1
       launch-ide: 1.4.10
       portfinder: 1.0.38(supports-color@7.2.0)
-      ws: 8.22.1
+      ws: 8.23.4
     optionalDependencies:
       node-pty: 1.1.0
     transitivePeerDependencies:
@@ -7432,7 +7432,7 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
 
-  ws@8.22.1: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 
