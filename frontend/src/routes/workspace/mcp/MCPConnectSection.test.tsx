@@ -298,10 +298,13 @@ describe("MCPConnectSection", () => {
     unmount();
   });
 
-  test("links to the setup guide", () => {
+  test("links to the setup guide under the title", () => {
     const { container, unmount } = render(<MCPConnectSection />);
-    const hrefs = [...container.querySelectorAll("a")].map((a) => a.href);
-    expect(hrefs).toContain(MCP_SETUP_GUIDE_URL);
+    const link = container.querySelector(`a[href="${MCP_SETUP_GUIDE_URL}"]`);
+    // On the title's line, it takes room from a narrow column and wraps it.
+    expect(
+      link?.closest('[data-slot="form-section-description"]')
+    ).toBeTruthy();
     unmount();
   });
 

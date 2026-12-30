@@ -190,7 +190,7 @@ export function MCPConnectSection() {
   return (
     <FormSection
       title={t("settings.mcp.connect.title")}
-      action={
+      description={
         <GuideLink href={MCP_SETUP_GUIDE_URL}>
           {t("settings.mcp.connect.setup-guide")}
         </GuideLink>
