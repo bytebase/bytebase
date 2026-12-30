@@ -291,10 +291,10 @@ func noOfferedChoice() *mcp.CallToolResult {
 func (s *Server) checkAskingToRunAgain(ctx context.Context, choice string) error {
 	var err error
 	if choice == runChoiceIssue {
-		err = s.checkRow(ctx, v1connect.IssueServiceCreateIssueProcedure, storepb.MCPSetting_Customized_PROPOSE_CHANGES)
+		err = s.checkRows(ctx, v1connect.IssueServiceCreateIssueProcedure, auth.MCPStepCreateIssue.Rows()...)
 	}
 	if err == nil {
-		err = s.checkRow(ctx, v1connect.SQLServiceQueryProcedure, storepb.MCPSetting_Customized_RUN_DML_DDL)
+		err = s.checkRows(ctx, v1connect.SQLServiceQueryProcedure, auth.MCPStepWrite.Rows()...)
 	}
 	if refused := (*toolError)(nil); errors.As(err, &refused) {
 		refused.Message = "nothing ran and no issue was filed: " + refused.Message

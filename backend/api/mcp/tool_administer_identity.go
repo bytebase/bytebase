@@ -14,6 +14,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/idp/wif"
@@ -76,6 +77,11 @@ func (c *identityCreation) confirmedRequest() proto.Message { return c.request }
 
 func (*identityCreation) actions() []auth.MCPAction {
 	return []auth.MCPAction{auth.MCPActionManageServiceAccounts}
+}
+
+// read is of the project's IAM policy, which the grant adds to.
+func (*identityCreation) read() (string, auth.MCPRow) {
+	return v1connect.ProjectServiceGetIamPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES
 }
 
 func (c *identityCreation) requestToCheck() any { return c.request }
@@ -153,6 +159,15 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	digest := adminFormDigest(form, change.request)
 	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no workload identity was created", verb: "Create identity"}, unasked, "this request and its form"); result != nil {
 		return result, nil, nil
+	}
+	// The policy may have changed since the user was asked, and a create without
+	// this row leaves the identity without its role.
+	read, row := change.read()
+	if err := s.checkRows(ctx, read, row); err != nil {
+		if refused := (*toolError)(nil); errors.As(err, &refused) {
+			refused.Message = unasked.notDone + ": " + refused.Message
+		}
+		return formatToolError(err), nil, nil
 	}
 
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{

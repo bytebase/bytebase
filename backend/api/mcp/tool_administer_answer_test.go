@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -229,6 +232,68 @@ func TestAdministerWorkspaceReactivatesAnAccessGrant(t *testing.T) {
 	require.Equal(t, "Reactivate an access grant, as alice@example.com?\nFor 1 person, on 2 databases."+holds, message)
 	for _, name := range []string{person, app, orders} {
 		require.Contains(t, rows, name)
+	}
+}
+
+// failingWrites answers every write with one failure, and leaves the reads to next.
+type failingWrites struct {
+	next http.Handler
+	code connect.Code
+}
+
+func (f failingWrites) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.Contains(r.URL.Path, "/Get") {
+		f.next.ServeHTTP(w, r)
+		return
+	}
+	_ = connecthttp.NewErrorWriter().Write(w, r, connect.NewError(f.code, "the policy could not be read"))
+}
+
+func TestAFailureBeforeTheConfirmedWriteSavedNothing(t *testing.T) {
+	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
+	late := time.Now().Add(-confirmationLifetime - time.Minute)
+	for tool, call := range map[string]struct {
+		procedure, notDone string
+		arguments          map[string]any
+	}{
+		"administer_workspace": {
+			v1connect.ProjectServiceDeleteProjectProcedure, "nothing changed",
+			map[string]any{"operationId": "ProjectService/DeleteProject", "body": map[string]any{"name": "projects/hr"}},
+		},
+		"request_access_grant": {
+			v1connect.AccessGrantServiceCreateAccessGrantProcedure, "no access was requested",
+			map[string]any{"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "report", "durationHours": 1},
+		},
+	} {
+		for name, answer := range map[string]struct {
+			choice  string
+			askedAt time.Time
+		}{
+			"confirmed":         {confirmChoiceApply, time.Now()},
+			"confirmed late":    {confirmChoiceApply, late},
+			"change it in chat": {confirmChoiceChange, time.Now()},
+		} {
+			for _, code := range []connect.Code{connect.CodeUnavailable, connect.CodeInternal} {
+				t.Run(fmt.Sprintf("%s/%s/%s", tool, name, code), func(t *testing.T) {
+					result := confirmAnswer(answer.choice)
+					user := &asker{answer: result}
+					s, _, session := connectToGatedServer(t, failingWrites{&accessGrantMock{project: "projects/hr"}, code}, newCustomizedStore(), user)
+					text := resultText(t, callConfirmedTool(t, session, &mcp.CallToolParams{
+						Name: tool, Arguments: call.arguments,
+						InputResponses: mcp.InputResponseMap{confirmDecisionRequestID: result},
+						RequestState:   s.signConfirmationState(alice, &administrationChange{procedure: call.procedure}, nil, answer.askedAt),
+					}))
+					require.Zero(t, user.asked.Load())
+					require.NotContains(t, text, "may have saved")
+					if code == connect.CodeUnavailable {
+						require.Contains(t, text, "CEILING_UNAVAILABLE")
+						require.Contains(t, text, call.notDone+": ")
+						require.NotContains(t, text, "again")
+						require.Equal(t, answer.choice == confirmChoiceChange, strings.Contains(text, "the user wants to change this request"), text)
+					}
+				})
+			}
+		}
 	}
 }
 

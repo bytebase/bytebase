@@ -19,6 +19,7 @@ func (s MCPStep) Rows() []MCPRow { return slices.Clone(s.rows) }
 
 var (
 	MCPStepQuery         = newMCPStep("query_database", storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES)
+	MCPStepWrite         = newMCPStep("query_database", storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES, storepb.MCPSetting_Customized_RUN_DML_DDL)
 	MCPStepExport        = newMCPStep(`call_api(operationId="SQLService/Export")`, storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES, storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS)
 	MCPStepGetSchema     = newMCPStep("get_schema", storepb.MCPSetting_Customized_READ_SCHEMAS)
 	MCPStepRequestAccess = newMCPStep("request_access_grant", storepb.MCPSetting_Customized_REQUEST_ACCESS)

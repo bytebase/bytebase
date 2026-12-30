@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -784,6 +786,22 @@ func TestAdministerIdentityCreatesAGitLabIdentityWithGitLabsIssuer(t *testing.T)
 	require.Equal(t, []any{"bytebase"}, config["allowedAudiences"])
 	require.Equal(t, "project_path:acme/team/deploy:*", config["subjectPattern"])
 	require.Equal(t, journeyFourResult, resultText(t, res), "a GitLab identity's result names no GitHub-only change")
+}
+
+func TestAdministerIdentityCreatesNothingWhenItCanNoLongerGrantTheRole(t *testing.T) {
+	const reads = storepb.MCPSetting_Customized_READ_POLICIES
+	var rows atomic.Pointer[[]auth.MCPRow]
+	stores, without, mock := newCustomizedStore(), newCustomizedStore(reads).rows, newIdentityMock()
+	rows.Store(&stores.rows)
+	stores.rowsNow = func() []auth.MCPRow { return *rows.Load() }
+	user := &asker{answer: confirmAnswer(confirmChoiceApply), whileAsked: func() { rows.Store(&without) }}
+	_, gated, session := connectToGatedServer(t, mock, stores, user)
+	res := callAdminister(t, session, identityParams(identityBody(t, nil)))
+	require.Equal(t, int32(1), user.asked.Load(), resultText(t, res))
+	require.Equal(t, "PERMISSION_DENIED", resultToolError(t, res).Code)
+	require.Contains(t, resultText(t, res), "no workload identity was created")
+	require.Contains(t, resultText(t, res), auth.MCPRowLabel(reads))
+	require.Zero(t, gated.attempted.Load())
 }
 
 func TestAdministerIdentityRefusesAnExpiredAnswer(t *testing.T) {

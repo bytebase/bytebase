@@ -87,6 +87,12 @@ type followedWrite interface {
 	checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error
 }
 
+// readingWrite is a write whose tool reads more to ask about it than it reads to
+// take the answer. The form is not sent while the row of such a read is off.
+type readingWrite interface {
+	read() (procedure string, row auth.MCPRow)
+}
+
 // auditedWrite is a write whose audit row names another resource than its
 // confirmation does.
 type auditedWrite interface {
@@ -194,6 +200,11 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 		}
 		refusal = refuse(settings, delegated.Scope, procedure, rows...)
 	}
+	if reading, ok := w.(readingWrite); ok && refusal == nil {
+		// Named by the read: the write's own row may be on.
+		read, row := reading.read()
+		refusal = auth.RefuseMCPRows(settings, delegated.Scope, read, row)
+	}
 	if refusal == nil {
 		return s.checkWriteProjects(ctx, w, workspace, settings, delegated.Projects, unasked)
 	}
@@ -209,10 +220,10 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
 }
 
-// checkRow refuses a call of procedure whose row this session may not use, for a
-// tool about to ask the user something first. It streams the refusal, since no
+// checkRows refuses a call of procedure that uses a row this session may not, for
+// a tool about to ask the user something first. It streams the refusal, since no
 // interceptor sees the call.
-func (s *Server) checkRow(ctx context.Context, procedure string, row auth.MCPRow) error {
+func (s *Server) checkRows(ctx context.Context, procedure string, rows ...auth.MCPRow) error {
 	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	if err != nil {
 		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling", procedure)
@@ -221,7 +232,7 @@ func (s *Server) checkRow(ctx context.Context, procedure string, row auth.MCPRow
 	delegated, _ := getDelegatedIdentity(ctx)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
 	if refusal == nil {
-		refusal = auth.RefuseMCPRows(settings, delegated.Scope, procedure, row)
+		refusal = auth.RefuseMCPRows(settings, delegated.Scope, procedure, rows...)
 	}
 	switch {
 	case refusal == nil:

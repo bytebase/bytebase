@@ -1353,6 +1353,31 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 		}
 	}
 
+	// Whatever row keeps a new call from asking also keeps the answer from
+	// advising one, such as the row of something the tool reads to ask.
+	for _, off := range auth.MCPAllowedRows(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, "") {
+		if off == storepb.MCPSetting_Customized_READ_WORKSPACE {
+			continue // The policy page keeps it on.
+		}
+		t.Run("without "+auth.MCPRowLabel(off), func(t *testing.T) {
+			t.Parallel()
+			for i, tool := range asked(t) {
+				_, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(off), &asker{answer: &mcp.ElicitResult{Action: "decline"}})
+				if !strings.Contains(resultText(t, callConfirmedTool(t, session, tool.call)), auth.MCPRowLabel(off)) {
+					continue
+				}
+				for name, tc := range answers {
+					text := resultText(t, answered(t, asked(t)[i], newCustomizedStore(off), tc.answer(tool)))
+					require.Contains(t, text, auth.MCPRowLabel(off), "%s/%s", tool.name, name)
+					require.NotContains(t, text, tc.advice, "%s/%s", tool.name, name)
+					if tool.name == "administer_workspace workload identity" && off != tool.row {
+						require.Contains(t, text, v1connect.ProjectServiceGetIamPolicyProcedure+" uses", "%s: the create's own row is on", name)
+					}
+				}
+			}
+		})
+	}
+
 	t.Run("a late Create an issue", func(t *testing.T) {
 		t.Parallel()
 		for _, tool := range asked(t) {

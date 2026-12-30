@@ -120,19 +120,26 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			if code := connectCodeOf(resp.Body); resp.Status >= http.StatusBadRequest && (code == connect.CodePermissionDenied || code == connect.CodeUnavailable) {
-				if choice == confirmChoiceApply {
-					return resp, nil, nil, nil
-				}
-				refused := "PERMISSION_DENIED"
-				if code == connect.CodeUnavailable {
-					refused = "CEILING_UNAVAILABLE"
-				}
-				return nil, nil, nil, refusedRevision(&toolError{
-					Code:       refused,
+			var refused error
+			switch code := connectCodeOf(resp.Body); {
+			case resp.Status < http.StatusBadRequest:
+			case code == connect.CodeUnavailable:
+				refused = failedUnsaved(resp, unasked)
+			case code == connect.CodePermissionDenied && choice == confirmChoiceApply:
+				return resp, nil, nil, nil
+			case code == connect.CodePermissionDenied:
+				refused = &toolError{
+					Code:       "PERMISSION_DENIED",
 					Message:    unasked.notDone + ": " + parseError(resp.Body),
 					Suggestion: unasked.inConsole,
-				})
+				}
+			default:
+			}
+			if refused != nil && choice == confirmChoiceChange {
+				refused = refusedRevision(refused)
+			}
+			if refused != nil {
+				return nil, nil, nil, refused
 			}
 		}
 		if ended != nil {
@@ -145,6 +152,9 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 	}
 	asked := auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body))
 	if asked == nil {
+		if auth.IsMCPAnswered(preview) && resp.Status >= http.StatusInternalServerError {
+			return nil, nil, nil, failedUnsaved(resp, unasked)
+		}
 		return resp, nil, nil, nil
 	}
 	// The server checked the policy, the limit and the permission before it asked.
@@ -180,6 +190,17 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 		return nil, nil, nil, staleConfirmation("what this changes is no longer what the user was asked about", subject)
 	}
 	return resp, asked, nil, nil
+}
+
+// failedUnsaved reports a request that failed on the server before the user's
+// answer was acted on. The server runs no answered request unconfirmed, so
+// nothing was saved, unlike after a failed write.
+func failedUnsaved(resp *apiResponse, unasked unaskedWrite) error {
+	code := "CHANGE_REFUSED"
+	if connectCodeOf(resp.Body) == connect.CodeUnavailable {
+		code = "CEILING_UNAVAILABLE"
+	}
+	return &toolError{Code: code, Message: fmt.Sprintf("%s: HTTP %d: %s", unasked.notDone, resp.Status, parseError(resp.Body))}
 }
 
 // checkSaved holds for every session, since only some may read what was saved.

@@ -319,7 +319,7 @@ func (s *Server) resolveTarget(ctx context.Context, req *mcp.CallToolRequest, da
 	}
 	chosen, result := s.elicitDatabaseChoice(req, resolved, database)
 	if result != nil {
-		if err := s.checkRow(ctx, procedure, row); err != nil {
+		if err := s.checkRows(ctx, procedure, row); err != nil {
 			return nil, formatToolError(err)
 		}
 	}
