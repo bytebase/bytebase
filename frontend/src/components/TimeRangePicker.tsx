@@ -424,7 +424,7 @@ function QuickRanges({
             className={cn(
               "shrink-0 font-normal",
               TAP_AREA,
-              active === id && "border-choice bg-choice-bg text-main"
+              active === id && "border-choice bg-choice-bg text-choice-bg-text"
             )}
           >
             {label(id)}
@@ -448,7 +448,8 @@ function QuickRanges({
           onClick={() => onPick(id)}
           className={cn(
             "w-full justify-start px-2 font-normal hover:bg-control-bg-hover",
-            active === id && "bg-choice-bg text-main hover:bg-choice-hover"
+            active === id &&
+              "bg-choice-bg text-choice-bg-text hover:bg-choice-hover"
           )}
         >
           {/* The check keeps its slot when hidden, so labels stay aligned. */}

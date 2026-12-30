@@ -173,7 +173,7 @@ Use semantic utilities backed by CSS custom properties:
 | --- | --- |
 | Primary text | `main`, `main-hover`, `main-text` |
 | Primary action | `primary`, `primary-hover`, `primary-pressed`, `primary-disabled` and corresponding text tokens |
-| Selected values | `choice`, `choice-text`, `choice-bg`, `choice-hover` |
+| Selected values | `choice`, `choice-text`, `choice-bg`, `choice-hover`, `choice-bg-text` |
 | Active modes | `selected`, `selected-hover`, `selected-text` |
 | Focus and single-select indicators | `ring-accent`, `indicator`, `indicator-text` |
 | Links | `text-accent`, `hover:text-main` |

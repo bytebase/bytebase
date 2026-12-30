@@ -51,7 +51,7 @@ const buttonStyles = cva(
         variant: "default",
         appearance: "selected",
         className:
-          "bg-choice-bg text-main inset-ring inset-ring-control-outline hover:bg-choice-hover disabled:bg-choice-bg aria-disabled:bg-choice-bg",
+          "bg-choice-bg text-choice-bg-text inset-ring inset-ring-control-outline hover:bg-choice-hover disabled:bg-choice-bg aria-disabled:bg-choice-bg",
       },
       {
         variant: "default",

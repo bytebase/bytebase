@@ -65,6 +65,7 @@ module.exports = {
         "choice-text": "rgb(var(--color-choice-text) / <alpha-value>)",
         "choice-bg": "rgb(var(--color-choice-bg) / <alpha-value>)",
         "choice-hover": "rgb(var(--color-choice-hover) / <alpha-value>)",
+        "choice-bg-text": "rgb(var(--color-choice-bg-text) / <alpha-value>)",
         selected: "rgb(var(--color-selected) / <alpha-value>)",
         "selected-hover": "rgb(var(--color-selected-hover) / <alpha-value>)",
         "selected-text": "rgb(var(--color-selected-text) / <alpha-value>)",

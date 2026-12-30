@@ -93,7 +93,7 @@ describe("buttonVariants", () => {
     expect(classes).toEqual(
       expect.arrayContaining([
         "bg-choice-bg",
-        "text-main",
+        "text-choice-bg-text",
         "hover:bg-choice-hover",
         "inset-ring-control-outline",
       ])

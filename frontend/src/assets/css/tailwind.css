@@ -297,6 +297,7 @@
     --color-choice-text: var(--color-primary-text);
     --color-choice-bg: 238 240 242; /* #eef0f2 */
     --color-choice-hover: 228 231 234; /* #e4e7ea */
+    --color-choice-bg-text: var(--color-main);
 
     --color-selected: 233 238 249; /* #e9eef9 */
     --color-selected-hover: 219 230 250; /* #dbe6fa */

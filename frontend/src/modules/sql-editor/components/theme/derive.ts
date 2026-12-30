@@ -189,6 +189,9 @@ function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
     "--color-choice-text": onFill(choice, label),
     "--color-choice-bg": hexToRgbString(choiceBg),
     "--color-choice-hover": hexToRgbString(choiceHover),
+    "--color-choice-bg-text": hexToRgbString(
+      contrastShade([tokens["--color-main"]], [choiceBg, choiceHover])
+    ),
     "--color-link": hexToRgbString(contrastShade(accents, surfaces)),
     "--color-primary": hexToRgbString(primary),
     "--color-primary-text": onFill(primary, label),
