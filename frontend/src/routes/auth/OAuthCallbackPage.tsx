@@ -215,7 +215,7 @@ export function OAuthCallbackPage() {
   return (
     <div className="min-h-screen bg-control-bg flex items-center justify-center p-4">
       <AuthCard className="text-center">
-        <BytebaseLogo className="mx-auto mb-5 h-8" />
+        <BytebaseLogo passive className="mx-auto mb-5 h-8" />
         {hasError ? (
           <div className="flex flex-col items-center gap-y-4">
             <p className="text-sm text-control">

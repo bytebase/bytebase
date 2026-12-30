@@ -75,9 +75,9 @@ export function AuthFooter({ hideCopyright, className }: Props) {
             />
           }
         >
-          <Globe className="size-3.5 shrink-0" />
+          <Globe />
           <span>{activeLabel}</span>
-          <ChevronDown className="size-3.5 shrink-0 opacity-70" />
+          <ChevronDown className="opacity-70" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" className="min-w-36">
           {LANGUAGE_LIST.map((item) => {

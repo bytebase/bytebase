@@ -9,6 +9,7 @@ import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OtpInput } from "@/components/ui/otp-input";
+import { Separator } from "@/components/ui/separator";
 import { resolveWorkspaceName } from "@/lib/workspace";
 import { useAppStore } from "@/stores/app";
 import { LoginRequestSchema } from "@/types/proto-es/v1/auth_service_pb";
@@ -97,7 +98,7 @@ export function MultiFactorPage() {
             {challengeDescription}
           </p>
         </form>
-        <hr className="my-4 border-block-border" />
+        <Separator className="my-4" />
         <div className="text-sm text-control">
           <p>{t("multi-factor.other-methods.self")}:</p>
           <ul className="list-disc list-inside pl-2 pt-1">

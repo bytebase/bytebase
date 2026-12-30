@@ -14,7 +14,7 @@ export function AuthCard({ className, children }: Props) {
   return (
     <div
       className={cn(
-        "w-full max-w-100 rounded-sm border border-block-border bg-background px-5 py-6 shadow-xs sm:p-8",
+        "w-full max-w-100 rounded-sm border border-block-border bg-background px-5 py-6 sm:p-8",
         className
       )}
     >

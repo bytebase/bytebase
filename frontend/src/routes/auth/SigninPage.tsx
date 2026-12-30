@@ -364,26 +364,24 @@ export function SigninPage(props: SigninPageProps) {
 
         {methods.length === 1 && methods[0].panel}
         {methods.length > 1 && (
-          <div className="rounded-sm border border-control-border bg-background p-4">
-            <Tabs defaultValue={defaultTab}>
-              <TabsList>
-                {methods.map((method) => (
-                  <TabsTrigger key={method.value} value={method.value}>
-                    {method.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
+          <Tabs defaultValue={defaultTab}>
+            <TabsList>
               {methods.map((method) => (
-                <TabsPanel
-                  key={method.value}
-                  value={method.value}
-                  className="pt-3"
-                >
-                  {method.panel}
-                </TabsPanel>
+                <TabsTrigger key={method.value} value={method.value}>
+                  {method.label}
+                </TabsTrigger>
               ))}
-            </Tabs>
-          </div>
+            </TabsList>
+            {methods.map((method) => (
+              <TabsPanel
+                key={method.value}
+                value={method.value}
+                className="pt-4"
+              >
+                {method.panel}
+              </TabsPanel>
+            ))}
+          </Tabs>
         )}
 
         {showTerms && (
