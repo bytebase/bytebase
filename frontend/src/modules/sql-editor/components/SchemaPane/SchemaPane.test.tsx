@@ -228,7 +228,11 @@ vi.mock("@/components/ui/tooltip", () => ({
 }));
 
 vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: () => null,
+  DropdownMenu: ({ children }: { children?: React.ReactNode }) => (
+    <>{children}</>
+  ),
+  DropdownMenuTrigger: ({ render }: { render?: React.ReactElement }) =>
+    render ?? null,
   DropdownMenuContent: () => null,
   DropdownMenuItem: () => null,
   DropdownMenuSubmenu: () => null,

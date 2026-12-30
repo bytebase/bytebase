@@ -129,22 +129,19 @@ test.describe("Header logo renders as a plain image (H5)", () => {
 });
 
 test.describe("QueryContextSettingPopover hidden in admin mode (O1)", () => {
-  test("entering admin mode hides the '(limit N)' Run-button affordance", async () => {
+  test("entering admin mode hides Run and the query settings popover trigger", async () => {
     const projectId = env.project.split("/").pop()!;
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
 
-    // In saved query mode, "(limit N)" appears next to Run.
-    await expect(page.getByText(/\(limit\s+\d+\)/i).first()).toBeVisible({
-      timeout: 10_000,
-    });
+    // In saved query mode, Run and its settings popover trigger are visible.
+    await expect(sqlEditor.runButton).toBeVisible({ timeout: 10_000 });
 
     // Enter admin mode — EditorAction.tsx replaces the Run + popover
     // group with the Exit-admin button.
-    await sqlEditor.adminModeButton.click();
+    await sqlEditor.enterAdminMode();
     await page.waitForTimeout(800);
 
-    // No "(limit N)" text anywhere — the popover trigger isn't rendered.
-    await expect(page.getByText(/\(limit\s+\d+\)/i)).toHaveCount(0);
+    await expect(sqlEditor.runButton).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Exit admin mode", exact: true }),
     ).toBeVisible({ timeout: 5_000 });

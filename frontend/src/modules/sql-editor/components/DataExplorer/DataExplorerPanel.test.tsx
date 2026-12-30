@@ -128,7 +128,7 @@ describe("DataExplorerPanel", () => {
       { target: { value: "WHERE c.active = true" } }
     );
     fireEvent.click(
-      screen.getByRole("button", { name: /\(limit\s*500\)/ })
+      screen.getByRole("button", { name: "common.run" })
     );
 
     await waitFor(() => {
@@ -155,7 +155,7 @@ describe("DataExplorerPanel", () => {
     render(<DataExplorerPanel />);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /\(limit\s*500\)/ })
+      screen.getByRole("button", { name: "common.run" })
     );
 
     await waitFor(() => {
@@ -186,7 +186,7 @@ describe("DataExplorerPanel", () => {
     render(<DataExplorerPanel />);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /\(limit\s*500\)/ })
+      screen.getByRole("button", { name: "common.run" })
     );
 
     await waitFor(() => {
@@ -240,7 +240,7 @@ describe("DataExplorerPanel", () => {
       screen.getByLabelText("sql-editor.data-explorer-filter-placeholder")
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: /\(limit\s*500\)/ })
+      screen.getByRole("button", { name: "common.run" })
     ).toBeDisabled();
     expect(screen.getByTestId("query-context-setting-popover")).toHaveAttribute(
       "data-disabled",

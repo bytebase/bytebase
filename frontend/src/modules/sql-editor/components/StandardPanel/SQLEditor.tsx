@@ -48,7 +48,6 @@ import {
   activeStatementRef,
   registerSQLEditorFocusTarget,
 } from "./state";
-import { UploadFileButton } from "./UploadFileButton";
 
 const AI_ACTIONS: readonly ChatAction[] = [
   "explain-code",
@@ -371,12 +370,19 @@ export function SQLEditor({ onExecute }: SQLEditorProps) {
         }
       }
     );
+    const offUpload = sqlEditorEvents.on(
+      "upload-sql-content",
+      ({ data: { content: uploaded } }) => {
+        handleUploadFile(uploaded);
+      }
+    );
     return () => {
       offFormat();
       offSetSelection();
       offAppend();
+      offUpload();
     };
-  }, []);
+  }, [handleUploadFile]);
 
   // Clear the global refs on unmount.
   useEffect(() => {
@@ -424,7 +430,6 @@ export function SQLEditor({ onExecute }: SQLEditorProps) {
         onSelectionChange={handleSelectionChange}
         onActiveContentChange={handleActiveContentChange}
         onReady={handleReady}
-        cornerPrefix={<UploadFileButton onUpload={handleUploadFile} />}
       />
     </div>
   );

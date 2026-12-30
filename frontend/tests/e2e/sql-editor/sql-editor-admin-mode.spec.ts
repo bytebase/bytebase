@@ -74,9 +74,8 @@ test.describe("Vertical display preserves the admin-mode dark theme", () => {
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
     await page.waitForTimeout(500);
 
-    // Enter admin mode via the wrench button (AdminModeButton.tsx).
-    await expect(sqlEditor.adminModeButton).toBeVisible({ timeout: 10_000 });
-    await sqlEditor.adminModeButton.click();
+    // Enter admin mode via the toolbar More menu.
+    await sqlEditor.enterAdminMode();
     await page.waitForTimeout(800);
 
     // The admin terminal renders an editable CompactSQLEditor at the
@@ -253,39 +252,41 @@ test.describe("Wrench button is visible for admin users on a connected saved que
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
     await page.waitForTimeout(800);
 
-    await expect(sqlEditor.adminModeButton).toBeVisible({ timeout: 10_000 });
-    await expect(sqlEditor.adminModeButton).toBeEnabled();
+    await sqlEditor.openMoreMenu();
+    await expect(sqlEditor.adminModeMenuItem).toBeVisible({ timeout: 10_000 });
+    await expect(sqlEditor.adminModeMenuItem).toBeEnabled();
+    await page.keyboard.press("Escape");
   });
 });
 
-test.describe("Wrench is not clickable when no database is connected", () => {
-  // The user contract: you can't enter admin mode without picking a
-  // DB first. AdminModeButton.tsx implements this two ways depending
-  // on context — it returns `null` when there's no current tab, and
-  // it renders `disabled` when the tab is in SAVED_QUERY mode but
-  // `tabStore.isDisconnected`. Either is a valid "not clickable"
-  // state; both satisfy the contract.
-
-  test("opening the SQL editor without a DB leaves the wrench unusable", async () => {
+test.describe("Admin mode is not clickable when no database is connected", () => {
+  test("opening the SQL editor without a DB leaves admin mode unusable", async () => {
     test.setTimeout(120_000);
 
     await sqlEditor.gotoHome();
     await page.waitForTimeout(800);
 
-    const visible = await sqlEditor.adminModeButton
+    const moreVisible = await sqlEditor.moreActionsButton
       .isVisible()
       .catch(() => false);
-    if (visible) {
-      // Visible-but-disabled flavor (tab exists, no connection).
-      await expect(sqlEditor.adminModeButton).toBeDisabled();
+    if (moreVisible) {
+      await sqlEditor.moreActionsButton.click();
+      const itemVisible = await sqlEditor.adminModeMenuItem
+        .isVisible()
+        .catch(() => false);
+      if (itemVisible) {
+        await expect(sqlEditor.adminModeMenuItem).toBeDisabled();
+      } else {
+        await expect(sqlEditor.adminModeMenuItem).toHaveCount(0);
+      }
+      await page.keyboard.press("Escape");
     } else {
-      // Hidden flavor (no current tab → AdminModeButton returns null).
-      await expect(sqlEditor.adminModeButton).toHaveCount(0);
+      await expect(sqlEditor.adminModeMenuItem).toHaveCount(0);
     }
   });
 });
 
-test.describe("Clicking the wrench enters the admin terminal", () => {
+test.describe("Clicking Admin mode enters the admin terminal", () => {
   // After the click, the editor swaps from SAVED_QUERY to ADMIN mode.
   // TerminalPanel mounts in place of the standard editor — the "SQL>"
   // prompt and the "Exit admin mode" toolbar button are the visible
@@ -300,8 +301,7 @@ test.describe("Clicking the wrench enters the admin terminal", () => {
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
     await page.waitForTimeout(800);
 
-    await expect(sqlEditor.adminModeButton).toBeVisible({ timeout: 10_000 });
-    await sqlEditor.adminModeButton.click();
+    await sqlEditor.enterAdminMode();
     await page.waitForTimeout(800);
 
     // The CompactSQLEditor renders "SQL>" as a sibling line-decoration.
@@ -331,7 +331,7 @@ test.describe("Running SELECT 42 in the admin terminal returns a 1-row result", 
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
     await page.waitForTimeout(800);
 
-    await sqlEditor.adminModeButton.click();
+    await sqlEditor.enterAdminMode();
     await page.waitForTimeout(800);
 
     await runInAdminTerminal("SELECT 42 AS answer;");
@@ -359,7 +359,7 @@ test.describe("Exit admin mode returns to the saved query view", () => {
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
     await page.waitForTimeout(800);
 
-    await sqlEditor.adminModeButton.click();
+    await sqlEditor.enterAdminMode();
     await page.waitForTimeout(800);
     // Terminal mounted (admin mode active) with its dark shell.
     const exitBtn = page.getByRole("button", {
@@ -375,9 +375,11 @@ test.describe("Exit admin mode returns to the saved query view", () => {
     // Terminal unmounts: the admin-only "Exit admin mode" button is gone (the
     // canonical "admin mode inactive" signal — the dark shell went with it).
     await expect(exitBtn).toHaveCount(0);
-    // Wrench is back (saved query mode) and enabled (still connected).
-    await expect(sqlEditor.adminModeButton).toBeVisible({ timeout: 5000 });
-    await expect(sqlEditor.adminModeButton).toBeEnabled();
+    // Admin mode is back in the More menu (saved query mode) and enabled (still connected).
+    await sqlEditor.openMoreMenu();
+    await expect(sqlEditor.adminModeMenuItem).toBeVisible({ timeout: 5000 });
+    await expect(sqlEditor.adminModeMenuItem).toBeEnabled();
+    await page.keyboard.press("Escape");
   });
 });
 
@@ -437,7 +439,7 @@ test.describe("Up/down arrow keys scroll the admin terminal's query history", ()
     const projectId = env.project.split("/").pop()!;
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
     await page.waitForTimeout(800);
-    await sqlEditor.adminModeButton.click();
+    await sqlEditor.enterAdminMode();
     await page.waitForTimeout(800);
     // Admin mode active: the "Exit admin mode" toolbar button is present (the
     // dark terminal mounted). Replaces the pre-#20602 `.bg-dark-bg` gate.

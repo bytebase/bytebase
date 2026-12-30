@@ -5126,7 +5126,6 @@
     "previous-row": "上一行",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "禁止查询主数据源。",
-      "limit": "上限",
       "settings": "查询设置"
     },
     "query-history-not-found": "查询历史记录不存在或已无法访问",

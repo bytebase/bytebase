@@ -5126,7 +5126,6 @@
     "previous-row": "Previous Row",
     "query-context": {
       "admin-data-source-is-disallowed-to-query": "Querying the admin data source is not allowed.",
-      "limit": "limit",
       "settings": "Query settings"
     },
     "query-history-not-found": "Query history not found or no longer accessible",
