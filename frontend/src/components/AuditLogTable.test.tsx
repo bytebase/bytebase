@@ -1,12 +1,10 @@
 import { create } from "@bufbuild/protobuf";
-import { timestampFromMs, anyPack } from "@bufbuild/protobuf/wkt";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { anyPack, timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { fireEvent, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { ScopeOption } from "@/components/AdvancedSearch";
-import { TIMESTAMP_COLUMN_WIDTH } from "@/components/timestampColumn";
 import { DEBOUNCE_SEARCH_DELAY } from "@/types/common";
 import { StatusSchema } from "@/types/proto-es/google/rpc/status_pb";
 import {
@@ -234,10 +232,19 @@ const seedActors = () => {
   }));
 };
 
-const getActorScope = () =>
-  (mocks.scopeOptions.value as ScopeOption[]).find(
-    (scope) => scope.id === "actor"
+const openActorMenu = async (container: HTMLElement) => {
+  const trigger = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("audit-log.table.actor")
   );
+  expect(trigger).toBeInstanceOf(HTMLButtonElement);
+  await act(async () => {
+    fireEvent.click(trigger as HTMLButtonElement);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_SEARCH_DELAY);
+  });
+  return screen.getByRole("textbox", {
+    name: "audit-log.filter.search-actor",
+  });
+};
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -322,7 +329,7 @@ describe("AuditLogTable", () => {
     unmount();
   });
 
-  test("opens the date whole, and lets a reader narrow it to the day", async () => {
+  test("keeps the timestamp whole and truncates cleanly", async () => {
     mocks.searchAuditLogs.mockResolvedValue({
       auditLogs: [
         create(AuditLogSchema, {
@@ -337,23 +344,8 @@ describe("AuditLogTable", () => {
     );
     await render();
 
-    const [created] = Array.from(container.querySelectorAll("col"));
-    expect(created.style.width).toBe(`${TIMESTAMP_COLUMN_WIDTH.datetime}px`);
-
-    const handle = container.querySelector("th [class*=cursor-col-resize]");
-    act(() => {
-      handle?.dispatchEvent(
-        new MouseEvent("mousedown", { bubbles: true, clientX: 400 })
-      );
-      document.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 }));
-      document.dispatchEvent(new MouseEvent("mouseup"));
-    });
-    expect(created.style.width).toBe(
-      `${TIMESTAMP_COLUMN_WIDTH.datetime - 100}px`
-    );
-    // jsdom lays nothing out, so the classes are what say a narrowed date
-    // keeps its day and ellipsizes the rest rather than breaking in two.
-    const date = container.querySelector("tbody tr td:first-child");
+    // First cell is expand chevron, second cell is exact timestamp.
+    const date = container.querySelector("tbody tr td:nth-child(2)");
     expect(date?.querySelector(".shrink-0")).not.toBeNull();
     expect(date?.querySelector(".truncate")).not.toBeNull();
     unmount();
@@ -364,75 +356,68 @@ describe("AuditLogTable", () => {
     ACTORS.serviceAccount,
     ACTORS.workloadIdentity,
     ACTORS.projectServiceAccount,
-  ])("finds $name typed into the actor search box", async (actor) => {
+  ])("finds $name typed into the actor filter menu", async (actor) => {
     vi.useFakeTimers();
     seedActors();
     mocks.searchAuditLogs.mockResolvedValue({ auditLogs: [], nextPageToken: "" });
-    const { AdvancedSearch } = await vi.importActual<
-      typeof import("@/components/AdvancedSearch")
-    >("@/components/AdvancedSearch");
 
-    const table = renderIntoContainer(
+    const { container, render, unmount } = renderIntoContainer(
       <AuditLogTable parent="projects/-" canExport={false} />
     );
-    await table.render();
-    const search = renderIntoContainer(
-      <AdvancedSearch
-        params={{ query: "", scopes: [] }}
-        scopeOptions={mocks.scopeOptions.value as ScopeOption[]}
-        onParamsChange={() => {}}
-      />
-    );
-    await search.render();
+    await render();
 
-    const box = within(search.container);
-    fireEvent.click(box.getByRole("textbox"));
-    fireEvent.click(screen.getByText("actor"));
-    fireEvent.change(box.getByRole("textbox"), {
-      target: { value: `actor:${actor.name}` },
-    });
+    const input = await openActorMenu(container);
     await act(async () => {
+      fireEvent.change(input, { target: { value: actor.name } });
       await vi.advanceTimersByTimeAsync(DEBOUNCE_SEARCH_DELAY);
     });
 
-    expect(screen.getByTitle(actor.name)).toBeInstanceOf(HTMLElement);
     expect(mocks.listUsers).toHaveBeenLastCalledWith(
       expect.objectContaining({ filter: { query: actor.email } })
     );
+    const expectedLabel = actor.name.startsWith("users/")
+      ? actor.email
+      : actor.name;
+    expect(screen.getByText(expectedLabel)).toBeInstanceOf(HTMLElement);
 
-    search.unmount();
-    table.unmount();
+    unmount();
   });
 
   test("lists every actor kind from the workspace and the project", async () => {
+    vi.useFakeTimers();
     seedActors();
     mocks.searchAuditLogs.mockResolvedValue({ auditLogs: [], nextPageToken: "" });
 
-    const { render, unmount } = renderIntoContainer(
+    const { container, render, unmount } = renderIntoContainer(
       <AuditLogTable parent="projects/project-a" canExport={false} />
     );
     await render();
-    const options = await getActorScope()?.onSearch?.("");
+    await openActorMenu(container);
 
-    expect(options?.map((option) => option.value)).toEqual([
-      ACTORS.user.name,
-      ACTORS.serviceAccount.name,
-      ACTORS.projectServiceAccount.name,
-      ACTORS.workloadIdentity.name,
-    ]);
+    expect(screen.getByText(ACTORS.user.email)).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText(ACTORS.serviceAccount.name)).toBeInstanceOf(
+      HTMLElement
+    );
+    expect(screen.getByText(ACTORS.projectServiceAccount.name)).toBeInstanceOf(
+      HTMLElement
+    );
+    expect(screen.getByText(ACTORS.workloadIdentity.name)).toBeInstanceOf(
+      HTMLElement
+    );
 
     unmount();
   });
 
   test("leaves the account list permissions to the server", async () => {
+    vi.useFakeTimers();
     seedActors();
     mocks.searchAuditLogs.mockResolvedValue({ auditLogs: [], nextPageToken: "" });
 
-    const { render, unmount } = renderIntoContainer(
+    const { container, render, unmount } = renderIntoContainer(
       <AuditLogTable parent="projects/project-a" canExport={false} />
     );
     await render();
-    await getActorScope()?.onSearch?.("");
+    await openActorMenu(container);
 
     for (const list of [
       mocks.listServiceAccounts,
@@ -450,39 +435,47 @@ describe("AuditLogTable", () => {
   });
 
   test("matches a resource prefix in any case", async () => {
+    vi.useFakeTimers();
     seedActors();
     mocks.searchAuditLogs.mockResolvedValue({ auditLogs: [], nextPageToken: "" });
 
-    const { render, unmount } = renderIntoContainer(
+    const { container, render, unmount } = renderIntoContainer(
       <AuditLogTable parent="projects/-" canExport={false} />
     );
     await render();
-    const options = await getActorScope()?.onSearch?.(
-      "ServiceAccounts/Deploy@service.bytebase.com"
-    );
+    const input = await openActorMenu(container);
+    await act(async () => {
+      fireEvent.change(input, {
+        target: { value: "ServiceAccounts/Deploy@service.bytebase.com" },
+      });
+      await vi.advanceTimersByTimeAsync(DEBOUNCE_SEARCH_DELAY);
+    });
 
-    expect(options?.map((option) => option.value)).toEqual([
-      ACTORS.serviceAccount.name,
-    ]);
+    expect(screen.getByText(ACTORS.serviceAccount.name)).toBeInstanceOf(
+      HTMLElement
+    );
+    expect(screen.queryByText(ACTORS.user.email)).toBeNull();
 
     unmount();
   });
 
   test("keeps the other actor kinds when one list fails", async () => {
+    vi.useFakeTimers();
     seedActors();
     mocks.listWorkloadIdentities.mockRejectedValueOnce(new Error("unavailable"));
     mocks.searchAuditLogs.mockResolvedValue({ auditLogs: [], nextPageToken: "" });
 
-    const { render, unmount } = renderIntoContainer(
+    const { container, render, unmount } = renderIntoContainer(
       <AuditLogTable parent="projects/-" canExport={false} />
     );
     await render();
-    const options = await getActorScope()?.onSearch?.("");
+    await openActorMenu(container);
 
-    expect(options?.map((option) => option.value)).toEqual([
-      ACTORS.user.name,
-      ACTORS.serviceAccount.name,
-    ]);
+    expect(screen.getByText(ACTORS.user.email)).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText(ACTORS.serviceAccount.name)).toBeInstanceOf(
+      HTMLElement
+    );
+    expect(screen.queryByText(ACTORS.workloadIdentity.name)).toBeNull();
 
     unmount();
   });
@@ -499,27 +492,21 @@ describe("AuditLogTable", () => {
     ],
     [ACTORS.user.email, 'actor == "users/alice@example.com"'],
   ])("filters the actor value %s", async (value, filter) => {
+    vi.useFakeTimers();
     mocks.searchAuditLogs.mockResolvedValue({ auditLogs: [], nextPageToken: "" });
 
-    const { render, unmount } = renderIntoContainer(
+    const { container, render, unmount } = renderIntoContainer(
       <AuditLogTable parent="projects/-" canExport={false} />
     );
     await render();
+    const input = await openActorMenu(container);
     await act(async () => {
-      (
-        mocks.onSearchParamsChange.value as
-          | ((params: {
-              query: string;
-              scopes: Array<{ id: string; value: string }>;
-            }) => void)
-          | undefined
-      )?.({ query: "", scopes: [{ id: "actor", value }] });
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: "Enter" });
       await Promise.resolve();
     });
 
-    expect(mocks.searchAuditLogs).toHaveBeenLastCalledWith(
-      expect.objectContaining({ filter })
-    );
+    expect(mocks.searchAuditLogs.mock.lastCall?.[0].filter).toContain(filter);
 
     unmount();
   });
@@ -620,8 +607,62 @@ describe("AuditLogTable", () => {
       await Promise.resolve();
     });
 
+    expect(container.textContent).toContain("audit-log.result.denied");
+    const expandButton = container.querySelector(
+      'button[aria-label="common.view-details"]'
+    );
+    expect(expandButton).toBeInstanceOf(HTMLButtonElement);
+    await act(async () => {
+      fireEvent.click(expandButton as HTMLButtonElement);
+    });
+
     expect(container.textContent).toContain("PermissionDeniedDetail");
     expect(container.textContent).toContain("bb.sql.select");
+
+    unmount();
+  });
+
+  test("expands row details in place with metadata and request/response cards", async () => {
+    mocks.searchAuditLogs.mockResolvedValue({
+      auditLogs: [
+        create(AuditLogSchema, {
+          name: "projects/orders/auditLogs/1",
+          method: "/bytebase.v1.SQLService/Query",
+          actor: "users/jordan@example.com",
+          resource: "projects/orders/instances/hr-primary/databases/hr_prod_us",
+          request: JSON.stringify({ statement: "SELECT * FROM salary LIMIT 100;" }),
+          response: JSON.stringify({ results: [{ error: "permission denied" }] }),
+          requestMetadata: { callerIp: "203.0.113.24" },
+        }),
+      ],
+      nextPageToken: "",
+    });
+
+    const { container, render, unmount } = renderIntoContainer(
+      <AuditLogTable parent="projects/orders" canExport={false} />
+    );
+    await render();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("jordan@example.com");
+    expect(container.textContent).toContain("Query");
+    expect(container.textContent).toContain("hr_prod_us");
+    expect(container.textContent).toContain("Instance: hr-primary");
+    expect(container.textContent).not.toContain("203.0.113.24");
+
+    const expandButton = container.querySelector(
+      'button[aria-label="common.view-details"]'
+    );
+    await act(async () => {
+      fireEvent.click(expandButton as HTMLButtonElement);
+    });
+
+    expect(container.textContent).toContain("/bytebase.v1.SQLService/Query");
+    expect(container.textContent).toContain("203.0.113.24");
+    expect(container.textContent).toContain("SELECT * FROM salary LIMIT 100;");
+    expect(container.textContent).toContain("permission denied");
 
     unmount();
   });

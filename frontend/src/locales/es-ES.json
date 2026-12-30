@@ -640,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "Buscar usuarios, cuentas de servicio e identidades de carga de trabajo por nombre o correo electrónico",
-          "title": "Actor"
-        },
-        "level": {
-          "description": "Buscar por el nivel del registro de auditoría",
-          "title": "Nivel"
-        },
-        "method": {
-          "description": "Buscar por el método del registro de auditoría",
-          "title": "Método"
-        }
-      }
+    "detail": {
+      "ip-address": "Dirección IP"
     },
     "export-finished": "Exportación finalizada",
     "export-tooltip": "Debe seleccionar hora de inicio y fin dentro de 30 días",
@@ -663,13 +650,28 @@
       "origin": "Sesión iniciada desde una carga de trabajo externa",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "Todas las acciones",
+      "all-actors": "Todos los actores",
+      "all-levels": "Todos los niveles",
+      "all-projects": "Todos los proyectos",
+      "search-action": "Buscar acción o método",
+      "search-actor": "Buscar actor por nombre o correo",
+      "timeframe": "Periodo"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "ID de cliente",
       "correlation-id": "ID de correlación",
       "origin": "Originado en un cliente MCP (Model Context Protocol)"
     },
+    "result": {
+      "denied": "Denegado",
+      "failed": "Fallido",
+      "ok": "OK"
+    },
     "table": {
+      "action": "Acción",
       "actor": "Actor",
       "created-ts": "Hora",
       "latency": "Latencia",
@@ -677,8 +679,10 @@
       "method": "Método",
       "request": "Solicitud",
       "response": "Respuesta",
+      "result": "Resultado",
       "service-data": "Datos de Servicio",
-      "status": "Estado"
+      "status": "Estado",
+      "target": "Objetivo"
     }
   },
   "auth": {
