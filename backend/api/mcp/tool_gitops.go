@@ -289,11 +289,23 @@ func (s *Server) readGitOpsIdentity(ctx context.Context, email, project string) 
 		}
 	}
 
-	policy, err := s.readIamPolicy(ctx, project)
+	roles, err := s.readIdentityRoles(ctx, email, project)
 	if err != nil {
 		result.rolesUnread = err.Error()
-		return result, nil
+	} else {
+		result.shown.Roles = roles
 	}
+	return result, nil
+}
+
+// readIdentityRoles reads the titles of the roles that a workload identity
+// holds in project.
+func (s *Server) readIdentityRoles(ctx context.Context, email, project string) ([]string, error) {
+	policy, err := s.readIamPolicy(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	roles := []string{}
 	member := common.WorkloadIdentityBindingPrefix + email
 	now := time.Now()
 	for _, binding := range policy.GetBindings() {
@@ -304,11 +316,11 @@ func (s *Server) readGitOpsIdentity(ctx context.Context, email, project string) 
 		if holds, err := common.EvalBindingCondition(binding.GetCondition().GetExpression(), now); err == nil && !holds {
 			continue
 		}
-		if title := roleTitle(binding.GetRole()); !slices.Contains(result.shown.Roles, title) {
-			result.shown.Roles = append(result.shown.Roles, title)
+		if title := roleTitle(binding.GetRole()); !slices.Contains(roles, title) {
+			roles = append(roles, title)
 		}
 	}
-	return result, nil
+	return roles, nil
 }
 
 func (s *Server) readGroupDatabases(ctx context.Context, group string) ([]string, error) {
