@@ -1173,25 +1173,26 @@ without changing the edit workflow or Neon import.
 
 ### F8. Audit logs
 
+**Stage 3.9 implemented.**
+
 ![Audit logs](product-ui-redesign/audit-logs.webp)
 
-**Files:** [`AuditLogTable.tsx`](../../frontend/src/components/AuditLogTable.tsx), used by the project
+**Files:** [`AuditLogTable.tsx`](../../frontend/src/components/AuditLogTable.tsx),
+[`audit-log-format.ts`](../../frontend/src/components/audit-log-format.ts), used by the project
 and workspace pages.
 
-- Five columns: time, actor, action, target, result. Everything else is in the row, which opens in
-  place.
+- Five columns on project audit logs: time, actor, action, target, result (plus a Project column on
+  the workspace page). Everything else is in the row, which opens in place with a metadata strip
+  (Method, Target + resource link, IP address, Latency) and side-by-side Request and Response JSON
+  cards with Copy buttons.
 - The target reads `Plan: Record shipment carrier` with the ID or instance below in small text.
 - **Never fetch a resource to draw a row.** The title comes only from that event's own request or
   response, so it's the name the resource had at the time. Never borrow it from another row, because
-  the resource may have been renamed in between. Without a recorded title, show `Plan: 101`. The
-  picture shows titles on more rows than this allows.
+  the resource may have been renamed in between. Without a recorded title, show `Plan: 101`.
 - The action comes from the method name: `CreatePlan` becomes "Create plan". No list to maintain.
-- A row of menus replaces the filter box. **Denied** is the only colored result.
-
-**Check first:** the API filters by exact method, resource, actor and severity. It can't filter by
-"failed".
-
-**Not drawn yet:** the workspace page mixes projects, so it also needs a Project column and menu.
+- A row of filter menus (Timeframe, Action, Actor, Level, plus Project on workspace) replaces the
+  search box, using only filters the API supports (no unsupported "failed" filter). **Denied** and
+  **Failed** are the only colored results; **OK** stays neutral.
 
 ### F9. Sign in
 

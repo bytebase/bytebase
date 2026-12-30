@@ -24,6 +24,9 @@ import { fileURLToPath } from "url";
 // trailing "." matches itself (and, technically, anything that starts with
 // it — see `instance.selected-n-instances` for that convention).
 const DYNAMIC_PREFIXES = [
+  // Audit log target collection labels, returned by extractAuditTarget() in
+  // components/audit-log-format.ts and translated via t(target.typeKey).
+  "audit-log.target.type.",
   "dynamic.subscription.features.",
   "dynamic.subscription.purchase.features.",
   "dynamic.settings.sensitive-data.semantic-types.template.",

@@ -640,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "Search users, service accounts, and workload identities by name or email",
-          "title": "Actor"
-        },
-        "level": {
-          "description": "Search by the level of audit log",
-          "title": "Level"
-        },
-        "method": {
-          "description": "Search by the method of audit log",
-          "title": "Method"
-        }
-      }
+    "detail": {
+      "ip-address": "IP address"
     },
     "export-finished": "Export finished",
     "export-tooltip": "Must select start time and end time within 30 days",
@@ -663,13 +650,28 @@
       "origin": "Signed in from an external workload",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "All actions",
+      "all-actors": "All actors",
+      "all-levels": "All levels",
+      "all-projects": "All projects",
+      "search-action": "Search action or method",
+      "search-actor": "Search actor by name or email",
+      "timeframe": "Timeframe"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "Client ID",
       "correlation-id": "Correlation ID",
       "origin": "Originated from an MCP (Model Context Protocol) client"
     },
+    "result": {
+      "denied": "Denied",
+      "failed": "Failed",
+      "ok": "OK"
+    },
     "table": {
+      "action": "Action",
       "actor": "Actor",
       "created-ts": "Time",
       "latency": "Latency",
@@ -677,8 +679,39 @@
       "method": "Method",
       "request": "Request",
       "response": "Response",
+      "result": "Result",
       "service-data": "Service Data",
-      "status": "Status"
+      "status": "Status",
+      "target": "Target"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Instance: {{value}}",
+      "type": {
+        "access-grant": "Access grant",
+        "audit-log": "Audit log",
+        "changelist": "Changelist",
+        "database": "Database",
+        "database-group": "Database group",
+        "environment": "Environment",
+        "group": "Group",
+        "identity-provider": "Identity provider",
+        "instance": "Instance",
+        "issue": "Issue",
+        "masking-exemption": "Masking exemption",
+        "plan": "Plan",
+        "policy": "Policy",
+        "project": "Project",
+        "release": "Release",
+        "role": "Role",
+        "rollout": "Rollout",
+        "service-account": "Service account",
+        "setting": "Setting",
+        "sheet": "Sheet",
+        "user": "User",
+        "webhook": "Webhook",
+        "workload-identity": "Workload identity"
+      }
     }
   },
   "auth": {

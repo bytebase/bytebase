@@ -640,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "Tìm kiếm người dùng, tài khoản dịch vụ và danh tính workload theo tên hoặc email",
-          "title": "Người thực hiện"
-        },
-        "level": {
-          "description": "Tìm kiếm theo mức độ",
-          "title": "Mức độ"
-        },
-        "method": {
-          "description": "Tìm kiếm theo phương thức",
-          "title": "Phương thức"
-        }
-      }
+    "detail": {
+      "ip-address": "Địa chỉ IP"
     },
     "export-finished": "Xuất hoàn tất",
     "export-tooltip": "Phải chọn thời gian bắt đầu và kết thúc trong vòng 30 ngày",
@@ -663,13 +650,28 @@
       "origin": "Đăng nhập từ một khối lượng công việc bên ngoài",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "Tất cả hành động",
+      "all-actors": "Tất cả tác nhân",
+      "all-levels": "Tất cả mức độ",
+      "all-projects": "Tất cả dự án",
+      "search-action": "Tìm hành động hoặc phương thức",
+      "search-actor": "Tìm tác nhân theo tên hoặc email",
+      "timeframe": "Khoảng thời gian"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "ID máy khách",
       "correlation-id": "ID tương quan",
       "origin": "Bắt nguồn từ một máy khách MCP (Model Context Protocol)"
     },
+    "result": {
+      "denied": "Bị từ chối",
+      "failed": "Thất bại",
+      "ok": "OK"
+    },
     "table": {
+      "action": "Hành động",
       "actor": "Người thực hiện",
       "created-ts": "Thời gian",
       "latency": "Độ trễ",
@@ -677,8 +679,39 @@
       "method": "Phương thức",
       "request": "Yêu cầu",
       "response": "Phản hồi",
+      "result": "Kết quả",
       "service-data": "Dữ liệu Dịch vụ",
-      "status": "Trạng thái"
+      "status": "Trạng thái",
+      "target": "Đối tượng"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "Phiên bản: {{value}}",
+      "type": {
+        "access-grant": "Cấp quyền truy cập",
+        "audit-log": "Nhật ký kiểm toán",
+        "changelist": "Danh sách thay đổi",
+        "database": "Cơ sở dữ liệu",
+        "database-group": "Nhóm cơ sở dữ liệu",
+        "environment": "Môi trường",
+        "group": "Nhóm",
+        "identity-provider": "Nhà cung cấp danh tính",
+        "instance": "Phiên bản",
+        "issue": "Vấn đề",
+        "masking-exemption": "Miễn trừ che dữ liệu",
+        "plan": "Kế hoạch",
+        "policy": "Chính sách",
+        "project": "Dự án",
+        "release": "Phát hành",
+        "role": "Vai trò",
+        "rollout": "Triển khai",
+        "service-account": "Tài khoản dịch vụ",
+        "setting": "Cài đặt",
+        "sheet": "Tệp SQL",
+        "user": "Người dùng",
+        "webhook": "Webhook",
+        "workload-identity": "Danh tính tải công việc"
+      }
     }
   },
   "auth": {

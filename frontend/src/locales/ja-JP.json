@@ -640,21 +640,8 @@
     }
   },
   "audit-log": {
-    "advanced-search": {
-      "scope": {
-        "actor": {
-          "description": "名前またはメールアドレスでユーザー、サービスアカウント、ワークロードIDを検索",
-          "title": "操作者"
-        },
-        "level": {
-          "description": "監査ログのレベルで検索",
-          "title": "レベル"
-        },
-        "method": {
-          "description": "監査ログのメソッドで検索",
-          "title": "メソッド"
-        }
-      }
+    "detail": {
+      "ip-address": "IP アドレス"
     },
     "export-finished": "エクスポートが完了しました",
     "export-tooltip": "30日以内の開始時間と終了時間を選択する必要があります",
@@ -663,13 +650,28 @@
       "origin": "外部ワークロードからのサインイン",
       "subject": "Subject"
     },
+    "filter": {
+      "all-actions": "すべてのアクション",
+      "all-actors": "すべてのアクター",
+      "all-levels": "すべてのレベル",
+      "all-projects": "すべてのプロジェクト",
+      "search-action": "アクションまたはメソッドを検索",
+      "search-actor": "名前またはメールでアクターを検索",
+      "timeframe": "期間"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "クライアント ID",
       "correlation-id": "相関 ID",
       "origin": "MCP (Model Context Protocol) クライアントからのリクエスト"
     },
+    "result": {
+      "denied": "拒否",
+      "failed": "失敗",
+      "ok": "OK"
+    },
     "table": {
+      "action": "アクション",
       "actor": "操作者",
       "created-ts": "時間",
       "latency": "レイテンシー",
@@ -677,8 +679,39 @@
       "method": "メソッド",
       "request": "リクエスト",
       "response": "レスポンス",
+      "result": "結果",
       "service-data": "サービスデータ",
-      "status": "ステータス"
+      "status": "ステータス",
+      "target": "対象"
+    },
+    "target": {
+      "id-meta": "ID: {{value}}",
+      "instance-meta": "インスタンス: {{value}}",
+      "type": {
+        "access-grant": "アクセス許可",
+        "audit-log": "監査ログ",
+        "changelist": "変更リスト",
+        "database": "データベース",
+        "database-group": "データベースグループ",
+        "environment": "環境",
+        "group": "グループ",
+        "identity-provider": "ID プロバイダー",
+        "instance": "インスタンス",
+        "issue": "イシュー",
+        "masking-exemption": "マスキング除外",
+        "plan": "プラン",
+        "policy": "ポリシー",
+        "project": "プロジェクト",
+        "release": "リリース",
+        "role": "ロール",
+        "rollout": "ロールアウト",
+        "service-account": "サービスアカウント",
+        "setting": "設定",
+        "sheet": "シート",
+        "user": "ユーザー",
+        "webhook": "Webhook",
+        "workload-identity": "ワークロード ID"
+      }
     }
   },
   "auth": {
