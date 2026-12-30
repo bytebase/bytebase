@@ -24,14 +24,7 @@ func ErrorInterceptor(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) (err error) {
 		defer func() {
 			if p := recover(); p != nil {
-				// net/http compares ErrAbortHandler with ==, so this does too.
-				if p == http.ErrAbortHandler {
-					panic(p)
-				}
-				stack := stacktrace.TakeStacktrace(20 /* n */, 2 /* skip */)
-				// keep a multiline stack
-				slog.Error("v1 server panic error", "method", spec.Procedure, log.BBError(errors.Errorf("error: %v\n%s", p, stack)))
-				err = connect.NewError(connect.CodeInternal, "internal error")
+				err = panicError(spec, p)
 			}
 			if err == nil {
 				return
@@ -50,11 +43,27 @@ func ErrorInterceptor(next connect.ServerFunc) connect.ServerFunc {
 				if errors.As(err, &partly) {
 					info.ResponseHeader().Set(auth.MCPPartlyDoneHeader, partly.done)
 				}
+				var notRun *notRunError
+				if errors.As(err, &notRun) {
+					info.ResponseHeader().Set(auth.MCPNotRunHeader, "true")
+				}
 			}
 			err = withWireMessage(err)
 		}()
 		return next(ctx, spec, stream)
 	}
+}
+
+// panicError logs the panic p of a call and returns the error the caller gets.
+func panicError(spec connect.Spec, p any) error {
+	// net/http compares ErrAbortHandler with ==, so this does too.
+	if p == http.ErrAbortHandler {
+		panic(p)
+	}
+	stack := stacktrace.TakeStacktrace(20 /* n */, 3 /* skip */)
+	// keep a multiline stack
+	slog.Error("v1 server panic error", "method", spec.Procedure, log.BBError(errors.Errorf("error: %v\n%s", p, stack)))
+	return connect.NewError(connect.CodeInternal, "internal error")
 }
 
 // withWireMessage gives an error with no Connect code one, because Connect

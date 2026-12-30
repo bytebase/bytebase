@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -1505,7 +1506,7 @@ func TestMCPWriteRepliesWithNothingTheSessionMayNotRead(t *testing.T) {
 			require.NoError(t, err)
 			reply = stored(output.New().Interface())
 			ctx := withMCPSettings(context.Background(), customizedCeiling(rows...).setting)
-			return reply, leaveOutUnreadable(ctx, method.procedure, newRequestOf(t, method.procedure), reply)
+			return reply, leaveOutUnreadable(ctx, method.procedure, reply)
 		}
 		whole, note := send(everyMCPRow()...)
 		require.Empty(t, note, method.procedure)
@@ -1515,7 +1516,7 @@ func TestMCPWriteRepliesWithNothingTheSessionMayNotRead(t *testing.T) {
 			continue
 		}
 		shortened = append(shortened, strings.TrimPrefix(method.procedure, "/bytebase.v1."))
-		require.Regexp(t, "shows only the name|leaves out what the request did not send", note, method.procedure)
+		require.Regexp(t, "shows only the name|always leaves out the title", note, method.procedure)
 		text := prototext.Format(reply)
 		if method.procedure == v1connect.IssueServiceCreateIssueProcedure {
 			// The rest is what the server made of the new issue.
@@ -1565,16 +1566,149 @@ func TestMCPCreatesReplyWithWhatTheyWereSent(t *testing.T) {
 	}, got)
 
 	without := withMCPSettings(context.Background(), customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting)
-	request := &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Title: "mine", Plan: "projects/hr/plans/101"}}
-	issue := &v1pb.Issue{
-		Name: "projects/hr/issues/1", Title: "mine", Description: "the plan's", ApprovalStatus: v1pb.ApprovalStatus_PENDING, RiskLevel: v1pb.RiskLevel_HIGH,
+	created := &v1pb.Issue{
+		Name: "projects/hr/issues/1", Title: "the plan's", Description: "the plan's", Labels: []string{"a"}, Plan: "projects/hr/plans/101", Draft: true,
+		ApprovalStatus: v1pb.ApprovalStatus_PENDING, RiskLevel: v1pb.RiskLevel_HIGH, Approvers: []*v1pb.Issue_Approver{{Principal: "users/dba@example.com"}},
 		ApprovalTemplate: &v1pb.ApprovalTemplate{Title: "a rule", Flow: &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceDBA"}}},
 	}
-	want := &v1pb.Issue{Name: "projects/hr/issues/1", Title: "mine", ApprovalStatus: v1pb.ApprovalStatus_PENDING}
-	require.Contains(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, request, issue), auth.MCPRowLabel(mcpRowReadChanges))
-	require.True(t, proto.Equal(want, issue), issue)
-	sent := &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Title: " mine ", Description: "text\n", Labels: []string{"b", "a"}}}
-	require.Empty(t, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, sent, &v1pb.Issue{Title: "mine", Description: "text\n", Labels: []string{"a", "b"}}), "all of it was sent")
+	want := &v1pb.Issue{Name: "projects/hr/issues/1", Plan: "projects/hr/plans/101", Draft: true, ApprovalStatus: v1pb.ApprovalStatus_PENDING}
+	reply := proto.CloneOf(created)
+	note := leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, reply)
+	require.True(t, proto.Equal(want, reply), reply)
+	require.Contains(t, note, auth.MCPRowLabel(mcpRowReadChanges))
+	require.Equal(t, note, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, proto.CloneOf(want)), "the note does not tell whether anything was there")
+	every := withMCPSettings(context.Background(), customizedCeiling(everyMCPRow()...).setting)
+	reply = proto.CloneOf(created)
+	require.Empty(t, leaveOutUnreadable(every, v1connect.IssueServiceCreateIssueProcedure, reply))
+	require.True(t, proto.Equal(created, reply))
+}
+
+// TestMCPAPanicOfTheConfirmationCheckRanNothing covers the check that runs after
+// the permission check reports the handler reached.
+func TestMCPAPanicOfTheConfirmationCheckRanNothing(t *testing.T) {
+	t.Parallel()
+	reached := func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			setHandlerReached(ctx, true)
+			return next(ctx, spec, stream)
+		}
+	}
+	ctx := withMCPSettings(context.Background(), customizedCeiling(everyMCPRow()...).setting)
+	ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	broken := &mcpConfirmInterceptor{}
+	err := callUnary(ctx, v1connect.RoleServiceUpdateRoleProcedure, &v1pb.UpdateRoleRequest{Role: &v1pb.Role{Name: "roles/auditor", Title: "Reader"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, func(context.Context) (proto.Message, error) {
+		return nil, errors.New("the handler ran")
+	}, markNotRun, reached, broken.intercept)
+	var notRun *notRunError
+	require.ErrorAs(t, err, &notRun)
+	require.ErrorContains(t, err, "internal error")
+}
+
+// TestMCPErrorsQuoteNoStoredText finds every error of the API that quotes a text
+// someone wrote, since the gate cuts replies and not errors. An error names a
+// resource as the request does.
+func TestMCPErrorsQuoteNoStoredText(t *testing.T) {
+	t.Parallel()
+	allowed := map[string]string{
+		"auth_service_idp.go: idp.Title":    "a sign-in, which no MCP session makes",
+		"setting_service.go: tp.Title":      "the request's own",
+		"project_service.go: project.Title": "project names are workspace basics",
+	}
+	raises := regexp.MustCompile(`(?:Errorf|Wrapf|NewError|workflowError|workflowWrap)$|^errors\.New$`)
+	texts := []string{"Title", "Description", "Statement", "Comment", "Expression"}
+	got := map[string]bool{}
+	for _, pattern := range []string{"*.go", "../../component/review/*.go"} {
+		files, err := filepath.Glob(pattern)
+		require.NoError(t, err)
+		for _, name := range files {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+			require.NoError(t, err)
+			ast.Inspect(file, func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok || !raises.MatchString(types.ExprString(call.Fun)) {
+					return true
+				}
+				for _, argument := range call.Args {
+					ast.Inspect(argument, func(node ast.Node) bool {
+						selected, ok := node.(*ast.SelectorExpr)
+						if !ok {
+							return true
+						}
+						owner := types.ExprString(selected.X)
+						// The store keeps a plan's title in its Name.
+						quotes := slices.Contains(texts, strings.TrimPrefix(selected.Sel.Name, "Get")) || selected.Sel.Name == "Name" && owner == "plan"
+						if quotes && !strings.HasPrefix(owner, "req") {
+							got[filepath.Base(name)+": "+types.ExprString(selected)] = true
+						}
+						return true
+					})
+				}
+				return true
+			})
+		}
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(allowed)), slices.Collect(maps.Keys(got)))
+}
+
+// TestMCPErrorsLeaveOutWhatAStoredChangeHolds finds every function that works
+// something out from a plan or a request for access, since the error can name what
+// it holds. One about something stored leaves the reason out where it may not be
+// read.
+func TestMCPErrorsLeaveOutWhatAStoredChangeHolds(t *testing.T) {
+	t.Parallel()
+	works := regexp.MustCompile(`^(review\.(Evaluate\w+Approval|FindAndApplyApprovalTemplate)|plancheck\.(HasReviewTargets|DeriveCheckTargets)|GetPipelineCreate|createRolloutStarting|getPlanCheckRunFromPlan|getDatabaseGroupByName|getDatabaseMessagesByTargets)$`)
+	leavesOut := []string{"changeContentsError", "retryApprovalError"}
+	notStored := map[string]string{
+		"CreateAccessGrant":    "the request's own",
+		"settleMCPRoleRequest": "the request's own",
+		"CreatePlan":           "the request's own",
+		"UpdatePlan":           "the request's own",
+		"GetDatabaseGroup":     "the group it names",
+		"validateSpecs":        "the request's own",
+
+		"createRolloutStarting":                  "returned to CreateRollout",
+		"getPlanCheckRunFromPlan":                "returned to a function that is held to this",
+		"getDatabaseMessagesByTargets":           "returned to a function that is held to this",
+		"startIssueWorkflow":                     "logged",
+		"getTaskCreatesFromChangeDatabaseConfig": "returned to GetPipelineCreate",
+		"CreateRolloutAndPendingTasks":           "run by the server itself",
+	}
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	got := map[string]bool{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			function, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			worked, leftOut := 0, 0
+			ast.Inspect(function, func(node ast.Node) bool {
+				if call, ok := node.(*ast.CallExpr); ok {
+					called := types.ExprString(call.Fun)
+					if works.MatchString(called) {
+						worked++
+					}
+					if slices.Contains(leavesOut, called) {
+						leftOut++
+					}
+				}
+				return true
+			})
+			if worked > leftOut {
+				got[function.Name.Name] = true
+			}
+		}
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(notStored)), slices.Collect(maps.Keys(got)))
 }
 
 // TestMCPApprovalRuleErrorsQuoteNoRule finds every place of this package that
@@ -1593,7 +1727,10 @@ func TestMCPApprovalRuleErrorsQuoteNoRule(t *testing.T) {
 		source, err := os.ReadFile(name)
 		require.NoError(t, err)
 		calls := len(evaluates.FindAll(source, -1))
-		require.Equal(t, calls, strings.Count(string(source), "approvalRulesError(ctx, connect."), name)
+		if name == "mcp_request_kind.go" {
+			calls++ // retryApprovalError passes on what a retry evaluated.
+		}
+		require.Equal(t, calls, strings.Count(string(source), "approvalRulesError(ctx, connect.")+strings.Count(string(source), "retryApprovalError(ctx, err)"), name)
 		found += calls
 	}
 	require.NotZero(t, found)
@@ -2658,13 +2795,20 @@ func TestMCPGateMarksAnOutageOfItsOwn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			// The permission check reports this.
+			reached := func(next connect.ServerFunc) connect.ServerFunc {
+				return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+					setHandlerReached(ctx, true)
+					return next(ctx, spec, stream)
+				}
+			}
 			withCaller := func(next connect.ServerFunc) connect.ServerFunc {
 				return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 					ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
 					return next(context.WithValue(ctx, common.AuthContextKey, classContext(v1pb.MCPMethodClass_READ)), spec, stream)
 				}
 			}
-			connectServer := connect.NewServer(withCaller, NewInternalMCPGateInterceptor(tc.stores))
+			connectServer := connect.NewServer(ErrorInterceptor, markNotRun, withCaller, NewInternalMCPGateInterceptor(tc.stores), reached)
 			v1connect.RegisterProjectServiceHandler(connectServer, unavailableProjectService{})
 			mux := http.NewServeMux()
 			connecthttp.Mount(mux, connectServer)

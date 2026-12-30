@@ -668,7 +668,9 @@ func checkAPIResponse(resp *apiResponse, operation, permission string) error {
 		return &toolError{Code: "PERMISSION_DENIED", Message: message}
 	}
 	if resp.Status >= 400 {
-		return &apiRefusal{status: resp.Status, notRun: resp.Headers.Get(auth.MCPNotRunHeader) != "", reason: fmt.Sprintf("%s failed: HTTP %d: %s", operation, resp.Status, parseError(resp.Body))}
+		refused := resp.refused()
+		refused.reason = operation + " failed: " + refused.reason
+		return refused
 	}
 	return nil
 }

@@ -231,7 +231,7 @@ func refusal(resp *apiResponse, err error) string {
 // the call ended before the handler answered, or the handler failed with a 5xx
 // rather than refusing the request.
 func mayHaveApplied(resp *apiResponse, err error) bool {
-	return err != nil || resp.Status >= http.StatusInternalServerError
+	return err != nil || resp.Status >= http.StatusInternalServerError && !resp.notRun()
 }
 
 // parseInstanceCreation reads the request and the project it adds the instance

@@ -307,7 +307,7 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *v1pb.CreateRoll
 
 	tasks, err := GetPipelineCreate(ctx, s.store, plan.Config.GetSpecs(), project.ResourceID)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get pipeline create: %v", err).WithCause(err)
+		return nil, changeContentsError(ctx, connect.CodeInvalidArgument, "failed to get pipeline create", err)
 	}
 	if isChangeDatabasePlan(plan.Config.GetSpecs()) {
 		tasks, err = filterTasksByStage(tasks, request.Target)
@@ -343,7 +343,7 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *v1pb.CreateRoll
 		if IsStaleRolloutApprovalError(err) || IsDraftIssueNotSubmittedError(err) || IsRolloutIssueRequiredError(err) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, changeContentsError(ctx, connect.CodeInternal, "failed to create the rollout", err)
 	}
 
 	tasks, err = s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID})
@@ -531,7 +531,7 @@ func createRolloutStarting(
 		newStatus := storepb.Issue_DONE
 		updatedIssue, err := s.UpdateIssue(ctx, issue.ProjectID, issue.UID, &store.UpdateIssueMessage{Status: &newStatus})
 		if err != nil {
-			return errors.Wrapf(err, "failed to update issue %q's status", issue.Title)
+			return errors.Wrapf(err, "failed to update the status of %s", common.FormatIssue(issue.ProjectID, issue.UID))
 		}
 
 		if _, err := s.CreateIssueComments(ctx, userEmail, &store.IssueCommentMessage{

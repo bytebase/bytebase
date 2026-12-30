@@ -21,7 +21,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/store"
 )
 
 // mcpSettingsReader is the whole of what the gate needs from the store: one
@@ -160,14 +159,9 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 				// an unreadable ceiling and a broken chain are not policy denials.
 				common.SetPermissionDenied(ctx)
 			}
-			if info, ok := connect.CallInfoForServerContext(ctx); ok {
-				info.ResponseHeader().Set(auth.MCPNotRunHeader, "true")
-			}
 			return err
 		}
-		var request any
 		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(msg any) error {
-			request = msg
 			if err := refuseByRequestShape(ctx, spec.Procedure, msg); err != nil {
 				common.SetPermissionDenied(ctx)
 				return err
@@ -178,7 +172,7 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 			if !ok {
 				return nil
 			}
-			note := leaveOutUnreadable(ctx, spec.Procedure, request, message)
+			note := leaveOutUnreadable(ctx, spec.Procedure, message)
 			if info, ok := connect.CallInfoForServerContext(ctx); ok && note != "" {
 				info.ResponseHeader().Set(auth.MCPLeftOutNoteHeader, note)
 			}
@@ -221,12 +215,12 @@ func methodOf(procedure string) (protoreflect.MethodDescriptor, error) {
 // resource, however little of it the request set. A create replies with what the
 // request itself made, but for a new issue's copies of what is stored. It returns the
 // note that tells the agent, if any.
-func leaveOutUnreadable(ctx context.Context, procedure string, request any, reply proto.Message) string {
+func leaveOutUnreadable(ctx context.Context, procedure string, reply proto.Message) string {
 	if class, _, err := auth.MCPAnnotationsOfProcedure(procedure); err == nil && class == v1pb.MCPMethodClass_READ {
 		return ""
 	}
 	if procedure == v1connect.IssueServiceCreateIssueProcedure {
-		return leaveOutCopied(ctx, messageAs[*v1pb.CreateIssueRequest](request), messageAs[*v1pb.Issue](reply))
+		return leaveOutCopied(ctx, messageAs[*v1pb.Issue](reply))
 	}
 	// A plan's rollout may be there already.
 	if mcpCreates(procedure) && procedure != v1connect.RolloutServiceCreateRolloutProcedure {
@@ -249,40 +243,27 @@ func leaveOutUnreadable(ctx context.Context, procedure string, request any, repl
 	return fmt.Sprintf("This reply shows only the name of what the request changes. Reading the rest uses %s, which this workspace's MCP access policy does not allow.", strings.Join(hidden, " and "))
 }
 
-// newIssueFields are what a new issue has of its own: what the request sent in
-// another form, and the state of the issue itself. Anything else that the request
-// did not send was copied from its plan or from an approval rule.
+// newIssueFields are what a new issue has of its own: its name and state, and
+// what it asks for.
 var newIssueFields = []protoreflect.Name{
-	"name", "type", "status", "creator", "create_time", "update_time", "plan", "role_grant", "approval_status",
+	"name", "type", "status", "creator", "create_time", "update_time", "plan", "role_grant", "approval_status", "draft",
 }
 
-// leaveOutCopied clears what a new issue holds that its request did not send,
-// where this session may not read issues.
-func leaveOutCopied(ctx context.Context, request *v1pb.CreateIssueRequest, issue *v1pb.Issue) string {
+// leaveOutCopied clears the rest of a new issue where this session may not read
+// issues, since any of it can come from a plan or an approval rule. It does so
+// whatever the request sent: keeping a value that matches would confirm a guess.
+func leaveOutCopied(ctx context.Context, issue *v1pb.Issue) string {
 	if issue == nil || mcpRowAllowed(ctx, mcpRowReadChanges) {
 		return ""
 	}
-	stored := proto.CloneOf(request.GetIssue())
-	if stored != nil {
-		stored.Labels = store.CanonicalizeIssueLabels(stored.Labels)
-	}
-	sent, created, cleared := stored.ProtoReflect(), issue.ProtoReflect(), false
-	created.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
-		same := value.Equal(sent.Get(field))
-		if field.Kind() == protoreflect.StringKind && !field.IsList() {
-			// The server may trim what it stores.
-			same = strings.TrimSpace(value.String()) == strings.TrimSpace(sent.Get(field).String())
-		}
-		if !same && !slices.Contains(newIssueFields, field.Name()) {
+	created := issue.ProtoReflect()
+	created.Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		if !slices.Contains(newIssueFields, field.Name()) {
 			created.Clear(field)
-			cleared = true
 		}
 		return true
 	})
-	if !cleared {
-		return ""
-	}
-	return fmt.Sprintf("This reply leaves out what the request did not send, such as what comes from a plan or an approval rule. Reading it uses %q, which this workspace's MCP access policy does not allow.", auth.MCPRowLabel(mcpRowReadChanges))
+	return fmt.Sprintf("This reply always leaves out the title, description, labels, risk level and approvers of a new issue, also what the request set. Reading them uses %q, which this workspace's MCP access policy does not allow.", auth.MCPRowLabel(mcpRowReadChanges))
 }
 
 func mcpCreates(procedure string) bool {

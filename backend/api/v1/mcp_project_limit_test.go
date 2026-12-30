@@ -744,7 +744,7 @@ func TestMCPProjectLimitCheckForTools(t *testing.T) {
 func TestMCPProjectLimitUnderAllProjectsReadsNothing(t *testing.T) {
 	t.Parallel()
 	// A nil store panics on any read.
-	in := NewMCPProjectLimitInterceptor(nil)
+	in := newMCPProjectLimitInterceptor(nil)
 	reached := false
 	next := func(context.Context) (proto.Message, error) {
 		reached = true

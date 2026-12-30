@@ -891,7 +891,7 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	if err != nil {
 		// Surface the underlying cause (e.g. CEL error in the workspace
 		// approval rule) so the operator can fix it.
-		return nil, approvalRulesError(ctx, connect.CodeFailedPrecondition, "approval finding still failing", err)
+		return nil, retryApprovalError(ctx, err)
 	}
 	review.DispatchApprovalEvents(ctx, s.store, s.webhookManager, approvalResult)
 
@@ -971,7 +971,7 @@ func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.
 	case storepb.Issue_ROLE_GRANT:
 		approval, _, err := review.EvaluateRoleGrantApproval(ctx, s.store, s.licenseService, project, issue)
 		if err != nil {
-			return approvalRulesError(ctx, connect.CodeFailedPrecondition, "approval finding still failing", err)
+			return retryApprovalError(ctx, err)
 		}
 		grant, err := roleGrantWithEnd(issue)
 		if err != nil {
@@ -989,7 +989,7 @@ func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.
 		}
 		approval, _, err := review.EvaluateAccessGrantApproval(ctx, s.store, project, grant.Payload)
 		if err != nil {
-			return approvalRulesError(ctx, connect.CodeFailedPrecondition, "approval finding still failing", err)
+			return retryApprovalError(ctx, err)
 		}
 		if s.licenseService.IsFeatureEnabled(ctx, project.Workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW) != nil {
 			// The retry then finds that no approval is needed.

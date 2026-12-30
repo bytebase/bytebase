@@ -338,6 +338,8 @@ type failNth struct {
 	next   http.Handler
 	n      int32
 	status int
+	// notRun marks the failure as one before the handler. A 503 always is.
+	notRun bool
 	// onWrite fails the confirmed write, and no request before it.
 	onWrite bool
 	// afterWrite fails every request that follows the confirmed write.
@@ -379,7 +381,7 @@ func (f *failNth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		return
 	}
-	if f.status == http.StatusServiceUnavailable {
+	if f.notRun || f.status == http.StatusServiceUnavailable {
 		w.Header().Set(auth.MCPNotRunHeader, "true")
 	}
 	w.WriteHeader(f.status)
@@ -1741,22 +1743,28 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 	for _, tc := range []struct {
 		status  int
 		atStart bool
+		notRun  bool
 	}{
-		{http.StatusBadRequest, false}, {http.StatusInternalServerError, false}, {http.StatusGatewayTimeout, false},
-		{http.StatusForbidden, false}, {http.StatusServiceUnavailable, false},
-		{http.StatusUnauthorized, true}, {http.StatusForbidden, true}, {http.StatusServiceUnavailable, true},
-		{http.StatusInternalServerError, true}, {http.StatusGatewayTimeout, true},
+		{status: http.StatusBadRequest}, {status: http.StatusInternalServerError}, {status: http.StatusGatewayTimeout},
+		{status: http.StatusForbidden}, {status: http.StatusServiceUnavailable},
+		{status: http.StatusUnauthorized, atStart: true}, {status: http.StatusForbidden, atStart: true}, {status: http.StatusServiceUnavailable, atStart: true},
+		{status: http.StatusInternalServerError, atStart: true}, {status: http.StatusGatewayTimeout, atStart: true},
+		{status: http.StatusInternalServerError, notRun: true}, {status: http.StatusInternalServerError, atStart: true, notRun: true},
 	} {
 		status := tc.status
-		t.Run(fmt.Sprintf("a request before the write fails with %d/before the form %t", status, tc.atStart), func(t *testing.T) {
+		t.Run(fmt.Sprintf("a request before the write fails with %d/before the form %t/not run %t", status, tc.atStart, tc.notRun), func(t *testing.T) {
 			t.Parallel()
+			want := stopped[status]
+			if tc.notRun {
+				want = "CEILING_UNAVAILABLE"
+			}
 			for i := range asked(t) {
 				for n := int32(1); ; n++ {
 					tool := asked(t)[i]
 					if tool.name == "request_access_grant" || tool.name == "administer_workspace catalog" {
 						tool.api = questioningAPI{next: tool.api}
 					}
-					failing := &failNth{next: tool.api, n: n, status: status}
+					failing := &failNth{next: tool.api, n: n, status: status, notRun: tc.notRun}
 					failing.armed.Store(tc.atStart)
 					var asking atomic.Bool
 					tool.api = failing
@@ -1781,7 +1789,7 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 						if !tc.atStart {
 							assert.Contains(t, allText(res), tool.notDone, "%s, request %d", tool.name, n)
 						}
-						if code := stopped[status]; code != "" {
+						if code := want; code != "" {
 							text := allText(res)
 							refused := &toolError{}
 							_ = json.Unmarshal([]byte(text[max(strings.Index(text, "{"), 0):]), refused)
@@ -1791,8 +1799,8 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 							}
 						}
 					}
-					if sentUnasked && stopped[status] != "" && tool.name != "query_database write" {
-						assert.Equal(t, stopped[status], resultToolError(t, res).Code, "%s, request %d", tool.name, n)
+					if sentUnasked && want != "" && tool.name != "query_database write" {
+						assert.Equal(t, want, resultToolError(t, res).Code, "%s, request %d", tool.name, n)
 					}
 				}
 			}
@@ -1800,14 +1808,25 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 	}
 
 	// Every tool reads the failure of its write the same way.
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable, http.StatusInternalServerError, noAnswerStatus} {
-		t.Run(fmt.Sprintf("the confirmed write fails with %d", status), func(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		notRun bool
+	}{
+		{status: http.StatusUnauthorized}, {status: http.StatusForbidden}, {status: http.StatusServiceUnavailable, notRun: true},
+		{status: http.StatusInternalServerError}, {status: http.StatusInternalServerError, notRun: true}, {status: noAnswerStatus},
+	} {
+		status := tc.status
+		t.Run(fmt.Sprintf("the confirmed write fails with %d/not run %t", status, tc.notRun), func(t *testing.T) {
 			t.Parallel()
+			want := stopped[status]
+			if tc.notRun {
+				want = "CEILING_UNAVAILABLE"
+			}
 			for _, tool := range asked(t) {
 				if slices.Contains([]string{"request_access_grant", "administer_workspace catalog", "administer_workspace request rules"}, tool.name) {
 					tool.api = questioningAPI{next: tool.api}
 				}
-				failing := &failNth{next: tool.api, status: status, onWrite: true}
+				failing := &failNth{next: tool.api, status: status, notRun: tc.notRun, onWrite: true}
 				failing.armed.Store(true)
 				s, _, session := connectToGatedServer(t, failing, newCustomizedStore(), &asker{answer: tool.accept()})
 				if status == noAnswerStatus {
@@ -1817,14 +1836,14 @@ func TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile(t *testing.T) 
 				text := allText(res)
 				require.NotNil(t, failing.failed.Load(), "%s: the write arrives: %s", tool.name, text)
 				assert.True(t, res.IsError, tool.name)
-				ownWords := tool.name == "query_database write" && status != http.StatusServiceUnavailable
-				if code := stopped[status]; code != "" && !ownWords {
+				ownWords := tool.name == "query_database write" && !tc.notRun
+				if code := want; code != "" && !ownWords {
 					refused := &toolError{}
 					_ = json.Unmarshal([]byte(text[max(strings.Index(text, "{"), 0):]), refused)
 					assert.Equal(t, code, refused.Code, "%s: %s", tool.name, text)
 					assert.NotContains(t, text, "may have", tool.name)
 				}
-				if status == http.StatusInternalServerError || status == noAnswerStatus {
+				if !tc.notRun && (status == http.StatusInternalServerError || status == noAnswerStatus) {
 					assert.Regexp(t, "may have|could not confirm|"+regexp.QuoteMeta(whatRanUnknown), text, tool.name)
 					assert.NotContains(t, text, "nothing changed", tool.name)
 				}

@@ -455,3 +455,56 @@ func TestCallAPIShowsNoStoredIssueInTheReplyToAnUpdate(t *testing.T) {
 	require.Contains(t, reply, "Salary fix by Bob")
 	require.NotContains(t, reply, "shows only the name")
 }
+
+// A failure says that nothing changed wherever it stopped a confirmed write short
+// of its handler, and that it may have saved some of it from there on.
+func TestAFailureTellsWhetherTheHandlerWasReached(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `INSERT INTO role (workspace, resource_id, name, description, permissions) VALUES ('ws-test', 'auditor', 'Auditor', '', '{"permissions": ["bb.projects.get"]}')`)
+	update := func() string {
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		res := w.administer(t, user, "RoleService/UpdateRole", map[string]any{"role": map[string]any{"name": "roles/auditor", "title": "Reader"}, "updateMask": "title"})
+		require.True(t, res.IsError)
+		require.Equal(t, int32(1), user.asked.Load())
+		require.Equal(t, "Auditor", w.one(t, `SELECT name FROM role WHERE resource_id = 'auditor'`))
+		return resultText(t, res)
+	}
+	defer func() { w.failWrite = nil }()
+	const permission, confirmation = 3, 2 // Places, counted from the last.
+	for place := 1; place < w.places; place++ {
+		const panics connect.Code = 0
+		for _, code := range []connect.Code{connect.CodeUnavailable, connect.CodeInternal, connect.CodeDeadlineExceeded, panics} {
+			failed := false
+			w.failWrite = func(at int) error {
+				if at != place {
+					return nil
+				}
+				failed = true
+				if code == panics {
+					panic("it broke")
+				}
+				return connect.NewError(code, "it broke")
+			}
+			text := update()
+			require.True(t, failed, "place %d", place)
+			// The permission check is what reports the handler reached.
+			reached := place > w.places-permission
+			require.Equal(t, reached, strings.Contains(text, "may have saved"), "place %d, %s: %s", place, code, text)
+			require.Equal(t, !reached, strings.Contains(text, "nothing changed"), "place %d, %s: %s", place, code, text)
+			require.Equal(t, !reached, strings.Contains(text, "CEILING_UNAVAILABLE"), "place %d, %s: %s", place, code, text)
+		}
+	}
+
+	// The confirmation check reads what is stored, and is not the handler.
+	w.failWrite = func(at int) error {
+		if at == w.places-confirmation {
+			w.exec(t, `ALTER TABLE role RENAME TO role_away`)
+		}
+		return nil
+	}
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := w.administer(t, user, "RoleService/UpdateRole", map[string]any{"role": map[string]any{"name": "roles/auditor", "title": "Reader"}, "updateMask": "title"})
+	require.True(t, res.IsError)
+	require.Contains(t, resultText(t, res), "nothing changed")
+	require.NotContains(t, resultText(t, res), "may have saved")
+}

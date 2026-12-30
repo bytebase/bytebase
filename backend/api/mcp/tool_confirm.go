@@ -167,7 +167,7 @@ func (s *Server) checkWithServer(ctx context.Context, procedure string, request 
 	case err == nil && auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body)) != nil:
 		return nil
 	case err == nil:
-		if stopped := neverReached(resp.Status, fmt.Sprintf("%s: %s", unasked.notDone, why), unasked); stopped != nil {
+		if stopped := neverReached(resp.refused(), fmt.Sprintf("%s: %s", unasked.notDone, why), unasked); stopped != nil {
 			return stopped
 		}
 	default:
@@ -557,7 +557,7 @@ func (r answerReader) checkStillAsked(reply *confirmationReply, digest []byte, m
 // nothing changed, and where the user can still do what was refused.
 func notSaved(err error, unasked unaskedWrite) error {
 	if refused := (*apiRefusal)(nil); errors.As(err, &refused) {
-		if stopped := neverReached(refused.status, err.Error(), unasked); stopped != nil {
+		if stopped := neverReached(refused, err.Error(), unasked); stopped != nil {
 			err = stopped
 		}
 	}

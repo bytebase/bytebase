@@ -50,8 +50,12 @@ type administration struct {
 	// beforeSave, when set, runs after the confirmation check and before the handler.
 	beforeSave func()
 	// refuse, when set, answers a request before the server does.
-	refuse  func(procedure string) error
-	profile *config.Profile
+	refuse func(procedure string) error
+	// failWrite, when set, runs on a confirmed write after each interceptor of the
+	// server's chain, named by its place in it. The last place is the handler's.
+	failWrite func(place int) error
+	places    int
+	profile   *config.Profile
 }
 
 type sampleManager struct{ sample.Manager }
@@ -96,23 +100,26 @@ func newAdministration(t *testing.T) *administration {
 	require.NoError(t, err)
 
 	w := &administration{db: db, stores: stores, profile: profile}
-	server := connect.NewServer(
-		apiv1.ErrorInterceptor,
-		func(next connect.ServerFunc) connect.ServerFunc {
+	var chain []connect.ServerInterceptor
+	for place, interceptor := range apiv1.NewInternalMCPInterceptors(stores, revalidationSecret, licenses, iamManager, profile, sampleManager{}) {
+		chain = append(chain, interceptor, func(next connect.ServerFunc) connect.ServerFunc {
 			return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-				if w.refuse != nil {
+				if w.refuse != nil && place == 1 {
 					if err := w.refuse(spec.Procedure); err != nil {
 						return err
 					}
 				}
-				return next(ctx, spec, stream)
+				return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(any) error {
+					if _, confirmed := auth.MCPConfirmedDecisionFromContext(ctx); confirmed && w.failWrite != nil {
+						return w.failWrite(place)
+					}
+					return nil
+				}})
 			}
-		},
-		auth.NewInternalMCPAuthInterceptor(stores, revalidationSecret, profile).Intercept,
-		apiv1.NewInternalMCPGateInterceptor(stores),
-		apiv1.NewMCPProjectLimitInterceptor(stores),
-		apiv1.NewACLInterceptor(stores, revalidationSecret, iamManager, profile).Intercept,
-		apiv1.NewMCPConfirmInterceptor(stores, licenses, iamManager, profile, sampleManager{}),
+		})
+		w.places = place + 1
+	}
+	chain = append(chain,
 		func(next connect.ServerFunc) connect.ServerFunc {
 			return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 				return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(any) error {
@@ -124,6 +131,7 @@ func newAdministration(t *testing.T) *administration {
 			}
 		},
 	)
+	server := connect.NewServer(chain...)
 	v1connect.RegisterProjectServiceHandler(server, apiv1.NewProjectService(stores, profile, iamManager, nil, licenses))
 	v1connect.RegisterSettingServiceHandler(server, apiv1.NewSettingService(stores, profile, licenses, iamManager))
 	v1connect.RegisterServiceAccountServiceHandler(server, apiv1.NewServiceAccountService(stores, profile))

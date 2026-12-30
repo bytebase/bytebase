@@ -64,6 +64,7 @@ type identityMock struct {
 	// createRefusal, grantRefusal and policyReadStatus, when set, are the HTTP
 	// status the create, the grant or the policy read answers with.
 	createRefusal    int
+	grantNotRun      bool
 	grantRefusal     int
 	policyReadStatus int
 	// policyReadFailsFrom is the first policy read, counted from 1, that answers
@@ -198,6 +199,11 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m.grants = append(m.grants, call)
+		if m.grantNotRun {
+			w.Header().Set(auth.MCPNotRunHeader, "true")
+			refuse(http.StatusInternalServerError, "internal", "the grant did not run")
+			return
+		}
 		if m.grantRefusal != 0 {
 			refuse(m.grantRefusal, "invalid_argument", "failed to validate expiration for binding roles/gitopsServiceAgent: the maximum role expiration requires a condition that ends the access")
 			return
@@ -881,7 +887,8 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 		reason string
 		grants int
 	}{
-		"the grant is refused": {func(m *identityMock) { m.grantRefusal = http.StatusBadRequest }, "the maximum role expiration requires a condition that ends the access", 1},
+		"the grant is refused":  {func(m *identityMock) { m.grantRefusal = http.StatusBadRequest }, "the maximum role expiration requires a condition that ends the access", 1},
+		"the grant did not run": {func(m *identityMock) { m.grantNotRun = true }, "HTTP 500: the grant did not run", 1},
 		"the policy cannot be read by then": {func(m *identityMock) { m.policyReadStatus, m.policyReadFailsFrom = http.StatusForbidden, 2 },
 			"the project's IAM policy could not be read: HTTP 403: permission denied", 0},
 	} {

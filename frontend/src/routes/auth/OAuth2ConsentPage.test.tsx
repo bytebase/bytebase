@@ -841,9 +841,10 @@ describe("OAuth2ConsentPage", () => {
       ["custom roles", [MANAGE_CUSTOM_ROLES], "changes-identity", null],
       ["sign-in", [MANAGE_SIGN_IN], "changes-identity", null],
       ["DML and DDL", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL], "changes", "unasked-queries"],
-      ["rollouts", [ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
-      ["DML and DDL with no query to carry it", [RUN_DML_DDL, ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
-      ["both, and users", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL, ROLL_OUT_CHANGES, MANAGE_USERS], "changes-identity", "unasked-both"],
+      ["rollouts", [READ_CHANGES, ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
+      ["rollouts of plans it may not read", [ROLL_OUT_CHANGES], "changes", null],
+      ["DML and DDL with no query to carry it", [RUN_DML_DDL, READ_CHANGES, ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
+      ["both, and users", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL, READ_CHANGES, ROLL_OUT_CHANGES, MANAGE_USERS], "changes-identity", "unasked-both"],
     ])("the caution for %s names only what is allowed", async (_name, rows, changes, unasked) => {
       const { container, unmount } = await renderCustomized([READ_WORKSPACE, ...rows]);
       const vars = { changes: `${CAUTION}.${changes}`, unasked: `${CAUTION}.${unasked}` };

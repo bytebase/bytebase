@@ -398,7 +398,12 @@ func (s *Server) fetchMetadata(ctx context.Context, resourceName, filter string,
 // translateMetadataError maps GetDatabaseMetadata HTTP errors into toolError codes.
 func translateMetadataError(resp *apiResponse) error {
 	errMsg := parseError(resp.Body)
-	switch resp.Status {
+	status := resp.Status
+	if resp.notRun() {
+		// The request did not get as far as the database.
+		status = http.StatusServiceUnavailable
+	}
+	switch status {
 	case http.StatusNotFound:
 		return &toolError{
 			Code:       "DATABASE_NOT_FOUND",

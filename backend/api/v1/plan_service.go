@@ -465,13 +465,13 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *v1pb.RunPlanCh
 		return nil, connect.NewError(connect.CodeNotFound, "plan not found")
 	}
 	if review.IsReleaseBackedPlan(plan.Config) {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "cannot run plan checks because plan %q has release", plan.Name)
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "cannot run plan checks because plan %q has release", req.Name)
 	}
 	// Once a rollout exists the plan is frozen; re-running checks produces the
 	// same result and is misleading. Match the frontend gate in
 	// PlanCheckSection.vue / ChecksSection.vue / IssueDetailChecks.tsx.
 	if plan.Config.GetHasRollout() {
-		return nil, connect.Errorf(connect.CodeFailedPrecondition, "cannot run plan checks because plan %q already has a rollout", plan.Name)
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "cannot run plan checks because plan %q already has a rollout", req.Name)
 	}
 	var databaseGroup *v1pb.DatabaseGroup
 	for _, spec := range plan.Config.GetSpecs() {
@@ -480,10 +480,10 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *v1pb.RunPlanCh
 				if _, _, err := common.GetProjectIDDatabaseGroupID(c.ChangeDatabaseConfig.Targets[0]); err == nil {
 					dg, err := getDatabaseGroupByName(ctx, s.store, c.ChangeDatabaseConfig.Targets[0], v1pb.DatabaseGroupView_DATABASE_GROUP_VIEW_FULL)
 					if err != nil {
-						return nil, connect.Errorf(connect.CodeInternal, "failed to get database group %q: %v", c.ChangeDatabaseConfig.Targets[0], err)
+						return nil, changeContentsError(ctx, connect.CodeInternal, "failed to get the plan's database group", err)
 					}
 					if dg == nil {
-						return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", c.ChangeDatabaseConfig.Targets[0])
+						return nil, changeContentsError(ctx, connect.CodeNotFound, "failed to get the plan's database group", errors.Errorf("database group %q not found", c.ChangeDatabaseConfig.Targets[0]))
 					}
 					databaseGroup = dg
 					break
@@ -493,7 +493,7 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *v1pb.RunPlanCh
 	}
 	planCheckRun, err := getPlanCheckRunFromPlan(ctx, s.store, project, plan, databaseGroup)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan check run for plan: %v", err).WithCause(err)
+		return nil, changeContentsError(ctx, connect.CodeInternal, "failed to get plan check run for plan", err)
 	}
 	if planCheckRun == nil {
 		return &v1pb.RunPlanChecksResponse{}, nil

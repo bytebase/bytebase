@@ -270,7 +270,7 @@ func (s *Server) failedRollout(ctx context.Context, resp *apiResponse, link stri
 	unasked := unaskedRollout(link)
 	stopped := stoppedWrite(resp, unasked)
 	if onlyAsked {
-		stopped = neverReached(resp.Status, unasked.failed(resp), unasked)
+		stopped = neverReached(resp.refused(), unasked.failed(resp), unasked)
 	}
 	if stopped != nil {
 		return stopped

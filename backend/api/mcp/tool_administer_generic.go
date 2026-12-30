@@ -209,7 +209,7 @@ func (s *Server) checkAnsweredChange(ctx context.Context, change *administration
 	if err != nil {
 		return notSaved(err, unasked)
 	}
-	return neverReached(resp.Status, unasked.failed(resp), unasked)
+	return neverReached(resp.refused(), unasked.failed(resp), unasked)
 }
 
 // failed says that nothing was done, and what the server answered.
@@ -222,22 +222,22 @@ func (u unaskedWrite) failed(resp *apiResponse) string {
 // unlike after a failed write.
 func failedUnsaved(resp *apiResponse, unasked unaskedWrite) error {
 	message := unasked.failed(resp)
-	if stopped := neverReached(resp.Status, message, unasked); stopped != nil {
+	if stopped := neverReached(resp.refused(), message, unasked); stopped != nil {
 		return stopped
 	}
 	return &toolError{Code: "CHANGE_REFUSED", Message: message}
 }
 
 // stoppedWrite is neverReached for a write that would run once it arrived. A
-// handler's own outage can follow a write that was saved, so only one the gate
-// marked counts. The refusal's own words say what helps, since the console may
+// handler's own failure can follow a write that was saved, so only one marked as
+// not run counts. The refusal's own words say what helps, since the console may
 // refuse the write too.
 func stoppedWrite(resp *apiResponse, unasked unaskedWrite) error {
 	unasked.inConsole = ""
-	if resp.Status == http.StatusServiceUnavailable && resp.Headers.Get(auth.MCPNotRunHeader) == "" {
+	if resp.Status >= http.StatusInternalServerError && !resp.notRun() {
 		return nil
 	}
-	return neverReached(resp.Status, unasked.failed(resp), unasked)
+	return neverReached(resp.refused(), unasked.failed(resp), unasked)
 }
 
 // failedWrite reports a confirmed write that the server answered with an error.
@@ -254,13 +254,13 @@ func failedWrite(resp *apiResponse, what string, unasked unaskedWrite) error {
 }
 
 // neverReached returns the error for a request stopped before the server looked
-// at what it asks for, or nil: the policy could not be read, or the caller may
-// not send it.
-func neverReached(status int, message string, unasked unaskedWrite) error {
-	switch status {
-	case http.StatusServiceUnavailable:
+// at what it asks for, or nil: the server failed before its handler, or the
+// caller may not send it.
+func neverReached(refused *apiRefusal, message string, unasked unaskedWrite) error {
+	switch {
+	case refused.notRun || refused.status == http.StatusServiceUnavailable:
 		return &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
-	case http.StatusForbidden, http.StatusUnauthorized:
+	case refused.status == http.StatusForbidden || refused.status == http.StatusUnauthorized:
 		return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
 	default:
 		return nil

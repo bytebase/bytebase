@@ -237,7 +237,7 @@ func formatQueryOutput(statement, resourceName string, output *QueryOutput) stri
 // Otherwise, it returns the error message as plain text.
 func formatToolError(err error) *mcp.CallToolResult {
 	if refused := (*apiRefusal)(nil); errors.As(err, &refused) {
-		if stopped := neverReached(refused.status, err.Error(), unaskedWrite{}); stopped != nil {
+		if stopped := neverReached(refused, err.Error(), unaskedWrite{}); stopped != nil {
 			err = stopped
 		}
 	}
@@ -329,7 +329,7 @@ func (s *Server) executeQuery(ctx context.Context, resolved *resolvedDatabase, i
 		if required := confirmationRequiredIn(resp.Body); required != nil {
 			return nil, required
 		}
-		if stopped := stoppedWrite(resp, unaskedWrite{notDone: "nothing ran"}); stopped != nil && resp.Status == http.StatusServiceUnavailable {
+		if stopped := stoppedWrite(resp, unaskedWrite{notDone: "nothing ran"}); stopped != nil && resp.notRun() {
 			return nil, stopped
 		}
 		errMsg := parseError(resp.Body)

@@ -1376,9 +1376,12 @@ func TestProposeDatabaseChangeSaysWhatAFailedStepLeft(t *testing.T) {
 }
 
 func TestGetSchemaBlamesNoDatabaseNameForAServerFailure(t *testing.T) {
-	for status, says := range map[int]string{http.StatusGatewayTimeout: "try again later", http.StatusBadRequest: "check the database name"} {
+	for status, says := range map[int]string{http.StatusGatewayTimeout: "try again later", http.StatusBadRequest: "check the database name", http.StatusInternalServerError: "schema sync failed"} {
 		require.Contains(t, resultText(t, formatToolError(translateMetadataError(&apiResponse{Status: status}))), says)
 	}
+	notRun := resultText(t, formatToolError(translateMetadataError(&apiResponse{Status: http.StatusInternalServerError, Headers: http.Header{auth.MCPNotRunHeader: {"true"}}})))
+	require.Contains(t, notRun, "try again later")
+	require.NotContains(t, notRun, "sync failed", "the database was not reached")
 }
 
 func TestARolloutPassesOnWhatItsReplyLeftOut(t *testing.T) {

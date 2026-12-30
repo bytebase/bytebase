@@ -32,9 +32,9 @@ type mcpConfirmInterceptor struct {
 	forms *mcpForms
 }
 
-// NewMCPConfirmInterceptor returns the confirmation check of the internal MCP
+// newMCPConfirmInterceptor returns the confirmation check of the internal MCP
 // chain. It must run after the gate, the project limit and the permission check.
-func NewMCPConfirmInterceptor(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile, sampleManager sample.Manager) connect.ServerInterceptor {
+func newMCPConfirmInterceptor(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile, sampleManager sample.Manager) connect.ServerInterceptor {
 	return (&mcpConfirmInterceptor{forms: newMCPForms(stores, licenseService, iamManager, profile, sampleManager)}).intercept
 }
 
@@ -51,13 +51,14 @@ func (in *mcpConfirmInterceptor) intercept(next connect.ServerFunc) connect.Serv
 			if !ok {
 				return nil
 			}
+			// The permission check reported the handler reached. A question to the
+			// user, a refusal or a panic here stops short of it.
+			setHandlerReached(ctx, false)
 			confirmed, err := in.confirm(ctx, spec.Procedure, request)
 			if err != nil {
-				// The permission check reported the handler reached. A question to the
-				// user, or a refusal here, stops short of it.
-				setHandlerReached(ctx, false)
 				return err
 			}
+			setHandlerReached(ctx, true)
 			if decision, ok := auth.MCPConfirmedDecisionFromContext(confirmed); ok {
 				settle(decision)
 			}

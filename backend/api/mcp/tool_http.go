@@ -29,6 +29,16 @@ type apiResponse struct {
 	Headers http.Header
 }
 
+// notRun reports a server failure that stopped the request before its handler.
+func (r *apiResponse) notRun() bool {
+	return r.Status >= http.StatusInternalServerError && r.Headers.Get(auth.MCPNotRunHeader) != ""
+}
+
+// refused is an answer with an error status as an error.
+func (r *apiResponse) refused() *apiRefusal {
+	return &apiRefusal{status: r.Status, notRun: r.notRun(), reason: refusal(r, nil)}
+}
+
 // internalAPIBaseURL is the nominal URL of the internal API handler chain. The
 // in-memory transport never dials it — it exists only to satisfy http.Request.
 const internalAPIBaseURL = "https://mcp-internal.bytebase.invalid"
@@ -248,11 +258,11 @@ func (r *responseRecorder) WriteHeader(status int) {
 	r.status = status
 }
 
-// apiRefusal is an internal API read that answered with an error status. It keeps
-// the status until neverReached says what it means.
+// apiRefusal is an internal API request that answered with an error status. It
+// keeps what the server said until neverReached says what it means.
 type apiRefusal struct {
 	status int
-	// notRun is set for an outage that stopped the request before its handler.
+	// notRun is set for a server failure that stopped the request before its handler.
 	notRun bool
 	reason string
 }
@@ -266,8 +276,8 @@ func (s *Server) readAPI(ctx context.Context, procedure string, body map[string]
 	if err != nil {
 		return err
 	}
-	if why := refusal(resp, nil); why != "" {
-		return &apiRefusal{status: resp.Status, reason: why}
+	if refusal(resp, nil) != "" {
+		return resp.refused()
 	}
 	return common.ProtojsonUnmarshaler.Unmarshal(resp.Body, message)
 }

@@ -750,6 +750,26 @@ func mcpRowAllowed(ctx context.Context, row mcpRow) bool {
 	return ok && slices.Contains(auth.MCPAllowedRows(settings, mcpGrantScope(ctx)), row)
 }
 
+// changeContentsError reports an error worked out from what a stored plan or
+// request for access holds, such as its SQL or its targets. A session that may
+// not read those is not told what it says.
+func changeContentsError(ctx context.Context, code connect.Code, what string, err error) error {
+	if _, overMCP := mcpSettingsFromContext(ctx); overMCP && !mcpRowAllowed(ctx, mcpRowReadChanges) {
+		return connect.Errorf(code, "%s. The reason is left out, since it can quote what is stored. Reading that uses %q, which this workspace's MCP access policy does not allow", what, auth.MCPRowLabel(mcpRowReadChanges)).WithCause(err)
+	}
+	return connect.Errorf(code, "%s: %v", what, err).WithCause(err)
+}
+
+// retryApprovalError is approvalRulesError for a stored issue, where any other
+// cause is about what the issue holds.
+func retryApprovalError(ctx context.Context, err error) error {
+	const what = "approval finding still failing"
+	if broken := (*review.RuleError)(nil); errors.As(err, &broken) {
+		return approvalRulesError(ctx, connect.CodeFailedPrecondition, what, err)
+	}
+	return changeContentsError(ctx, connect.CodeFailedPrecondition, what, err)
+}
+
 // approvalRulesError reports approval rules that could not be evaluated. A
 // session that may not read the rules is told where a broken one is fixed, not
 // what it says. Any other cause is the request's own, or the server's.

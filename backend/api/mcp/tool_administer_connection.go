@@ -76,7 +76,9 @@ func (s *Server) createdInstanceTests(ctx context.Context, updates ...*v1pb.Upda
 			continue
 		}
 		if connectCodeOf(resp.Body) != connect.CodeNotFound {
-			return nil, &apiRefusal{status: resp.Status, reason: fmt.Sprintf("failed to read %s: %s", name, refusal(resp, nil))}
+			refused := resp.refused()
+			refused.reason = fmt.Sprintf("failed to read %s: %s", name, refused.reason)
+			return nil, refused
 		}
 		test := &v1pb.CreateInstanceRequest{Instance: update.GetInstance(), ValidateOnly: true}
 		if projectID, instanceID, err := common.GetProjectIDInstanceID(name); err == nil {
@@ -114,7 +116,7 @@ func connectionTestFailure(resp *apiResponse, err error, unasked unaskedWrite) e
 		return nil
 	}
 	if err == nil {
-		if stopped := neverReached(resp.Status, unasked.notDone+": "+why, unasked); stopped != nil {
+		if stopped := neverReached(resp.refused(), unasked.notDone+": "+why, unasked); stopped != nil {
 			return stopped
 		}
 	}

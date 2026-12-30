@@ -7,6 +7,7 @@ import {
   MCP_CAPABILITY_ROWS,
   type MCPCapabilityRow,
   type MCPCapabilityRowId,
+  rowsItWorksWith,
 } from "@/components/mcp/mcpCapabilityRows";
 import { RadioGroup } from "@/components/ui/radio-group";
 import {
@@ -114,9 +115,14 @@ export function MCPConsentWriteCaution({
   const changes = has("accounts", "users", "custom-roles", "sign-in")
     ? t("oauth2.consent.mcp.write-caution.changes-identity")
     : t("oauth2.consent.mcp.write-caution.changes");
+  const works = (id: MCPCapabilityRowId) =>
+    allowed.some(
+      (row) =>
+        row.id === id && rowsItWorksWith(row).every((other) => has(other.id))
+    );
   // The two that run without a question where the client cannot ask one.
-  const queries = has("run-statements") && has("run-queries");
-  const rollouts = has("roll-out");
+  const queries = works("run-statements");
+  const rollouts = works("roll-out");
   if (!queries && !rollouts) {
     return t("oauth2.consent.mcp.write-caution.text-asked", { changes });
   }

@@ -292,9 +292,9 @@ type mcpProjectLimitInterceptor struct {
 	store *store.Store
 }
 
-// NewMCPProjectLimitInterceptor returns the project limit for the internal MCP
+// newMCPProjectLimitInterceptor returns the project limit for the internal MCP
 // chain.
-func NewMCPProjectLimitInterceptor(stores *store.Store) connect.ServerInterceptor {
+func newMCPProjectLimitInterceptor(stores *store.Store) connect.ServerInterceptor {
 	return (&mcpProjectLimitInterceptor{store: stores}).intercept
 }
 
