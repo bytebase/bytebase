@@ -83,8 +83,8 @@ require (
 	golang.org/x/text v0.45.0
 	google.golang.org/api v0.319.0
 	google.golang.org/genproto v0.0.0-20261214173527-5f09e1c32006
-	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006
+	google.golang.org/genproto/googleapis/api v0.0.0-20261221170044-6871568f69e5
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
