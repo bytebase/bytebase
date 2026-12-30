@@ -121,7 +121,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	// and some IdP implementations are just behaving strangely that would return a
 	// random nonce when we send an empty nonce to them.
 	if nonce != "" && nonce != idToken.Nonce {
-		return nil, nil, errors.Errorf("mismatched nonce, want %q but got %q", nonce, idToken.Nonce)
+		return nil, nil, errors.New("mismatched nonce")
 	}
 
 	// Start with ID token claims as the base
@@ -210,8 +210,16 @@ var loggableIDTokenErrors = []string{
 	"oidc: current time",
 	"oidc: expected audience",
 	"oidc: id token issued by a different provider",
-	"oidc: id token signed with unsupported algorithm",
 	"oidc: token is expired",
+}
+
+// The verifier quotes the token's algorithm before it checks the signature, so
+// the value can be any text. Only a registered name is safe to log.
+const unsupportedAlgorithmError = "oidc: id token signed with unsupported algorithm"
+
+var loggableAlgorithms = []string{
+	"none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512",
+	"ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA",
 }
 
 // idTokenError returns err, a failure to verify an ID token, in a form that is
@@ -221,6 +229,14 @@ func idTokenError(err error) error {
 		if strings.HasPrefix(err.Error(), prefix) {
 			return err
 		}
+	}
+	if strings.HasPrefix(err.Error(), unsupportedAlgorithmError) {
+		for _, algorithm := range loggableAlgorithms {
+			if strings.HasSuffix(err.Error(), fmt.Sprintf(" got %q", algorithm)) {
+				return err
+			}
+		}
+		return errors.New("ID token signed with unsupported algorithm")
 	}
 	return errors.New("malformed ID token")
 }

@@ -132,6 +132,21 @@ func TestSelfHostedSSOPlanChanges(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "Google", unchanged.Title, path)
 	}
+	for _, allowMissing := range []bool{false, true} {
+		_, err = service.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+			IdentityProvider: &v1pb.IdentityProvider{Name: created.Name, Title: "Renamed"},
+			UpdateMask:       &fieldmaskpb.FieldMask{},
+			AllowMissing:     allowMissing,
+		})
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		require.ErrorContains(t, err, "update_mask must name title, domain or config")
+	}
+	_, err = service.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+		IdentityProvider: &v1pb.IdentityProvider{Name: created.Name + "-new", Type: created.Type, Domain: created.Domain, Config: create.IdentityProvider.Config},
+		UpdateMask:       &fieldmaskpb.FieldMask{},
+		AllowMissing:     true,
+	})
+	require.NoError(t, err, "a create saves every field, so its mask is not read")
 	update.UpdateMask.Paths = []string{"domain"}
 	_, err = service.UpdateIdentityProvider(ctx, update)
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))

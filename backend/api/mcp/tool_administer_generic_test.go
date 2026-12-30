@@ -832,6 +832,7 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 	for mask, reason := range map[string]string{
 		"config":                        "bind_password is required",
 		"title,config.ldap_config.host": `unsupported update_mask "config.ldap_config.host"`,
+		"":                              "update_mask must name title, domain or config",
 	} {
 		res := w.administer(t, user, "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "mail", "Directory", mask))
 		require.Contains(t, resultToolError(t, res).Message, reason)

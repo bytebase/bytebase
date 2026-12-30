@@ -88,7 +88,7 @@ The SMTP password follows the same rule in `fillStoredSMTPPassword`.
 **D9 · An update saves every field it names, or none.** The server saves `title`, `domain` and `config`,
 and `config` is replaced whole. An update that names anything else, a field inside `config` included,
 is refused with `INVALID_ARGUMENT`, which names the path. A skipped path would be reported as saved,
-and D8 would not see the change.
+and D8 would not see the change. An update that names no field is refused too.
 
 ## What the server answers
 

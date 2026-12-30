@@ -160,6 +160,10 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 		return nil, err
 	}
 
+	if len(req.UpdateMask.Paths) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must name title, domain or config")
+	}
+
 	// Unmasked fields may be absent or differ from the stored provider.
 	domain := identityProviderMessage.Domain
 	patch := &store.UpdateIdentityProviderMessage{

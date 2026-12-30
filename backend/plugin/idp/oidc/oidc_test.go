@@ -525,6 +525,13 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			return token
 		}
 	}
+	withAlgorithm := func(algorithm string) func(*testing.T, string) string {
+		return func(t *testing.T, _ string) string {
+			header, err := json.Marshal(map[string]string{"alg": algorithm})
+			require.NoError(t, err)
+			return base64.RawURLEncoding.EncodeToString(header) + ".e30.c2ln"
+		}
+	}
 	for _, test := range []struct {
 		name    string
 		idToken func(t *testing.T, issuer string) string
@@ -535,6 +542,10 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 		{"ID token has a malformed header", func(*testing.T, string) string {
 			return base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"key","jwk":{"kty":"secret-type"}}`)) + ".e30.c2ln"
 		}, "malformed ID token"},
+		{"ID token names an unknown algorithm", withAlgorithm("secret-alg"), "ID token signed with unsupported algorithm"},
+		{"ID token names an algorithm that ends like a known one", withAlgorithm(`secret-alg got "HS256`), "ID token signed with unsupported algorithm"},
+		{"ID token uses another known algorithm", withAlgorithm("HS256"), `expected ["RS256"] got "HS256"`},
+		{"ID token has another nonce", sign(`{"iss":%q,"aud":"test-client-id","exp":32503680000,"sub":"secret-sub","nonce":"secret-nonce"}`), "mismatched nonce"},
 		{"ID token is for another client", sign(`{"iss":%q,"aud":"other-client-id","exp":32503680000,"sub":"secret-sub"}`), `expected audience "test-client-id" got ["other-client-id"]`},
 		{"ID token is expired", sign(`{"iss":%q,"aud":"test-client-id","exp":1,"sub":"secret-sub"}`), "token is expired"},
 	} {
@@ -552,7 +563,7 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			p, err := NewIdentityProvider(t.Context(), config(s.URL))
 			require.NoError(t, err)
 			token := (&oauth2.Token{AccessToken: "secret-access"}).WithExtra(map[string]any{"id_token": test.idToken(t, s.URL)})
-			_, _, err = p.UserInfo(t.Context(), token, "")
+			_, _, err = p.UserInfo(t.Context(), token, "test-nonce")
 			require.ErrorContains(t, err, test.wantErr)
 			text := fmt.Sprintf("%+v", err) + logs.String()
 			require.NotContains(t, text, "secret-")
