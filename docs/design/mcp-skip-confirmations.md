@@ -122,9 +122,10 @@ A rollout has to meet [one more condition](#rollouts) on lines 2 and 3.
 - **What the tool shows is only a forecast.** Some tools lay out a form, or test a connection, before the
   write. They learn first whether the server would ask: from its answer to the preview they send today,
   or from the same function on the live policy, as they check the ceiling today. With the names skipped,
-  they lay out no form, so no limit of a form applies, and make every other check. The answer
-  to a preview says that the question is skipped, and the preview itself writes nothing then. If the
-  forecast was wrong, the write gets line 4.
+  they lay out no form, so no limit of a form applies. They still make every check that comes before one,
+  such as whether a new workload identity can get its role, so that none is created without it. The
+  answer to a preview says that the question is skipped, and the preview itself writes nothing then. If
+  the forecast was wrong, the write gets line 4.
 
 ### Each place that asks
 
@@ -355,10 +356,11 @@ repeated MCPSetting.Customized.Row skip_confirmations;
   - **Finding them.** The audit log page's search gains "Confirmation", so an admin can list every
     skipped call. The API's filter is `mcp_confirmation`, which refuses an unknown value.
   - **How it is set.** The server records the line it took, for a write that passed every check. One that
-    then fails keeps the value, as a batch that saved some of its items does. The value is
-    unset on a read, on a refused call, on a connection test, and on a rollout or request that turned out
-    to need no confirmation. A skipped write is recorded also where its method's calls are not, as a
-    confirmed one is today.
+    then fails keeps the value, as a batch that saved some of its items does. The value is unset on a read,
+    on a connection test, whether it passes or fails, and on a rollout or request that turned out to need
+    no confirmation. It is unset on every refused call, also where the handler refuses it, as the review
+    workflow does with an approval, or a query does when none of its statements may run. A skipped write
+    is recorded also where its method's calls are not, as a confirmed one is today.
   - **A question leaves no entry.** Line 4 is not a failed write. So when it answers a request that
     carries the mark of a tool that asks, the log leaves the request out, whichever method it was. Some
     methods log it as a failure today. What is recorded of a refused `call_api` does not change.
@@ -574,10 +576,10 @@ Not in this pull request:
 | Layer | What it proves |
 |---|---|
 | Names, `backend/api/auth` | The skipped names over the three sets. The one that always asks never. A question under two names, with one or both skipped. A request that can ask under one of two names, with only the other skipped: a change of members, a new workload identity's role, and approval rules |
-| The decision, `backend/api/v1` | For each of the four checks, the four lines of the table and what each records: with only the admin's list or the approval lacking the name, it needs a confirmation. A skipped write passes the project limit, the permission and the license, and is recorded where its method's calls are not. A refused call carries no value, and a batch that fails partway does. A request without the tool's mark never skips. A skipped update that creates what is missing, such as a project's first masking exemption. Every cell of the rollout table |
+| The decision, `backend/api/v1` | For each of the four checks, the four lines of the table and what each records: with only the admin's list or the approval lacking the name, it needs a confirmation. A skipped write passes the project limit, the permission and the license, and is recorded where its method's calls are not. A call refused by the permission check or by the handler carries no value, and a batch that fails partway does. A request without the tool's mark never skips. A skipped update that creates what is missing, such as a project's first masking exemption. Every cell of the rollout table |
 | Setting, `backend/api/v1` and `backend/store` | Round trip, refusals, and that saving another field, changing the mode or purging a project keeps the list. Actuator info returns the ones in force. Over MCP it returns the connection's own skips, and MCP can neither read nor write the list through settings |
 | Sign-in, `backend/api/oauth2` | The grant stores the posted names that the list and the permission's rows allow, and nothing else: none under Read only, none the admin removed, and a name that is unknown or can never be skipped is refused, and one in the address is ignored. The names reach the refresh token, every refresh and the access token |
-| Tools, `backend/api/mcp` | Each row of "Each place that asks", skipped where it can be and not, with and without forms. A decline wins over a skip. A change too long for its form runs. A skip that ends between the forecast and the write, before the save of a tested instance, and before the role of a new workload identity. The result of a rollout by the status of its tasks, with the names to start them. `call_api` skips nothing, and starts no rollout in a client without forms |
+| Tools, `backend/api/mcp` | Each row of "Each place that asks", skipped where it can be and not, with and without forms. A decline wins over a skip. A change too long for its form runs. A skip that ends between the forecast and the write, before the save of a tested instance, and before the role of a new workload identity. With `manage_service_accounts` skipped, no identity is created when the caller may not grant its role. The result of a rollout by the status of its tasks, with the names to start them. `call_api` skips nothing, and starts no rollout in a client without forms |
 | Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip ends. Each notice is in the structured output |
 | Claude Code's prompt, `backend/api/mcp` | Each marked tool: no form, recorded as confirmed where the form would have asked, and a result that says what the form would have warned about. The form in any other client, an older version, or a session whose first list had no mark. An access request that goes to an approver still files. A skip that begins or ends while the session is open. `noLimitOn` against the call's limits, in every client |
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value in the API, the stdout stream and the filter. A question leaves no entry, for each method that can ask, and the same request through `call_api` is recorded as today |
