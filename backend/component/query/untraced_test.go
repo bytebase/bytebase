@@ -104,6 +104,8 @@ type untracedFixture struct {
 	unmasked  bool
 	unlicensed,
 	jit bool
+	// exempt exempts the user from masking in every database.
+	exempt bool
 	driver fakeRunDriver
 	qm     *queryMasker
 }
@@ -116,6 +118,9 @@ func (f *untracedFixture) masker() *queryMasker {
 		}}}
 		f.qm = newTestQueryMaskerIn(storepb.Engine_MSSQL, "app", "dbo", "users", "prod", policy, nil, []*storepb.ColumnCatalog{{Name: "id"}, {Name: "ssn"}})
 		f.qm.masksInstance = new(!f.unmasked)
+		if f.exempt {
+			f.qm.projects["proj-1"].exemptions = []*storepb.MaskingExemptionPolicy_Exemption{{}}
+		}
 	}
 	return f.qm
 }
@@ -296,6 +301,7 @@ func TestFailedBatchHidesItsError(t *testing.T) {
 		{"no masked column", untracedFixture{accesses: []StatementAccess{one, one}, spans: []*omnianalysis.ResolvedSpan{oneSpan, oneSpan}}, nil, quoted},
 		{"nothing masked on the instance", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan}, spanErr: errOpaque, unmasked: true}, nil, quoted},
 		{"unmasked access", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spanErr: errOpaque, jit: true}, nil, quoted},
+		{"an exemption", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan}, spanErr: errOpaque, exempt: true}, nil, quoted},
 		{"a timeout", untracedFixture{accesses: []StatementAccess{one, opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{oneSpan}, spanErr: errOpaque}, &queryTimeoutError{}, (&queryTimeoutError{}).Error()},
 		// One statement reports its failure in its result, so this one kept the
 		// script from running.
@@ -400,6 +406,135 @@ func TestUntracedStatementIsReturnedWhereNothingIsMasked(t *testing.T) {
 	results, err := f.run(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []string{masked}, valuesOf(results[0]))
+}
+
+// An exemption that covers the whole of each database a statement reads holds
+// whichever of their columns its result comes from.
+func TestUntracedStatementUnderAnExemption(t *testing.T) {
+	t.Parallel()
+	const app = `resource.instance_id == "inst-1" && resource.database_name == "app"`
+	reading := func(objects ...omnianalysis.ColumnResource) StatementAccess {
+		access := filteredOpaqueAccess
+		access.TablesBehindViews = make(omnianalysis.ColumnSet)
+		for _, object := range objects {
+			access.TablesBehindViews[object] = true
+		}
+		return access
+	}
+	table := func(database string) omnianalysis.ColumnResource {
+		return omnianalysis.ColumnResource{Database: database, Schema: "dbo", Table: "t"}
+	}
+	inCRM := StatementAccess{StatementAccess: omnianalysis.StatementAccess{
+		Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{table("crm"): true}, Unexpanded: omnianalysis.ColumnSet{table("crm"): true},
+	}}
+	call := StatementAccess{StatementAccess: omnianalysis.StatementAccess{Type: omnianalysis.QueryTypeUnknown}}
+	callInCRM := call
+	callInCRM.Database = "crm"
+	for _, tc := range []struct {
+		name       string
+		exemptions []string
+		accesses   []StatementAccess
+		ran        []StatementAccess
+		exempt     bool
+	}{
+		{"no exemption", nil, []StatementAccess{filteredOpaqueAccess}, nil, false},
+		{"every database", []string{""}, []StatementAccess{filteredOpaqueAccess}, nil, true},
+		{"the instance", []string{`resource.instance_id == "inst-1"`}, []StatementAccess{filteredOpaqueAccess}, nil, true},
+		{"the database", []string{app}, []StatementAccess{filteredOpaqueAccess}, nil, true},
+		{"another database", []string{`resource.database_name == "crm"`}, []StatementAccess{filteredOpaqueAccess}, nil, false},
+		{"one table", []string{app + ` && resource.table_name == "opaque"`}, []StatementAccess{filteredOpaqueAccess}, nil, false},
+		{"one kind of data", []string{`resource.semantic_type == "bb.email"`}, []StatementAccess{filteredOpaqueAccess}, nil, false},
+		{"one that ended", []string{app + ` && request.time < timestamp("2020-01-01T00:00:00Z")`}, []StatementAccess{filteredOpaqueAccess}, nil, false},
+		{"one that cannot be read", []string{"resource."}, []StatementAccess{filteredOpaqueAccess}, nil, false},
+		{"two databases, one exempt", []string{app}, []StatementAccess{reading(table("app"), table("crm"))}, nil, false},
+		{"two databases, both exempt", []string{app, `resource.database_name == "crm"`}, []StatementAccess{reading(table("app"), table("crm"))}, nil, true},
+		{"another database than the session's", []string{`resource.database_name == "crm"`}, []StatementAccess{inCRM}, nil, true},
+		{"another database than the session's, and a variable", []string{`resource.database_name == "crm"`}, []StatementAccess{inCRM, call}, nil, false},
+		{"a database Bytebase does not manage", []string{""}, []StatementAccess{reading(table("elsewhere"))}, nil, false},
+		{"another server", []string{""}, []StatementAccess{reading(omnianalysis.ColumnResource{Server: "srv", Database: "app"})}, nil, false},
+		{"another instance", []string{""}, []StatementAccess{reading(omnianalysis.ColumnResource{Instance: "inst-2", Database: "app"})}, nil, false},
+		{"a statement that names nothing", []string{app}, []StatementAccess{call}, nil, true},
+		{"a statement that names nothing, after USE", []string{app}, []StatementAccess{callInCRM}, nil, false},
+		{"another statement of the batch", []string{app}, []StatementAccess{reading(table("crm")), filteredOpaqueAccess}, nil, false},
+		{"an earlier statement of the script", []string{app}, []StatementAccess{filteredOpaqueAccess}, []StatementAccess{reading(table("crm"))}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			fixture := func() *untracedFixture {
+				f := &untracedFixture{accesses: tc.accesses, spanErr: errOpaque}
+				qm := f.masker()
+				qm.ran = tc.ran
+				qm.dbs["crm"] = &dbMaskScope{db: &store.DatabaseMessage{ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "crm"}}
+				qm.dbs["elsewhere"] = &dbMaskScope{}
+				for _, expression := range tc.exemptions {
+					qm.projects["proj-1"].exemptions = append(qm.projects["proj-1"].exemptions, &storepb.MaskingExemptionPolicy_Exemption{Condition: &expr.Expr{Expression: expression}})
+				}
+				return f
+			}
+			result := func() *v1pb.QueryResult { return resultOf([]string{"ssn"}, "111-11-1111") }
+
+			f := fixture()
+			for range tc.accesses {
+				f.driver.results = append(f.driver.results, result())
+			}
+			results, err := f.run(ctx)
+			require.NoError(t, err)
+			sink, exportErr := fixture().export(ctx, result())
+			if tc.exempt {
+				require.Equal(t, []string{"111-11-1111"}, valuesOf(results[0]))
+				require.Empty(t, results[0].Masked)
+				require.True(t, f.driver.gotContext.MaskingEnabled, "the driver withholds what a procedure returns")
+				require.NoError(t, exportErr)
+				require.Equal(t, []string{"111-11-1111"}, exportedValues(sink.statements[0]))
+				return
+			}
+			if tc.accesses[0].HasConditions {
+				require.Contains(t, results[0].Error, "Bytebase cannot trace the columns")
+				require.ErrorContains(t, exportErr, "Bytebase cannot trace the columns")
+				return
+			}
+			require.Equal(t, []string{masked}, valuesOf(results[0]))
+			require.NoError(t, exportErr)
+			require.Equal(t, []string{masked}, exportedValues(sink.statements[0]))
+		})
+	}
+}
+
+// What an untraced statement leaves in its session is masked for those after
+// it, whatever they read themselves.
+func TestExemptionAfterAnUntracedStatement(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	exempted := func(f *untracedFixture) *untracedFixture {
+		f.masker().projects["proj-1"].exemptions = []*storepb.MaskingExemptionPolicy_Exemption{{Condition: &expr.Expr{Expression: `resource.database_name == "app"`}}}
+		f.masker().dbs["crm"] = &dbMaskScope{db: &store.DatabaseMessage{ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "crm"}}
+		f.driver.results = []*v1pb.QueryResult{resultOf([]string{"ssn"}, "111-11-1111")}
+		return f
+	}
+	opaqueCRM := StatementAccess{StatementAccess: omnianalysis.StatementAccess{
+		Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{{Database: "crm", Schema: "dbo", Table: "opaque"}: true},
+	}}
+	for _, tc := range []struct {
+		name  string
+		first StatementAccess
+		want  string
+	}{
+		{"of an exempt database", opaqueAccess, "111-11-1111"},
+		{"of another database", opaqueCRM, masked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			first := exempted(&untracedFixture{accesses: []StatementAccess{tc.first}, spanErr: errOpaque})
+			results, err := first.run(ctx)
+			require.NoError(t, err)
+			require.Equal(t, []string{tc.want}, valuesOf(results[0]))
+			later := exempted(&untracedFixture{accesses: []StatementAccess{opaqueAccess}, spanErr: errOpaque, qm: first.qm})
+			results, err = later.run(ctx)
+			require.NoError(t, err)
+			require.Equal(t, []string{tc.want}, valuesOf(results[0]))
+		})
+	}
 }
 
 func TestLineageIsNotResolvedWithoutMasking(t *testing.T) {

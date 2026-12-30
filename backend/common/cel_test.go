@@ -40,6 +40,44 @@ func TestPartialEval(t *testing.T) {
 	}
 }
 
+func TestPartialMaskingExemption(t *testing.T) {
+	now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	attributes := map[string]any{
+		CELAttributeResourceInstanceID:   "prod",
+		CELAttributeResourceDatabaseName: "hr",
+		CELAttributeRequestTime:          now,
+	}
+	const hr = `resource.instance_id == "prod" && resource.database_name == "hr"`
+	for _, tc := range []struct {
+		expression string
+		must, can  bool
+	}{
+		{"", true, true},
+		{"true", true, true},
+		{hr, true, true},
+		{`resource.instance_id == "prod"`, true, true},
+		{`resource.database_name in ["crm", "hr"]`, true, true},
+		{hr + ` && request.time < timestamp("2027-01-01T00:00:00Z")`, true, true},
+		{hr + ` || resource.table_name == "salary"`, true, true},
+		{hr + ` && request.time < timestamp("2026-12-01T00:00:00Z")`, false, false},
+		{`resource.instance_id == "prod" && resource.database_name == "crm"`, false, false},
+		{hr + ` && resource.schema_name == "public"`, false, true},
+		{hr + ` && resource.table_name == "salary"`, false, true},
+		{hr + ` && !(resource.column_name == "ssn")`, false, true},
+		{`resource.semantic_type == "bb.email"`, false, true},
+		{`resource.classification_level <= 2`, false, true},
+	} {
+		condition, err := CompilePartialMaskingExemption(tc.expression)
+		require.NoError(t, err, tc.expression)
+		must, err := condition.MustHold(attributes)
+		require.NoError(t, err, tc.expression)
+		require.Equal(t, tc.must, must, "must hold: %s", tc.expression)
+		can, err := condition.CanHold(attributes)
+		require.NoError(t, err, tc.expression)
+		require.Equal(t, tc.can, can, "can hold: %s", tc.expression)
+	}
+}
+
 func TestApprovalFactorsAndSourceValidation(t *testing.T) {
 	t.Parallel()
 	require.Len(t, FallbackApprovalFactors, 2)

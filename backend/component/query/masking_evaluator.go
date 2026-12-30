@@ -172,6 +172,25 @@ func (m *maskingEvaluator) evaluate(t maskTarget) (masker.Masker, *v1pb.MaskingR
 	return masker.NewNoneMasker(), nil, false, nil
 }
 
+// exempts reports whether one of exemptions covers every column of database,
+// whatever the column's schema, table, name and tags. One that cannot be read
+// covers none.
+func (m *maskingEvaluator) exempts(database *store.DatabaseMessage, exemptions []*storepb.MaskingExemptionPolicy_Exemption) bool {
+	attributes := map[string]any{
+		common.CELAttributeResourceInstanceID:   database.InstanceID,
+		common.CELAttributeResourceDatabaseName: database.DatabaseName,
+		common.CELAttributeRequestTime:          m.evalTime,
+	}
+	return slices.ContainsFunc(exemptions, func(exemption *storepb.MaskingExemptionPolicy_Exemption) bool {
+		condition, err := common.CompilePartialMaskingExemption(exemption.GetCondition().GetExpression())
+		if err != nil {
+			return false
+		}
+		holds, err := condition.MustHold(attributes)
+		return holds && err == nil
+	})
+}
+
 // canMask reports whether a rule or a tag can mask a column of database for a
 // reader without exemptions, told from the database and the tags its columns
 // have, without reading its schema. An answer it cannot tell is true.
