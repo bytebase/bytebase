@@ -454,10 +454,10 @@ Decided by Peter Zhu:
 - The person chooses on the consent page, only among the actions the admin allows. Setting skips in the
   connection's address is later work.
 - With its confirmation skipped, a rollout the user asked for runs without a question. The user's words,
-  quoted by the agent, are enough to show that they asked. Without the skip, a form asks first. A rollout the
-  agent starts on its own still asks, and in an AI tool without forms the agent asks in chat and waits
-  for the answer. One that would bypass a required approval always asks. An environment that rolls out
-  automatically needs no question.
+  quoted by the agent, are enough to show that they asked. Without the skip, a form asks first, where
+  the AI tool has forms. A rollout the agent starts on its own still asks, and in an AI tool without
+  forms the agent asks in chat and waits for the answer. One that would bypass a required approval
+  always asks. An environment that rolls out automatically needs no question.
 - The consent page uses tags too, with a dropdown that does not explain the actions.
 - There is one confirmation, never two. Claude Code's own prompt counts as one and is the better form for
   now, so it is shown where it can be, and Bytebase's form elsewhere. Skipping a confirmation skips
