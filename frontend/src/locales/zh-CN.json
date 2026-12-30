@@ -7,13 +7,15 @@
     "no-service-accounts": "暂无服务账号",
     "no-workload-identities": "暂无工作负载身份",
     "nothing-matches": "没有匹配项",
+    "project-scope": "项目：{{name}}",
     "search-placeholder": "按名称或邮箱搜索",
     "service-accounts-description": "服务账号使用密钥登录。适用于脚本、Terraform 和 API 调用。在 GitHub 或 GitLab 的 CI 中，工作负载身份无需存储密钥。",
     "trust-any-environment": "仅限在环境中运行的作业",
     "trust-environment": "仅限 <code>environment: {{environment}}</code> 的作业",
     "trust-environment-plain": "仅限 environment: {{environment}} 的作业",
     "trusts": "信任",
-    "workload-identities-description": "工作负载身份让 CI 作业使用自己的短期令牌登录，无需存储任何密钥。每个身份指明它信任的作业以及这些作业获得的角色。"
+    "workload-identities-description": "工作负载身份让 CI 作业使用自己的短期令牌登录，无需存储任何密钥。每个身份指明它信任的作业以及这些作业获得的角色。",
+    "workspace-scope": "工作区：{{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} 条相似活动",
@@ -909,6 +911,7 @@
     "delete": "删除",
     "delete-resource": "删除{{type}}",
     "delete-resource-description": "删除「{{name}}」后将无法恢复，请确认。",
+    "delete-target": "删除 {{name}}",
     "deleted": "已删除",
     "description": "描述",
     "detail": "详情",
@@ -924,6 +927,7 @@
     "duplicate": "拷贝",
     "duration": "耗时",
     "edit": "编辑",
+    "edit-target": "编辑 {{name}}",
     "edited": "已编辑",
     "email": "邮箱",
     "email-ascii-only": "邮箱地址仅支持 ASCII 字符（英文字母、数字及 . _ - + 等符号）。",
@@ -1134,6 +1138,7 @@
     "view": "查看",
     "view-details": "查看详情",
     "view-doc": "查看文档",
+    "view-target": "查看 {{name}}",
     "want-help": "需要帮助",
     "warning": "警告",
     "webhooks": "Webhook",
@@ -2961,7 +2966,8 @@
     "projects-refresh-failed": "无法刷新项目。当前显示的是之前的结果。",
     "refresh-failed": "{{resource}}：刷新失败，显示之前的结果。",
     "revisions": "修订版本",
-    "select-loaded": "选择所有已加载且可选的行（{{n}} 行）"
+    "select-loaded": "选择所有已加载且可选的行（{{n}} 行）",
+    "workload-identity-detail-failed": "无法加载此工作负载标识。"
   },
   "masking": {
     "algorithms": {
@@ -4629,10 +4635,11 @@
       "invite-email-hint": "将向新成员发送邀请邮件。",
       "pending-invite": "已邀请",
       "reset-service-key": "重置 Service Key",
-      "reset-service-key-alert": "旧 Service Key 将立即被重置，该操作不可逆。确定要重置 Service Key 吗？",
+      "reset-service-key-alert": "旧密钥将立即失效，此操作无法撤销。",
       "revoke-access": "撤销访问权限",
-      "revoke-access-alert": "您确定要撤销访问权限吗？",
-      "revoke-allusers-alert": "撤销“全部用户”将撤销您工作区中所有其他用户的相关角色。您确定要继续吗？",
+      "revoke-access-alert": "将移除在此范围内直接授予所选账号的所有角色。",
+      "revoke-allusers-alert": "所有人都将失去在此范围内通过“全部用户”授予的角色。",
+      "revoke-allusers-role-alert": "撤销“全部用户”的此角色将影响此范围内的所有人。",
       "revoke-member-title": "撤销 {{name}} 的访问权限？",
       "revoke-selected-title": "撤销所选成员的访问权限（{{count}}）？",
       "revoked": "已撤销",
@@ -4646,6 +4653,7 @@
       "service-accounts": "服务账号",
       "service-key-reset-and-copied": "Service Key 已重置并复制",
       "show-inactive": "显示已停用账户",
+      "show-more-accounts": "再显示 {{count}} 个账号",
       "table": {
         "account": "账户",
         "groups": "群组",

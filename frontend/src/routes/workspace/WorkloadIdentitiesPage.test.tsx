@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { passThrough, mocks } = vi.hoisted(() => ({
   passThrough: ({ children }: { children?: ReactNode }) => children,
   mocks: {
+    hasWorkspacePermission: vi.fn(() => true),
+    pushNotification: vi.fn(),
     deleteWorkloadIdentity: vi.fn(),
     fetchWorkloadIdentity: vi.fn(),
     removeCache: vi.fn(),
@@ -206,10 +208,10 @@ vi.mock("@/hooks/usePagedData", async () => {
 });
 
 vi.mock("@/hooks/useProjectByName", () => ({
-  useProjectByName: () => undefined,
+  useProjectByName: (name:string) => name === "projects/readonly" ? {name, state:1} : undefined,
 }));
 
-vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
+vi.mock("@/stores", () => ({ pushNotification: mocks.pushNotification }));
 
 vi.mock("@/stores/app", () => {
   const state = {
@@ -254,8 +256,8 @@ vi.mock("@/types", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  hasProjectPermissionV2: () => true,
-  hasWorkspacePermissionV2: () => true,
+  hasProjectPermissionV2: (_project:unknown, permission:string) => permission.endsWith(".get"),
+  hasWorkspacePermissionV2: mocks.hasWorkspacePermission,
 }));
 
 vi.mock("@/utils/role", () => ({
@@ -277,6 +279,7 @@ describe("WorkloadIdentitiesPage", () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
+    mocks.hasWorkspacePermission.mockReturnValue(true);
     mocks.deleteWorkloadIdentity.mockResolvedValue(undefined);
     await act(async () => root.render(createElement(WorkloadIdentitiesPage)));
   });
@@ -285,6 +288,58 @@ describe("WorkloadIdentitiesPage", () => {
     await act(async () => root.unmount());
     container.remove();
     vi.clearAllMocks();
+  });
+
+  it("does not offer Edit to a project reader who can only inspect details", async () => {
+    await act(async () => root.render(createElement(WorkloadIdentitiesPage, { projectId: "readonly" })));
+    expect(container.querySelector("tbody tr")).not.toBeNull();
+    expect(container.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
+  it("does not fall back to creating an identity when the detail lookup returns nothing", async () => {
+    mocks.fetchWorkloadIdentity.mockResolvedValueOnce(undefined);
+    const name = container.querySelector<HTMLButtonElement>("tbody tr td button");
+    await act(async () => name?.click());
+    expect(mocks.fetchWorkloadIdentity).toHaveBeenCalledWith("deploy-ci@workload.bytebase.com", true);
+    expect(mocks.sheetProps).not.toHaveBeenCalledWith(expect.objectContaining({ open: true }));
+    expect(mocks.pushNotification).toHaveBeenCalledWith(expect.objectContaining({
+      style: "CRITICAL",
+      title: "list.workload-identity-detail-failed",
+    }));
+  });
+
+  it("does not replace a new draft with a late response from a row click", async () => {
+    const lookup = Promise.withResolvers<{ email: string }>();
+    mocks.fetchWorkloadIdentity.mockReturnValueOnce(lookup.promise);
+    const row = container.querySelector<HTMLButtonElement>("tbody tr td button")!;
+    await act(async () => row.click());
+    expect(mocks.fetchWorkloadIdentity).toHaveBeenCalledOnce();
+    const create = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.create"
+    )!;
+    await act(async () => create.click());
+    await act(async () => lookup.resolve({ email: "deploy-ci@workload.bytebase.com" }));
+    expect(mocks.sheetProps).toHaveBeenLastCalledWith(expect.objectContaining({
+      open: true, workloadIdentity: undefined,
+    }));
+  });
+
+  it("rechecks permission before deactivating an identity", async () => {
+    const action = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.deactivate"
+    )!;
+    await act(async () => action.click());
+    mocks.hasWorkspacePermission.mockReturnValue(false);
+    const confirm = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+    ).find((button) => button.textContent === "common.deactivate")!;
+    await act(async () => confirm.click());
+    expect(mocks.deleteWorkloadIdentity).not.toHaveBeenCalled();
+  });
+
+  it("does not inherit workspace actions while a project is unavailable", async () => {
+    await act(async () => root.render(createElement(WorkloadIdentitiesPage, { projectId: "unavailable" })));
+    expect(container.querySelector('[role="menuitem"]')).toBeNull();
   });
 
   it("states each trust rule in the create form's words", () => {

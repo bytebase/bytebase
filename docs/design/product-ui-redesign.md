@@ -899,6 +899,23 @@ available space shrinks. Account for the same scrollbar space in the form and ac
 row, including when help is open. At 390px, show one engine per row and align the
 first field and Cancel at x=16. Do not introduce a second page scrollbar.
 
+### Resource history and access reviews
+
+The dashboard header identifies the history record. In the body, keep the
+database name and the Changelog or Revisions tab as return links. Preserve
+the database scope and show the exact timestamp.
+
+Use the same account controls in workspace and project administration.
+Name row actions for their target and link identity providers by name.
+In grant and revoke flows, identify the scope beside the affected accounts.
+Review bulk changes against the original selection. For revocation, preview
+three accounts and offer "Show N more" for the rest. Keep the scope, consequence
+and actions visible while scrolling through the expanded list.
+For a service key reset,
+identify the account and explain when the old key stops working. Keep secrets
+out of the review and never repeat a reset to retry copying.
+See [confirmation popovers](../agents/frontend-ux.md#contextual-confirmation-popovers).
+
 ### Settings and save recovery
 
 Padded sections own the spacing around their divider. Don't add a parent gap between

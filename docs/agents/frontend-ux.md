@@ -1457,6 +1457,15 @@ needs a new reusable size.
   explicitly named confirmation action, and use the destructive variant when
   appropriate. It MUST have an accessible title; add a concise description when
   the consequence is not obvious from the action.
+- For membership changes, show the workspace or project and identify the
+  affected accounts by email or group ID. A bulk review MUST list the same
+  targets as its request, even if selection changes. For bulk revocation, show
+  the first three accounts and the number remaining. Let users expand the full
+  list and collapse it without changing the selection. Distinguish removing a
+  single role from removing all direct roles. Preserve the All users warning.
+- Before resetting a service key, show the account, scope and effect on the
+  existing key. Opening or canceling the review MUST NOT generate a key.
+  Keep the one-time copy action separate from the reset request.
 - Anchor to a persistent row control. When opened from a dropdown, close the
   menu, transfer focus to the popover without returning it to the menu trigger,
   and return focus to the persistent control when the popover closes. Use the
@@ -1624,6 +1633,9 @@ A resource table is composed in this order:
 - In database history, link the plan title or revision version to the record.
   Use the changelog ID when the plan has no title. Keep the link separate from
   the selection checkbox so keyboard users can open a record without selecting it.
+  On the detail page, leave the collection and record ID to the dashboard
+  header. Link back to the original database and history tab, preserving the
+  route context and the exact event time.
 - Destructive bulk actions require confirmation. Use the same eligible targets
   for the count, preview, and request, including hidden selections. Cancel
   preserves the query and selection. Identify partial failures and retry only

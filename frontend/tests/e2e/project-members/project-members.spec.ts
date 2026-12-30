@@ -141,6 +141,24 @@ test.afterAll(async () => {
   // run would then fail to sign in. The disposable server is torn down anyway.
 });
 
+test("role groups expand and collapse from the keyboard in both scopes", async ({ page }) => {
+  for (const path of ["/members", `/projects/${projectId}/members`]) {
+    await page.goto(env.baseURL + path);
+    await page.getByRole("tab", { name: "View by roles" }).click();
+    const group = page.locator('tbody button[aria-expanded]').first();
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    const rows = page.locator("tbody tr");
+    const expandedCount = await rows.count();
+    await group.press("Space");
+    await expect(group).toHaveAttribute("aria-expanded", "false");
+    await expect(group).toBeFocused();
+    expect(await rows.count()).toBeLessThan(expandedCount);
+    await group.press("Enter");
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect(rows).toHaveCount(expandedCount);
+  }
+});
+
 test.describe("grant form", () => {
   test("the switch is off by default, refuses a bare on, and writes the picked environment", async ({ page }) => {
     const members = new ProjectMembersPage(page, env.baseURL);
@@ -213,7 +231,7 @@ test.describe("member list", () => {
     await expect(members.sheet).toContainText("Can run DDL/DML in SQL Editor without approval in:");
     await expect(members.sheet.getByText("Test", { exact: true }).first()).toBeVisible();
     // A binding is removed, never edited: the grant form only adds.
-    await expect(members.sheet.getByRole("button", { name: "Delete", exact: true }).first()).toBeVisible();
+    await expect(members.sheet.getByRole("button", { name: /^Delete / }).first()).toBeVisible();
     await expect(members.sheet.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
     await members.closeSheet();
 
@@ -285,14 +303,17 @@ test.describe("edit member drawer", () => {
     await v2Row.getByText(LONG_SCHEMA, { exact: true }).hover();
     await expect.soft(fullSchema).toHaveCount(3);
 
-    const schemaHeader = await box(longTable.getByRole("columnheader", { name: "Schema", exact: true }));
-    const handleX = schemaHeader.x + schemaHeader.width - 3;
-    const handleY = schemaHeader.y + schemaHeader.height / 2;
-    await page.mouse.move(handleX, handleY);
+    await longTable.getByRole("columnheader", { name: "Database" }).hover();
+    await expect(fullSchema).toHaveCount(2);
+    const handle = longTable.getByRole("columnheader", { name: "Schema", exact: true }).locator(".cursor-col-resize");
+    await handle.hover();
+    const handleBox = await box(handle);
+    const handleX = handleBox.x + handleBox.width / 2;
+    const handleY = handleBox.y + handleBox.height / 2;
     await page.mouse.down();
     await page.mouse.move(handleX + 80, handleY, { steps: 8 });
     await page.mouse.up();
-    expect(await tableHeaderX(longTable)).toBeGreaterThan(shortTableX + 60);
+    await expect.poll(() => tableHeaderX(longTable)).toBeGreaterThan(shortTableX + 60);
     expect(await tableHeaderX(shortTable)).toBe(shortTableX);
   });
 });

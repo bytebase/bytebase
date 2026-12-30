@@ -7,13 +7,15 @@
     "no-service-accounts": "No service accounts",
     "no-workload-identities": "No workload identities",
     "nothing-matches": "Nothing matches",
+    "project-scope": "Project: {{name}}",
     "search-placeholder": "Search by name or email",
     "service-accounts-description": "Service accounts sign in with a key. Use them for scripts, Terraform and API calls. For CI on GitHub or GitLab, a workload identity needs no stored secret.",
     "trust-any-environment": "Only jobs that run in an environment",
     "trust-environment": "Only jobs with <code>environment: {{environment}}</code>",
     "trust-environment-plain": "Only jobs with environment: {{environment}}",
     "trusts": "Trusts",
-    "workload-identities-description": "Workload identities let CI jobs sign in with their own short-lived token, so there is no secret to store. Each one names the jobs it trusts and the role they get."
+    "workload-identities-description": "Workload identities let CI jobs sign in with their own short-lived token, so there is no secret to store. Each one names the jobs it trusts and the role they get.",
+    "workspace-scope": "Workspace: {{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} similar activities",
@@ -909,6 +911,7 @@
     "delete": "Delete",
     "delete-resource": "Delete {{type}}",
     "delete-resource-description": "Once you delete \"{{name}}\", there is no going back. Please be certain.",
+    "delete-target": "Delete {{name}}",
     "deleted": "Deleted",
     "description": "Description",
     "detail": "Detail",
@@ -924,6 +927,7 @@
     "duplicate": "Duplicate",
     "duration": "Duration",
     "edit": "Edit",
+    "edit-target": "Edit {{name}}",
     "edited": "edited",
     "email": "Email",
     "email-ascii-only": "Email addresses only support ASCII characters (letters, numbers, and symbols like . _ - +).",
@@ -1134,6 +1138,7 @@
     "view": "View",
     "view-details": "View Details",
     "view-doc": "View doc",
+    "view-target": "View {{name}}",
     "want-help": "Want help",
     "warning": "Warning",
     "webhooks": "Webhooks",
@@ -2961,7 +2966,8 @@
     "projects-refresh-failed": "Could not refresh projects. Showing previous results.",
     "refresh-failed": "{{resource}}: Could not refresh. Showing previous results.",
     "revisions": "Revisions",
-    "select-loaded": "Select all eligible loaded rows ({{n}})"
+    "select-loaded": "Select all eligible loaded rows ({{n}})",
+    "workload-identity-detail-failed": "Could not load this workload identity."
   },
   "masking": {
     "algorithms": {
@@ -4629,12 +4635,13 @@
       "invite-email-hint": "Invitation emails will be sent to new members.",
       "pending-invite": "Invited",
       "reset-service-key": "Reset Service Key",
-      "reset-service-key-alert": "This action cannot be undone. The old key will stop working immediately. Are you sure you want to reset this service key?",
+      "reset-service-key-alert": "The old key will stop working immediately. This cannot be undone.",
       "revoke-access": "Revoke Access",
-      "revoke-access-alert": "Are you sure you want to revoke access?",
-      "revoke-allusers-alert": "Revoking \"All users\" will revoke the related roles from all other users in your workspace. Are you sure you want to continue?",
+      "revoke-access-alert": "This removes all directly assigned roles.",
+      "revoke-allusers-alert": "Everyone will lose the roles granted through All users in this scope.",
+      "revoke-allusers-role-alert": "Revoking this role from All users affects everyone in this scope.",
       "revoke-member-title": "Revoke access for {{name}}?",
-      "revoke-selected-title": "Revoke access for selected members ({{count}})?",
+      "revoke-selected-title": "Revoke access ({{count}})?",
       "revoked": "Revoked",
       "search-member": "Search member",
       "select-account-hint": "You can search for users and groups, or input the entire email to select the service account or workload identity.",
@@ -4646,6 +4653,7 @@
       "service-accounts": "Service Accounts",
       "service-key-reset-and-copied": "Service key reset and copied",
       "show-inactive": "Show inactive accounts",
+      "show-more-accounts": "Show {{count}} more",
       "table": {
         "account": "Account",
         "groups": "Groups",

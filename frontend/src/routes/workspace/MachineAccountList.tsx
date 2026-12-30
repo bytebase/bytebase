@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
+import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
@@ -32,6 +33,7 @@ import { State } from "@/types/proto-es/v1/common_pb";
 import { getTimeForPbTimestampProtoEs } from "@/types/timestamp";
 import { displayRoleTitle } from "@/utils/role";
 import { isBindingPolicyExpired } from "@/utils/v1/iam";
+import { AccountScope } from "./AccountScope";
 
 // Shared by the service account and workload identity list pages, which show
 // the same row anatomy over two account types.
@@ -268,15 +270,13 @@ export function AccountRowMenu({
       <DropdownMenuTrigger
         ref={triggerRef}
         render={
-          <Button
-            appearance="secondary"
-            size="sm"
+          <IconButton
+            icon={EllipsisVertical}
+            tooltip
             aria-label={t("account-list.more-actions", { name: label })}
           />
         }
-      >
-        <EllipsisVertical className="size-4" />
-      </DropdownMenuTrigger>
+      />
       <DropdownMenuContent>
         {regular.map(render)}
         {regular.length > 0 && destructive.length > 0 && (
@@ -289,12 +289,14 @@ export function AccountRowMenu({
 }
 
 export function DeactivateAccountDialog({
+  projectName,
   account,
   pending,
   onCancel,
   onConfirm,
   anchor,
 }: {
+  readonly projectName?: string;
   readonly account: { title: string; email: string } | undefined;
   readonly pending: boolean;
   readonly onCancel: () => void;
@@ -315,9 +317,12 @@ export function DeactivateAccountDialog({
       title={t("account-list.deactivate-title", {
         name: account?.title || account?.email,
       })}
-      description={t("account-list.deactivate-description", {
-        email: account?.email,
-      })}
+      description={
+        <>
+          <AccountScope projectName={projectName} />
+          {t("account-list.deactivate-description", { email: account?.email })}
+        </>
+      }
       confirmLabel={t("common.deactivate")}
       onConfirm={onConfirm}
     />

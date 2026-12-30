@@ -7,13 +7,15 @@
     "no-service-accounts": "サービスアカウントはありません",
     "no-workload-identities": "ワークロード ID はありません",
     "nothing-matches": "一致する項目はありません",
+    "project-scope": "プロジェクト: {{name}}",
     "search-placeholder": "名前またはメールで検索",
     "service-accounts-description": "サービスアカウントはキーでサインインします。スクリプト、Terraform、API 呼び出しに使用します。GitHub や GitLab の CI では、ワークロード ID なら保存するシークレットは不要です。",
     "trust-any-environment": "環境で実行されるジョブのみ",
     "trust-environment": "<code>environment: {{environment}}</code> のジョブのみ",
     "trust-environment-plain": "environment: {{environment}} のジョブのみ",
     "trusts": "信頼先",
-    "workload-identities-description": "ワークロード ID を使うと、CI ジョブは自身の短期トークンでサインインできるため、保存するシークレットはありません。それぞれが信頼するジョブと付与するロールを指定します。"
+    "workload-identities-description": "ワークロード ID を使うと、CI ジョブは自身の短期トークンでサインインできるため、保存するシークレットはありません。それぞれが信頼するジョブと付与するロールを指定します。",
+    "workspace-scope": "ワークスペース: {{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} 件の類似アクティビティ",
@@ -909,6 +911,7 @@
     "delete": "消去",
     "delete-resource": "{{type}} を削除",
     "delete-resource-description": "\"{{name}}\" を削除すると元に戻せません。十分にご確認ください。",
+    "delete-target": "{{name}} を削除",
     "deleted": "削除されました",
     "description": "説明",
     "detail": "詳細",
@@ -924,6 +927,7 @@
     "duplicate": "コピー",
     "duration": "期間",
     "edit": "編集",
+    "edit-target": "{{name}} を編集",
     "edited": "編集済み",
     "email": "メールアドレス",
     "email-ascii-only": "メールアドレスは ASCII 文字のみ使用できます（英数字および . _ - + などの記号）。",
@@ -1134,6 +1138,7 @@
     "view": "表示",
     "view-details": "詳細を表示",
     "view-doc": "ドキュメントを見る",
+    "view-target": "{{name}} を表示",
     "want-help": "ヘルプが必要ですか",
     "warning": "警告する",
     "webhooks": "Webhook",
@@ -2961,7 +2966,8 @@
     "projects-refresh-failed": "プロジェクトを更新できませんでした。前回の結果を表示しています。",
     "refresh-failed": "{{resource}}：更新できませんでした。前の結果を表示しています。",
     "revisions": "リビジョン",
-    "select-loaded": "読み込み済みの選択可能な行をすべて選択（{{n}} 件）"
+    "select-loaded": "読み込み済みの選択可能な行をすべて選択（{{n}} 件）",
+    "workload-identity-detail-failed": "このワークロード ID を読み込めませんでした。"
   },
   "masking": {
     "algorithms": {
@@ -4629,10 +4635,11 @@
       "invite-email-hint": "新しいメンバーに招待メールが送信されます。",
       "pending-invite": "招待済み",
       "reset-service-key": "サービスキーのリセット",
-      "reset-service-key-alert": "古いサービス キーはすぐにリセットされ、この操作は元に戻すことはできません。サービス キーをリセットしてもよろしいですか?",
+      "reset-service-key-alert": "古いキーは直ちに無効になります。この操作は元に戻せません。",
       "revoke-access": "アクセスを取り消す",
-      "revoke-access-alert": "アクセスを取り消してもよろしいですか?",
-      "revoke-allusers-alert": "「すべてのユーザー」を取り消すと、ワークスペース内の他のすべてのユーザーの関連ロールが取り消されます。続行しますか?",
+      "revoke-access-alert": "この範囲で選択したアカウントに直接付与されたすべてのロールが削除されます。",
+      "revoke-allusers-alert": "この範囲で「すべてのユーザー」を通じて付与されたロールが全員から削除されます。",
+      "revoke-allusers-role-alert": "「すべてのユーザー」からこのロールを取り消すと、この範囲の全員に影響します。",
       "revoke-member-title": "{{name}} のアクセスを取り消しますか？",
       "revoke-selected-title": "選択したメンバーのアクセスを取り消しますか ({{count}})？",
       "revoked": "取り消されました",
@@ -4646,6 +4653,7 @@
       "service-accounts": "サービスアカウント",
       "service-key-reset-and-copied": "サービスキーをリセットしてコピーしました",
       "show-inactive": "非アクティブなアカウントを表示",
+      "show-more-accounts": "残り{{count}}件を表示",
       "table": {
         "account": "アカウント",
         "groups": "グループ",

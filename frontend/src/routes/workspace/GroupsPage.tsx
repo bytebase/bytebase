@@ -34,6 +34,7 @@ import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, FormField, FormFieldGroup } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -409,17 +410,17 @@ function GroupRow({
                 confirmLabel={t("common.delete")}
                 onConfirm={onDelete}
                 trigger={
-                  <Button
-                    appearance="secondary"
-                    size="sm"
-                    aria-label={t("common.delete")}
+                  <IconButton
+                    icon={Trash2}
+                    tooltip
+                    aria-label={t("common.delete-target", {
+                      name: group.title || group.name,
+                    })}
                     className="text-error hover:text-error"
                     onClick={(e) => {
                       e.stopPropagation();
                     }}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  />
                 }
               />
             )}
@@ -1080,15 +1081,17 @@ function GroupForm({
                       </SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button
-                    appearance="secondary"
-                    size="sm"
-                    className="shrink-0 text-error hover:text-error"
+                  <IconButton
+                    icon={Trash2}
+                    tooltip
+                    aria-label={
+                      member.member
+                        ? t("common.remove-target", { name: member.member })
+                        : t("common.remove")
+                    }
                     onClick={() => handleRemoveMember(index)}
                     disabled={!allowEdit}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  />
                 </div>
               ))}
               {allowEdit && (

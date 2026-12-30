@@ -7,13 +7,15 @@
     "no-service-accounts": "No hay cuentas de servicio",
     "no-workload-identities": "No hay identidades de carga de trabajo",
     "nothing-matches": "No hay coincidencias",
+    "project-scope": "Proyecto: {{name}}",
     "search-placeholder": "Buscar por nombre o correo",
     "service-accounts-description": "Las cuentas de servicio inician sesión con una clave. Úselas para scripts, Terraform y llamadas a la API. Para CI en GitHub o GitLab, una identidad de carga de trabajo no necesita ningún secreto almacenado.",
     "trust-any-environment": "Solo trabajos que se ejecutan en un entorno",
     "trust-environment": "Solo trabajos con <code>environment: {{environment}}</code>",
     "trust-environment-plain": "Solo trabajos con environment: {{environment}}",
     "trusts": "Confía en",
-    "workload-identities-description": "Las identidades de carga de trabajo permiten que los trabajos de CI inicien sesión con su propio token de corta duración, sin secretos que almacenar. Cada una indica en qué trabajos confía y qué rol obtienen."
+    "workload-identities-description": "Las identidades de carga de trabajo permiten que los trabajos de CI inicien sesión con su propio token de corta duración, sin secretos que almacenar. Cada una indica en qué trabajos confía y qué rol obtienen.",
+    "workspace-scope": "Espacio de trabajo: {{name}}"
   },
   "activity": {
     "n-similar-activities": "{{count}} actividades similares",
@@ -909,6 +911,7 @@
     "delete": "Eliminar",
     "delete-resource": "Eliminar {{type}}",
     "delete-resource-description": "Una vez que elimine \"{{name}}\", no habrá vuelta atrás. Por favor, esté seguro.",
+    "delete-target": "Eliminar {{name}}",
     "deleted": "Eliminado",
     "description": "Descripción",
     "detail": "Detalle",
@@ -924,6 +927,7 @@
     "duplicate": "Duplicar",
     "duration": "Duración",
     "edit": "Editar",
+    "edit-target": "Editar {{name}}",
     "edited": "editado",
     "email": "Correo electrónico",
     "email-ascii-only": "Las direcciones de correo solo admiten caracteres ASCII (letras, números y símbolos como . _ - +).",
@@ -1134,6 +1138,7 @@
     "view": "Ver",
     "view-details": "Ver Detalles",
     "view-doc": "Ver doc",
+    "view-target": "Ver {{name}}",
     "want-help": "¿Quiere ayuda?",
     "warning": "Advertencia",
     "webhooks": "Webhooks",
@@ -2961,7 +2966,8 @@
     "projects-refresh-failed": "No se pudieron actualizar los proyectos. Se muestran los resultados anteriores.",
     "refresh-failed": "{{resource}}: No se pudo actualizar. Se muestran los resultados anteriores.",
     "revisions": "Revisiones",
-    "select-loaded": "Seleccionar todas las filas disponibles cargadas ({{n}})"
+    "select-loaded": "Seleccionar todas las filas disponibles cargadas ({{n}})",
+    "workload-identity-detail-failed": "No se pudo cargar esta identidad de carga de trabajo."
   },
   "masking": {
     "algorithms": {
@@ -4629,10 +4635,11 @@
       "invite-email-hint": "Se enviarán correos de invitación a los nuevos miembros.",
       "pending-invite": "Invitado",
       "reset-service-key": "Restablecer Clave de Servicio",
-      "reset-service-key-alert": "Esta acción no se puede deshacer. La clave antigua dejará de funcionar de inmediato. ¿Está seguro de que desea restablecer esta clave de servicio?",
+      "reset-service-key-alert": "La clave anterior dejará de funcionar de inmediato. Esta acción no se puede deshacer.",
       "revoke-access": "Revocar acceso",
-      "revoke-access-alert": "¿Está seguro de revocar el acceso?",
-      "revoke-allusers-alert": "Revocar \"Todos los usuarios\" revocará los roles relacionados de todos los demás usuarios de su espacio de trabajo. ¿Desea continuar?",
+      "revoke-access-alert": "Se quitarán todos los roles otorgados directamente a las cuentas seleccionadas en este ámbito.",
+      "revoke-allusers-alert": "Todos perderán los roles otorgados a través de «Todos los usuarios» en este ámbito.",
+      "revoke-allusers-role-alert": "Revocar este rol de «Todos los usuarios» afecta a todas las personas de este ámbito.",
       "revoke-member-title": "¿Revocar el acceso de {{name}}?",
       "revoke-selected-title": "¿Revocar el acceso de los miembros seleccionados ({{count}})?",
       "revoked": "Revocado",
@@ -4646,6 +4653,7 @@
       "service-accounts": "Cuentas de Servicio",
       "service-key-reset-and-copied": "Clave de servicio restablecida y copiada",
       "show-inactive": "Mostrar cuentas inactivas",
+      "show-more-accounts": "Mostrar {{count}} más",
       "table": {
         "account": "Cuenta",
         "groups": "Grupos",
