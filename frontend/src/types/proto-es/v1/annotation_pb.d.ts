@@ -49,6 +49,32 @@ export enum AuditBehavior {
 export declare const AuditBehaviorSchema: GenEnum<AuditBehavior>;
 
 /**
+ * Type of credential an RPC accepts.
+ *
+ * @generated from enum bytebase.v1.CredentialType
+ */
+export enum CredentialType {
+  /**
+   * Any type of credential.
+   *
+   * @generated from enum value: CREDENTIAL_TYPE_UNSPECIFIED = 0;
+   */
+  CREDENTIAL_TYPE_UNSPECIFIED = 0,
+
+  /**
+   * The credential of an end user. Service accounts and workload identities are refused.
+   *
+   * @generated from enum value: END_USER_CREDENTIAL = 1;
+   */
+  END_USER_CREDENTIAL = 1,
+}
+
+/**
+ * Describes the enum bytebase.v1.CredentialType.
+ */
+export declare const CredentialTypeSchema: GenEnum<CredentialType>;
+
+/**
  * Authorization method for RPC calls.
  *
  * @generated from enum bytebase.v1.AuthMethod
@@ -74,13 +100,6 @@ export enum AuthMethod {
    * @generated from enum value: CUSTOM = 2;
    */
   CUSTOM = 2,
-
-  /**
-   * Any signed-in end user. Service accounts and workload identities are refused.
-   *
-   * @generated from enum value: END_USER_CREDENTIAL = 3;
-   */
-  END_USER_CREDENTIAL = 3,
 }
 
 /**
@@ -274,6 +293,13 @@ export declare const MCPDenialReasonSchema: GenEnum<MCPDenialReason>;
  * @generated from extension: bool allow_without_credential = 100000;
  */
 export declare const allow_without_credential: GenExtension<MethodOptions, boolean>;
+
+/**
+ * Which type of credential the method accepts.
+ *
+ * @generated from extension: bytebase.v1.CredentialType credential_type = 100007;
+ */
+export declare const credential_type: GenExtension<MethodOptions, CredentialType>;
 
 /**
  * The permission required to call this method.

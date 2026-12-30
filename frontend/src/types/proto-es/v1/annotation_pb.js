@@ -9,7 +9,7 @@ import { file_google_protobuf_descriptor } from "@bufbuild/protobuf/wkt";
  * Describes the file v1/annotation.proto.
  */
 export const file_v1_annotation = /*@__PURE__*/
-  fileDesc("ChN2MS9hbm5vdGF0aW9uLnByb3RvEgtieXRlYmFzZS52MSpICg1BdWRpdEJlaGF2aW9yEh4KGkFVRElUX0JFSEFWSU9SX1VOU1BFQ0lGSUVEEAASDQoJU0VOU0lUSVZFEAESCAoET01JVBACKlcKCkF1dGhNZXRob2QSGwoXQVVUSF9NRVRIT0RfVU5TUEVDSUZJRUQQABIHCgNJQU0QARIKCgZDVVNUT00QAhIXChNFTkRfVVNFUl9DUkVERU5USUFMEAMqZAoOTUNQTWV0aG9kQ2xhc3MSIAocTUNQX01FVEhPRF9DTEFTU19VTlNQRUNJRklFRBAAEggKBFJFQUQQARIJCgVXUklURRACEg0KCUZPUkJJRERFThADEgwKCEVYQ0xVREVEEAQqzQMKD01DUERlbmlhbFJlYXNvbhIhCh1NQ1BfREVOSUFMX1JFQVNPTl9VTlNQRUNJRklFRBAAEhQKEE1JTlRTX0NSRURFTlRJQUwQARIVChFSRVNFVFNfQ1JFREVOVElBTBACEhYKElRBS0VTX09WRVJfQUNDT1VOVBADEhAKDEVORFNfU0VTU0lPThAEEhMKD0VORFNfTUVNQkVSU0hJUBAFEh8KG01JTlRTX0NSRURFTlRJQUxfRk9SX09USEVSUxAGEhkKFVJFQURTX09USEVSX1VTRVJTX1NRTBAKEh0KGU9QRU5TX0FOX0FETUlOX0NPTk5FQ1RJT04QCxIfChtTRU5EU19EQVRBX1RPX0FfVEhJUkRfUEFSVFkQDBITCg9NQU5BR0VTX0JJTExJTkcQDyIECAcQCSIECA0QDSIECA4QDioZUkVXUklURVNfU0VTU0lPTl9CT1VOREFSWSocRFJJVkVTX1RIRV9BUFBST1ZBTF9ERUNJU0lPTioZQURNSU5JU1RFUlNfVEhFX1dPUktTUEFDRSoXUkVUVVJOU19BX1NUT1JFRF9TRUNSRVQqG1JFRFJBV1NfR09WRVJOQU5DRV9CT1VOREFSWTpaChhhbGxvd193aXRob3V0X2NyZWRlbnRpYWwSHi5nb29nbGUucHJvdG9idWYuTWV0aG9kT3B0aW9ucxigjQYgASgIUhZhbGxvd1dpdGhvdXRDcmVkZW50aWFsOkAKCnBlcm1pc3Npb24SHi5nb29nbGUucHJvdG9idWYuTWV0aG9kT3B0aW9ucxihjQYgASgJUgpwZXJtaXNzaW9uOloKC2F1dGhfbWV0aG9kEh4uZ29vZ2xlLnByb3RvYnVmLk1ldGhvZE9wdGlvbnMYoo0GIAEoDjIXLmJ5dGViYXNlLnYxLkF1dGhNZXRob2RSCmF1dGhNZXRob2Q6NgoFYXVkaXQSHi5nb29nbGUucHJvdG9idWYuTWV0aG9kT3B0aW9ucxijjQYgASgIUgVhdWRpdDpnChBtY3BfbWV0aG9kX2NsYXNzEh4uZ29vZ2xlLnByb3RvYnVmLk1ldGhvZE9wdGlvbnMYpI0GIAEoDjIbLmJ5dGViYXNlLnYxLk1DUE1ldGhvZENsYXNzUg5tY3BNZXRob2RDbGFzczpqChFtY3BfZGVuaWFsX3JlYXNvbhIeLmdvb2dsZS5wcm90b2J1Zi5NZXRob2RPcHRpb25zGKWNBiABKA4yHC5ieXRlYmFzZS52MS5NQ1BEZW5pYWxSZWFzb25SD21jcERlbmlhbFJlYXNvbjpiCg5hdWRpdF9iZWhhdmlvchIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYqo0GIAEoDjIaLmJ5dGViYXNlLnYxLkF1ZGl0QmVoYXZpb3JSDWF1ZGl0QmVoYXZpb3JCpQEKD2NvbS5ieXRlYmFzZS52MUIPQW5ub3RhdGlvblByb3RvUAFaNGdpdGh1Yi5jb20vYnl0ZWJhc2UvYnl0ZWJhc2UvYmFja2VuZC9nZW5lcmF0ZWQtZ28vdjGiAgNCWFiqAgtCeXRlYmFzZS5WMcoCC0J5dGViYXNlXFYx4gIXQnl0ZWJhc2VcVjFcR1BCTWV0YWRhdGHqAgxCeXRlYmFzZTo6VjFiBnByb3RvMw", [file_google_protobuf_descriptor]);
+  fileDesc("ChN2MS9hbm5vdGF0aW9uLnByb3RvEgtieXRlYmFzZS52MSpICg1BdWRpdEJlaGF2aW9yEh4KGkFVRElUX0JFSEFWSU9SX1VOU1BFQ0lGSUVEEAASDQoJU0VOU0lUSVZFEAESCAoET01JVBACKkoKDkNyZWRlbnRpYWxUeXBlEh8KG0NSRURFTlRJQUxfVFlQRV9VTlNQRUNJRklFRBAAEhcKE0VORF9VU0VSX0NSRURFTlRJQUwQASo+CgpBdXRoTWV0aG9kEhsKF0FVVEhfTUVUSE9EX1VOU1BFQ0lGSUVEEAASBwoDSUFNEAESCgoGQ1VTVE9NEAIqZAoOTUNQTWV0aG9kQ2xhc3MSIAocTUNQX01FVEhPRF9DTEFTU19VTlNQRUNJRklFRBAAEggKBFJFQUQQARIJCgVXUklURRACEg0KCUZPUkJJRERFThADEgwKCEVYQ0xVREVEEAQqzQMKD01DUERlbmlhbFJlYXNvbhIhCh1NQ1BfREVOSUFMX1JFQVNPTl9VTlNQRUNJRklFRBAAEhQKEE1JTlRTX0NSRURFTlRJQUwQARIVChFSRVNFVFNfQ1JFREVOVElBTBACEhYKElRBS0VTX09WRVJfQUNDT1VOVBADEhAKDEVORFNfU0VTU0lPThAEEhMKD0VORFNfTUVNQkVSU0hJUBAFEh8KG01JTlRTX0NSRURFTlRJQUxfRk9SX09USEVSUxAGEhkKFVJFQURTX09USEVSX1VTRVJTX1NRTBAKEh0KGU9QRU5TX0FOX0FETUlOX0NPTk5FQ1RJT04QCxIfChtTRU5EU19EQVRBX1RPX0FfVEhJUkRfUEFSVFkQDBITCg9NQU5BR0VTX0JJTExJTkcQDyIECAcQCSIECA0QDSIECA4QDioZUkVXUklURVNfU0VTU0lPTl9CT1VOREFSWSocRFJJVkVTX1RIRV9BUFBST1ZBTF9ERUNJU0lPTioZQURNSU5JU1RFUlNfVEhFX1dPUktTUEFDRSoXUkVUVVJOU19BX1NUT1JFRF9TRUNSRVQqG1JFRFJBV1NfR09WRVJOQU5DRV9CT1VOREFSWTpaChhhbGxvd193aXRob3V0X2NyZWRlbnRpYWwSHi5nb29nbGUucHJvdG9idWYuTWV0aG9kT3B0aW9ucxigjQYgASgIUhZhbGxvd1dpdGhvdXRDcmVkZW50aWFsOmYKD2NyZWRlbnRpYWxfdHlwZRIeLmdvb2dsZS5wcm90b2J1Zi5NZXRob2RPcHRpb25zGKeNBiABKA4yGy5ieXRlYmFzZS52MS5DcmVkZW50aWFsVHlwZVIOY3JlZGVudGlhbFR5cGU6QAoKcGVybWlzc2lvbhIeLmdvb2dsZS5wcm90b2J1Zi5NZXRob2RPcHRpb25zGKGNBiABKAlSCnBlcm1pc3Npb246WgoLYXV0aF9tZXRob2QSHi5nb29nbGUucHJvdG9idWYuTWV0aG9kT3B0aW9ucxiijQYgASgOMhcuYnl0ZWJhc2UudjEuQXV0aE1ldGhvZFIKYXV0aE1ldGhvZDo2CgVhdWRpdBIeLmdvb2dsZS5wcm90b2J1Zi5NZXRob2RPcHRpb25zGKONBiABKAhSBWF1ZGl0OmcKEG1jcF9tZXRob2RfY2xhc3MSHi5nb29nbGUucHJvdG9idWYuTWV0aG9kT3B0aW9ucxikjQYgASgOMhsuYnl0ZWJhc2UudjEuTUNQTWV0aG9kQ2xhc3NSDm1jcE1ldGhvZENsYXNzOmoKEW1jcF9kZW5pYWxfcmVhc29uEh4uZ29vZ2xlLnByb3RvYnVmLk1ldGhvZE9wdGlvbnMYpY0GIAEoDjIcLmJ5dGViYXNlLnYxLk1DUERlbmlhbFJlYXNvblIPbWNwRGVuaWFsUmVhc29uOmIKDmF1ZGl0X2JlaGF2aW9yEh0uZ29vZ2xlLnByb3RvYnVmLkZpZWxkT3B0aW9ucxiqjQYgASgOMhouYnl0ZWJhc2UudjEuQXVkaXRCZWhhdmlvclINYXVkaXRCZWhhdmlvckKlAQoPY29tLmJ5dGViYXNlLnYxQg9Bbm5vdGF0aW9uUHJvdG9QAVo0Z2l0aHViLmNvbS9ieXRlYmFzZS9ieXRlYmFzZS9iYWNrZW5kL2dlbmVyYXRlZC1nby92MaICA0JYWKoCC0J5dGViYXNlLlYxygILQnl0ZWJhc2VcVjHiAhdCeXRlYmFzZVxWMVxHUEJNZXRhZGF0YeoCDEJ5dGViYXNlOjpWMWIGcHJvdG8z", [file_google_protobuf_descriptor]);
 
 /**
  * Describes the enum bytebase.v1.AuditBehavior.
@@ -27,10 +27,24 @@ export const AuditBehavior = /*@__PURE__*/
   tsEnum(AuditBehaviorSchema);
 
 /**
+ * Describes the enum bytebase.v1.CredentialType.
+ */
+export const CredentialTypeSchema = /*@__PURE__*/
+  enumDesc(file_v1_annotation, 1);
+
+/**
+ * Type of credential an RPC accepts.
+ *
+ * @generated from enum bytebase.v1.CredentialType
+ */
+export const CredentialType = /*@__PURE__*/
+  tsEnum(CredentialTypeSchema);
+
+/**
  * Describes the enum bytebase.v1.AuthMethod.
  */
 export const AuthMethodSchema = /*@__PURE__*/
-  enumDesc(file_v1_annotation, 1);
+  enumDesc(file_v1_annotation, 2);
 
 /**
  * Authorization method for RPC calls.
@@ -44,7 +58,7 @@ export const AuthMethod = /*@__PURE__*/
  * Describes the enum bytebase.v1.MCPMethodClass.
  */
 export const MCPMethodClassSchema = /*@__PURE__*/
-  enumDesc(file_v1_annotation, 2);
+  enumDesc(file_v1_annotation, 3);
 
 /**
  * Classification of an RPC for MCP (AI agent) sessions. The effective
@@ -69,7 +83,7 @@ export const MCPMethodClass = /*@__PURE__*/
  * Describes the enum bytebase.v1.MCPDenialReason.
  */
 export const MCPDenialReasonSchema = /*@__PURE__*/
-  enumDesc(file_v1_annotation, 3);
+  enumDesc(file_v1_annotation, 4);
 
 /**
  * Why an MCP session may not call an RPC. The mechanism, not the wording: each
@@ -97,12 +111,20 @@ export const allow_without_credential = /*@__PURE__*/
   extDesc(file_v1_annotation, 0);
 
 /**
+ * Which type of credential the method accepts.
+ *
+ * @generated from extension: bytebase.v1.CredentialType credential_type = 100007;
+ */
+export const credential_type = /*@__PURE__*/
+  extDesc(file_v1_annotation, 1);
+
+/**
  * The permission required to call this method.
  *
  * @generated from extension: string permission = 100001;
  */
 export const permission = /*@__PURE__*/
-  extDesc(file_v1_annotation, 1);
+  extDesc(file_v1_annotation, 2);
 
 /**
  * The authorization method to use for this RPC.
@@ -110,7 +132,7 @@ export const permission = /*@__PURE__*/
  * @generated from extension: bytebase.v1.AuthMethod auth_method = 100002;
  */
 export const auth_method = /*@__PURE__*/
-  extDesc(file_v1_annotation, 2);
+  extDesc(file_v1_annotation, 3);
 
 /**
  * Whether to audit calls to this method.
@@ -118,7 +140,7 @@ export const auth_method = /*@__PURE__*/
  * @generated from extension: bool audit = 100003;
  */
 export const audit = /*@__PURE__*/
-  extDesc(file_v1_annotation, 3);
+  extDesc(file_v1_annotation, 4);
 
 /**
  * How the method is classified for MCP (AI agent) sessions.
@@ -126,7 +148,7 @@ export const audit = /*@__PURE__*/
  * @generated from extension: bytebase.v1.MCPMethodClass mcp_method_class = 100004;
  */
 export const mcp_method_class = /*@__PURE__*/
-  extDesc(file_v1_annotation, 4);
+  extDesc(file_v1_annotation, 5);
 
 /**
  * Why an MCP session may not call the method. Meaningful only alongside
@@ -144,7 +166,7 @@ export const mcp_method_class = /*@__PURE__*/
  * @generated from extension: bytebase.v1.MCPDenialReason mcp_denial_reason = 100005;
  */
 export const mcp_denial_reason = /*@__PURE__*/
-  extDesc(file_v1_annotation, 5);
+  extDesc(file_v1_annotation, 6);
 
 /**
  * How the audit log treats this field.
@@ -152,5 +174,5 @@ export const mcp_denial_reason = /*@__PURE__*/
  * @generated from extension: bytebase.v1.AuditBehavior audit_behavior = 100010;
  */
 export const audit_behavior = /*@__PURE__*/
-  extDesc(file_v1_annotation, 6);
+  extDesc(file_v1_annotation, 7);
 

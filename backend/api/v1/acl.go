@@ -20,7 +20,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -150,10 +149,6 @@ func (in *ACLInterceptor) doACLCheck(ctx context.Context, request any, fullMetho
 		}
 	}
 	authContext.Resources = resources
-
-	if authContext.AuthMethod == common.AuthMethodEndUserCredential && user.Type != storepb.PrincipalType_END_USER {
-		return connect.Errorf(connect.CodePermissionDenied, "only end users can call method %q", fullMethod)
-	}
 
 	ok, extra, err := doIAMPermissionCheck(ctx, in.iamManager, fullMethod, user, authContext)
 	if err != nil {

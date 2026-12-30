@@ -118,6 +118,10 @@ func (in *APIAuthInterceptor) Intercept(next connect.ServerFunc) connect.ServerF
 			return connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 		}
 
+		if authContext.CredentialType == v1pb.CredentialType_END_USER_CREDENTIAL && user.Type != storepb.PrincipalType_END_USER {
+			return connect.Errorf(connect.CodePermissionDenied, "only end users can call method %q", spec.Procedure)
+		}
+
 		// Only update for authorized request.
 		in.profile.LastActiveTS.Store(time.Now().Unix())
 		authContext.FederatedIdentity = claims.federatedIdentity()
@@ -452,6 +456,11 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 	if !ok {
 		return nil, errs.Errorf("invalid allow without credential extension, full method name %q", fullMethod)
 	}
+	credentialTypeAny := proto.GetExtension(md, v1pb.E_CredentialType)
+	credentialType, ok := credentialTypeAny.(v1pb.CredentialType)
+	if !ok {
+		return nil, errs.Errorf("invalid credential type extension, full method name %q", fullMethod)
+	}
 	permissionAny := proto.GetExtension(md, v1pb.E_Permission)
 	permission, ok := permissionAny.(string)
 	if !ok {
@@ -470,8 +479,6 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 		authMethod = common.AuthMethodIAM
 	case v1pb.AuthMethod_CUSTOM:
 		authMethod = common.AuthMethodCustom
-	case v1pb.AuthMethod_END_USER_CREDENTIAL:
-		authMethod = common.AuthMethodEndUserCredential
 	default:
 		return nil, errs.Errorf("unknown auth method %v for full method name %q", am, fullMethod)
 	}
@@ -493,6 +500,7 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 
 	return &common.AuthContext{
 		AllowWithoutCredential: allowWithoutCredential,
+		CredentialType:         credentialType,
 		Permission:             permission,
 		AuthMethod:             authMethod,
 		Audit:                  audit,

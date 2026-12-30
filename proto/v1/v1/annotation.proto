@@ -10,6 +10,8 @@ option go_package = "github.com/bytebase/bytebase/backend/generated-go/v1";
 extend google.protobuf.MethodOptions {
   // Whether the method allows access without authentication credentials.
   bool allow_without_credential = 100000;
+  // Which type of credential the method accepts.
+  CredentialType credential_type = 100007;
   // The permission required to call this method.
   string permission = 100001;
   // The authorization method to use for this RPC.
@@ -55,6 +57,14 @@ enum AuditBehavior {
   OMIT = 2;
 }
 
+// Type of credential an RPC accepts.
+enum CredentialType {
+  // Any type of credential.
+  CREDENTIAL_TYPE_UNSPECIFIED = 0;
+  // The credential of an end user. Service accounts and workload identities are refused.
+  END_USER_CREDENTIAL = 1;
+}
+
 // Authorization method for RPC calls.
 enum AuthMethod {
   // Unspecified authorization method.
@@ -63,8 +73,6 @@ enum AuthMethod {
   IAM = 1;
   // Custom authorization logic.
   CUSTOM = 2;
-  // Any signed-in end user. Service accounts and workload identities are refused.
-  END_USER_CREDENTIAL = 3;
 }
 
 // Classification of an RPC for MCP (AI agent) sessions. The effective
