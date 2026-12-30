@@ -8,9 +8,7 @@
 //     (SavedQuery ↔ Schema ↔ History).
 //   - H5 The SQL editor header logo renders as a plain image (no link) —
 //     SQLEditorHeader.tsx mounts <BytebaseLogo> without `redirect`.
-//   - O1 The QueryContextSettingPopover trigger ("(limit N)") is hidden
-//     in admin mode — EditorAction.tsx:171 wraps it in a `!isAdminMode`
-//     block.
+//   - O1 Run and Query settings are hidden in admin mode.
 //
 // Deferred from Batch 9 (need separate iteration):
 //   - K1/K2 AI Assistant menu + chat mocking.
@@ -128,6 +126,29 @@ test.describe("Header logo renders as a plain image (H5)", () => {
   });
 });
 
+test("Upload file only appends SQL after confirmation", async ({ page }) => {
+  const editor = new SqlEditorPage(page, env.baseURL);
+  await editor.gotoWithDb(env.project.split("/").pop()!, env.instanceId, env.databaseId);
+  await editor.setEditorContent("SELECT 1;");
+  const preview = page.getByRole("dialog", { name: "Preview" });
+  for (const action of ["Cancel", "Confirm"]) {
+    await editor.openMoreMenu();
+    const picker = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: "Upload file" }).click();
+    await (await picker).setFiles({
+      name: "query.sql",
+      mimeType: "application/sql",
+      buffer: Buffer.from("SELECT 2;"),
+    });
+    await expect(preview).toBeVisible();
+    await preview.getByRole("button", { name: action, exact: true }).click();
+    await expect(preview).toBeHidden();
+    await expect.poll(() => editor.readEditorContent()).toBe(
+      action === "Cancel" ? "SELECT 1;" : "SELECT 1;\nSELECT 2;"
+    );
+  }
+});
+
 test.describe("QueryContextSettingPopover hidden in admin mode (O1)", () => {
   test("entering admin mode hides Run and the query settings popover trigger", async () => {
     const projectId = env.project.split("/").pop()!;
@@ -135,13 +156,14 @@ test.describe("QueryContextSettingPopover hidden in admin mode (O1)", () => {
 
     // In saved query mode, Run and its settings popover trigger are visible.
     await expect(sqlEditor.runButton).toBeVisible({ timeout: 10_000 });
+    const settings = page.getByRole("button", { name: "Query settings", exact: true });
+    await expect(settings).toBeVisible();
 
     // Enter admin mode — EditorAction.tsx replaces the Run + popover
     // group with the Exit-admin button.
     await sqlEditor.enterAdminMode();
-    await page.waitForTimeout(800);
-
     await expect(sqlEditor.runButton).toHaveCount(0);
+    await expect(settings).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Exit admin mode", exact: true }),
     ).toBeVisible({ timeout: 5_000 });

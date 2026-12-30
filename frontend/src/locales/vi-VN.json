@@ -1000,7 +1000,6 @@
     "missing-required-permission": "Thiếu quyền cần thiết {{permissions}}",
     "missing-required-permission-for-resource": "Thiếu quyền cần thiết cho tài nguyên {{resource}}",
     "more": "Thêm",
-    "more-actions": "Thêm thao tác cho {{name}}",
     "more-actions-for": "Thêm thao tác cho {{name}}",
     "n-items-selected": "Đã chọn {{n}} mục",
     "n-more": "+{{n}} nữa",

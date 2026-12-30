@@ -438,7 +438,7 @@ function SchemaPaneInner() {
                     icon={MoreHorizontal}
                     appearance="outline"
                     size="sm"
-                    aria-label={t("common.more-actions", {
+                    aria-label={t("common.more-actions-for", {
                       name: t("common.schema"),
                     })}
                   />

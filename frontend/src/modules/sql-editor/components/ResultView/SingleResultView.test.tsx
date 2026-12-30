@@ -855,11 +855,10 @@ describe("SingleResultView explain visualizer", () => {
 
     fireEvent.click(screen.getByText("common.plan"));
 
-    await waitFor(() => expect(runQuery).toHaveBeenCalled());
-    expect(runQuery.mock.calls[0][1].params.statement).toBe("second");
-    expect(screen.getByTestId("inline-plan")).toHaveTextContent(
+    expect(await screen.findByTestId("inline-plan")).toHaveTextContent(
       "plan of second"
     );
+    expect(runQuery.mock.calls[0][1].params.statement).toBe("second");
   });
 
   test.each([[Engine.MSSQL, QueryOption_ExplainFormat.XML, "<ShowPlanXML/>"]])(

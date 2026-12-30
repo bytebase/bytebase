@@ -299,7 +299,6 @@ export function SQLEditor({ onExecute }: SQLEditorProps) {
     };
   }, [engine, runQueryAction, editorState, monacoState, t]);
 
-  // ----- file upload (triggered by UploadFileButton in cornerPrefix) -----
   const handleUploadFile = useCallback((uploaded: string) => {
     const editor = activeSQLEditorRef.value;
     if (!editor) return;

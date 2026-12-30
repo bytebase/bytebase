@@ -611,7 +611,7 @@ describe("EditorAction", () => {
     const adminItem = menuItems.find((el) =>
       el.textContent?.includes("sql-editor.admin-mode.self")
     );
-    expect(uploadItem).toBeDefined();
+    expect(uploadItem?.disabled).toBe(false);
     expect(adminItem).toBeDefined();
     expect(adminItem?.disabled).toBe(false);
 
@@ -620,6 +620,21 @@ describe("EditorAction", () => {
     });
     expect(updateCurrentTab).toHaveBeenCalledWith({ mode: "ADMIN" });
 
+    unmount();
+  });
+
+  test("Upload SQL is disabled for a read-only saved query", () => {
+    setup({ savedQuery: "projects/p1/savedQueries/q1" });
+    mocks.useSavedQueryAndTab.mockReturnValue({ isReadOnly: true });
+    const { container, render, unmount } = renderIntoContainer(
+      <EditorAction onExecute={vi.fn()} />
+    );
+    render();
+    const upload = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    ).find((item) => item.textContent?.includes("sql-editor.upload-file"));
+    expect(upload?.disabled).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
     unmount();
   });
 

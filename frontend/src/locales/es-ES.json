@@ -1000,7 +1000,6 @@
     "missing-required-permission": "Faltan permisos requeridos {{permissions}}",
     "missing-required-permission-for-resource": "Faltan permisos requeridos para el recurso {{resource}}",
     "more": "Más",
-    "more-actions": "Más acciones para {{name}}",
     "more-actions-for": "Más acciones para {{name}}",
     "n-items-selected": "{{n}} elementos seleccionados",
     "n-more": "+{{n}} más",

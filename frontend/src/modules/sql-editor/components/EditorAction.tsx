@@ -72,7 +72,7 @@ type Props = {
  */
 export function EditorAction({ onExecute }: Props) {
   const { t } = useTranslation();
-  const { currentSheet: currentSavedQuery } = useSavedQueryAndTab();
+  const { currentSheet: currentSavedQuery, isReadOnly } = useSavedQueryAndTab();
   const { instance, database } = useConnectionOfCurrentSQLEditorTab();
 
   const [shareOpen, setShareOpen] = useState(false);
@@ -105,6 +105,7 @@ export function EditorAction({ onExecute }: Props) {
 
   const isAdminMode = tabMode === "ADMIN";
   const showSheetsFeature = tabMode === "SAVED_QUERY";
+  const allowUpload = showSheetsFeature && !!currentTab && !isReadOnly;
   const showAdminModeItem = allowAdmin && tabMode === "SAVED_QUERY";
   const isEmptyStatement = !currentTab || tabStatement === "";
   const isCosmosDBWithoutContainer =
@@ -223,10 +224,12 @@ export function EditorAction({ onExecute }: Props) {
 
   const handleConfirmUpload = useCallback(
     (statement: string) => {
-      void sqlEditorEvents.emit("upload-sql-content", { content: statement });
+      if (allowUpload) {
+        void sqlEditorEvents.emit("upload-sql-content", { content: statement });
+      }
       cleanupFileUpload();
     },
-    [cleanupFileUpload]
+    [allowUpload, cleanupFileUpload]
   );
 
   return (
@@ -343,7 +346,7 @@ export function EditorAction({ onExecute }: Props) {
               />
               <DropdownMenuContent align="end" sideOffset={4}>
                 <DropdownMenuItem
-                  disabled={!currentTab}
+                  disabled={!allowUpload}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload className="size-4" />
@@ -364,6 +367,7 @@ export function EditorAction({ onExecute }: Props) {
             <Input
               ref={fileInputRef}
               type="file"
+              disabled={!allowUpload}
               accept=".sql,.txt,application/sql,text/plain"
               className="hidden"
               onChange={handleFileChange}
