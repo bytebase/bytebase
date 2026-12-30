@@ -28,11 +28,7 @@ import { useViewStateNav } from "../common/useViewStateNav";
 import { TriggersTable } from "../TriggersPanel/TriggersTable";
 
 type TabView =
-  | "COLUMNS"
-  | "INDEXES"
-  | "FOREIGN-KEYS"
-  | "TRIGGERS"
-  | "PARTITIONS";
+  "COLUMNS" | "INDEXES" | "FOREIGN-KEYS" | "TRIGGERS" | "PARTITIONS";
 
 interface TableDetailProps {
   db: Database;

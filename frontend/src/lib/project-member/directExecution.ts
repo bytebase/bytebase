@@ -10,9 +10,7 @@ import {
  * member sheet writes.
  */
 export type DirectExecutionScope =
-  | { type: "some"; environments: string[] }
-  | { type: "none" }
-  | { type: "all" };
+  { type: "some"; environments: string[] } | { type: "none" } | { type: "all" };
 
 const directExecutionScopeFromCondition = (
   condition: ConditionExpression | undefined

@@ -26,9 +26,7 @@ import { candidatesOfApprovalStepV1 } from "./approvalCandidates";
 export type IssueReviewAction = "ISSUE_REVIEW";
 export type IssueStatusAction = "ISSUE_STATUS_CLOSE" | "ISSUE_STATUS_REOPEN";
 export type IssueAction =
-  | IssueReviewAction
-  | IssueStatusAction
-  | "ISSUE_CREATE";
+  IssueReviewAction | IssueStatusAction | "ISSUE_CREATE";
 export type RolloutAction = "ROLLOUT_START" | "ROLLOUT_CANCEL";
 export type UnifiedAction = IssueAction | RolloutAction;
 export type ActionCategory = "primary" | "secondary";

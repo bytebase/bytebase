@@ -15,8 +15,7 @@ interface Context {
   userName?: string;
 }
 type Access =
-  | { status: string; scope?: string; missingPermissions?: string[] }
-  | undefined;
+  { status: string; scope?: string; missingPermissions?: string[] } | undefined;
 
 function requireAccess(access: Access, step: string): void {
   if (access?.status !== "allowed")

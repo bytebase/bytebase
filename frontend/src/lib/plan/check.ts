@@ -24,11 +24,7 @@ export interface PlanCheckSummary {
 // How the plan page reads one result: P0 and P1 are findings, an estimate
 // describes the SQL, and the rest say whether the SQL review ran.
 export type PlanCheckClass =
-  | "p0"
-  | "p1"
-  | "estimate"
-  | "not-reviewed"
-  | "clean";
+  "p0" | "p1" | "estimate" | "not-reviewed" | "clean";
 
 // The advise check's code for an engine without a rule-based SQL review.
 const UNSUPPORTED_CODE = 3;

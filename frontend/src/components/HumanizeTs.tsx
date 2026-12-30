@@ -32,11 +32,7 @@ import {
  * - `datetime` — a record whose time is the evidence: full precision inline.
  */
 export type TimeDisplayMode =
-  | "queue"
-  | "calendar"
-  | "compact"
-  | "operational"
-  | "datetime";
+  "queue" | "calendar" | "compact" | "operational" | "datetime";
 
 interface HumanizeTsProps {
   /** The instant to show, in milliseconds; nothing renders without one. */

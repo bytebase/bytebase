@@ -23,10 +23,7 @@ import {
 } from "./ui/AgentPopover";
 
 type Metric =
-  | "totalTokens"
-  | "inputTokens"
-  | "outputTokens"
-  | "cachedInputTokens";
+  "totalTokens" | "inputTokens" | "outputTokens" | "cachedInputTokens";
 
 export function AgentTokenUsage({
   chat,

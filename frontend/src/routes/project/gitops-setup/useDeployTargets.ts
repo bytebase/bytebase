@@ -5,8 +5,7 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 
 // What GitOps deploys to: one database group, or one or more databases.
 export type DeployPick =
-  | { kind: "group"; name: string }
-  | { kind: "databases"; names: string[] };
+  { kind: "group"; name: string } | { kind: "databases"; names: string[] };
 
 export interface DeployStage {
   // The environment resource name, such as "environments/prod".
