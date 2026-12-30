@@ -122,8 +122,8 @@ describe("IMPage", () => {
     expect(screen.getByText("DingTalk")).toBeInTheDocument();
     expect(screen.getByText("Teams")).toBeInTheDocument();
 
-    expect(screen.getByText("Configured")).toBeInTheDocument();
-    expect(screen.getAllByText("Not configured")).toHaveLength(5);
+    expect(screen.getAllByText("Configured")).toHaveLength(2);
+    expect(screen.getAllByText("Not configured")).toHaveLength(10);
     expect(
       screen.getByRole("button", { name: "Edit Slack" })
     ).toBeInTheDocument();
