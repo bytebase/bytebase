@@ -129,11 +129,14 @@ is approved, and nothing asks, as today.
 - **How the agent says that the user asked.** `propose_database_change` and `administer_workspace` take
   `userRequest`: the user's own words, copied exactly, that ask for this rollout, agree to it in chat,
   or tell the agent beforehand to roll out changes like this one. Left out, the user did not ask.
-- **Why their words, and not a yes or no.** Bytebase does not see the conversation, so it can check
-  neither. In a trial with two models, an agent asked only to make a change claimed in 3 of 8 runs that
-  the user had asked to roll it out, and one asked only to fix an app claimed it in 8 of 8. Asked for the
-  words instead, they claimed it in 0 and 2 of 10, and the 2 quotes showed that nobody had asked. A real
-  request was passed on every time, either way.
+- **The agent decides, and Bytebase does not judge the words.** Bytebase checks only that they are there.
+  Matching patterns would fail both ways: "Yes, go ahead" asks for a rollout without naming one, and
+  "Don't roll it out yet" names one without asking. So the words are evidence and not a control. The
+  controls are that an admin allowed the skip, the person picked it, and a required approval is in place.
+- **Why their words, and not a yes or no.** Having to quote the request makes the agent look for one. In
+  trials against a stand-in server, Codex and Claude Code with its two larger models gave no quote in all
+  69 runs where nobody had asked, and the right quote in all 36 where somebody had. A small Claude model
+  gave a wrong one in 2 of 10. With a yes or no instead, false claims were common.
 - **Creating a rollout and starting its tasks are two calls.** `CreateRollout`, and `createRollout` on
   `propose_database_change`, start only the tasks of environments that roll out automatically. For the
   rest, the result now says that nothing has started. It names the tasks of the first stage, and says
@@ -469,10 +472,11 @@ Decided by Peter Zhu:
 
 ## Open question
 
-**How Bytebase knows that the user asked for a rollout.** Bytebase sees the agent's call and not the
-chat. Recommended: the agent copies the user's request into the call, a call without it makes Bytebase
-ask, and the audit log keeps it. The alternative is that a rollout an agent starts always asks, so
-nothing rolls out unattended except where the environment rolls out automatically.
+**Whether the agent's word is enough for a rollout.** Bytebase sees the agent's call and not the chat, so
+only the agent can tell whether the user asked. Recommended: accept it when it comes with the user's
+words, ask when it does not, and keep the words in the audit log. The alternative is that a rollout an
+agent starts always asks, so skipping does nothing for rollouts, and nothing rolls out unattended except
+where the environment rolls out automatically.
 
 ## Scope
 
