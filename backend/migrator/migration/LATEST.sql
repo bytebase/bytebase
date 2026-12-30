@@ -212,8 +212,6 @@ CREATE TABLE ai_usage (
     model text NOT NULL,
     requests integer NOT NULL,
     failed_requests integer NOT NULL,
-    -- Requests that reported at least one token count.
-    reported_requests integer NOT NULL,
     -- Sums of the reported counts. NULL means no request reported the count.
     -- Input includes cached input and cache writes.
     input_tokens bigint,

@@ -26,16 +26,14 @@ const (
 type AIUsage_Feature int32
 
 const (
-	// The caller did not set the feature. Saved all the same, so that the request
-	// still counts.
+	// The caller named no feature, as a Chat API call may. Saved all the same, so
+	// that the request still counts.
 	AIUsage_FEATURE_UNSPECIFIED AIUsage_Feature = 0
 	// The Agent, which also runs SQL Editor chat.
 	AIUsage_AGENT                 AIUsage_Feature = 1
 	AIUsage_SQL_EDITOR_SUGGESTION AIUsage_Feature = 2
 	AIUsage_AI_SQL_REVIEW         AIUsage_Feature = 3
 	AIUsage_RELEASE_CHECK         AIUsage_Feature = 4
-	// A Chat API call that named no feature.
-	AIUsage_OTHER AIUsage_Feature = 5
 )
 
 // Enum value maps for AIUsage_Feature.
@@ -46,7 +44,6 @@ var (
 		2: "SQL_EDITOR_SUGGESTION",
 		3: "AI_SQL_REVIEW",
 		4: "RELEASE_CHECK",
-		5: "OTHER",
 	}
 	AIUsage_Feature_value = map[string]int32{
 		"FEATURE_UNSPECIFIED":   0,
@@ -54,7 +51,6 @@ var (
 		"SQL_EDITOR_SUGGESTION": 2,
 		"AI_SQL_REVIEW":         3,
 		"RELEASE_CHECK":         4,
-		"OTHER":                 5,
 	}
 )
 
@@ -126,15 +122,14 @@ var File_store_ai_usage_proto protoreflect.FileDescriptor
 
 const file_store_ai_usage_proto_rawDesc = "" +
 	"\n" +
-	"\x14store/ai_usage.proto\x12\x0ebytebase.store\"\x84\x01\n" +
-	"\aAIUsage\"y\n" +
+	"\x14store/ai_usage.proto\x12\x0ebytebase.store\"y\n" +
+	"\aAIUsage\"n\n" +
 	"\aFeature\x12\x17\n" +
 	"\x13FEATURE_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05AGENT\x10\x01\x12\x19\n" +
 	"\x15SQL_EDITOR_SUGGESTION\x10\x02\x12\x11\n" +
 	"\rAI_SQL_REVIEW\x10\x03\x12\x11\n" +
-	"\rRELEASE_CHECK\x10\x04\x12\t\n" +
-	"\x05OTHER\x10\x05B\x8f\x01\n" +
+	"\rRELEASE_CHECK\x10\x04B\x8f\x01\n" +
 	"\x12com.bytebase.storeB\fAiUsageProtoP\x01Z\x12generated-go/store\xa2\x02\x03BSX\xaa\x02\x0eBytebase.Store\xca\x02\x0eBytebase\\Store\xe2\x02\x1aBytebase\\Store\\GPBMetadata\xea\x02\x0fBytebase::Storeb\x06proto3"
 
 var (

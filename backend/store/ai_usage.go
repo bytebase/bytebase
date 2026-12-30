@@ -36,25 +36,21 @@ type AIRequestMessage struct {
 // AddAIUsage adds one request to its ai_usage record. Concurrent adds to one
 // record wait for its row lock, so none is lost.
 func (s *Store) AddAIUsage(ctx context.Context, request *AIRequestMessage) error {
-	var failed, reported int
+	var failed int
 	if request.Failed {
 		failed = 1
-	}
-	if request.InputTokens != nil || request.CachedInputTokens != nil || request.CacheWriteTokens != nil || request.OutputTokens != nil {
-		reported = 1
 	}
 
 	q := qb.Q().Space(`
 		INSERT INTO ai_usage (
 			workspace, hour, actor, project, feature, session, provider, model,
-			requests, failed_requests, reported_requests,
+			requests, failed_requests,
 			input_tokens, cached_input_tokens, cache_write_tokens, output_tokens
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
 		ON CONFLICT (workspace, hour, actor, project, feature, session, provider, model) DO UPDATE SET
 			requests = ai_usage.requests + EXCLUDED.requests,
 			failed_requests = ai_usage.failed_requests + EXCLUDED.failed_requests,
-			reported_requests = ai_usage.reported_requests + EXCLUDED.reported_requests,
 			input_tokens = COALESCE(ai_usage.input_tokens + EXCLUDED.input_tokens, ai_usage.input_tokens, EXCLUDED.input_tokens),
 			cached_input_tokens = COALESCE(ai_usage.cached_input_tokens + EXCLUDED.cached_input_tokens, ai_usage.cached_input_tokens, EXCLUDED.cached_input_tokens),
 			cache_write_tokens = COALESCE(ai_usage.cache_write_tokens + EXCLUDED.cache_write_tokens, ai_usage.cache_write_tokens, EXCLUDED.cache_write_tokens),
@@ -64,7 +60,7 @@ func (s *Store) AddAIUsage(ctx context.Context, request *AIRequestMessage) error
 		// Truncate works on absolute time, so this is the UTC hour in any time zone.
 		request.StartTime.Truncate(time.Hour),
 		request.Actor, request.ProjectID, request.Feature.String(), request.Session, request.Provider.String(), request.Model,
-		failed, reported,
+		failed,
 		request.InputTokens, request.CachedInputTokens, request.CacheWriteTokens, request.OutputTokens)
 
 	query, args, err := q.ToSQL()

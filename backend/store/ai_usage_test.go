@@ -51,7 +51,7 @@ var aiUsageKeyChanges = []struct {
 
 type aiUsageRecord struct {
 	workspace, hour, actor, project, feature, session, provider, model string
-	requests, failed, reported                                         int
+	requests, failed                                                   int
 	// Input, cached input, cache write and output tokens.
 	tokens [4]sql.NullInt64
 }
@@ -98,7 +98,7 @@ func listAIUsage(t *testing.T, db *sql.DB) []aiUsageRecord {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(), `
 		SELECT workspace, to_char(hour AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'), actor, project, feature, session, provider, model,
-			requests, failed_requests, reported_requests,
+			requests, failed_requests,
 			input_tokens, cached_input_tokens, cache_write_tokens, output_tokens
 		FROM ai_usage
 	`)
@@ -108,7 +108,7 @@ func listAIUsage(t *testing.T, db *sql.DB) []aiUsageRecord {
 	for rows.Next() {
 		var r aiUsageRecord
 		require.NoError(t, rows.Scan(&r.workspace, &r.hour, &r.actor, &r.project, &r.feature, &r.session, &r.provider, &r.model,
-			&r.requests, &r.failed, &r.reported,
+			&r.requests, &r.failed,
 			&r.tokens[0], &r.tokens[1], &r.tokens[2], &r.tokens[3]))
 		records = append(records, r)
 	}
@@ -120,14 +120,14 @@ func TestAddAIUsageAddsUp(t *testing.T) {
 	t.Parallel()
 	db, s := setupAIUsage(t)
 
-	succeeded, failed, unreported, refused := newAIRequest(), newAIRequest(), newAIRequest(), newAIRequest()
+	succeeded, failed, refused := newAIRequest(), newAIRequest(), newAIRequest()
 	setTokens(succeeded, [4]*int32{new(int32(100)), new(int32(20)), new(int32(30)), new(int32(4))})
 	setTokens(failed, [4]*int32{new(int32(1000)), new(int32(200)), new(int32(300)), new(int32(40))})
 	failed.Failed, refused.Failed = true, true
-	addAIUsage(t, s, succeeded, failed, unreported, refused, refused)
+	addAIUsage(t, s, succeeded, failed, refused)
 
-	want := recordOf(succeeded, 5)
-	want.failed, want.reported = 3, 2
+	want := recordOf(succeeded, 3)
+	want.failed = 2
 	want.tokens = [4]sql.NullInt64{{Int64: 1100, Valid: true}, {Int64: 220, Valid: true}, {Int64: 330, Valid: true}, {Int64: 44, Valid: true}}
 	require.Equal(t, []aiUsageRecord{want}, listAIUsage(t, db))
 }
@@ -149,17 +149,16 @@ func TestAddAIUsageSplitsByKey(t *testing.T) {
 func TestAddAIUsageKeepsUnknownApartFromZero(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		counts   []*int32
-		want     sql.NullInt64
-		reported int
+		name   string
+		counts []*int32
+		want   sql.NullInt64
 	}{
-		{name: "unknown then 5", counts: []*int32{nil, new(int32(5))}, want: sql.NullInt64{Int64: 5, Valid: true}, reported: 1},
-		{name: "5 then unknown", counts: []*int32{new(int32(5)), nil}, want: sql.NullInt64{Int64: 5, Valid: true}, reported: 1},
+		{name: "unknown then 5", counts: []*int32{nil, new(int32(5))}, want: sql.NullInt64{Int64: 5, Valid: true}},
+		{name: "5 then unknown", counts: []*int32{new(int32(5)), nil}, want: sql.NullInt64{Int64: 5, Valid: true}},
 		{name: "only unknown", counts: []*int32{nil, nil}},
-		{name: "reported zero", counts: []*int32{new(int32(0))}, want: sql.NullInt64{Valid: true}, reported: 1},
-		{name: "unknown then zero", counts: []*int32{nil, new(int32(0))}, want: sql.NullInt64{Valid: true}, reported: 1},
-		{name: "zero then unknown", counts: []*int32{new(int32(0)), nil}, want: sql.NullInt64{Valid: true}, reported: 1},
+		{name: "reported zero", counts: []*int32{new(int32(0))}, want: sql.NullInt64{Valid: true}},
+		{name: "unknown then zero", counts: []*int32{nil, new(int32(0))}, want: sql.NullInt64{Valid: true}},
+		{name: "zero then unknown", counts: []*int32{new(int32(0)), nil}, want: sql.NullInt64{Valid: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -176,7 +175,6 @@ func TestAddAIUsageKeepsUnknownApartFromZero(t *testing.T) {
 					addAIUsage(t, s, request)
 				}
 				record := recordOf(request, len(tc.counts))
-				record.reported = tc.reported
 				record.tokens[i] = tc.want
 				want = append(want, record)
 			}
@@ -199,7 +197,6 @@ func TestAddAIUsageConcurrently(t *testing.T) {
 	require.NoError(t, g.Wait())
 
 	want := recordOf(request, requests)
-	want.reported = requests
 	want.tokens[0] = sql.NullInt64{Int64: 3 * requests, Valid: true}
 	require.Equal(t, []aiUsageRecord{want}, listAIUsage(t, db))
 }
