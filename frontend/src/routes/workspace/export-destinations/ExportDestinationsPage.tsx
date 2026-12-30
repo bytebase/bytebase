@@ -84,7 +84,9 @@ export function ExportDestinationsPage() {
                 <TableHead>
                   {t("settings.export-destinations.provider")}
                 </TableHead>
-                <TableHead>{t("common.status")}</TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  {t("common.status")}
+                </TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -133,26 +135,28 @@ function DestinationRow({
     : allowEdit
       ? t("common.edit")
       : t("common.view");
+  const statusBadge = configured ? (
+    <Badge variant="success" className="whitespace-nowrap">
+      {t("settings.export-destinations.configured")}
+    </Badge>
+  ) : (
+    <Badge className="whitespace-nowrap">
+      {t("settings.export-destinations.not-configured")}
+    </Badge>
+  );
   return (
     <TableRow>
       <TableCell>
         <div className="flex items-center gap-x-3">
-          <img src={icon} alt="" className="size-6" />
-          <div className="flex flex-col">
+          <img src={icon} alt="" className="size-6 shrink-0" />
+          <div className="flex min-w-0 flex-col items-start gap-y-1">
             <span className="font-medium text-main">{title}</span>
             <span className="text-xs text-control-light">{caption}</span>
+            <span className="sm:hidden">{statusBadge}</span>
           </div>
         </div>
       </TableCell>
-      <TableCell>
-        {configured ? (
-          <Badge variant="success">
-            {t("settings.export-destinations.configured")}
-          </Badge>
-        ) : (
-          <Badge>{t("settings.export-destinations.not-configured")}</Badge>
-        )}
-      </TableCell>
+      <TableCell className="hidden sm:table-cell">{statusBadge}</TableCell>
       <TableCell className="text-right">
         <Button
           appearance="outline"

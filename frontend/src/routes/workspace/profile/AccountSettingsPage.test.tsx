@@ -239,17 +239,19 @@ describe("AccountSettingsPage", () => {
     );
 
     await render();
-    const titleInput = container.querySelector("input")!;
+    const titleInput = container.querySelector<HTMLInputElement>(
+      "#account-display-name"
+    )!;
     expect(titleInput.value).toBe("Old Alice");
 
-    // Nothing changed yet, so the profile section save is inert.
-    expect(findButton(container, "common.save")?.disabled).toBe(true);
+    // Nothing changed yet, so the sticky save footer is hidden.
+    expect(findButton(container, "common.update")).toBeUndefined();
 
     await setInputValue(titleInput, "New Alice");
-    expect(findButton(container, "common.save")?.disabled).toBe(false);
+    expect(findButton(container, "common.update")?.disabled).toBe(false);
 
     await act(async () => {
-      findButton(container, "common.save")?.dispatchEvent(
+      findButton(container, "common.update")?.dispatchEvent(
         new MouseEvent("click", { bubbles: true })
       );
       await Promise.resolve();
@@ -259,8 +261,33 @@ describe("AccountSettingsPage", () => {
     expect(mocks.updateUser.mock.calls[0][0]).toMatchObject({
       updateMask: { paths: ["title"] },
     });
-    expect(container.querySelector("input")!.value).toBe("New Alice");
+    expect(
+      container.querySelector<HTMLInputElement>("#account-display-name")!.value
+    ).toBe("New Alice");
 
+    unmount();
+  });
+
+  test("reverts unsaved display name edits when Cancel is clicked", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <AccountSettingsPage />
+    );
+
+    await render();
+    const titleInput = container.querySelector<HTMLInputElement>(
+      "#account-display-name"
+    )!;
+    await setInputValue(titleInput, "Draft Name");
+    expect(findButton(container, "common.cancel")).toBeDefined();
+
+    await act(async () => {
+      findButton(container, "common.cancel")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+
+    expect(titleInput.value).toBe("Old Alice");
+    expect(findButton(container, "common.update")).toBeUndefined();
     unmount();
   });
 

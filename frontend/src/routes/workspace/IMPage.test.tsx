@@ -1,34 +1,39 @@
 import { create } from "@bufbuild/protobuf";
-import type { ReactElement } from "react";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { WebhookType } from "@/types/proto-es/v1/common_pb";
-import { AppIMSettingSchema } from "@/types/proto-es/v1/setting_service_pb";
-
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+import {
+  AppIMSetting_SlackSchema,
+  AppIMSettingSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
 
 const mocks = vi.hoisted(() => ({
   getOrFetchSettingByName: vi.fn(async () => undefined),
   getSettingByName: vi.fn<() => unknown>(() => undefined),
   settingsByName: {},
   upsertSetting: vi.fn(async () => undefined),
+  hasPermission: true,
 }));
 
 const t = vi.hoisted(
-  () => (key: string) =>
+  () => (key: string, vars?: Record<string, unknown>) =>
     ({
-      "bbkit.confirm-button.sure-to-delete": "Sure to delete?",
-      "common.create": "Create",
+      "common.cancel": "Cancel",
+      "common.configure": "Configure",
+      "common.delete": "Delete",
       "common.deleted": "Deleted",
-      "common.discard-changes": "Discard changes",
+      "common.edit": "Edit",
+      "common.failed": "Failed",
       "common.learn-more": "Learn more",
-      "common.no-data": "No data",
       "common.save": "Save",
       "common.sensitive-placeholder": "Sensitive - write only",
+      "common.status": "Status",
       "common.updated": "Updated",
+      "common.view": "View",
+      "settings.export-destinations.configured": "Configured",
+      "settings.export-destinations.not-configured": "Not configured",
+      "settings.export-destinations.provider": "Provider",
+      "settings.general.im.delete-title": `Delete ${vars?.name ?? ""} integration?`,
       "settings.im-integration.description": "IM integration description",
     })[key] ?? key
 );
@@ -38,13 +43,11 @@ vi.mock("react-i18next", () => ({
     type: "3rdParty",
     init: vi.fn(),
   },
-  useTranslation: () => ({
-    t,
-  }),
+  useTranslation: () => ({ t }),
 }));
 
-vi.mock("@/components/PermissionGuard", () => ({
-  PermissionGuard: ({ children }: { children: ReactElement }) => children,
+vi.mock("@/hooks/useUnsavedChangesGuard", () => ({
+  useUnsavedChangesGuard: vi.fn(),
 }));
 
 vi.mock("@/stores/app", () => {
@@ -67,7 +70,7 @@ vi.mock("@/stores", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  hasWorkspacePermissionV2: () => true,
+  hasWorkspacePermissionV2: () => mocks.hasPermission,
 }));
 
 vi.mock("@/assets/im/dingtalk.png", () => ({ default: "/dingtalk.png" }));
@@ -78,27 +81,9 @@ vi.mock("@/assets/im/wecom.png", () => ({ default: "/wecom.png" }));
 
 let IMPage: typeof import("./IMPage").IMPage;
 
-const renderIntoContainer = (element: ReactElement) => {
-  const container = document.createElement("div");
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  return {
-    container,
-    render: async () => {
-      await act(async () => {
-        root.render(element);
-      });
-    },
-    unmount: () =>
-      act(() => {
-        root.unmount();
-        container.remove();
-      }),
-  };
-};
-
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.hasPermission = true;
   mocks.getOrFetchSettingByName.mockResolvedValue(undefined);
   mocks.getSettingByName.mockReturnValue(undefined);
   mocks.settingsByName = {};
@@ -106,55 +91,94 @@ beforeEach(async () => {
 });
 
 describe("IMPage", () => {
-  test("keeps the integration delete control and glyph at their original sizes", async () => {
+  test("renders all six IM providers with configured and not-configured status badges", async () => {
     mocks.getSettingByName.mockReturnValue({
       value: {
         value: {
           case: "appIm",
           value: create(AppIMSettingSchema, {
             settings: [
-              { type: WebhookType.SLACK, payload: { case: "slack", value: {} } },
+              {
+                type: WebhookType.SLACK,
+                payload: {
+                  case: "slack",
+                  value: create(AppIMSetting_SlackSchema, {
+                    token: "xoxb-secret",
+                  }),
+                },
+              },
             ],
           }),
         },
       },
     });
-    const { container, render, unmount } = renderIntoContainer(<IMPage />);
-    try {
-      await render();
-      const trigger = container.querySelector(
-        'button[aria-label="common.delete"]'
-      );
-      expect(trigger).toHaveClass(
-        "h-7",
-        "px-2",
-        "text-error",
-        "hover:text-error",
-        "hover:bg-error/10"
-      );
-      expect(trigger?.querySelector("svg")).toHaveClass("size-4");
-    } finally {
-      unmount();
-    }
+
+    render(<IMPage />);
+
+    expect(await screen.findByText("Slack")).toBeInTheDocument();
+    expect(screen.getByText("Feishu")).toBeInTheDocument();
+    expect(screen.getByText("Lark")).toBeInTheDocument();
+    expect(screen.getByText("WeCom")).toBeInTheDocument();
+    expect(screen.getByText("DingTalk")).toBeInTheDocument();
+    expect(screen.getByText("Teams")).toBeInTheDocument();
+
+    expect(screen.getAllByText("Configured")).toHaveLength(2);
+    expect(screen.getAllByText("Not configured")).toHaveLength(10);
+    expect(
+      screen.getByRole("button", { name: "Edit Slack" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Configure Feishu" })
+    ).toBeInTheDocument();
   });
 
-  test("uses shared Select for new IM integration type", async () => {
-    const { container, render, unmount } = renderIntoContainer(<IMPage />);
-    await render();
+  test("opens a Sheet to configure an unconfigured provider and saves via upsertSetting", async () => {
+    render(<IMPage />);
 
-    await act(async () => {
-      Array.from(container.querySelectorAll("button"))
-        .find((button) => button.textContent?.includes("Create"))
-        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const configureBtn = await screen.findByRole("button", {
+      name: "Configure Slack",
+    });
+    fireEvent.click(configureBtn);
+
+    const tokenInput = await screen.findByLabelText("Token");
+    fireEvent.change(tokenInput, { target: { value: "xoxb-new-token" } });
+
+    const saveBtn = screen.getByRole("button", { name: "Save" });
+    expect(saveBtn).not.toBeDisabled();
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test("shows masked credentials and Delete confirmation when editing a configured provider", async () => {
+    mocks.getSettingByName.mockReturnValue({
+      value: {
+        value: {
+          case: "appIm",
+          value: create(AppIMSettingSchema, {
+            settings: [
+              {
+                type: WebhookType.SLACK,
+                payload: {
+                  case: "slack",
+                  value: create(AppIMSetting_SlackSchema, {
+                    token: "xoxb-secret",
+                  }),
+                },
+              },
+            ],
+          }),
+        },
+      },
     });
 
-    expect(container.querySelector("select")).toBeNull();
-    expect(
-      Array.from(container.querySelectorAll("button")).some((button) =>
-        button.textContent?.includes("Slack")
-      )
-    ).toBe(true);
+    render(<IMPage />);
 
-    unmount();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Slack" }));
+
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 });

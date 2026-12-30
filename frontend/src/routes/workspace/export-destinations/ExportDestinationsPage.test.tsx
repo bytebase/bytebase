@@ -61,8 +61,10 @@ describe("ExportDestinationsPage", () => {
   test("offers to configure SharePoint when it is not set up", async () => {
     render(<ExportDestinationsPage />);
     expect(
-      await screen.findByText("settings.export-destinations.not-configured")
-    ).toBeInTheDocument();
+      (
+        await screen.findAllByText("settings.export-destinations.not-configured")
+      ).length
+    ).toBeGreaterThan(0);
     fireEvent.click(
       screen.getByRole("button", {
         name: "common.configure export-data.destination.sharepoint",
@@ -79,8 +81,9 @@ describe("ExportDestinationsPage", () => {
     });
     render(<ExportDestinationsPage />);
     expect(
-      await screen.findByText("settings.export-destinations.configured")
-    ).toBeInTheDocument();
+      (await screen.findAllByText("settings.export-destinations.configured"))
+        .length
+    ).toBeGreaterThan(0);
     expect(
       screen.getByRole("button", {
         name: "common.edit export-data.destination.sharepoint",
