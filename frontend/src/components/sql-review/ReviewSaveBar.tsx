@@ -27,7 +27,10 @@ export function ReviewSaveBar({
   contentClassName?: string;
 }) {
   const { t } = useTranslation();
-  const [feedback, setFeedback] = useState<string[]>([]);
+  const [feedback, setFeedback] = useState<{
+    variant: "warning" | "error";
+    messages: string[];
+  } | null>(null);
   const pending = useRef(false);
   const saving = sections.some(({ draft }) => draft.saving);
   const changed = sections.filter(
@@ -37,7 +40,7 @@ export function ReviewSaveBar({
   const update = async () => {
     if (pending.current || !changed.length || invalid) return;
     pending.current = true;
-    setFeedback([]);
+    setFeedback(null);
     try {
       const results = await Promise.all(
         changed.map(async ({ title, draft }) => {
@@ -60,31 +63,36 @@ export function ReviewSaveBar({
       const saved = results
         .filter((result) => result.saved)
         .map((result) => result.title);
-      setFeedback([
-        ...(saved.length
-          ? [
-              t("settings.general.workspace.config-partly-updated", {
-                title: saved.join(", "),
-              }),
-            ]
-          : []),
-        ...failed.map(({ title, uncertain }) =>
-          uncertain
-            ? t("settings.general.workspace.save-unconfirmed", { title })
-            : t("settings.general.workspace.failed-to-update-setting", {
-                title,
-              })
-        ),
-      ]);
+      setFeedback({
+        variant: failed.every((result) => result.uncertain)
+          ? "warning"
+          : "error",
+        messages: [
+          ...(saved.length
+            ? [
+                t("settings.general.workspace.config-partly-updated", {
+                  title: saved.join(", "),
+                }),
+              ]
+            : []),
+          ...failed.map(({ title, uncertain }) =>
+            uncertain
+              ? t("settings.general.workspace.save-unconfirmed", { title })
+              : t("settings.general.workspace.failed-to-update-setting", {
+                  title,
+                })
+          ),
+        ],
+      });
     } finally {
       pending.current = false;
     }
   };
   return (
     <div className="sticky bottom-0 z-10 mt-auto -mb-4 bg-background">
-      {feedback.length > 0 && (
-        <Alert className="mb-2" variant="error">
-          {feedback.map((text) => (
+      {feedback && (
+        <Alert className="mb-2" variant={feedback.variant}>
+          {feedback.messages.map((text) => (
             <p key={text}>{text}</p>
           ))}
         </Alert>
@@ -97,7 +105,7 @@ export function ReviewSaveBar({
             appearance="outline"
             disabled={saving}
             onClick={() => {
-              setFeedback([]);
+              setFeedback(null);
               for (const { draft } of sections) draft.revert();
             }}
           >
