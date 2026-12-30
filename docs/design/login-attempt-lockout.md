@@ -88,7 +88,7 @@ Every kind shares one limit: `N` = 5 attempts, `D` = 10 minutes.
 2. **The counter forgets after `D` of quiet.** A claim more than `D` after the latest attempt
    restarts at one. Locked attempts do not claim, so a lock lasts exactly `D` from the `N`th.
 3. **Success deletes the row.**
-4. **Writing a live credential deletes its row, in the same transaction.** A row counts guesses
+4. **Replacing a live credential deletes its row, in the same transaction.** A row counts guesses
    against one credential, so it cannot outlive that credential: a user who was just given a new
    password, key, or factor must be able to use it. The store does this where it writes the
    credential, not each caller, so no path can miss it, clear the wrong email, or save the
@@ -155,12 +155,14 @@ when switching workspaces — claims `MFA` for the email inside the signed temp 
 request carrying no code at all before claiming, since nothing is compared. The three
 audit-counting checks they replace are deleted.
 
-Rule 4 needs no call site: these store writes delete the row themselves.
+Rule 4 needs no call site: these store writes delete the row themselves, in a separate statement after
+the credential write. One statement would not do: it could miss attempts made on the old credential
+while it waited for the account's row.
 
 | Store write | Deletes | Reached by |
 |---|---|---|
 | `UpdateUser` with a password hash | `PASSWORD` | `UpdateUser`, `ChangePassword`, `ResetPassword`, recovery CLI |
-| `UpdateUser` with an MFA config | `MFA` | `DisableMFA`, by the user or an admin |
+| `UpdateUser` with an MFA config | `MFA` | `DisableMFA`, by the user or an admin; spending a recovery code at sign-in or workspace switch, where rule 3 applies too |
 | `UpdateUserMFAConfigIfPending` | `MFA` | `ConfirmRecoveryCodes`: first enrollment, new authenticator, new recovery codes |
 | `UpdateServiceAccount` with a key hash | `PASSWORD` | key rotation; a service account signs in with its key as the password |
 
@@ -168,6 +170,7 @@ These deliberately leave the row:
 
 - **`SetPendingMFAState`** starts an enrollment. Nothing goes live and it needs no proof, so deleting
   the row would hand anyone holding a session fresh guesses at the live factor.
+- **`ConsumeRecoveryCode`** spends a code as proof. The caller clears the row under rule 3.
 - **A new emailed code.** A bound that survives code rotation is the point of `EMAIL_CODE`.
 - **Giving an email to an account**, by creating the account or changing its address. Attempts
   already made on that email stand, and expire within `D`.

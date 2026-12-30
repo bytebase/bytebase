@@ -250,3 +250,33 @@ func TestCredentialWriteWaitsForAnAttemptInFlight(t *testing.T) {
 		})
 	}
 }
+
+func TestCredentialWriteClearsAttemptsMadeWhileItWaited(t *testing.T) {
+	t.Parallel()
+	for _, tc := range credentialWrites {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, f := newCredentialWriteFixture(t)
+			// Without a row at the start, the write's first snapshot holds nothing to delete.
+			require.NoError(t, f.stores.ClearLoginAttempt(ctx, tc.identity, tc.cleared))
+			other, err := f.db.BeginTx(ctx, nil)
+			require.NoError(t, err)
+			defer other.Rollback()
+			for _, table := range []string{"principal", "service_account"} {
+				_, err = other.ExecContext(ctx, "UPDATE "+table+" SET name = 'renamed' WHERE email = $1", tc.identity)
+				require.NoError(t, err)
+			}
+
+			written := make(chan error, 1)
+			go func() { written <- tc.write(ctx, f) }()
+			waitForTransactionBlock(ctx, t, f.db, other)
+			granted, err := f.stores.ClaimAttempt(ctx, tc.identity, tc.cleared, 1, time.Hour)
+			require.NoError(t, err)
+			require.True(t, granted)
+			require.NoError(t, other.Commit())
+			require.NoError(t, <-written)
+
+			require.NotContains(t, f.lockedKinds(ctx, t, tc.identity), tc.cleared)
+		})
+	}
+}

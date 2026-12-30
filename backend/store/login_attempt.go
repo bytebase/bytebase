@@ -74,8 +74,9 @@ func (s *Store) ClearLoginAttempt(ctx context.Context, identity string, kind sto
 	return clearLoginAttempt(ctx, s.GetDB(), identity, kind)
 }
 
-// clearLoginAttempt also runs inside every transaction that writes a live
-// credential: the attempts were guesses at the one being replaced.
+// clearLoginAttempt also runs in the transaction that replaces a credential, as
+// its own statement after that write: sharing the write's statement would miss
+// attempts committed while the write waited for its row lock.
 func clearLoginAttempt(ctx context.Context, db interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }, identity string, kind storepb.LoginAttemptKind) error {

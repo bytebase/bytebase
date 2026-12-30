@@ -237,19 +237,15 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 	}
 
 	const columns = "deleted, email, name, workspace, service_key_hash, project, created_at"
-	update := qb.Q().Space("UPDATE service_account SET ? WHERE email = ? AND workspace = ? RETURNING "+columns, set, sa.Email, sa.Workspace)
+	var clearLockout func(tx *sql.Tx, updated *ServiceAccountMessage) error
 	if patch.ServiceKeyHash != nil {
-		// One statement, because replaceRow opens a transaction only to validate.
-		update = qb.Q().Space(`
-			WITH updated AS (?), cleared AS (
-				DELETE FROM login_attempt WHERE identity IN (SELECT email FROM updated) AND kind = ?
-			)
-			SELECT `+columns+` FROM updated
-		`, update, storepb.LoginAttemptKind_PASSWORD.String())
+		clearLockout = func(tx *sql.Tx, updated *ServiceAccountMessage) error {
+			return clearLoginAttempt(ctx, tx, updated.Email, storepb.LoginAttemptKind_PASSWORD)
+		}
 	}
-	return replaceRow(ctx, s,
+	return replaceRowThen(ctx, s,
 		qb.Q().Space("SELECT "+columns+" FROM service_account WHERE email = ? AND workspace = ?", sa.Email, sa.Workspace),
-		update,
+		qb.Q().Space("UPDATE service_account SET ? WHERE email = ? AND workspace = ? RETURNING "+columns, set, sa.Email, sa.Workspace),
 		func(row *sql.Row) (*ServiceAccountMessage, error) {
 			account := &ServiceAccountMessage{}
 			var project sql.NullString
@@ -268,7 +264,7 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 				account.Project = &project.String
 			}
 			return account, nil
-		}, patch.ValidateReplaced)
+		}, patch.ValidateReplaced, clearLockout)
 }
 
 // DeleteServiceAccount soft-deletes a service account.
