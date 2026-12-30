@@ -298,6 +298,7 @@ describe("ProfileMenuTrigger", () => {
       view.render();
       const menu = within(within(view.container).getByTestId("profile-menu-content"));
       expect(menu.getByText("common.current-workspace")).toBeInTheDocument();
+      expect(menu.getByText("Free")).toBeInTheDocument();
       expect(menu.getByText("One")).toBeInTheDocument();
       expect(menu.queryByText("common.workspace-home")).toBeNull();
       expect(menu.queryByText("common.workspace-settings")).toBeNull();
