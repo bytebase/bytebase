@@ -206,7 +206,7 @@ vi.mock("@/hooks/usePagedData", async () => {
 });
 
 vi.mock("@/hooks/useProjectByName", () => ({
-  useProjectByName: () => undefined,
+  useProjectByName: (name:string) => name === "projects/readonly" ? {name, state:1} : undefined,
 }));
 
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
@@ -254,7 +254,7 @@ vi.mock("@/types", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  hasProjectPermissionV2: () => true,
+  hasProjectPermissionV2: (_project:unknown, permission:string) => permission.endsWith(".get"),
   hasWorkspacePermissionV2: () => true,
 }));
 
@@ -285,6 +285,17 @@ describe("WorkloadIdentitiesPage", () => {
     await act(async () => root.unmount());
     container.remove();
     vi.clearAllMocks();
+  });
+
+  it("does not offer Edit to a project reader who can only inspect details", async () => {
+    await act(async () => root.render(createElement(WorkloadIdentitiesPage, { projectId: "readonly" })));
+    expect(container.querySelector("tbody tr")).not.toBeNull();
+    expect(container.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
+  it("does not inherit workspace actions while a project is unavailable", async () => {
+    await act(async () => root.render(createElement(WorkloadIdentitiesPage, { projectId: "unavailable" })));
+    expect(container.querySelector('[role="menuitem"]')).toBeNull();
   });
 
   it("states each trust rule in the create form's words", () => {

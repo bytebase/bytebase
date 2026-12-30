@@ -22,7 +22,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => children,
   DropdownMenuContent: ({ children }: { children: ReactNode }) => children,
   DropdownMenuItem: ({ children, onClick }: { children: ReactNode; onClick: () => void }) => <button onClick={onClick}>{children}</button>,
-  DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <button>{children}</button>,
+  DropdownMenuTrigger: ({ render }: { render: ReactNode }) => render,
 }));
 vi.mock("@/utils", () => ({ hasProjectPermissionV2: () => mocks.permission, PERMISSIONS_FOR_DATABASE_CHANGE_ISSUE: [] }));
 vi.mock("@/types", () => ({ isValidDatabaseGroupName: () => true, unknownDatabaseGroup: () => ({ name: "", matchedDatabases: [] }) }));
@@ -44,6 +44,7 @@ beforeEach(() => { vi.clearAllMocks(); mocks.permission = true; mocks.remove.moc
 describe("ProjectDatabaseGroupDetailPage deletion", () => {
   test("does not retarget an open delete confirmation after route scope changes", async () => {
     const page = render(<ProjectDatabaseGroupDetailPage projectId="a" databaseGroupName="one" />);
+    expect(screen.getByRole("button", { name: "common.more-actions-for" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
     expect(mocks.confirmation?.open).toBe(true);
     const originalConfirm = mocks.confirmation!.onConfirm;

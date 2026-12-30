@@ -48,6 +48,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
 import { FormError, FormField, FormLabel } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SearchInput } from "@/components/ui/search-input";
@@ -157,12 +158,50 @@ import {
   readableCondition,
   stringifyConditionExpression,
 } from "@/utils/issue/cel";
+import { AccountScope } from "./AccountScope";
 import { MemberBindingResourceTable } from "./MemberBindingResourceTable";
 import { getSetIamPolicyPermissionGuardConfig } from "./membersPageActions";
 
 const EMPTY_ROLE_SET = new Set<string>();
+const MEMBER_PREVIEW_LIMIT = 3;
+
+function ReviewedMembers({ members }: { members: readonly string[] }) {
+  const { t } = useTranslation();
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const remaining = members.length - MEMBER_PREVIEW_LIMIT;
+  const visible = expanded ? members : members.slice(0, MEMBER_PREVIEW_LIMIT);
+
+  return (
+    <div className="my-2">
+      <ul
+        id={listId}
+        className="max-h-40 overflow-y-auto text-compact text-main"
+      >
+        {visible.map((binding) => (
+          <li key={binding}>{memberIdentifier(binding)}</li>
+        ))}
+      </ul>
+      {remaining > 0 && (
+        <Button
+          appearance="link"
+          size="sm"
+          aria-controls={listId}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded
+            ? t("common.show-less")
+            : t("settings.members.show-more-accounts", { count: remaining })}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 function MemberActionConfirmation({
+  projectName,
+  members,
   title,
   description,
   onConfirm,
@@ -170,7 +209,9 @@ function MemberActionConfirmation({
   onOpenChange,
 }: {
   title: string;
-  description: string;
+  description?: string;
+  projectName?: string;
+  members?: string[];
   onConfirm: () => Promise<void | boolean>;
   trigger: React.ReactElement;
   onOpenChange?: (open: boolean) => void;
@@ -186,7 +227,13 @@ function MemberActionConfirmation({
         setOpen(nextOpen);
       }}
       title={title}
-      description={description}
+      description={
+        <>
+          <AccountScope projectName={projectName} />
+          {members && <ReviewedMembers members={members} />}
+          {description}
+        </>
+      }
       confirmLabel={t("settings.members.revoke-access")}
       onConfirm={onConfirm}
       trigger={trigger}
@@ -203,6 +250,52 @@ function memberRevocationDescription(
       binding === `${userBindingPrefix}${ALL_USERS_USER_EMAIL}`
       ? "settings.members.revoke-allusers-alert"
       : "settings.members.revoke-access-alert"
+  );
+}
+
+function memberIdentifier(binding: string) {
+  return binding
+    .replace(/^group:/, "groups/")
+    .replace(/^(user|serviceAccount|workloadIdentity):/, "");
+}
+
+function MemberRowActions({
+  member,
+  projectName,
+  onEdit,
+  onRevoke,
+}: {
+  member: MemberBinding;
+  projectName?: string;
+  onEdit?: (member: MemberBinding) => void;
+  onRevoke: (member: MemberBinding) => Promise<void | boolean>;
+}) {
+  const { t } = useTranslation();
+  const name = memberIdentifier(member.binding);
+  return (
+    <div className="flex items-center gap-x-1">
+      {onEdit && (
+        <IconButton
+          icon={Pencil}
+          tooltip
+          aria-label={t("common.edit-target", { name })}
+          onClick={() => onEdit(member)}
+        />
+      )}
+      <MemberActionConfirmation
+        projectName={projectName}
+        title={t("settings.members.revoke-member-title", { name })}
+        description={memberRevocationDescription(member.binding, t)}
+        onConfirm={() => onRevoke(member)}
+        trigger={
+          <IconButton
+            icon={Trash2}
+            tooltip
+            aria-label={`${t("settings.members.revoke-access")}: ${name}`}
+          />
+        }
+      />
+    </div>
   );
 }
 
@@ -244,7 +337,7 @@ function MemberTable({
   onSelectionChange,
   onUpdateBinding,
   onRevokeBinding,
-  scope,
+  projectName,
 }: {
   bindings: MemberBinding[];
   allowEdit: boolean;
@@ -252,8 +345,9 @@ function MemberTable({
   onSelectionChange: (selected: string[]) => void;
   onUpdateBinding: (binding: MemberBinding) => void;
   onRevokeBinding: (binding: MemberBinding) => Promise<void | boolean>;
-  scope: "workspace" | "project";
+  projectName?: string;
 }) {
+  const scope = projectName ? "project" : "workspace";
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
@@ -576,39 +670,14 @@ function MemberTable({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-x-1">
-                      {allowEdit && canEdit(mb) && (
-                        <Button
-                          appearance="secondary"
-                          size="sm"
-                          aria-label={t("common.edit")}
-                          onClick={() => onUpdateBinding(mb)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                      )}
-                      {allowEdit && (
-                        <MemberActionConfirmation
-                          title={t("settings.members.revoke-member-title", {
-                            name: mb.title,
-                          })}
-                          description={memberRevocationDescription(
-                            mb.binding,
-                            t
-                          )}
-                          onConfirm={() => onRevokeBinding(mb)}
-                          trigger={
-                            <Button
-                              appearance="secondary"
-                              size="sm"
-                              aria-label={t("settings.members.revoke-access")}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          }
-                        />
-                      )}
-                    </div>
+                    {allowEdit && (
+                      <MemberRowActions
+                        member={mb}
+                        projectName={projectName}
+                        onEdit={canEdit(mb) ? onUpdateBinding : undefined}
+                        onRevoke={onRevokeBinding}
+                      />
+                    )}
                   </TableCell>
                 </TableRow>
                 {/* Expanded group members */}
@@ -679,14 +748,15 @@ function MemberTableByRole({
   allowEdit,
   onUpdateBinding,
   onRevokeBinding,
-  scope,
+  projectName,
 }: {
   bindings: MemberBinding[];
   allowEdit: boolean;
   onUpdateBinding: (binding: MemberBinding) => void;
   onRevokeBinding: (binding: MemberBinding) => Promise<void | boolean>;
-  scope: "workspace" | "project";
+  projectName?: string;
 }) {
+  const scope = projectName ? "project" : "workspace";
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
@@ -853,41 +923,14 @@ function MemberTableByRole({
                       </TableCell>
                       <TableCell />
                       <TableCell className="w-24">
-                        <div className="flex items-center gap-x-1">
-                          {allowEdit && canEdit(mb) && (
-                            <Button
-                              appearance="secondary"
-                              size="sm"
-                              aria-label={t("common.edit")}
-                              onClick={() => onUpdateBinding(mb)}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                          )}
-                          {allowEdit && (
-                            <MemberActionConfirmation
-                              title={t("settings.members.revoke-member-title", {
-                                name: mb.title,
-                              })}
-                              description={memberRevocationDescription(
-                                mb.binding,
-                                t
-                              )}
-                              onConfirm={() => onRevokeBinding(mb)}
-                              trigger={
-                                <Button
-                                  appearance="secondary"
-                                  size="sm"
-                                  aria-label={t(
-                                    "settings.members.revoke-access"
-                                  )}
-                                >
-                                  <Trash2 className="size-4" />
-                                </Button>
-                              }
-                            />
-                          )}
-                        </div>
+                        {allowEdit && (
+                          <MemberRowActions
+                            member={mb}
+                            projectName={projectName}
+                            onEdit={canEdit(mb) ? onUpdateBinding : undefined}
+                            onRevoke={onRevokeBinding}
+                          />
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -1791,7 +1834,7 @@ function EditMemberRoleDrawer({
 
   // Project edit mode: show detailed role bindings view
   if (isProjectEditMode && member) {
-    const memberEmail = member.user?.email ?? member.binding;
+    const memberEmail = memberIdentifier(member.binding);
     return (
       <>
         <Sheet
@@ -1800,10 +1843,13 @@ function EditMemberRoleDrawer({
         >
           <SheetContent width="wide">
             <SheetHeader>
-              <div className="flex min-w-0 items-center justify-between gap-x-2">
-                <SheetTitle className="truncate">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <SheetTitle className="min-w-0 wrap-anywhere">
                   {t("project.members.edit-member", {
-                    member: `${member.title} (${memberEmail})`,
+                    member:
+                      member.title && member.title !== memberEmail
+                        ? `${member.title} (${memberEmail})`
+                        : memberEmail,
                   })}
                 </SheetTitle>
                 <Button
@@ -1814,6 +1860,7 @@ function EditMemberRoleDrawer({
                   {t("settings.members.grant-access")}
                 </Button>
               </div>
+              <AccountScope projectName={projectName} />
             </SheetHeader>
 
             {/* Body — Role Bindings */}
@@ -1887,6 +1934,7 @@ function EditMemberRoleDrawer({
                           {/* Delete only: the grant form adds a role, so a
                               pencil here would read as editing this one. */}
                           <MemberActionConfirmation
+                            projectName={projectName}
                             title={t(
                               "project.members.revoke-role-from-member",
                               {
@@ -1894,23 +1942,22 @@ function EditMemberRoleDrawer({
                                   binding.role,
                                   roleList
                                 ),
-                                member: member.title,
+                                member: memberIdentifier(member.binding),
                               }
-                            )}
-                            description={memberRevocationDescription(
-                              member.binding,
-                              t
                             )}
                             onConfirm={() => handleDeleteRole(binding)}
                             trigger={
-                              <Button
-                                appearance="secondary"
-                                size="sm"
-                                title={t("common.delete")}
+                              <IconButton
+                                icon={Trash2}
+                                tooltip
+                                aria-label={t("common.delete-target", {
+                                  name: displayRoleTitleFromList(
+                                    binding.role,
+                                    roleList
+                                  ),
+                                })}
                                 disabled={isRequesting}
-                              >
-                                <Trash2 className="size-4" />
-                              </Button>
+                              />
                             }
                           />
                         </div>
@@ -1955,8 +2002,9 @@ function EditMemberRoleDrawer({
             <SheetFooter className="justify-between">
               <div>
                 <MemberActionConfirmation
+                  projectName={projectName}
                   title={t("settings.members.revoke-member-title", {
-                    name: member.title,
+                    name: memberIdentifier(member.binding),
                   })}
                   description={memberRevocationDescription(member.binding, t)}
                   onConfirm={handleRevoke}
@@ -1998,6 +2046,7 @@ function EditMemberRoleDrawer({
       <SheetContent width="medium">
         <SheetHeader>
           <SheetTitle>{t("common.members", { count: 1 })}</SheetTitle>
+          <AccountScope projectName={projectName} />
         </SheetHeader>
 
         <SheetBody className="gap-y-4 px-6 py-6">
@@ -2070,8 +2119,9 @@ function EditMemberRoleDrawer({
           <div>
             {isEditMode && (
               <MemberActionConfirmation
+                projectName={projectName}
                 title={t("settings.members.revoke-member-title", {
-                  name: member.title,
+                  name: memberIdentifier(member.binding),
                 })}
                 description={memberRevocationDescription(member.binding, t)}
                 onConfirm={handleRevoke}
@@ -2185,12 +2235,13 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   const memberBindings = useMemo(
     () =>
       getMemberBindings({
-        policies:
-          projectName && projectIamPolicy
+        policies: projectName
+          ? projectIamPolicy
             ? [{ level: "PROJECT" as const, policy: projectIamPolicy }]
-            : workspacePolicy
-              ? [{ level: "WORKSPACE" as const, policy: workspacePolicy }]
-              : [],
+            : []
+          : workspacePolicy
+            ? [{ level: "WORKSPACE" as const, policy: workspacePolicy }]
+            : [],
         searchText: memberSearchText,
         ignoreRoles: EMPTY_ROLE_SET,
       }),
@@ -2206,8 +2257,10 @@ export function MembersPage({ projectId }: { projectId?: string }) {
     ]
   );
 
-  const canSetIamPolicy = project
-    ? !isDefaultProject(project.name) &&
+  const canSetIamPolicy = projectName
+    ? project?.name === projectName &&
+      !!projectIamPolicy &&
+      !isDefaultProject(project.name) &&
       project.state !== State.DELETED &&
       hasProjectPermissionV2(project, "bb.projects.setIamPolicy")
     : hasWorkspacePermissionV2("bb.workspaces.setIamPolicy");
@@ -2333,7 +2386,9 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   };
 
   const handleMemberRevokeBinding = async (binding: MemberBinding) => {
-    if (projectName && projectIamPolicy) {
+    if (!canSetIamPolicy) return false;
+    if (projectName) {
+      if (!projectIamPolicy) return false;
       const policy = structuredClone(projectIamPolicy);
       for (const b of policy.bindings) {
         b.members = b.members.filter((member) => member !== binding.binding);
@@ -2349,8 +2404,6 @@ export function MembersPage({ projectId }: { projectId?: string }) {
       title: t("settings.members.revoked"),
     });
   };
-
-  const scope = projectName ? "project" : "workspace";
 
   const requestRoleButtonState = useMemo(
     () =>
@@ -2420,6 +2473,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
               <span className="flex flex-wrap items-center gap-2">
                 {memberViewTab === "MEMBERS" && (
                   <MemberActionConfirmation
+                    projectName={revokeReview?.projectName ?? projectName}
+                    members={reviewedMembers}
                     title={t("settings.members.revoke-selected-title", {
                       count: reviewedMembers.length,
                     })}
@@ -2519,7 +2574,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
               onSelectionChange={setSelectedMembers}
               onUpdateBinding={handleMemberUpdateBinding}
               onRevokeBinding={handleMemberRevokeBinding}
-              scope={scope}
+              projectName={projectName}
             />
           </div>
         </TabsPanel>
@@ -2530,7 +2585,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
               allowEdit={canSetIamPolicy}
               onUpdateBinding={handleMemberUpdateBinding}
               onRevokeBinding={handleMemberRevokeBinding}
-              scope={scope}
+              projectName={projectName}
             />
           </div>
         </TabsPanel>

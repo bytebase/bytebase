@@ -20,6 +20,7 @@ import {
   ResourceIdField,
   type ResourceIdFieldRef,
 } from "@/components/ResourceIdField";
+import { RouterLink } from "@/components/RouterLink";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
@@ -1646,14 +1647,10 @@ export function IDPsPage() {
     });
   };
 
-  const handleRowClick = (idp: IdentityProvider) => {
-    router.push({
-      name: WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
-      params: {
-        idpId: getIdentityProviderResourceId(idp.name),
-      },
-    });
-  };
+  const providerRoute = (idp: IdentityProvider) => ({
+    name: WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
+    params: { idpId: getIdentityProviderResourceId(idp.name) },
+  });
 
   return (
     <WorkspacePageLayout className="gap-y-4">
@@ -1710,12 +1707,20 @@ export function IDPsPage() {
                   <TableRow
                     key={idp.name}
                     className="cursor-pointer"
-                    onClick={() => handleRowClick(idp)}
+                    onClick={() => router.push(providerRoute(idp))}
                   >
                     <TableCell>
                       {getIdentityProviderResourceId(idp.name)}
                     </TableCell>
-                    <TableCell>{idp.title}</TableCell>
+                    <TableCell>
+                      <RouterLink
+                        to={providerRoute(idp)}
+                        onClick={(event) => event.stopPropagation()}
+                        className="rounded-xs font-medium text-main wrap-anywhere hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indicator"
+                      >
+                        {idp.title || getIdentityProviderResourceId(idp.name)}
+                      </RouterLink>
+                    </TableCell>
                     <TableCell>
                       {identityProviderTypeToString(idp.type)}
                     </TableCell>

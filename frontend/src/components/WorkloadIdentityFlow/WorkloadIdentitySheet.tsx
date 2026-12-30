@@ -291,11 +291,13 @@ function WorkloadIdentityFlow({
   const requiredPermission = isEditMode
     ? "bb.workloadIdentities.update"
     : "bb.workloadIdentities.create";
-  const hasPermission = projectEntity
-    ? hasProjectPermissionV2(projectEntity, requiredPermission)
+  const hasPermission = project
+    ? projectEntity?.name === project &&
+      hasProjectPermissionV2(projectEntity, requiredPermission)
     : hasWorkspacePermissionV2(requiredPermission);
-  const canSetRoles = projectEntity
-    ? hasProjectPermissionV2(projectEntity, "bb.projects.setIamPolicy")
+  const canSetRoles = project
+    ? projectEntity?.name === project &&
+      hasProjectPermissionV2(projectEntity, "bb.projects.setIamPolicy")
     : hasWorkspacePermissionV2("bb.workspaces.setIamPolicy");
 
   // Whether the typed email is taken. A deleted identity counts: the server

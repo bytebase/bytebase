@@ -201,7 +201,7 @@ vi.mock("@/hooks/usePagedData", () => ({
 }));
 
 vi.mock("@/hooks/useProjectByName", () => ({
-  useProjectByName: () => undefined,
+  useProjectByName: (name:string) => name === "projects/readonly" ? {name, state:1} : undefined,
 }));
 
 vi.mock("@/lib/clipboard", () => ({
@@ -256,7 +256,7 @@ vi.mock("@/types", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  hasProjectPermissionV2: () => true,
+  hasProjectPermissionV2: (_project:unknown, permission:string) => permission.endsWith(".get"),
   hasWorkspacePermissionV2: () => true,
 }));
 
@@ -306,6 +306,17 @@ describe("ServiceAccountsPage", () => {
     vi.clearAllMocks();
   });
 
+  it("does not offer Edit to a project reader who can only inspect details", async () => {
+    await act(async () => root.render(createElement(ServiceAccountsPage, { projectId: "readonly" })));
+    expect(container.querySelector("tbody tr")).not.toBeNull();
+    expect(container.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
+  it("does not inherit workspace actions while a project is unavailable", async () => {
+    await act(async () => root.render(createElement(ServiceAccountsPage, { projectId: "unavailable" })));
+    expect(container.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
   it("shows the role, the page description and one row menu", async () => {
     await act(async () => root.render(createElement(ServiceAccountsPage)));
 
@@ -333,6 +344,12 @@ describe("ServiceAccountsPage", () => {
       "settings.members.reset-service-key-alert"
     );
 
+    const review = document.querySelector('[role="dialog"]')?.textContent;
+    expect(review).toContain("bot@service.bytebase.com");
+    expect(review).toContain("account-list.workspace-scope");
+    expect(review).not.toContain("new-service-key");
+    expect(mockUpdateServiceAccount).not.toHaveBeenCalled();
+    expect(mockWriteTextToClipboard).not.toHaveBeenCalled();
     vi.useFakeTimers();
     await act(async () => dialogButton("common.reset")?.click());
 

@@ -28,6 +28,7 @@ import {
   FormLabel,
   FormTitle,
 } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -945,25 +946,27 @@ export function RolesPage() {
                     {isCustomRole(role.name) && (
                       <div className="flex justify-end gap-x-2">
                         {canDelete && (
-                          <Button
-                            appearance="secondary"
-                            size="sm"
+                          <IconButton
+                            icon={Trash2}
+                            tooltip
+                            aria-label={t("common.delete-target", {
+                              name: role.title || role.name,
+                            })}
                             className="text-error hover:text-error"
                             onClick={(event) => {
                               setDeleteAnchor(event.currentTarget);
                               handleDeleteRole(role);
                             }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          />
                         )}
-                        <Button
-                          appearance="secondary"
-                          size="sm"
+                        <IconButton
+                          icon={Pencil}
+                          tooltip
+                          aria-label={t("common.edit-target", {
+                            name: role.title || role.name,
+                          })}
                           onClick={() => editRole(role)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
+                        />
                       </div>
                     )}
                   </TableCell>

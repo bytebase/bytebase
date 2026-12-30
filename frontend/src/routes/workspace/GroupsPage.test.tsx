@@ -122,13 +122,14 @@ vi.mock("@/components/ui/button", () => ({
     children,
     disabled,
     onClick,
+    "aria-label": label,
     "aria-describedby": describedBy,
     variant: _variant,
     size: _size,
   }: ButtonHTMLAttributes<HTMLButtonElement> & {
     size?: string;
     variant?: string;
-  }) => createElement("button", { disabled, onClick, "aria-describedby": describedBy }, children),
+  }) => createElement("button", { disabled, onClick, "aria-label": label, "aria-describedby": describedBy }, children),
 }));
 
 vi.mock("@/components/ui/copy-button", () => ({
@@ -201,8 +202,8 @@ vi.mock("@/components/ui/table", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: ReactNode }) =>
-    createElement("span", {}, children),
+  Tooltip: ({ children, render }: { children: ReactNode; render?: ReactNode }) =>
+    render ?? createElement("span", {}, children),
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
@@ -683,7 +684,8 @@ describe("GroupsPage group table", () => {
       },
     ];
     await renderPage();
-    expect(container.querySelector("svg.lucide-trash-2")).toHaveClass("size-4");
+    const action = container.querySelector("button[aria-label='common.delete-target']");
+    expect(action?.querySelector("svg.lucide-trash-2")).toHaveAttribute("width", "16");
   });
 
   it("renders a copy action for a group name", async () => {

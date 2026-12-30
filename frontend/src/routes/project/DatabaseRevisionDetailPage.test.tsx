@@ -252,14 +252,8 @@ describe("DatabaseRevisionDetailPage", () => {
       });
     };
 
-    await clickBreadcrumb("common.databases");
-    expect(mocks.routerPush).toHaveBeenCalledWith({
-      name: mocks.routeNames.databases,
-      params: {
-        projectId: "proj1",
-      },
-    });
-
+    expect(container.querySelectorAll("a")).toHaveLength(2);
+    expect(container.textContent).not.toContain("common.databases");
     await clickBreadcrumb("db-from-prop");
     expect(mocks.routerPush).toHaveBeenCalledWith({
       name: mocks.routeNames.databaseDetail,

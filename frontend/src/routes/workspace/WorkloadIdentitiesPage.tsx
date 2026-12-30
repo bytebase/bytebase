@@ -203,8 +203,10 @@ function WorkloadIdentityTable({
   const rolesOf = useAccountRoles(projectName);
 
   const can = (permission: Parameters<typeof hasWorkspacePermissionV2>[0]) =>
-    project
-      ? hasProjectPermissionV2(project, permission)
+    projectName
+      ? !!project &&
+        project.name === projectName &&
+        hasProjectPermissionV2(project, permission)
       : hasWorkspacePermissionV2(permission);
   const canOpenDetail = can("bb.workloadIdentities.get");
   const canDelete = can("bb.workloadIdentities.delete");
@@ -264,7 +266,7 @@ function WorkloadIdentityTable({
         : [];
     }
     const items: AccountMenuItem[] = [];
-    if (canOpenDetail) {
+    if (canOpenDetail && can("bb.workloadIdentities.update")) {
       items.push({
         key: "edit",
         label: t("common.edit"),
@@ -348,7 +350,7 @@ function WorkloadIdentityTable({
                 <TableCell>
                   <div className="flex justify-end">
                     <AccountRowMenu
-                      label={wi.title || wi.email}
+                      label={wi.title ? `${wi.title} (${wi.email})` : wi.email}
                       items={menuItems(wi)}
                     />
                   </div>
@@ -360,6 +362,7 @@ function WorkloadIdentityTable({
       </Table>
 
       <DeactivateAccountDialog
+        projectName={projectName}
         account={deactivating}
         pending={isDeactivating}
         onCancel={() => setDeactivating(undefined)}
@@ -450,8 +453,9 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
     setShowDrawer(true);
   };
 
-  const canCreate = project
-    ? project.state === State.ACTIVE &&
+  const canCreate = projectName
+    ? project?.name === projectName &&
+      project.state === State.ACTIVE &&
       hasProjectPermissionV2(project, "bb.workloadIdentities.create")
     : hasWorkspacePermissionV2("bb.workloadIdentities.create");
   const openCreate = () => {
@@ -497,6 +501,7 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
           onRetry={data.retry}
         >
           <WorkloadIdentityTable
+            key={parent}
             workloadIdentities={data.dataList}
             loading={data.isLoading && data.dataList.length === 0}
             project={project}
