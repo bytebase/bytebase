@@ -370,8 +370,8 @@ importers:
         specifier: 7.8.6
         version: 7.8.6
       slug:
-        specifier: 12.0.1
-        version: 12.0.1
+        specifier: 12.0.2
+        version: 12.0.2
       sql-formatter:
         specifier: 15.9.0
         version: 15.9.0
@@ -3549,8 +3549,8 @@ packages:
     resolution: {integrity: sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==}
     engines: {node: '>= 0.4'}
 
-  slug@12.0.1:
-    resolution: {integrity: sha512-p8lJZLw/5GDmxXO3FKjiOYjiBMFGDc+/8DgutoXKqjn8KX7buzbkX1unEavO7T+GHGLTOyeb7VjWTRWpb8wmuQ==}
+  slug@12.0.2:
+    resolution: {integrity: sha512-ASVihwDn1pD5Pa6zNUdEozSDvnwDs5Hkgi3mDd8BI1fTySgAIZHc/B2ll6UVL5h2Cwtq8HEmUFp7lOAE3lX4oQ==}
     hasBin: true
 
   source-map-js@1.2.2:
@@ -7113,7 +7113,7 @@ snapshots:
       side-channel-map: 1.0.1
       side-channel-weakmap: 1.0.2
 
-  slug@12.0.1: {}
+  slug@12.0.2: {}
 
   source-map-js@1.2.2: {}
 
