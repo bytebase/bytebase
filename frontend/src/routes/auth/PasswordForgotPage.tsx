@@ -6,8 +6,10 @@ import {
   AUTH_PASSWORD_RESET_MODULE,
   AUTH_SIGNIN_MODULE,
 } from "@/app/router/handles";
-import logoFull from "@/assets/logo-full.svg";
+import { AuthCard } from "@/components/auth/AuthCard";
 import { AuthDivider } from "@/components/auth/AuthDivider";
+import { AuthFooter } from "@/components/auth/AuthFooter";
+import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { RouterLink } from "@/components/RouterLink";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -70,15 +72,13 @@ export function PasswordForgotPage() {
   };
 
   return (
-    <div className="h-full flex flex-col justify-center mx-auto w-full max-w-sm">
-      <div>
-        <img src={logoFull} alt="Bytebase" className="h-12 w-auto" />
-        <h2 className="mt-6 text-2xl font-semibold text-main">
+    <div className="flex w-full flex-col items-center">
+      <AuthCard>
+        <BytebaseLogo className="mx-auto mb-3 h-8" />
+        <h1 className="text-center text-lg font-semibold text-main">
           {t("auth.password-forget.title")}
-        </h2>
-      </div>
+        </h1>
 
-      <div className="mt-8">
         <div className="mt-6 flex flex-col gap-y-4">
           {!passwordResetEnabled ? (
             <Alert
@@ -94,7 +94,7 @@ export function PasswordForgotPage() {
                 >
                   {t("common.email")}
                 </label>
-                <div className="mt-1">
+                <div className="mt-1.5">
                   <Input
                     id="forgot-email"
                     type="email"
@@ -120,19 +120,21 @@ export function PasswordForgotPage() {
             </>
           )}
         </div>
-      </div>
 
-      <AuthDivider className="mt-6">
-        <RouterLink
-          to={{
-            name: AUTH_SIGNIN_MODULE,
-            query: router.currentRoute.value.query,
-          }}
-          className="accent-link bg-background px-2"
-        >
-          {t("auth.password-forget.return-to-sign-in")}
-        </RouterLink>
-      </AuthDivider>
+        <AuthDivider className="mt-6">
+          <RouterLink
+            to={{
+              name: AUTH_SIGNIN_MODULE,
+              query: router.currentRoute.value.query,
+            }}
+            className="accent-link bg-background px-2"
+          >
+            {t("auth.password-forget.return-to-sign-in")}
+          </RouterLink>
+        </AuthDivider>
+      </AuthCard>
+
+      <AuthFooter />
     </div>
   );
 }

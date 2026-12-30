@@ -91,6 +91,14 @@ vi.mock("@/lib/workspace", () => ({
   resolveWorkspaceName: mocks.resolveWorkspaceName,
 }));
 
+vi.mock("@/components/BytebaseLogo", () => ({
+  BytebaseLogo: () => null,
+}));
+
+vi.mock("@/components/auth/AuthFooter", () => ({
+  AuthFooter: () => null,
+}));
+
 vi.mock("@bufbuild/protobuf", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@bufbuild/protobuf")>();
   return {

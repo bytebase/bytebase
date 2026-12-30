@@ -60,7 +60,7 @@ export function PasswordSigninForm({
   };
 
   return (
-    <form className="flex flex-col gap-y-6 px-1" onSubmit={trySignin}>
+    <form className="flex flex-col gap-y-4" onSubmit={trySignin}>
       <div>
         <label
           htmlFor={credentialFieldID}
@@ -69,7 +69,7 @@ export function PasswordSigninForm({
           {credentialLabel ?? t("common.email")}
           <span className="text-error ml-0.5">*</span>
         </label>
-        <div className="mt-1 rounded-xs">
+        <div className="mt-1.5 rounded-xs">
           <Input
             id={credentialFieldID}
             type={credentialInputType}
@@ -85,7 +85,7 @@ export function PasswordSigninForm({
       <div>
         <label
           htmlFor="password"
-          className="flex justify-between text-sm font-medium leading-5 gap-4 text-control"
+          className="flex justify-between items-center text-sm font-medium leading-5 gap-4 text-control"
         >
           <div>
             {t("common.password")}
@@ -97,14 +97,13 @@ export function PasswordSigninForm({
                 name: AUTH_PASSWORD_FORGOT_MODULE,
                 query: { hint: router.currentRoute.value.query.hint },
               }}
-              className="text-sm font-normal text-control-light hover:underline focus:outline-hidden"
-              tabIndex={-1}
+              className="text-sm font-normal text-link hover:underline focus-visible:outline-2 focus-visible:outline-indicator rounded-xs"
             >
               {t("auth.sign-in.forget-password")}
             </RouterLink>
           )}
         </label>
-        <div className="relative flex flex-row items-center mt-1 rounded-xs">
+        <div className="relative flex flex-row items-center mt-1.5 rounded-xs">
           <Input
             id="password"
             type={showPassword ? "text" : "password"}
@@ -117,7 +116,7 @@ export function PasswordSigninForm({
             type="button"
             appearance="secondary"
             size="xs"
-            className="absolute right-3 text-control-light hover:text-control"
+            className="absolute right-2.5 text-control-light hover:text-control"
             onClick={() => setShowPassword((v) => !v)}
             aria-label="Toggle password visibility"
           >
@@ -130,7 +129,7 @@ export function PasswordSigninForm({
         </div>
       </div>
 
-      <div className="w-full">
+      <div className="w-full pt-1">
         <Button
           type="submit"
           size="lg"

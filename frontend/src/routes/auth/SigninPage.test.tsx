@@ -539,4 +539,28 @@ describe("SigninPage", () => {
     );
     unmount();
   });
+
+  test("omits the Bytebase signup prompt when the workspace has a custom logo", async () => {
+    mocks.actuatorStore = {
+      workspace: { logo: "https://example.com/logo.png" },
+      authenticationInfo: {
+        workspace: "workspaces/default",
+        restriction: {
+          disallowPasswordSignin: false,
+          allowEmailCodeSignin: false,
+          disallowSignup: false,
+        },
+      },
+      fetchAuthenticationInfo: vi.fn(async () => ({})),
+    };
+    mocks.identityProviders = [];
+
+    const { container, render, unmount } = renderIntoContainer(<SigninPage />);
+    render();
+    await flushPromises();
+
+    expect(container.textContent).not.toContain("auth.sign-in.new-user");
+    expect(container.textContent).not.toContain("common.sign-up");
+    unmount();
+  });
 });

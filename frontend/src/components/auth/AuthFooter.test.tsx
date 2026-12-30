@@ -1,14 +1,9 @@
-import type { ReactElement } from "react";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
   language: { value: "en-US" },
+  workspaceLogo: { value: "" },
   changeLanguage: vi.fn(),
   emitStorageChangedEvent: vi.fn(),
   setDocumentTitle: vi.fn(),
@@ -53,6 +48,17 @@ vi.mock("@/lib/i18n", () => ({
   default: { changeLanguage: mocks.changeLanguage },
 }));
 
+vi.mock("@/stores/app", () => ({
+  useAppStore: (selector?: (state: { workspace?: { logo?: string } }) => unknown) => {
+    const state = {
+      workspace: mocks.workspaceLogo.value
+        ? { logo: mocks.workspaceLogo.value }
+        : undefined,
+    };
+    return selector ? selector(state) : state;
+  },
+}));
+
 vi.mock("@/app/router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/router")>()),
   router: {
@@ -71,26 +77,10 @@ vi.mock("@/utils/storage-keys", () => ({
 
 let AuthFooter: typeof import("./AuthFooter").AuthFooter;
 
-const renderIntoContainer = (element: ReactElement) => {
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  return {
-    container,
-    render: () => {
-      act(() => {
-        root.render(element);
-      });
-    },
-    unmount: () =>
-      act(() => {
-        root.unmount();
-      }),
-  };
-};
-
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.language.value = "en-US";
+  mocks.workspaceLogo.value = "";
   mocks.currentRoute.value.title = undefined;
   storage.clear();
   Object.defineProperty(globalThis, "localStorage", {
@@ -108,49 +98,47 @@ afterEach(() => {
 });
 
 describe("AuthFooter", () => {
-  test("renders five language links in order", () => {
-    mocks.language.value = "en-US";
-    const { container, render, unmount } = renderIntoContainer(<AuthFooter />);
-    render();
-    const anchors = Array.from(container.querySelectorAll("a"));
-    expect(anchors.map((a) => a.textContent)).toEqual([
+  test("consolidates all five languages into a single menu trigger", () => {
+    mocks.language.value = "ja-JP";
+    render(<AuthFooter />);
+
+    const trigger = screen.getByRole("button", { name: "日本語" });
+    fireEvent.click(trigger);
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
       "English",
       "简体中文",
       "Español",
       "日本語",
       "Tiếng việt",
     ]);
-    unmount();
   });
 
-  test("highlights the current locale with text-main", () => {
-    mocks.language.value = "zh-CN";
-    const { container, render, unmount } = renderIntoContainer(<AuthFooter />);
-    render();
-    const anchors = Array.from(container.querySelectorAll("a"));
-    const zhAnchor = anchors.find((a) => a.textContent === "简体中文");
-    const enAnchor = anchors.find((a) => a.textContent === "English");
-    expect(zhAnchor?.className).toContain("text-main");
-    expect(enAnchor?.className).not.toContain("text-main");
-    unmount();
-  });
+  test("changes language, persists to storage, and updates document title on select", () => {
+    mocks.currentRoute.value.title = "auth.sign-in";
+    render(<AuthFooter />);
 
-  test("changes language + storage + title setter on click", () => {
-    mocks.language.value = "en-US";
-    mocks.currentRoute.value.title = "Signin";
-    const { container, render, unmount } = renderIntoContainer(<AuthFooter />);
-    render();
-    const esAnchor = Array.from(container.querySelectorAll("a")).find(
-      (a) => a.textContent === "Español"
-    );
-    expect(esAnchor).toBeDefined();
-    act(() => {
-      esAnchor?.click();
-    });
-    expect(mocks.changeLanguage).toHaveBeenCalledWith("es-ES");
-    expect(localStorage.getItem("bb.language")).toBe('"es-ES"');
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "简体中文" }));
+
+    expect(mocks.changeLanguage).toHaveBeenCalledWith("zh-CN");
+    expect(storage.get("bb.language")).toBe(JSON.stringify("zh-CN"));
     expect(mocks.emitStorageChangedEvent).toHaveBeenCalledTimes(1);
-    expect(mocks.setDocumentTitle).toHaveBeenCalledWith("Signin");
-    unmount();
+    expect(mocks.setDocumentTitle).toHaveBeenCalledWith("auth.sign-in");
+  });
+
+  test("shows Bytebase copyright by default and omits it for custom-logo workspaces", () => {
+    const first = render(<AuthFooter />);
+    expect(
+      screen.getByText(/Bytebase\. All rights reserved\./)
+    ).toBeInTheDocument();
+    first.unmount();
+
+    mocks.workspaceLogo.value = "https://example.com/logo.png";
+    render(<AuthFooter />);
+    expect(
+      screen.queryByText(/Bytebase\. All rights reserved\./)
+    ).not.toBeInTheDocument();
   });
 });

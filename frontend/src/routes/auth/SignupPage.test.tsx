@@ -101,7 +101,7 @@ describe("SignupPage", () => {
     const { container, render, unmount } = renderIntoContainer(<SignupPage />);
     render();
 
-    const heading = container.querySelector("h2");
+    const heading = container.querySelector("h1");
     expect(heading?.textContent).toBe("auth.sign-up.title");
     expect(heading?.className).toContain("text-center");
 
@@ -114,7 +114,7 @@ describe("SignupPage", () => {
     const { container, render, unmount } = renderIntoContainer(<SignupPage />);
     render();
 
-    const heading = container.querySelector("h2");
+    const heading = container.querySelector("h1");
     expect(heading?.textContent).toBe("auth.sign-up.admin-title");
     expect(heading?.className).toContain("text-main");
     expect(heading?.querySelector("p")).toBeNull();
@@ -141,7 +141,7 @@ describe("SignupPage", () => {
     const { container, render, unmount } = renderIntoContainer(<SignupPage />);
     render();
 
-    expect(container.querySelector("h2")?.textContent).toBe(
+    expect(container.querySelector("h1")?.textContent).toBe(
       "auth.sign-up.title"
     );
     expect(container.textContent).not.toContain(

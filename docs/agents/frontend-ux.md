@@ -926,6 +926,18 @@ input, navigation cancellation, saving, failure and success. Use matching data f
 before/after comparisons. Show the affected region; verify unchanged layouts with
 tests instead of presenting them as redesigns.
 
+### Authentication Pages
+
+Authentication routes (`SigninPage`, `SignupPage`, `PasswordForgotPage`,
+`PasswordResetPage`, `MultiFactorPage`, and `OAuthCallbackPage`) render a
+centered framed white card (`AuthCard`: `bg-background`, `border-block-border`,
+`rounded-sm`) on the soft tinted `bg-control-bg` canvas rather than a stark
+white page, with the logo inside the card so custom logos with opaque white
+backgrounds blend cleanly. Keep the language switcher as a single dropdown menu
+in normal flow below the card (`AuthFooter`). When a workspace sets a custom
+logo, omit the Bytebase `"New to Bytebase?"` prompt and Bytebase copyright line
+regardless of plan. `WorkspaceSetupPage` keeps its two-column wizard layout.
+
 ## Choosing A Workflow Surface
 
 | Need | Surface |
