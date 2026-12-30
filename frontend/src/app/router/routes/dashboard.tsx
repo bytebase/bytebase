@@ -86,6 +86,7 @@ import { RouteGroupOutlet } from "@/app/router/RouteGroupOutlet";
 import { releaseDetailRedirectLoader } from "@/app/router/releaseDetailRedirect";
 import type { Permission } from "@/types";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
+import { PLAN_DETAIL_PERMISSIONS } from "@/utils/iam/permission-utils";
 
 // Workspace and project routes nested under the dashboard layouts. Leaf route
 // modules are lazy-loaded from their owner under src/routes.
@@ -966,11 +967,7 @@ const projectV1Routes: RouteObject[] = [
         path: "plans/:planId",
         handle: {
           layoutAsPage: true,
-          requiredPermissionList: (): Permission[] => [
-            "bb.plans.get",
-            "bb.planCheckRuns.get",
-            "bb.taskRuns.list",
-          ],
+          requiredPermissionList: () => [...PLAN_DETAIL_PERMISSIONS],
         },
         lazy: lazyPage(
           () => import("@/routes/project/plan-detail/ProjectPlanDetailPage"),

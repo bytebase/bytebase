@@ -44,6 +44,7 @@ import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { getUserEmailInBinding } from "@/types/v1/user";
 import { autoDatabaseRoute } from "@/utils/auto-route";
 import { isSaaSOrDev } from "@/utils/featureGates";
+import { PLAN_DETAIL_PERMISSIONS } from "@/utils/iam/permission-utils";
 import { buildSearchTextBySearchParams } from "@/utils/v1/advanced-search/common";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
 import { isBindingPolicyExpired } from "@/utils/v1/iam";
@@ -62,9 +63,7 @@ const HOME_PERMISSIONS: Permission[] = [
   "bb.databases.get",
   "bb.databases.update",
   "bb.rollouts.list",
-  "bb.plans.get",
-  "bb.planCheckRuns.get",
-  "bb.taskRuns.list",
+  ...PLAN_DETAIL_PERMISSIONS,
   "bb.plans.create",
   "bb.issues.list",
   "bb.issues.get",
@@ -75,11 +74,6 @@ const HOME_PERMISSIONS: Permission[] = [
   "bb.projects.getIamPolicy",
   "bb.projects.setIamPolicy",
   "bb.auditLogs.search",
-];
-const PLAN_DETAIL_PERMISSIONS: Permission[] = [
-  "bb.plans.get",
-  "bb.planCheckRuns.get",
-  "bb.taskRuns.list",
 ];
 
 function nextStepTarget(step: ProjectHomeNextStep, projectId: string) {

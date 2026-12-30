@@ -43,6 +43,9 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   queueUserMessage: vi.fn(),
   listIssues: vi.fn(),
+  hasWorkspacePermission: vi.fn(),
+  hasProjectPermission: vi.fn(),
+  loadProjectIamPolicy: vi.fn(),
   searchProjects: vi.fn(),
   listInstances: vi.fn(),
   listDatabases: vi.fn(),
@@ -221,7 +224,13 @@ vi.mock("@/stores/app", () => ({
     (selector: (state: object) => unknown) =>
       selector({
         listIssues: mocks.listIssues,
-        projectsByName: { "projects/orders": { title: "Orders" } },
+        hasWorkspacePermission: mocks.hasWorkspacePermission,
+        hasProjectPermission: mocks.hasProjectPermission,
+        loadProjectIamPolicy: mocks.loadProjectIamPolicy,
+        projectsByName: {
+          "projects/orders": { name: "projects/orders", title: "Orders" },
+          "projects/billing": { name: "projects/billing", title: "Billing" },
+        },
         serverInfo: { aiEnabled: mocks.aiEnabled },
       }),
     {
@@ -253,6 +262,9 @@ beforeEach(() => {
   mocks.queueUserMessage.mockClear();
   mocks.push.mockClear();
   mocks.listIssues.mockReset().mockResolvedValue({ issues: [] });
+  mocks.hasWorkspacePermission.mockReset().mockReturnValue(false);
+  mocks.hasProjectPermission.mockReset().mockReturnValue(false);
+  mocks.loadProjectIamPolicy.mockReset().mockResolvedValue(undefined);
   mocks.searchProjects.mockReset();
   mocks.listInstances.mockReset();
   mocks.listDatabases.mockReset();
@@ -1001,7 +1013,8 @@ describe("LandingPage", () => {
       name: "landing.awaiting-approval",
     });
     expect(within(approvals).getByText("Orders")).toBeVisible();
-    expect(within(approvals).getByText("Approve orders")).toBeVisible();
+    expect(within(approvals).getByRole("link", { name: /Approve orders/ })).toBeVisible();
+    expect(mocks.loadProjectIamPolicy).not.toHaveBeenCalled();
     expect(mocks.listIssues).toHaveBeenCalledWith(
       expect.objectContaining({
         pageSize: 3,
@@ -1013,6 +1026,66 @@ describe("LandingPage", () => {
         }),
       })
     );
+  });
+
+  test.each(["bb.plans.get", "bb.planCheckRuns.get", "bb.taskRuns.list"])(
+    "only disables links to plans in projects missing %s",
+    async (missing) => {
+      mocks.listIssues.mockResolvedValue({
+        issues: [
+          {
+            name: "projects/orders/issues/1",
+            title: "Change orders",
+            plan: "projects/orders/plans/1",
+            status: IssueStatus.OPEN,
+          },
+          {
+            name: "projects/billing/issues/2",
+            title: "Change billing",
+            plan: "projects/billing/plans/2",
+            status: IssueStatus.OPEN,
+          },
+          {
+            name: "projects/orders/issues/3",
+            title: "Access orders",
+            status: IssueStatus.OPEN,
+          },
+        ],
+      });
+      const { rerender } = render(<LandingPage />);
+      const approvals = within(await screen.findByRole("region", {
+        name: "landing.awaiting-approval",
+      }));
+      expect(approvals.getByText("Change orders").closest("a")).toBeNull();
+      expect(approvals.getByText("Change billing").closest("a")).toBeNull();
+      expect(approvals.getByRole("link", { name: /Access orders/ })).toBeVisible();
+      expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith("projects/orders", true);
+      expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith("projects/billing", true);
+
+      mocks.hasProjectPermission.mockImplementation(
+        (project: { name: string }, permission: string) =>
+          project.name !== "projects/orders" || permission !== missing
+      );
+      rerender(<LandingPage />);
+      expect(approvals.getByText("Change orders").closest("a")).toBeNull();
+      expect(approvals.getByRole("link", { name: /Change billing/ })).toBeVisible();
+      expect(mocks.loadProjectIamPolicy).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  test("workspace-wide plan access needs no project policy requests", async () => {
+    mocks.hasWorkspacePermission.mockReturnValue(true);
+    mocks.listIssues.mockResolvedValue({
+      issues: [{
+        name: "projects/orders/issues/1",
+        title: "Change orders",
+        plan: "projects/orders/plans/1",
+        status: IssueStatus.OPEN,
+      }],
+    });
+    render(<LandingPage />);
+    expect(await screen.findByRole("link", { name: /Change orders/ })).toBeVisible();
+    expect(mocks.loadProjectIamPolicy).not.toHaveBeenCalled();
   });
 
   test("retries a failed approvals preview and hides empty results", async () => {

@@ -2,6 +2,12 @@ import type { Permission } from "@/types";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { hasProjectPermissionV2 } from "./permission";
 
+export const PLAN_DETAIL_PERMISSIONS: Permission[] = [
+  "bb.plans.get",
+  "bb.planCheckRuns.get",
+  "bb.taskRuns.list",
+];
+
 export const PERMISSIONS_FOR_DATABASE_CHANGE_ISSUE: Permission[] = [
   "bb.plans.create",
   "bb.sheets.create",
