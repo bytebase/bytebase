@@ -66,9 +66,6 @@ export const CHECKBOX_HIT_AREA =
 export const CHECKBOX_HIT_AREA_DENSE =
   "relative after:absolute after:-inset-x-3.5 after:-inset-y-2 after:content-['']";
 
-export const NEON_CHILD_ROW_CLASS =
-  "data-[state=selected]:!bg-accent/5 data-[state=selected]:hover:!bg-accent/10";
-
 export function NeonSelectStep({
   drafts,
   status,
@@ -431,7 +428,6 @@ export function NeonSelectStep({
                 return (
                   <TableRow
                     key={branchKey(branch)}
-                    className={NEON_CHILD_ROW_CLASS}
                     data-state={row.selected ? "selected" : undefined}
                   >
                     <TableCell className="align-top">

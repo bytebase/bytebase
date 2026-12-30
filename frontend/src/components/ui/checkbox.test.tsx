@@ -54,6 +54,23 @@ describe("Checkbox", () => {
     unmount();
   });
 
+  test.each([true, "indeterminate"] as const)("keeps %s selection separate from focus and disabled fills", (checked) => {
+    const { container, unmount } = renderIntoContainer(
+      <Checkbox checked={checked} aria-label="Select projects" />
+    );
+    const control = getCheckbox(container);
+    const state = checked === true ? "checked" : "indeterminate";
+    expect(control).toHaveAttribute(`data-${state}`);
+    expect(control).toHaveClass(
+      `data-[${state}]:bg-choice`,
+      `data-[${state}]:border-choice`,
+      `data-disabled:data-[${state}]:bg-control-light`,
+      "focus-visible:ring-indicator"
+    );
+    expect(control.querySelector("span")).toHaveClass("text-choice-text");
+    unmount();
+  });
+
   test("renders unchecked by default", () => {
     const { container, unmount } = renderIntoContainer(
       createElement(Checkbox, { checked: false, "aria-label": "cb" })

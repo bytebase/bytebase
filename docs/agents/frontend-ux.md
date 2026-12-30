@@ -173,8 +173,9 @@ Use semantic utilities backed by CSS custom properties:
 | --- | --- |
 | Primary text | `main`, `main-hover`, `main-text` |
 | Primary action | `primary`, `primary-hover`, `primary-pressed`, `primary-disabled` and corresponding text tokens |
-| Selected controls | `selected`, `selected-hover`, `selected-text` |
-| Focus and checks | `ring-accent`, `indicator`, `indicator-text` |
+| Selected values | `choice`, `choice-text`, `choice-bg`, `choice-hover` |
+| Active modes | `selected`, `selected-hover`, `selected-text` |
+| Focus and single-select indicators | `ring-accent`, `indicator`, `indicator-text` |
 | Links | `text-accent`, `hover:text-main` |
 | Controls and secondary text | `control`, `control-light`, `control-placeholder` |
 | Surfaces | `background`, `control-bg`, `control-bg-hover` |
@@ -184,6 +185,11 @@ Use semantic utilities backed by CSS custom properties:
 
 - Use `solid` for a primary action and the quieter `selected` tint to
   indicate an active mode. A default `ghost` button is neutral.
+- Use `choice` with `choice-text` for checked and mixed checkboxes, selected
+  radios, on switches and multi-select checks. Derive these from the theme's
+  primary pair with sufficient contrast on selected surfaces. Keyboard focus
+  remains distinct from selection. Keep navigation, modes, links, status
+  and single-select options on their own tokens.
 - Disabled buttons retain their resting colors on hover and press, including
   when disabled with `aria-disabled`. Reserve space for the longer translated
   label when an action switches to a pending state.
@@ -1019,6 +1025,8 @@ behavior:
   closes the list. Keep the chevron and any clear action visible when text
   truncates.
 - **Multiple selection:** Show a leading checkbox indicator on each option.
+  Use `bg-choice-bg` for selected rows. Moving the highlight must not change
+  which rows show a check.
   The row is one selection target, not a button containing another control.
   Toggling an option keeps the list open. Wrap chips onto new lines without
   shrinking their remove targets. Removing a chip MUST NOT open the list or
@@ -1075,7 +1083,7 @@ See the [single and multiple selection mockups](../design/product-ui-redesign.md
   as space narrows. Keep option order and selection stable across layouts.
 - **Choice cards:** Use a `rounded-sm` frame with 12px padding, 8px between
   cards and no shadow. Reinforce selection with
-  `bg-selected` and an `indicator` border of unchanged width. Keyboard focus
+  `bg-choice-bg` and a `border-choice` border of unchanged width. Keyboard focus
   MUST remain distinct from selection. Make the entire card one label, with
   no nested actions. Put dependent controls outside the label.
 - **Labels:** Put the checkbox or radio 8px before the text,
@@ -1103,8 +1111,9 @@ Use [`Switch`](../../frontend/src/components/ui/switch.tsx) with `label`
 for an inline control. Use
 [`SwitchField`](../../frontend/src/components/ui/switch-field.tsx) for a
 setting with a title and optional help or badge. Group independent fields
-in `SwitchList` for the trailing layout. Both patterns use a `control-light`
-off track and an `indicator` on track.
+in `SwitchList` for the trailing layout. When off, use a `control-border` track
+and outline both track and thumb with `control-outline`. When on, use a solid
+`choice` track with a `choice-text` thumb. Preserve thumb position when disabled.
 
 - **Control pattern (default):** For a standalone setting in a form, dialog,
   sheet, or toolbar, put the switch first, 8px before its label. Align any
@@ -1583,6 +1592,8 @@ A resource table is composed in this order:
   checkbox with its target. Keep checkbox clicks separate from row navigation.
   The header and bulk action bar MUST reflect the same [mixed selection
   state](#choice-controls) when they control the same set of rows.
+- Table rows marked `data-state="selected"` use `bg-choice-bg`, a 3px leading
+  `choice` line and `bg-choice-hover` on hover. Keep the checkbox visible.
 - Select-all semantics MUST be explicit: visible page, loaded rows, or entire
   filtered result. Do not imply selection beyond what the API can act on.
 - For load-more lists, name both select-all controls with the number of

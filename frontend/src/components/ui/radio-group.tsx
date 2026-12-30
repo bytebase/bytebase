@@ -41,7 +41,7 @@ function RadioGroupItem({
         "flex min-w-0 items-start gap-x-2 cursor-pointer has-[>[data-disabled]]:cursor-not-allowed",
         card && [
           "rounded-sm border border-control-border p-3 select-none",
-          "has-[>[data-checked]]:border-indicator has-[>[data-checked]]:bg-selected",
+          "has-[>[data-checked]]:border-choice has-[>[data-checked]]:bg-choice-bg",
           "has-[>[data-disabled]]:opacity-60 has-[>[role=radio]:not([data-disabled]):not([data-checked])]:hover:bg-control-bg",
           "has-[>[role=radio]:focus-visible]:outline-2 has-[>[role=radio]:focus-visible]:outline-offset-2 has-[>[role=radio]:focus-visible]:outline-indicator",
         ],
@@ -64,7 +64,7 @@ function RadioGroupItem({
         }
         className={cn(
           "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-control-outline",
-          "data-[checked]:border-indicator data-[checked]:border-[5px]",
+          "data-[checked]:border-choice data-[checked]:border-[5px]",
           "focus:outline-hidden",
           !card &&
             "focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background",

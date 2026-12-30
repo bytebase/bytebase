@@ -149,6 +149,23 @@ function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
     selected,
     selectedHover,
   ];
+  // Keep neutral tints inside the existing contrast range so a saved theme's
+  // links and focus rings do not change elsewhere in the editor.
+  const darkSurface = luminance(background) < 0.5;
+  const limit = (darkSurface ? Math.max : Math.min)(
+    ...surfaces.map(relativeLuminance)
+  );
+  const choice = contrastShade([primary], surfaces, 3);
+  const tint = (percent: number) =>
+    toHex(mix(background, hexToRgb(choice), percent / 100));
+  let strength = darkSurface ? 15 : 10;
+  while (strength > 0) {
+    const value = relativeLuminance(tint(strength));
+    if (darkSurface ? value <= limit : value >= limit) break;
+    strength--;
+  }
+  const choiceBg = tint(strength * (darkSurface ? 2 / 3 : 0.6));
+  const choiceHover = tint(strength);
   const indicator = contrastShade([tokens["--color-accent"]], surfaces, 3);
   const outline = contrastShade(
     [defaultLight ? "#757f8c" : tokens["--color-control-border"]],
@@ -166,6 +183,10 @@ function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
     "--color-control-outline": hexToRgbString(outline),
     "--color-indicator": hexToRgbString(indicator),
     "--color-indicator-text": onFill(indicator, tokens["--color-accent-text"]),
+    "--color-choice": hexToRgbString(choice),
+    "--color-choice-text": onFill(choice, label),
+    "--color-choice-bg": hexToRgbString(choiceBg),
+    "--color-choice-hover": hexToRgbString(choiceHover),
     "--color-link": hexToRgbString(contrastShade(accents, surfaces)),
     "--color-primary": hexToRgbString(primary),
     "--color-primary-text": onFill(primary, label),

@@ -61,6 +61,10 @@ module.exports = {
         "primary-disabled": "rgb(var(--color-primary-disabled) / <alpha-value>)",
         "primary-disabled-text": "rgb(var(--color-primary-disabled-text) / <alpha-value>)",
 
+        choice: "rgb(var(--color-choice) / <alpha-value>)",
+        "choice-text": "rgb(var(--color-choice-text) / <alpha-value>)",
+        "choice-bg": "rgb(var(--color-choice-bg) / <alpha-value>)",
+        "choice-hover": "rgb(var(--color-choice-hover) / <alpha-value>)",
         selected: "rgb(var(--color-selected) / <alpha-value>)",
         "selected-hover": "rgb(var(--color-selected-hover) / <alpha-value>)",
         "selected-text": "rgb(var(--color-selected-text) / <alpha-value>)",
