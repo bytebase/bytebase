@@ -167,6 +167,54 @@ const suggestEmailPrefix = (fields: SubjectFields) => {
   return name ? `${name}-ci` : "";
 };
 
+function WorkloadIdentityDetails({ identity }: { identity: WorkloadIdentity }) {
+  const { t } = useTranslation();
+  const config = identity.workloadIdentityConfig;
+  const provider = config?.providerType;
+  const providerName =
+    provider === WorkloadIdentityConfig_ProviderType.GITHUB
+      ? t("workload-identity.token-source.github-title")
+      : provider === WorkloadIdentityConfig_ProviderType.GITLAB
+        ? t("workload-identity.token-source.gitlab-title")
+        : provider === WorkloadIdentityConfig_ProviderType.OIDC
+          ? t("workload-identity.token-source.oidc-title")
+          : undefined;
+  const details = [
+    [t("workload-identity.account.display-name"), identity.title],
+    [t("common.email"), identity.email],
+    [t("workload-identity.rail.token-source"), providerName],
+    [t("workload-identity.token-source.issuer"), config?.issuerUrl],
+    [
+      t("workload-identity.token-source.audiences"),
+      config?.allowedAudiences.join("\n"),
+    ],
+    [t("workload-identity.token-source.jwks-url"), config?.jwksUrl],
+    [
+      t("workload-identity.repositories.subject-pattern"),
+      config?.subjectPattern,
+    ],
+  ] as const;
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle>{t("settings.members.workload-identity")}</SheetTitle>
+      </SheetHeader>
+      <SheetBody>
+        <dl className="flex flex-col gap-4 text-sm">
+          {details.map(([label, value]) => (
+            <div key={label}>
+              <dt className="font-medium text-main">{label}</dt>
+              <dd className="whitespace-pre-wrap wrap-anywhere">
+                {value || "-"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </SheetBody>
+    </>
+  );
+}
+
 function WorkloadIdentityFlow({
   workloadIdentity,
   project,
@@ -618,6 +666,10 @@ function WorkloadIdentityFlow({
   };
 
   // --- Rendering ---
+
+  if (workloadIdentity && isEditMode && !hasPermission) {
+    return <WorkloadIdentityDetails identity={workloadIdentity} />;
+  }
 
   const isOIDC = providerType === WorkloadIdentityConfig_ProviderType.OIDC;
   const steps = [

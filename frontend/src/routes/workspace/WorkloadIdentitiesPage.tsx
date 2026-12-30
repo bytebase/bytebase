@@ -448,7 +448,7 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
   const handleSelected = async (wi: WorkloadIdentity) => {
     const seq = ++selectSeqRef.current;
     const full = await fetchWorkloadIdentity(wi.email, true);
-    if (seq !== selectSeqRef.current) return;
+    if (seq !== selectSeqRef.current || !full) return;
     setEditingWI(full);
     setShowDrawer(true);
   };

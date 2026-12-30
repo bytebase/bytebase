@@ -1138,6 +1138,7 @@
     "view": "Ver",
     "view-details": "Ver Detalles",
     "view-doc": "Ver doc",
+    "view-target": "Ver {{name}}",
     "want-help": "¿Quiere ayuda?",
     "warning": "Advertencia",
     "webhooks": "Webhooks",

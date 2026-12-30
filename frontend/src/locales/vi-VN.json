@@ -1138,6 +1138,7 @@
     "view": "Xem",
     "view-details": "Xem Chi tiết",
     "view-doc": "Xem tài liệu",
+    "view-target": "Xem {{name}}",
     "want-help": "Cần trợ giúp",
     "warning": "Cảnh báo",
     "webhooks": "Webhook",

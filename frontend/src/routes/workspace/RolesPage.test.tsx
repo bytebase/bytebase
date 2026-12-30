@@ -6,6 +6,7 @@ import { RoleSchema } from "@/types/proto-es/v1/role_service_pb";
 import { RolesPage } from "./RolesPage";
 
 const mocks = vi.hoisted(() => ({
+  canUpdate: true,
   role: undefined as unknown,
   upsertRole: vi.fn(),
 }));
@@ -44,13 +45,25 @@ vi.mock("@/components/ComponentPermissionGuard", () => ({
 }));
 vi.mock("@/utils", async (original) => ({
   ...(await original<typeof import("@/utils")>()),
-  hasWorkspacePermissionV2: () => true,
+  hasWorkspacePermissionV2: (permission: string) =>
+    permission !== "bb.roles.update" || mocks.canUpdate,
 }));
 
 afterEach(() => {
+  mocks.canUpdate = true;
   cleanup();
   vi.clearAllMocks();
   window.history.replaceState(null, "", "/");
+});
+
+test("offers View instead of Edit for a read-only custom role", async () => {
+  mocks.canUpdate = false;
+  mocks.role = create(RoleSchema, { name: "roles/example", title: "Reviewer" });
+  render(<RolesPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "common.view-target" }));
+  expect(screen.queryByRole("button", { name: "common.edit-target" })).toBeNull();
+  expect(await screen.findByRole("textbox", { name: "role.title" })).toHaveAttribute("readonly");
+  expect(screen.queryByRole("button", { name: "common.update" })).toBeNull();
 });
 
 test("keeps the System label neutral and together with the role", async () => {

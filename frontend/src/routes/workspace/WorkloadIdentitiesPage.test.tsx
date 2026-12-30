@@ -293,6 +293,14 @@ describe("WorkloadIdentitiesPage", () => {
     expect(container.querySelector('[role="menuitem"]')).toBeNull();
   });
 
+  it("does not fall back to creating an identity when the detail lookup returns nothing", async () => {
+    mocks.fetchWorkloadIdentity.mockResolvedValueOnce(undefined);
+    const name = container.querySelector<HTMLButtonElement>("tbody tr td button");
+    await act(async () => name?.click());
+    expect(mocks.fetchWorkloadIdentity).toHaveBeenCalledWith("deploy-ci@workload.bytebase.com", true);
+    expect(mocks.sheetProps).not.toHaveBeenCalledWith(expect.objectContaining({ open: true }));
+  });
+
   it("does not inherit workspace actions while a project is unavailable", async () => {
     await act(async () => root.render(createElement(WorkloadIdentitiesPage, { projectId: "unavailable" })));
     expect(container.querySelector('[role="menuitem"]')).toBeNull();

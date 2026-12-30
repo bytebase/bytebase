@@ -835,12 +835,14 @@ function MemberTableByRole({
             const expanded = expandedRoles.has(role);
             return (
               <React.Fragment key={role}>
-                <TableRow
-                  className="bg-control-bg cursor-pointer"
-                  onClick={() => toggleRole(role)}
-                >
-                  <TableCell colSpan={3}>
-                    <div className="flex items-center gap-x-2">
+                <TableRow className="bg-control-bg">
+                  <TableCell colSpan={3} className="p-1">
+                    <Button
+                      appearance="ghost"
+                      aria-expanded={expanded}
+                      className="h-auto w-full justify-start whitespace-normal py-2 text-left text-sm"
+                      onClick={() => toggleRole(role)}
+                    >
                       {expanded ? (
                         <ChevronDown className="h-4 w-4" />
                       ) : (
@@ -849,13 +851,13 @@ function MemberTableByRole({
                       {scope === "workspace" && (
                         <Building2 className="h-4 w-4 text-control-light" />
                       )}
-                      <span className="font-medium">
+                      <span className="min-w-0 wrap-anywhere font-medium">
                         {displayRoleTitleFromList(role, roleList)}
                       </span>
                       <span className="text-control-light text-xs">
                         ({members.length})
                       </span>
-                    </div>
+                    </Button>
                   </TableCell>
                 </TableRow>
                 {expanded &&

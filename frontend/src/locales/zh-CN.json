@@ -1138,6 +1138,7 @@
     "view": "查看",
     "view-details": "查看详情",
     "view-doc": "查看文档",
+    "view-target": "查看 {{name}}",
     "want-help": "需要帮助",
     "warning": "警告",
     "webhooks": "Webhook",

@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, sortBy, uniq } from "lodash-es";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureAttention } from "@/components/FeatureAttention";
@@ -787,6 +787,7 @@ export function RolesPage() {
 
   const canCreate = hasWorkspacePermissionV2("bb.roles.create");
   const canDelete = hasWorkspacePermissionV2("bb.roles.delete");
+  const canUpdate = hasWorkspacePermissionV2("bb.roles.update");
 
   const roleList = useAppStore((state) => state.roleList);
 
@@ -960,11 +961,17 @@ export function RolesPage() {
                           />
                         )}
                         <IconButton
-                          icon={Pencil}
+                          icon={canUpdate ? Pencil : Eye}
                           tooltip
-                          aria-label={t("common.edit-target", {
-                            name: role.title || role.name,
-                          })}
+                          aria-label={
+                            canUpdate
+                              ? t("common.edit-target", {
+                                  name: role.title || role.name,
+                                })
+                              : t("common.view-target", {
+                                  name: role.title || role.name,
+                                })
+                          }
                           onClick={() => editRole(role)}
                         />
                       </div>

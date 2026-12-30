@@ -1138,6 +1138,7 @@
     "view": "表示",
     "view-details": "詳細を表示",
     "view-doc": "ドキュメントを見る",
+    "view-target": "{{name}} を表示",
     "want-help": "ヘルプが必要ですか",
     "warning": "警告する",
     "webhooks": "Webhook",

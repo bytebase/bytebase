@@ -141,6 +141,24 @@ test.afterAll(async () => {
   // run would then fail to sign in. The disposable server is torn down anyway.
 });
 
+test("role groups expand and collapse from the keyboard in both scopes", async ({ page }) => {
+  for (const path of ["/members", `/projects/${projectId}/members`]) {
+    await page.goto(env.baseURL + path);
+    await page.getByRole("tab", { name: "View by roles" }).click();
+    const group = page.locator('tbody button[aria-expanded]').first();
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    const rows = page.locator("tbody tr");
+    const expandedCount = await rows.count();
+    await group.press("Space");
+    await expect(group).toHaveAttribute("aria-expanded", "false");
+    await expect(group).toBeFocused();
+    expect(await rows.count()).toBeLessThan(expandedCount);
+    await group.press("Enter");
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect(rows).toHaveCount(expandedCount);
+  }
+});
+
 test.describe("grant form", () => {
   test("the switch is off by default, refuses a bare on, and writes the picked environment", async ({ page }) => {
     const members = new ProjectMembersPage(page, env.baseURL);
