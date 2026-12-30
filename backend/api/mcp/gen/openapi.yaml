@@ -10455,6 +10455,7 @@ components:
         - AUTH_METHOD_UNSPECIFIED
         - IAM
         - CUSTOM
+        - END_USER_CREDENTIAL
       description: Authorization method for RPC calls.
     bytebase.v1.AuthenticationInfo:
       type: object

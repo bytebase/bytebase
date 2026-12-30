@@ -11,6 +11,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -64,6 +65,36 @@ func TestACLCheckPanicPreventsRequestAdmission(t *testing.T) {
 
 	require.True(t, panicked, "the outer Connect recovery adapter must receive ACL panics")
 	require.False(t, aclCheckReturnedNil, "a recovered ACL panic must not admit the request")
+}
+
+func TestACLCheckEndUserCredential(t *testing.T) {
+	t.Parallel()
+	interceptor := NewACLInterceptor(nil, "", nil, nil)
+
+	for _, test := range []struct {
+		principalType storepb.PrincipalType
+		wantRefusal   bool
+	}{
+		{principalType: storepb.PrincipalType_END_USER},
+		{principalType: storepb.PrincipalType_SERVICE_ACCOUNT, wantRefusal: true},
+		{principalType: storepb.PrincipalType_WORKLOAD_IDENTITY, wantRefusal: true},
+		{principalType: storepb.PrincipalType_PRINCIPAL_TYPE_UNSPECIFIED, wantRefusal: true},
+	} {
+		t.Run(test.principalType.String(), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+			ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{AuthMethod: common.AuthMethodEndUserCredential})
+			ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Type: test.principalType})
+
+			err := interceptor.doACLCheck(ctx, &v1pb.AIChatRequest{}, v1connect.AIServiceChatProcedure)
+			if !test.wantRefusal {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, "only end users can call method")
+		})
+	}
 }
 
 func authenticatedACLContext(ctx context.Context) context.Context {

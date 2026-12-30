@@ -90,6 +90,8 @@ const (
 	AuthMethod_IAM AuthMethod = 1
 	// Custom authorization logic.
 	AuthMethod_CUSTOM AuthMethod = 2
+	// Any signed-in end user. Service accounts and workload identities are refused.
+	AuthMethod_END_USER_CREDENTIAL AuthMethod = 3
 )
 
 // Enum value maps for AuthMethod.
@@ -98,11 +100,13 @@ var (
 		0: "AUTH_METHOD_UNSPECIFIED",
 		1: "IAM",
 		2: "CUSTOM",
+		3: "END_USER_CREDENTIAL",
 	}
 	AuthMethod_value = map[string]int32{
 		"AUTH_METHOD_UNSPECIFIED": 0,
 		"IAM":                     1,
 		"CUSTOM":                  2,
+		"END_USER_CREDENTIAL":     3,
 	}
 )
 
@@ -428,13 +432,14 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\rAuditBehavior\x12\x1e\n" +
 	"\x1aAUDIT_BEHAVIOR_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSENSITIVE\x10\x01\x12\b\n" +
-	"\x04OMIT\x10\x02*>\n" +
+	"\x04OMIT\x10\x02*W\n" +
 	"\n" +
 	"AuthMethod\x12\x1b\n" +
 	"\x17AUTH_METHOD_UNSPECIFIED\x10\x00\x12\a\n" +
 	"\x03IAM\x10\x01\x12\n" +
 	"\n" +
-	"\x06CUSTOM\x10\x02*d\n" +
+	"\x06CUSTOM\x10\x02\x12\x17\n" +
+	"\x13END_USER_CREDENTIAL\x10\x03*d\n" +
 	"\x0eMCPMethodClass\x12 \n" +
 	"\x1cMCP_METHOD_CLASS_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04READ\x10\x01\x12\t\n" +

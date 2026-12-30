@@ -74,6 +74,13 @@ export enum AuthMethod {
    * @generated from enum value: CUSTOM = 2;
    */
   CUSTOM = 2,
+
+  /**
+   * Any signed-in end user. Service accounts and workload identities are refused.
+   *
+   * @generated from enum value: END_USER_CREDENTIAL = 3;
+   */
+  END_USER_CREDENTIAL = 3,
 }
 
 /**

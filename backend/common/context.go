@@ -49,6 +49,7 @@ const (
 	AuthMethodUnspecified AuthMethod = iota
 	AuthMethodIAM
 	AuthMethodCustom
+	AuthMethodEndUserCredential
 )
 
 // ResourceType indicates whether a resource is workspace-scoped or project-scoped.

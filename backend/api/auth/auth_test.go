@@ -6,6 +6,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -59,6 +60,21 @@ func TestCheckTokenAudience(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "audience mismatch")
 	})
+}
+
+func TestAuthMethodOfProcedure(t *testing.T) {
+	for _, test := range []struct {
+		procedure string
+		want      common.AuthMethod
+	}{
+		{"/bytebase.v1.ProjectService/GetProject", common.AuthMethodIAM},
+		{"/bytebase.v1.DatabaseService/ListDatabases", common.AuthMethodCustom},
+		{"/bytebase.v1.AIService/Chat", common.AuthMethodEndUserCredential},
+	} {
+		authContext, err := getAuthContext(test.procedure)
+		require.NoError(t, err, test.procedure)
+		require.Equal(t, test.want, authContext.AuthMethod, test.procedure)
+	}
 }
 
 // TestMCPAnnotationsOfProcedure pins that the classification the gate enforces

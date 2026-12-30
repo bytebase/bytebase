@@ -63,6 +63,8 @@ enum AuthMethod {
   IAM = 1;
   // Custom authorization logic.
   CUSTOM = 2;
+  // Any signed-in end user. Service accounts and workload identities are refused.
+  END_USER_CREDENTIAL = 3;
 }
 
 // Classification of an RPC for MCP (AI agent) sessions. The effective

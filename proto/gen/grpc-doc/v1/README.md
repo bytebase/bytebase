@@ -912,6 +912,7 @@ Authorization method for RPC calls.
 | AUTH_METHOD_UNSPECIFIED | 0 | Unspecified authorization method. |
 | IAM | 1 | Standard IAM authorization check on organizational resources. |
 | CUSTOM | 2 | Custom authorization logic. |
+| END_USER_CREDENTIAL | 3 | Any signed-in end user. Service accounts and workload identities are refused. |
 
 
 
