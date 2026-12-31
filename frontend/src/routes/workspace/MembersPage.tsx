@@ -564,203 +564,211 @@ function MemberTable({
   };
 
   return (
-    <div className="overflow-x-auto rounded-sm border">
-      <Table className="min-w-150">
-        <TableHeader>
-          <TableRow className="bg-control-bg">
-            {allowEdit && (
-              <TableHead className="w-10">
-                <Checkbox checked={allSelected} onCheckedChange={toggleAll} />
-              </TableHead>
-            )}
-            <TableHead>{t("settings.members.table.account")}</TableHead>
-            <TableHead>{t("settings.members.table.roles")}</TableHead>
-            <TableHead className="w-24">{t("common.operations")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {bindings.map((mb) => {
-            const isGroupExpanded =
-              mb.type === "groups" &&
-              mb.group &&
-              expandedGroups.has(mb.group.name);
-            const groupMembers = mb.group
-              ? memberCache.get(mb.group.name)
-              : undefined;
+    <div className="overflow-hidden rounded-sm border">
+      <div className="overflow-x-auto">
+        <Table className={bindings.length > 0 ? "min-w-150" : undefined}>
+          <TableHeader>
+            <TableRow className="bg-control-bg">
+              {allowEdit && (
+                <TableHead className="w-10">
+                  <Checkbox checked={allSelected} onCheckedChange={toggleAll} />
+                </TableHead>
+              )}
+              <TableHead>{t("settings.members.table.account")}</TableHead>
+              <TableHead>{t("settings.members.table.roles")}</TableHead>
+              <TableHead className="w-24">{t("common.operations")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          {bindings.length > 0 && (
+            <TableBody>
+              {bindings.map((mb) => {
+                const isGroupExpanded =
+                  mb.type === "groups" &&
+                  mb.group &&
+                  expandedGroups.has(mb.group.name);
+                const groupMembers = mb.group
+                  ? memberCache.get(mb.group.name)
+                  : undefined;
 
-            return (
-              <React.Fragment key={mb.binding}>
-                <TableRow>
-                  {allowEdit && (
-                    <TableCell>
-                      <Checkbox
-                        checked={selectedBindings.includes(mb.binding)}
-                        disabled={isSelectDisabled(mb)}
-                        onCheckedChange={() => toggleOne(mb.binding)}
-                      />
-                    </TableCell>
-                  )}
-                  <TableCell>
-                    <UserCell
-                      title={mb.title}
-                      subtitle={
-                        mb.type === "users"
-                          ? mb.user?.email
-                          : mb.binding.replace("group:", "groups/")
-                      }
-                      avatar={
-                        mb.type === "groups" ? (
-                          <>
-                            <Button
-                              appearance="secondary"
-                              size="xs"
-                              type="button"
-                              className="flex shrink-0 items-center justify-center cursor-pointer"
-                              onClick={() =>
-                                mb.group && toggleGroupExpand(mb.group)
-                              }
-                            >
-                              {isGroupExpanded ? (
-                                <ChevronDown className="size-4 text-control-light" />
-                              ) : (
-                                <ChevronRight className="size-4 text-control-light" />
-                              )}
-                            </Button>
-                            <div className="size-9 rounded-full bg-control-bg-hover flex items-center justify-center shrink-0">
-                              <Users className="size-4 text-control-light" />
-                            </div>
-                          </>
-                        ) : undefined
-                      }
-                      hoverEmail={
-                        mb.type === "users" && canGetUsers
-                          ? mb.user?.email
-                          : undefined
-                      }
-                      nameLink={
-                        mb.type === "groups" && canGetGroups
-                          ? {
-                              to: {
-                                name: WORKSPACE_ROUTE_GROUPS,
-                              },
-                            }
-                          : undefined
-                      }
-                      badges={
-                        <>
-                          {mb.type === "users" &&
-                            mb.user?.name === currentUser.name && (
-                              <Badge className="text-xs">
-                                {t("common.you")}
-                              </Badge>
-                            )}
-                          {isSaaSMode && mb.type === "users" && mb.pending && (
-                            <Badge variant="warning" className="text-xs">
-                              {t("settings.members.pending-invite")}
-                            </Badge>
-                          )}
-                          {mb.type === "users" && (
-                            <AccountTypeBadge email={mb.user?.email} />
-                          )}
-                          {mb.group && (
-                            <span className="text-control-light text-xs">
-                              ({mb.group.members.length}{" "}
-                              {t("common.members", {
-                                count: mb.group.members.length,
-                              })}
-                              )
-                            </span>
-                          )}
-                          {mb.group?.deleted && (
-                            <Badge variant="destructive" className="text-xs">
-                              {t("common.deleted")}
-                            </Badge>
-                          )}
-                        </>
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {scope === "project"
-                        ? renderProjectRoleSummary(mb.projectRoleBindings)
-                        : sortRoles([...mb.workspaceLevelRoles]).map((role) => (
-                            <Badge
-                              key={role}
-                              className="gap-x-1 text-xs whitespace-nowrap"
-                            >
-                              <Building2 className="size-3 shrink-0" />
-                              {displayRoleTitleFromList(role, roleList)}
-                            </Badge>
-                          ))}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {allowEdit && (
-                      <MemberRowActions
-                        member={mb}
-                        projectName={projectName}
-                        onEdit={canEdit(mb) ? onUpdateBinding : undefined}
-                        onRevoke={onRevokeBinding}
-                      />
-                    )}
-                  </TableCell>
-                </TableRow>
-                {/* Expanded group members */}
-                {isGroupExpanded &&
-                  (groupMembers ? (
-                    groupMembers.map((user) => (
-                      <TableRow key={`${mb.binding}-${user.name}`}>
-                        {allowEdit && <TableCell />}
+                return (
+                  <React.Fragment key={mb.binding}>
+                    <TableRow>
+                      {allowEdit && (
                         <TableCell>
-                          <UserCell
-                            title={user.title}
-                            subtitle={user.email}
-                            size="sm"
-                            className="pl-12"
-                            hoverEmail={canGetUsers ? user.email : undefined}
-                            badges={
-                              user.name === currentUser.name ? (
-                                <Badge className="text-xs">
-                                  {t("common.you")}
-                                </Badge>
-                              ) : undefined
-                            }
+                          <Checkbox
+                            checked={selectedBindings.includes(mb.binding)}
+                            disabled={isSelectDisabled(mb)}
+                            onCheckedChange={() => toggleOne(mb.binding)}
                           />
                         </TableCell>
-                        <TableCell />
-                        <TableCell />
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      {allowEdit && <TableCell />}
+                      )}
                       <TableCell>
-                        <div className="flex items-center gap-x-3 pl-12">
-                          <span className="text-sm text-control-light">
-                            {t("common.loading")}
-                          </span>
+                        <UserCell
+                          title={mb.title}
+                          subtitle={
+                            mb.type === "users"
+                              ? mb.user?.email
+                              : mb.binding.replace("group:", "groups/")
+                          }
+                          avatar={
+                            mb.type === "groups" ? (
+                              <>
+                                <Button
+                                  appearance="secondary"
+                                  size="xs"
+                                  type="button"
+                                  className="flex shrink-0 items-center justify-center cursor-pointer"
+                                  onClick={() =>
+                                    mb.group && toggleGroupExpand(mb.group)
+                                  }
+                                >
+                                  {isGroupExpanded ? (
+                                    <ChevronDown className="size-4 text-control-light" />
+                                  ) : (
+                                    <ChevronRight className="size-4 text-control-light" />
+                                  )}
+                                </Button>
+                                <div className="size-9 rounded-full bg-control-bg-hover flex items-center justify-center shrink-0">
+                                  <Users className="size-4 text-control-light" />
+                                </div>
+                              </>
+                            ) : undefined
+                          }
+                          hoverEmail={
+                            mb.type === "users" && canGetUsers
+                              ? mb.user?.email
+                              : undefined
+                          }
+                          nameLink={
+                            mb.type === "groups" && canGetGroups
+                              ? {
+                                  to: {
+                                    name: WORKSPACE_ROUTE_GROUPS,
+                                  },
+                                }
+                              : undefined
+                          }
+                          badges={
+                            <>
+                              {mb.type === "users" &&
+                                mb.user?.name === currentUser.name && (
+                                  <Badge className="text-xs">
+                                    {t("common.you")}
+                                  </Badge>
+                                )}
+                              {isSaaSMode &&
+                                mb.type === "users" &&
+                                mb.pending && (
+                                  <Badge variant="warning" className="text-xs">
+                                    {t("settings.members.pending-invite")}
+                                  </Badge>
+                                )}
+                              {mb.type === "users" && (
+                                <AccountTypeBadge email={mb.user?.email} />
+                              )}
+                              {mb.group && (
+                                <span className="text-control-light text-xs">
+                                  ({mb.group.members.length}{" "}
+                                  {t("common.members", {
+                                    count: mb.group.members.length,
+                                  })}
+                                  )
+                                </span>
+                              )}
+                              {mb.group?.deleted && (
+                                <Badge
+                                  variant="destructive"
+                                  className="text-xs"
+                                >
+                                  {t("common.deleted")}
+                                </Badge>
+                              )}
+                            </>
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {scope === "project"
+                            ? renderProjectRoleSummary(mb.projectRoleBindings)
+                            : sortRoles([...mb.workspaceLevelRoles]).map(
+                                (role) => (
+                                  <Badge
+                                    key={role}
+                                    className="gap-x-1 text-xs whitespace-nowrap"
+                                  >
+                                    <Building2 className="size-3 shrink-0" />
+                                    {displayRoleTitleFromList(role, roleList)}
+                                  </Badge>
+                                )
+                              )}
                         </div>
                       </TableCell>
-                      <TableCell />
-                      <TableCell />
+                      <TableCell>
+                        {allowEdit && (
+                          <MemberRowActions
+                            member={mb}
+                            projectName={projectName}
+                            onEdit={canEdit(mb) ? onUpdateBinding : undefined}
+                            onRevoke={onRevokeBinding}
+                          />
+                        )}
+                      </TableCell>
                     </TableRow>
-                  ))}
-              </React.Fragment>
-            );
-          })}
-          {bindings.length === 0 && (
-            <TableRow>
-              <TableCell
-                colSpan={allowEdit ? 4 : 3}
-                className="px-4 py-8 text-center text-control-light"
-              >
-                {t("common.no-data")}
-              </TableCell>
-            </TableRow>
+                    {/* Expanded group members */}
+                    {isGroupExpanded &&
+                      (groupMembers ? (
+                        groupMembers.map((user) => (
+                          <TableRow key={`${mb.binding}-${user.name}`}>
+                            {allowEdit && <TableCell />}
+                            <TableCell>
+                              <UserCell
+                                title={user.title}
+                                subtitle={user.email}
+                                size="sm"
+                                className="pl-12"
+                                hoverEmail={
+                                  canGetUsers ? user.email : undefined
+                                }
+                                badges={
+                                  user.name === currentUser.name ? (
+                                    <Badge className="text-xs">
+                                      {t("common.you")}
+                                    </Badge>
+                                  ) : undefined
+                                }
+                              />
+                            </TableCell>
+                            <TableCell />
+                            <TableCell />
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          {allowEdit && <TableCell />}
+                          <TableCell>
+                            <div className="flex items-center gap-x-3 pl-12">
+                              <span className="text-sm text-control-light">
+                                {t("common.loading")}
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell />
+                          <TableCell />
+                        </TableRow>
+                      ))}
+                  </React.Fragment>
+                );
+              })}
+            </TableBody>
           )}
-        </TableBody>
-      </Table>
+        </Table>
+      </div>
+      {bindings.length === 0 && (
+        <div className="px-4 py-8 text-center text-sm text-control-light">
+          {t("common.no-data")}
+        </div>
+      )}
     </div>
   );
 }

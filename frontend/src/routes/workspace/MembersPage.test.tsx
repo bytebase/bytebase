@@ -232,8 +232,13 @@ vi.mock("@/components/ui/sheet", () => ({
 }));
 
 vi.mock("@/components/ui/table", () => ({
-  Table: ({ children }: { children: ReactNode }) =>
-    createElement("table", {}, children),
+  Table: ({
+    children,
+    className,
+  }: {
+    children: ReactNode;
+    className?: string;
+  }) => createElement("table", { className }, children),
   TableBody: ({ children }: { children: ReactNode }) =>
     createElement("tbody", {}, children),
   TableCell: ({ children }: { children: ReactNode }) =>
@@ -1266,5 +1271,38 @@ describe("MembersPage member drawer", () => {
     await flush();
 
     expect(cardDeleteButtons()).toHaveLength(1);
+  });
+
+  it("renders empty member results outside the horizontal scroll table without a forced minimum width", async () => {
+    memberBindingList.value = [
+      {
+        type: "users",
+        title: "Dev One",
+        binding: member,
+        user: { email: "dev1@example.com", name: "users/dev1@example.com" },
+        workspaceLevelRoles: new Set(),
+        projectRoleBindings: [
+          { role: "roles/projectDeveloper", members: [member] },
+        ],
+      },
+    ];
+    await renderPage();
+    await flush();
+
+    const populatedTable = container.querySelector("table");
+    expect(populatedTable?.className).toContain("min-w-150");
+
+    memberBindingList.value = [];
+    await renderPage();
+    await flush();
+
+    const emptyTable = container.querySelector("table");
+    expect(emptyTable?.className ?? "").not.toContain("min-w-150");
+    const emptyState = Array.from(container.querySelectorAll("div")).find(
+      (el) => el.textContent === "common.no-data"
+    );
+    expect(emptyState).toBeTruthy();
+    expect(emptyState?.closest("table")).toBeNull();
+    expect(emptyState?.closest(".overflow-x-auto")).toBeNull();
   });
 });
