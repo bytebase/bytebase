@@ -212,6 +212,62 @@ test.describe("Connection panel exposes Databases + Database Group tabs", () => 
   });
 });
 
+test.describe("Opening a new tab auto-opens the connection drawer (BYT-10876)", () => {
+  test("clicking the tab-bar + button opens the connection drawer and connects the new tab without auto-saving a blank query", async ({
+    page: isolatedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const createSavedQueryEndpoint =
+      /\/bytebase\.v1\.SavedQueryService\/CreateSavedQuery(?:\?|$)|\/v1\/projects\/[^/]+\/savedQueries(?:\?|$)/;
+    const savedQueryCreations: string[] = [];
+    isolatedPage.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        createSavedQueryEndpoint.test(request.url())
+      ) {
+        savedQueryCreations.push(request.url());
+      }
+    });
+
+    const isolatedEditor = new SqlEditorPage(isolatedPage, env.baseURL);
+    const projectId = env.project.split("/").pop()!;
+    await isolatedEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
+
+    const initialTabId = await isolatedEditor.activeTab().getAttribute("data-tab-id");
+    expect(initialTabId).toBeTruthy();
+
+    await isolatedPage.getByRole("button", { name: "Add", exact: true }).click();
+
+    const picker = isolatedPage.getByRole("dialog", {
+      name: "Select database",
+      exact: true,
+    });
+    await expect(picker).toBeVisible({ timeout: 10_000 });
+    expect(savedQueryCreations).toEqual([]);
+
+    const newTabId = await isolatedEditor.activeTab().getAttribute("data-tab-id");
+    expect(newTabId).toBeTruthy();
+    expect(newTabId).not.toBe(initialTabId);
+
+    const database = picker.locator(".tree-node-database").filter({
+      has: isolatedPage.getByText(env.databaseId, { exact: true }),
+    });
+    await expect(database).toBeVisible({ timeout: 10_000 });
+    await database.click();
+
+    await expect(picker).toBeHidden();
+    await expect(isolatedEditor.activeTab()).toHaveAttribute("data-tab-id", newTabId!);
+    await expect.poll(() => isolatedEditor.activeTabStatus()).toBe("CLEAN");
+    await expect.poll(() => isolatedEditor.readEditorContent()).toBe("");
+    await expect(isolatedEditor.runButton).toBeDisabled();
+    await expect(isolatedPage).toHaveURL(
+      `${env.baseURL}/sql-editor/${env.project}/instances/${env.instanceId}/databases/${env.databaseId}`,
+    );
+    expect(savedQueryCreations).toEqual([]);
+  });
+});
+
 test.describe("SQL Editor entry from the database page connects the tab (BYT-9616)", () => {
   // BYT-9616 (FIXED, #20473): opening the SQL Editor from a database detail page
   // (the "SQL Editor" button, which window.open's a new tab at
