@@ -37,7 +37,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
-import { FormField } from "@/components/ui/form";
+import {
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+  FormSection,
+} from "@/components/ui/form";
 import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
@@ -432,7 +437,7 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
                   appearance="outline"
                   onClick={() => handleStepChange(currentStep - 1)}
                 >
-                  <ChevronLeft className="-ml-1 mr-1 size-5 text-control-light" />
+                  <ChevronLeft />
                   <span>{t("common.back")}</span>
                 </Button>
               )}
@@ -530,39 +535,41 @@ function DatabaseSchemaSelector({
   );
 
   return (
-    <div className="w-full mx-auto flex flex-col justify-start items-start gap-y-3 mb-6">
-      <div className="w-full flex flex-col gap-y-2 lg:flex-row justify-start items-start lg:items-center">
-        <span className="flex w-40 items-center shrink-0 text-sm">
-          {t("common.database")}
-        </span>
-        <EnvironmentSelect
-          className="w-52 shrink-0 mr-3"
-          value={environmentName}
-          onChange={handleEnvironmentChange}
-        />
-        <DatabaseSelect
-          className="flex-1 min-w-0"
-          value={databaseName}
-          onChange={handleDatabaseChange}
-          projectName={project.name}
-          environmentName={environmentName}
-          allowedEngineTypeList={ALLOWED_ENGINES}
-        />
-      </div>
-      <FormField
-        className="w-full"
-        title={t("common.changelog")}
-        description={t("changelog.select")}
-      >
-        <div className="w-full flex flex-row justify-start items-center relative">
+    <FormSection title={t("database.sync-schema.source-schema")}>
+      <FormFieldGroup className="max-w-xl">
+        <FormField>
+          <FormLabel>{t("common.database")}</FormLabel>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <EnvironmentSelect
+              className="w-full"
+              value={environmentName}
+              onChange={handleEnvironmentChange}
+            />
+            <DatabaseSelect
+              className="w-full min-w-0"
+              value={databaseName}
+              onChange={handleDatabaseChange}
+              projectName={project.name}
+              environmentName={environmentName}
+              allowedEngineTypeList={ALLOWED_ENGINES}
+            />
+          </div>
+        </FormField>
+        <FormField>
+          <div>
+            <FormLabel>{t("common.changelog")}</FormLabel>
+            <p className="text-sm text-control-placeholder">
+              {t("changelog.select")}
+            </p>
+          </div>
           <ChangelogSelector
             database={databaseName}
             value={changelogName}
             onChange={handleChangelogChange}
           />
-        </div>
-      </FormField>
-    </div>
+        </FormField>
+      </FormFieldGroup>
+    </FormSection>
   );
 }
 

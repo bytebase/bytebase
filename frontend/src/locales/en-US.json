@@ -4694,7 +4694,6 @@
       "service-account": "Service Account",
       "service-accounts": "Service Accounts",
       "service-key-reset-and-copied": "Service key reset and copied",
-      "show-inactive": "Show inactive accounts",
       "show-more-accounts": "Show {{count}} more",
       "table": {
         "account": "Account",
