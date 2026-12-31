@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bot, CircleAlert } from "lucide-react";
+import { ArrowUpRight, Bot, CircleAlert, X } from "lucide-react";
 import {
   type PointerEvent as ReactPointerEvent,
   useId,
@@ -8,8 +8,12 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { WINDOW_MARGIN } from "../window";
-import { AgentPersistentPreview } from "./ui/AgentPersistentPreview";
+import {
+  AGENT_PREVIEW_GAP,
+  AgentPersistentPreview,
+} from "./ui/AgentPersistentPreview";
 
 export interface AgentLauncherPosition {
   right: number;
@@ -18,6 +22,7 @@ export interface AgentLauncherPosition {
 
 export interface AgentAttentionPreviewItem {
   chatId: string;
+  requestId?: string;
   title: string;
   prompt: string;
 }
@@ -38,6 +43,16 @@ export function AgentMinimizedLauncher({
   const { t } = useTranslation();
   const previewTitleId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  const [dismissed, setDismissed] = useState<
+    ReadonlyMap<string, string | undefined>
+  >(() => new Map());
+  const showPreview =
+    onOpenChat !== undefined &&
+    attentionChats.some(
+      ({ chatId, requestId }) =>
+        !dismissed.has(chatId) || dismissed.get(chatId) !== requestId
+    );
   const [position, setPosition] = useState(
     initialPosition ?? { right: WINDOW_MARGIN, bottom: WINDOW_MARGIN }
   );
@@ -62,6 +77,7 @@ export function AgentMinimizedLauncher({
     const button = buttonRef.current;
     if (!button) return;
     let footers: Element[] = [];
+    let headers: Element[] = [];
     const updatePosition = () => {
       const { width, height } = button.getBoundingClientRect();
       const viewportHeight = window.innerHeight;
@@ -77,6 +93,43 @@ export function AgentMinimizedLauncher({
         maximumBottom,
         Math.max(WINDOW_MARGIN, desiredPositionRef.current.bottom)
       );
+      // Prefer the space beside a sheet. If it fills the screen, use a free
+      // patch of its header, without displacing the title or the close button.
+      const header = headers.findLast(
+        (element) => element.getBoundingClientRect().width > 0
+      );
+      if (header && !dragRef.current) {
+        const rect = header.getBoundingClientRect();
+        const left = window.innerWidth - rightOffset - width;
+        if (rect.left < left + width && rect.right > left) {
+          const title = header.firstElementChild;
+          const actions = title?.nextElementSibling;
+          if (rect.left >= width + 2 * WINDOW_MARGIN) {
+            rightOffset = window.innerWidth - rect.left + WINDOW_MARGIN;
+          } else if (
+            rect.right + width + 2 * WINDOW_MARGIN <=
+            window.innerWidth
+          ) {
+            rightOffset =
+              window.innerWidth - rect.right - width - WINDOW_MARGIN;
+          } else if (title && actions && rect.height >= height) {
+            const range = document.createRange();
+            // Measure text rather than the flex column, which fills the gap.
+            range.selectNodeContents(
+              title.childElementCount === 1 ? title.firstElementChild! : title
+            );
+            const right = actions.getBoundingClientRect().left - WINDOW_MARGIN;
+            if (
+              range.getBoundingClientRect().right + width + WINDOW_MARGIN <=
+              right
+            ) {
+              rightOffset = window.innerWidth - right;
+              nextBottom =
+                viewportHeight - rect.top - (rect.height + height) / 2;
+            }
+          }
+        }
+      }
       const footerRects = footers
         .filter((footer) => {
           const style = getComputedStyle(footer);
@@ -86,16 +139,21 @@ export function AgentMinimizedLauncher({
         .filter(({ rect }) => rect.width > 0 && rect.height > 0)
         .sort((a, b) => b.rect.top - a.rect.top);
 
+      const preview = previewRef.current?.getBoundingClientRect();
       // Measure collisions from the resting position, not the displaced button.
       for (const { footer, rect } of footerRects) {
         const right = window.innerWidth - rightOffset;
-        const left = right - width;
+        const left = right - Math.max(width, preview?.width ?? 0);
         const buttonBottom = viewportHeight - nextBottom;
+        const top =
+          buttonBottom -
+          height -
+          (preview ? preview.height + AGENT_PREVIEW_GAP : 0);
         if (
           rect.left < right &&
           rect.right > left &&
           rect.top < buttonBottom &&
-          rect.bottom > buttonBottom - height
+          rect.bottom > top
         ) {
           if (footer.matches('[data-slot="sheet-footer"]')) {
             const children = [...footer.children]
@@ -143,41 +201,44 @@ export function AgentMinimizedLauncher({
     };
     updatePositionRef.current = updatePosition;
     const resizeObserver = new ResizeObserver(updatePosition);
-    const syncFooters = () => {
+    const syncObstacles = () => {
       footers = [
         ...document.querySelectorAll(
-          '[data-slot="sticky-action-footer"], [data-slot="sheet-footer"]'
+          '[data-slot="sticky-action-footer"], [data-slot="sheet-footer"], [data-slot="inline-form-actions"]'
         ),
       ];
+      headers = [...document.querySelectorAll('[data-slot="sheet-header"]')];
       resizeObserver.disconnect();
       resizeObserver.observe(button);
+      if (previewRef.current) resizeObserver.observe(previewRef.current);
+      for (const header of headers) resizeObserver.observe(header);
       for (const footer of footers) resizeObserver.observe(footer);
       updatePosition();
     };
-    const mutationObserver = new MutationObserver(syncFooters);
+    const mutationObserver = new MutationObserver(syncObstacles);
     mutationObserver.observe(document.body, { childList: true, subtree: true });
-    // Ancestor transforms move footers without changing their observed size.
-    const onFooterTransition = (event: Event) => {
+    // Ancestor transforms move sheets without changing their observed size.
+    const onObstacleTransition = (event: Event) => {
       const target = event.target;
       if (
         target instanceof Element &&
-        footers.some((footer) => target.contains(footer))
+        [...headers, ...footers].some((element) => target.contains(element))
       )
         updatePosition();
     };
-    document.addEventListener("transitionend", onFooterTransition, true);
-    document.addEventListener("transitioncancel", onFooterTransition, true);
+    document.addEventListener("transitionend", onObstacleTransition, true);
+    document.addEventListener("transitioncancel", onObstacleTransition, true);
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
-    syncFooters();
+    syncObstacles();
     return () => {
       updatePositionRef.current = () => {};
       resizeObserver.disconnect();
       mutationObserver.disconnect();
-      document.removeEventListener("transitionend", onFooterTransition, true);
+      document.removeEventListener("transitionend", onObstacleTransition, true);
       document.removeEventListener(
         "transitioncancel",
-        onFooterTransition,
+        onObstacleTransition,
         true
       );
       window.removeEventListener("resize", updatePosition);
@@ -242,7 +303,6 @@ export function AgentMinimizedLauncher({
       <Bot className="size-5" aria-hidden="true" />
     </Button>
   );
-  const showPreview = attentionChats.length > 0 && onOpenChat !== undefined;
 
   return (
     <>
@@ -250,19 +310,44 @@ export function AgentMinimizedLauncher({
       {showPreview && (
         <AgentPersistentPreview anchor={buttonRef}>
           <section
+            ref={previewRef}
             aria-labelledby={previewTitleId}
             className="flex max-h-(--available-height) w-80 max-w-(--available-width) flex-col overflow-hidden rounded-sm border border-warning/30 bg-background text-control shadow-md"
             data-agent-attention-preview
           >
-            <h2
-              id={previewTitleId}
-              className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-sm font-medium text-control"
-            >
-              <Bot className="size-4 shrink-0 text-accent" aria-hidden="true" />
-              <span className="min-w-0 wrap-anywhere">
-                {t("agent.attention.needs-input")}
-              </span>
-            </h2>
+            <div className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 pl-3 pr-1 py-1">
+              <h2
+                id={previewTitleId}
+                className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium text-control"
+              >
+                <Bot
+                  className="size-4 shrink-0 text-accent"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 wrap-anywhere">
+                  {t("agent.attention.needs-input")}
+                </span>
+              </h2>
+              <IconButton
+                icon={X}
+                appearance="secondary"
+                size="sm"
+                aria-label={t("common.close")}
+                title={t("common.close")}
+                className="shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                onClick={() => {
+                  setDismissed(
+                    new Map(
+                      attentionChats.map(({ chatId, requestId }) => [
+                        chatId,
+                        requestId,
+                      ])
+                    )
+                  );
+                  buttonRef.current?.focus({ preventScroll: true });
+                }}
+              />
+            </div>
             <ul className="max-h-48 min-h-0 divide-y divide-block-border overflow-y-auto overscroll-contain">
               {attentionChats.map(({ chatId, title, prompt }) => (
                 <li key={chatId}>

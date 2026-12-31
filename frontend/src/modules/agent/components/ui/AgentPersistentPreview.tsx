@@ -2,6 +2,8 @@ import { PreviewCard as BasePreviewCard } from "@base-ui/react/preview-card";
 import type { ComponentProps, ReactNode } from "react";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "@/components/ui/layer";
 
+export const AGENT_PREVIEW_GAP = 4;
+
 export function AgentPersistentPreview({
   anchor,
   children,
@@ -22,7 +24,7 @@ export function AgentPersistentPreview({
           anchor={anchor}
           side="top"
           align="end"
-          sideOffset={4}
+          sideOffset={AGENT_PREVIEW_GAP}
           positionMethod="fixed"
           className={LAYER_SURFACE_CLASS}
         >

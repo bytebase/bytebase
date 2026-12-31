@@ -5162,11 +5162,8 @@ describe("AgentChat", () => {
     const { container, render, unmount } = renderIntoContainer(<AgentChat />);
     render();
 
-    const bubbles = Array.from(container.querySelectorAll("div")).filter(
-      (element) =>
-        element.className.includes("bg-info/10") ||
-        element.className.includes("bg-control-bg px-3 py-2")
-    );
+    const bubbles = container.querySelectorAll("[data-agent-user-message], [data-agent-answer]");
+    expect(container.querySelector("[data-agent-answer]")).not.toHaveClass("bg-control-bg");
     expect(bubbles).toHaveLength(2);
     for (const bubble of bubbles) {
       const classes = bubble.className.split(/\s+/);

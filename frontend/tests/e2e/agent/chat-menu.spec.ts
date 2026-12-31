@@ -43,7 +43,7 @@ async function openChatMenuFixture(page: Page) {
       );
     },
     {
-      key: `bb-agent-state-v2.${workspaceId.length}:${workspaceId}.${env.adminEmail}`,
+      key: `bb-agent-state-v3.${workspaceId.length}:${workspaceId}.${env.adminEmail}`,
       workspace,
       project: env.project,
       chatId,
@@ -64,6 +64,28 @@ async function openChatMenuFixture(page: Page) {
     menu: page.locator("[data-agent-dropdown-menu-content]"),
   };
 }
+
+test("desktop history survives a reload and a temporary mobile layout", async ({ page }) => {
+  await page.setViewportSize({width:1440,height:900});
+  await openChatMenuFixture(page);
+  const sidebar = page.locator("[data-agent-chat-sidebar]");
+  const chats = page.getByRole("button", { name:"Chats", exact:true });
+  await expect(sidebar).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", {name:"Agent",exact:true}).click();
+  await expect(sidebar).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect(sidebar).toBeHidden();
+  await chats.click();
+  await page.getByRole("button", {name:"Back",exact:true}).click();
+  await page.setViewportSize({width:1440,height:900});
+  await expect(sidebar).toBeVisible();
+  await chats.click();
+  await expect(sidebar).toBeHidden();
+  await page.reload();
+  await page.getByRole("button", {name:"Agent",exact:true}).click();
+  await expect(chats).toHaveAttribute("aria-expanded","false");
+});
 
 test("More hides after pointer dismissal outside its row without losing restored focus", async ({
   page,

@@ -391,7 +391,7 @@ describe("contextual prompt composer", () => {
     expect(input).toHaveAttribute("rows", "1");
     expect(input).toHaveClass("h-9", "min-h-9");
     expect(container.querySelector("[data-agent-input-placeholder]")).toHaveTextContent(
-      "agent.input-placeholder · agent.input-keyboard-hint"
+      "agent.input-placeholder"
     );
     const footer = container.querySelector<HTMLElement>("[data-agent-input-footer]")!;
     expect(footer).toHaveTextContent("Sample project");

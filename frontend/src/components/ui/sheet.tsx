@@ -149,6 +149,7 @@ function SheetHeader({
 
   return (
     <div
+      data-slot="sheet-header"
       className={cn(
         "flex shrink-0 items-start justify-between gap-x-4 border-b border-control-border px-6 py-4",
         className

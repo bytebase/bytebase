@@ -59,7 +59,7 @@ export function AgentFollowUpQueueList({
       </div>
       <ol
         aria-label={count}
-        className="flex max-h-24 flex-col gap-1 overflow-y-auto"
+        className="flex max-h-24 flex-col divide-y divide-block-border overflow-y-auto"
         role="list"
       >
         {queue.messages.map((message, index) => {
@@ -71,6 +71,12 @@ export function AgentFollowUpQueueList({
               key={message.id}
               className="flex min-h-8 shrink-0 items-center gap-2 rounded-xs pl-2 transition-colors hover:bg-control-bg-hover focus-within:bg-control-bg-hover motion-reduce:transition-none"
             >
+              <span
+                aria-hidden="true"
+                className="shrink-0 text-xs tabular-nums text-control-light"
+              >
+                {index + 1}.
+              </span>
               <div className="grid min-w-0 flex-1 grid-cols-1">
                 <AgentTooltip
                   content={
@@ -81,7 +87,7 @@ export function AgentFollowUpQueueList({
                 >
                   <span
                     tabIndex={0}
-                    className="min-w-0 truncate rounded-xs text-sm text-main focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+                    className="min-w-0 wrap-anywhere rounded-xs text-sm text-main focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {message.text}
                   </span>

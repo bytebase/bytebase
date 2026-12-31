@@ -23,6 +23,15 @@ describe("getAgentPreferencesKey", () => {
 });
 
 describe("normalizeAgentPreferences", () => {
+  test.each([true, false, "false", null, undefined])(
+    "only an explicit boolean overrides adaptive history: %s",
+    (historyVisible) => {
+      expect(normalizeAgentPreferences({ historyVisible }).historyVisible).toBe(
+        typeof historyVisible === "boolean" ? historyVisible : undefined
+      );
+    }
+  );
+
   test("defaults to 100000 tokens per run without overwriting a saved limit", () => {
     expect(DEFAULT_AGENT_PREFERENCES.tokenLimitPerRun).toBe(100_000);
     expect(normalizeAgentPreferences(undefined).tokenLimitPerRun).toBe(100_000);

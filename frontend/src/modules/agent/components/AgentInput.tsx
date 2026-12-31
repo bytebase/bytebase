@@ -5063,7 +5063,12 @@ export function AgentInput({
         containerRef={composerRef}
         footer={inputFooter}
         processing={isCurrentChatRunning}
-        placeholder={`${inputPlaceholder} · ${sendWithEnter ? t("agent.input-keyboard-hint") : t("agent.input-keyboard-hint-newline")}`}
+        placeholder={inputPlaceholder}
+        keyboardHint={
+          sendWithEnter
+            ? t("agent.input-keyboard-hint")
+            : t("agent.input-keyboard-hint-newline")
+        }
         onSend={() => void (isCustomChoice ? submitChoice() : send())}
         sendDisabled={isSendDisabled}
         sendLabel={sendLabel}
@@ -5278,7 +5283,12 @@ export function AgentInput({
         {/* Pending ask banner */}
         {currentPendingAsk && (
           <div
-            className="mb-3 flex min-h-0 flex-col rounded-xs bg-warning/10 px-3 py-2 text-xs"
+            className={cn(
+              "mb-3 flex min-h-0 flex-col wrap-anywhere",
+              apiPermission
+                ? "rounded-xs bg-warning/10 px-3 py-2 text-xs"
+                : "px-1 py-2 text-sm"
+            )}
             data-agent-pending-request
           >
             <div
@@ -5432,14 +5442,10 @@ export function AgentInput({
               ) : (
                 <>
                   <div className="font-medium">{currentPendingAsk.prompt}</div>
-                  {currentPendingAsk.kind !== "input" && (
-                    <div className="mt-1">
-                      {currentPendingAsk.kind === "confirm"
-                        ? t("agent.pending-confirm-hint")
-                        : t("agent.pending-choose-hint")}
-                    </div>
+                  {currentPendingAsk.kind === "choose" && (
+                    <div className="mt-1">{t("agent.pending-choose-hint")}</div>
                   )}
-                  {canCancelPendingRequest && (
+                  {canCancelPendingRequest && !isAwaitingConfirm && (
                     <AgentActionGroup className="mt-2">
                       <Button
                         appearance="outline"
@@ -5459,6 +5465,20 @@ export function AgentInput({
                 className="mt-3 shrink-0"
                 data-agent-confirmation-actions
               >
+                {canCancelPendingRequest && (
+                  <Button
+                    data-agent-cancel-request
+                    title={t("agent.cancel-request")}
+                    appearance="secondary"
+                    size="md"
+                    className={cn(agentDecisionClassName, "mr-auto")}
+                    onClick={cancelPendingRequest}
+                  >
+                    {cancelLabel === t("agent.cancel")
+                      ? t("agent.stop")
+                      : t("agent.cancel-request")}
+                  </Button>
+                )}
                 <Button
                   appearance="outline"
                   size="md"

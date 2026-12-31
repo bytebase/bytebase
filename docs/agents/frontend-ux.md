@@ -726,7 +726,7 @@ solely because that content appears inside a button.
 | SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
 | SQL execution-plan toolbar | [QueryPlanToolbar](../../frontend/src/apps/explain-visualizer/QueryPlanToolbar.tsx) with `AgentHelpButton` | Align plan status with the view labels' text baseline, not the padded tab buttons, and keep commands in a separate trailing group outside the tablist. Analyze uses neutral `outline`/`sm` with a 14px Bot icon and an 8px gap above the bottom divider. Keep both groups visible across views and let commands wrap on narrow screens without shrinking controls. |
 | Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` with a 16px icon for page/form help; compact 12px labels use 14px icons. Icon-only expression help remains `sm` square with a 16px icon. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
-| Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or icon-only [CopyButton](../../frontend/src/components/ui/copy-button.tsx) | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
+| Window chrome, history toggles, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or icon-only [CopyButton](../../frontend/src/components/ui/copy-button.tsx) | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep expanded history toggles accented and queue Remove's destructive hover/focus feedback. Use one New chat command in the header. Do not size Copy differently from its adjacent tools. |
 | Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height in one aligned footer. Labeled controls use 14px icons; composer commands use 16px icons when their labels are hidden. Use the compact composer recipe below. |
 | Landing-page suggested prompts | [LandingStarterSelector](../../frontend/src/modules/agent/components/LandingStarterSelector.tsx) | Borderless neutral `secondary`/`sm`, with a 28px minimum height, wrapping 12px labels, and neutral hover feedback. The overflow uses the matching `sm` IconButton. Keep the composer frame and the dashboard header Agent entry outlined; do not copy those borders onto suggested prompts. |
 | Response and recovery commands | [AgentPrimaryAction](../../frontend/src/modules/agent/components/AgentPrimaryAction.tsx) and `AgentPrimaryActionLink` | Use the wrapping compact command contract in [Alerts And Recovery Messages](#alerts-and-recovery-messages), not the fixed-height composer contract. Retry is neutral outline with a trailing 14px `RefreshCw` icon. |
@@ -770,11 +770,37 @@ solely because that content appears inside a button.
   wrapped labels. Outline, primary, and destructive emphasis MUST NOT select
   different base sizes within the same group.
 
+### Agent Window
+
+- Use the rendered Agent width. Below 480px use one pane, from 480px to
+  719px use a temporary history drawer, and from 720px allow a resizable
+  sidebar. Without an explicit preference, show it from 800px. Chats and
+  Archive MUST expose expanded state on desktop. Do not reserve an empty rail.
+- Remember only explicit sidebar choices in the current workspace and member's
+  Agent preferences. Resizing, minimizing, docking, and using temporary history
+  MUST NOT change that choice. Reset MUST restore automatic behavior.
+- Keep phone controls reachable as the keyboard opens. History must have a
+  way back without choosing another chat. Return focus to the launcher on
+  minimize and the originating control on close when it is still available.
+  Avoid placing the launcher on sheet actions or sticky footers. Temporary
+  offsets MUST NOT replace a dragged position. Account for the waiting notice
+  when avoiding action rows, including inline Save and Revert controls marked
+  with `data-slot="inline-form-actions"`.
+- Keep the waiting notice visible without a timeout. Its Close button MUST
+  dismiss only the notice, return focus to the launcher, and leave requests
+  pending. A new request can show the notice again.
+- Keep suggestions in wrapping rows below the scope. Use restrained member
+  bubbles and unboxed replies. Show queued messages in order with wrapping
+  text, individually named removal controls, and bounded scrolling.
+- Keep the decision buttons outside the scrolling preview. Visually separate
+  Cancel request from the two possible answers. An expired permission request
+  must remain dismissible without enabling Allow.
+
 ### Compact Composer
 
 - Active-chat inputs prefer a 96px resting height at 768px or more of composer
   content width; narrower inputs retain the 36px minimum. Keep placeholders
-  top-aligned with input text. Drafts may grow, but available parent height,
+  top-aligned with input text. In the Agent window, expose the configured send shortcut as textarea help rather than extending the placeholder. Drafts may grow, but available parent height,
   sibling content, and footer chrome MUST cap growth even in wide, short windows.
   Use `agentComposerSize` for the expanded input measurements.
 - `AgentComposer` MUST keep metadata and commands in a single non-wrapping row

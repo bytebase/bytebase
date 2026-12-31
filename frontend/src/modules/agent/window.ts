@@ -8,9 +8,9 @@ export const WINDOW_MARGIN = 16;
 export const DEFAULT_SIDEBAR_WIDTH = 200;
 
 const DEFAULT_WIDTH_RATIO = 0.6;
-const DEFAULT_HEIGHT_RATIO = 0.6;
+const DEFAULT_HEIGHT_RATIO = 0.7;
 const MAX_DEFAULT_WIDTH = 750;
-const MAX_DEFAULT_HEIGHT = 590;
+const MAX_DEFAULT_HEIGHT = 610;
 
 const clampDefaultDimension = (
   preferred: number,

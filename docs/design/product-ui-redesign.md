@@ -1219,6 +1219,44 @@ and workspace pages.
 
 **Keep:** every provider in its current order, show password, forgot password and sign up.
 
+### Agent window and SQL Editor dock (Stage 3.11)
+
+This is the conversation after opening Agent, not a replacement for the Home
+composer. The Home artboard shows the entry point. The following layouts extend
+it to existing chats, decisions, recovery, and work alongside a page.
+
+- Use one header for Chats, Archive, the current conversation, New chat,
+  preferences, minimize, and close. Give the conversation the space previously
+  used by the permanent vertical toolbar. Open to the existing landing or
+  continue behavior. Keep a single New chat command in the header.
+- Measure **Agent width**, not browser width. A new floating window is at most
+  750 by 610 px. At 800 px or more, history opens beside the answer by default.
+  At 720–799 px it starts closed. On either layout, explicitly opening or closing
+  history wins over the default, including after reload. Switching between active
+  and archived lists keeps the pane open.
+- At 480–719 px, use a temporary drawer. At 479 px or less, show one screen
+  at a time with a way back to the chat. A phone uses the available viewport,
+  including while typing; a narrow SQL Editor dock stays inside its reserved
+  column. Neither changes a saved desktop choice. Resetting Agent preferences
+  restores automatic behavior.
+- Center empty prompts under the current scope. Keep member messages distinct
+  from unboxed replies. Let SQL and results use the conversation width without
+  widening the window. Show queued prompts in order and keep removal attached
+  to each prompt.
+- Keep the pending request and its actions together. Stopping a request is
+  separate from answering it. Preserve request expiry, permission checks,
+  recoverable drafts, and explicit review before SQL edits. Viewing a chat
+  never repeats its actions.
+- Minimize to a movable launcher. Make space beside a sheet or in its unused
+  header area, and restore the resting position after dismissal. Keep ordinary
+  dialogs usable alongside Agent; critical authentication stays above it.
+  When input is needed, keep the notice clear of Save and Revert. Show a
+  Close button rather than a timer. Closing the notice leaves Agent minimized
+  and neither answers nor cancels a request.
+
+See [Agent controls](../agents/frontend-ux.md#agent-controls) for the
+interaction and sizing rules.
+
 ## 9. Decisions still open
 
 Each one blocks only the work in the last column.

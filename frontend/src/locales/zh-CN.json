@@ -365,7 +365,6 @@
     "new-chat": "新对话",
     "other-chats": "其他对话",
     "pending-choose-hint": "选择一个选项，然后点击“回复”。",
-    "pending-confirm-hint": "请在上方确认或取消",
     "permission": {
       "after": "变更后",
       "before": "变更前",

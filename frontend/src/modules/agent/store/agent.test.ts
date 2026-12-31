@@ -9135,7 +9135,7 @@ describe("useAgentStore (Zustand)", () => {
 
     const store = createAgentStore();
 
-    expect(s(store).size).toEqual({ width: 750, height: 521 });
+    expect(s(store).size).toEqual({ width: 750, height: 608 });
     expect(s(store).sidebarWidth).toBe(200);
   });
 
@@ -9162,7 +9162,7 @@ describe("useAgentStore (Zustand)", () => {
     const store = createAgentStore();
     s(store).setWorkspaceName("workspaces/acme");
 
-    expect(s(store).size).toEqual({ width: 750, height: 521 });
+    expect(s(store).size).toEqual({ width: 750, height: 608 });
     expect(s(store).sidebarWidth).toBe(280);
     expect(
       localStorage.getItem(getAgentWindowKey("workspaces/acme"))

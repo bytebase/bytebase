@@ -16,7 +16,7 @@ export async function expectAgentActionGroupHierarchy(scope: Locator) {
       })
       .filter((control) => {
         const color = getComputedStyle(control).backgroundColor;
-        return color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
+        return !control.classList.contains("bg-background") && color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
       }).length;
   }), { message: "An Agent command row has at most one filled action" }).toBeLessThanOrEqual(1);
 }
@@ -25,12 +25,12 @@ export async function expectAgentResponseActionSize(
   control: Locator,
   size: "sm" | "md" = "sm"
 ) {
-  await expect(control).toHaveCSS("font-size", size === "sm" ? "12px" : "14px");
+  await expect(control).toHaveCSS("font-size", size === "sm" ? "12px" : "13px");
   await expect(control).toHaveCSS("line-height", size === "sm" ? "16px" : "20px");
-  await expect(control).toHaveCSS("min-height", size === "sm" ? "28px" : "36px");
+  await expect(control).toHaveCSS("min-height", size === "sm" ? "28px" : "32px");
   await expect(control).toHaveCSS("padding-left", size === "sm" ? "8px" : "12px");
   await expect(control).toHaveCSS("padding-right", size === "sm" ? "8px" : "12px");
-  await expect(control).toHaveCSS("column-gap", size === "sm" ? "6px" : "8px");
+  await expect(control).toHaveCSS("column-gap", "6px");
   for (const icon of await control.locator(":scope > svg").all()) {
     await expect(icon).toHaveCSS("width", size === "sm" ? "14px" : "16px");
     await expect(icon).toHaveCSS("height", size === "sm" ? "14px" : "16px");
@@ -109,7 +109,7 @@ export async function expectAgentActionAppearance(
       const sample = document.createElement("span");
       sample.className = tone === "primary"
         ? "bg-accent/10 text-accent"
-        : "bg-transparent text-control";
+        : tone === "secondary-outline" ? "bg-background text-control" : "bg-transparent text-control";
       node.appendChild(sample);
       const expected = getComputedStyle(sample);
       const actual = getComputedStyle(node);
@@ -121,7 +121,7 @@ export async function expectAgentActionAppearance(
       sample.remove();
       return appearance;
     }, tone))
-    .toEqual({ tinted: tone === "primary", background: true, foreground: true });
+    .toEqual({ tinted: tone !== "secondary", background: true, foreground: true });
   for (const side of ["left", "right", "top", "bottom"])
     await expect(control).toHaveCSS(`border-${side}-width`, tone === "primary" ? "0px" : "1px");
   await expect(control).toHaveCSS("box-shadow", "none");

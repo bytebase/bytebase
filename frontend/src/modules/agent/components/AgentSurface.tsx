@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { getLayerRoot } from "@/components/ui/layer";
 import type { AgentSqlEditorHost } from "../logic/sqlEditorHost";
 import { MIN_WIDTH } from "../window";
@@ -177,11 +178,15 @@ export function AgentSurface({
   ref?: Ref<HTMLDivElement>;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
   // The SQL slot reserves space, but normal dialogs can inert its ancestors.
   // Keep the frame in the Agent family, below only critical authentication.
   return createPortal(
     <div
       ref={ref}
+      role="region"
+      aria-label={t("agent.assistant-title")}
+      tabIndex={-1}
       data-agent-window
       data-agent-presentation={presentation}
       className="fixed overflow-visible"
