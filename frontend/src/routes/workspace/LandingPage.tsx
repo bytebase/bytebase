@@ -93,7 +93,7 @@ import {
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { extractProjectResourceName, storageKeyQuickAccess } from "@/utils";
 import { isSaaSOrDev } from "@/utils/featureGates";
-import { WorkspaceApprovals } from "./WorkspaceApprovals";
+import { WorkspaceIssuePreviews } from "./WorkspaceIssuePreviews";
 import { WorkspaceLandingGettingStarted } from "./WorkspaceLandingGettingStarted";
 
 // ---------------------------------------------------------------------------
@@ -650,9 +650,10 @@ export function LandingPage(_: Record<string, never> = {}) {
           )}
           <WorkspaceLandingGettingStarted />
           {currentUser?.name && workspace?.name && (
-            <WorkspaceApprovals
+            <WorkspaceIssuePreviews
               key={workspace.name + ":" + currentUser.name}
               memberName={currentUser.name}
+              memberEmail={currentUser.email}
             />
           )}
           {lastProject && lastVisitProjectPath && (

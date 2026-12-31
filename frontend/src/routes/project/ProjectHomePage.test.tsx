@@ -295,6 +295,7 @@ describe("ProjectHomePage", () => {
       expect(section.classList.contains("text-base")).toBe(true);
       expect(work.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+    expect(within(setup).getByText("project.home.next-step-description")).toBeVisible();
     expect(within(setup).queryByRole("link", { name: "project.home.query-database" })).toBeNull();
     expect(within(setup).queryByRole("link", { name: "project.home.change-database" })).toBeNull();
   });
@@ -1372,6 +1373,17 @@ describe("ProjectHomePage", () => {
       "data-to",
       expect.stringContaining("creator:alice%40example.com")
     );
+    const databases = screen.getByRole("region", {
+      name: "project.home.databases",
+    });
+    expect(
+      approvals.compareDocumentPosition(created) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      created.compareDocumentPosition(databases) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   test("aligns linked and read-only issue icons with the same title line", async () => {

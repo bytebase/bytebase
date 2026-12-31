@@ -408,7 +408,10 @@ export type ProjectSlice = {
   batchFetchProjects: (names: string[], silent?: boolean) => Promise<Project[]>;
   // Returns ALL requested projects (fetching the missing ones first),
   // resolved through `getProjectByName` so the placeholder is filled in.
-  batchGetOrFetchProjects: (names: string[]) => Promise<Project[]>;
+  batchGetOrFetchProjects: (
+    names: string[],
+    silent?: boolean
+  ) => Promise<Project[]>;
   searchProjects: (params: ProjectListParams) => Promise<{
     projects: Project[];
     nextPageToken?: string;
