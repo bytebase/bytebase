@@ -199,7 +199,8 @@ CREATE TABLE ai_usage (
     workspace text NOT NULL REFERENCES workspace(resource_id),
     -- The UTC hour in which the requests started.
     hour timestamptz NOT NULL,
-    -- users/{email} of the person who asked. Empty means Automatic.
+    -- users/{email}, serviceAccounts/{email} or workloadIdentities/{email}.
+    -- Empty means Automatic.
     actor text NOT NULL,
     -- Project ID only, not projects/{id}. Empty means No project.
     project text NOT NULL,

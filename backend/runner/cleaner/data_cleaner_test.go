@@ -21,8 +21,8 @@ func TestCleanupKeepsAIUsageFor90Days(t *testing.T) {
 	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(t.Context(), `INSERT INTO workspace (resource_id) VALUES ('workspace-a')`)
 	require.NoError(t, err)
-	const day = 24 * time.Hour
-	for session, age := range map[string]time.Duration{"89 days": 89 * day, "91 days": 91 * day} {
+	const retention = 90 * 24 * time.Hour
+	for session, age := range map[string]time.Duration{"kept": retention - 2*time.Hour, "expired": retention + 2*time.Hour} {
 		require.NoError(t, s.AddAIUsage(t.Context(), &store.AIRequestMessage{
 			Workspace: "workspace-a",
 			StartTime: time.Now().Add(-age),
@@ -34,5 +34,5 @@ func TestCleanupKeepsAIUsageFor90Days(t *testing.T) {
 
 	var kept string
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT COALESCE(string_agg(session, ', '), '') FROM ai_usage`).Scan(&kept))
-	require.Equal(t, "89 days", kept)
+	require.Equal(t, "kept", kept)
 }

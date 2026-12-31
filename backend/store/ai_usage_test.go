@@ -257,15 +257,7 @@ func TestDeleteExpiredAIUsageSkipsLockedRecords(t *testing.T) {
 	tx, err := db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	// Locks the workspace too, as an insert's foreign key check does. That must not
-	// make the cleanup skip the other records.
-	_, err = tx.ExecContext(t.Context(), `
-		SELECT 1
-		FROM ai_usage
-		JOIN workspace ON workspace.resource_id = ai_usage.workspace
-		WHERE ai_usage.session = 'session-2'
-		FOR KEY SHARE
-	`)
+	_, err = tx.ExecContext(t.Context(), `SELECT 1 FROM ai_usage WHERE session = 'session-2' FOR KEY SHARE`)
 	require.NoError(t, err)
 
 	// A cleanup that waits for the held record fails with a timeout.
@@ -281,6 +273,47 @@ func TestDeleteExpiredAIUsageSkipsLockedRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
 	require.Empty(t, listAIUsage(t, db))
+}
+
+func renameAnnToBea(ctx context.Context, s *store.Store) error {
+	user, err := s.GetUserByEmail(ctx, "ann@example.com")
+	if err != nil {
+		return err
+	}
+	_, err = s.UpdateUserEmail(ctx, user, "bea@example.com")
+	return err
+}
+
+func TestDeleteExpiredAIUsageDuringUserEmailChange(t *testing.T) {
+	t.Parallel()
+	db, s := setupAIUsage(t)
+	const day = 24 * time.Hour
+	expired := time.Now().Add(-91 * day)
+	ann, joann := newAIRequest(), newAIRequest()
+	ann.StartTime, joann.StartTime = expired, expired
+	joann.Actor = joannActor
+	addAIUsage(t, s, ann, joann)
+
+	const barrierID = 9985
+	// The barrier releases its lock in a cleanup, after t.Context() is canceled.
+	barrier := newMaintenanceLockBarrier(context.WithoutCancel(t.Context()), t, db, barrierID)
+	installMaintenanceLockBarrier(t, db, barrierID, "AFTER UPDATE ON ai_usage FOR EACH STATEMENT")
+	renamed := make(chan error, 1)
+	go func() { renamed <- renameAnnToBea(t.Context(), s) }()
+	waitForMaintenanceBarrier(t.Context(), t, db, barrierID)
+
+	// The email change holds ann's record. A cleanup that waits for it fails with a timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), maintenanceLockWait)
+	defer cancel()
+	deleted, err := s.DeleteExpiredAIUsage(ctx, 90*day)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, deleted)
+
+	barrier.release(t)
+	requireMaintenanceResult(t, renamed)
+	moved := recordOf(ann, 1)
+	moved.actor = beaActor
+	require.Equal(t, []aiUsageRecord{moved}, listAIUsage(t, db))
 }
 
 func TestUpdateUserEmailMovesAIUsage(t *testing.T) {
@@ -367,14 +400,7 @@ func TestUpdateUserEmailAndAddAIUsageBothCommit(t *testing.T) {
 			barrier := newMaintenanceLockBarrier(context.WithoutCancel(t.Context()), t, db, tc.barrierID)
 			installMaintenanceLockBarrier(t, db, tc.barrierID, "AFTER UPDATE ON ai_usage FOR EACH STATEMENT")
 
-			rename := func() error {
-				user, err := s.GetUserByEmail(t.Context(), "ann@example.com")
-				if err != nil {
-					return err
-				}
-				_, err = s.UpdateUserEmail(t.Context(), user, "bea@example.com")
-				return err
-			}
+			rename := func() error { return renameAnnToBea(t.Context(), s) }
 			add := func() error { return s.AddAIUsage(t.Context(), newAIRequest()) }
 			first, second := add, rename
 			if tc.parkRename {

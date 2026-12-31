@@ -14,7 +14,8 @@ import (
 type AIRequestMessage struct {
 	Workspace string
 	StartTime time.Time
-	// users/{email} of the person who asked, or empty when no person did.
+	// Whoever made the request, as common.FormatPrincipalMember names them, or
+	// empty when nobody asked.
 	Actor string
 	// Empty when there is no project.
 	ProjectID string
@@ -73,21 +74,19 @@ func (s *Store) AddAIUsage(ctx context.Context, request *AIRequestMessage) error
 	return nil
 }
 
-// DeleteExpiredAIUsage deletes the records older than retention, in deleted
-// workspaces too. It skips records that another transaction has locked, which a
-// later call deletes. Returns the number of deleted rows.
+// DeleteExpiredAIUsage deletes the records older than retention in every
+// workspace. It skips records that another transaction has locked, which a later
+// call deletes. Returns the number of deleted rows.
 func (s *Store) DeleteExpiredAIUsage(ctx context.Context, retention time.Duration) (int64, error) {
 	// An email change locks a user's records in no fixed order, so waiting for one
-	// here could deadlock. The join lets the query use the primary key, the only
-	// index, which starts with the workspace.
+	// here could deadlock.
 	q := qb.Q().Space(`
 		DELETE FROM ai_usage
 		WHERE ctid = ANY (ARRAY(
-			SELECT ai_usage.ctid
-			FROM workspace
-			JOIN ai_usage ON ai_usage.workspace = workspace.resource_id
-			WHERE ai_usage.hour < now() - make_interval(secs => ?)
-			FOR UPDATE OF ai_usage SKIP LOCKED
+			SELECT ctid
+			FROM ai_usage
+			WHERE hour < now() - make_interval(secs => ?)
+			FOR UPDATE SKIP LOCKED
 		))
 	`, retention.Seconds())
 
