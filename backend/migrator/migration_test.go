@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -428,4 +429,45 @@ func runMigration3_25_0SQL(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func TestMigration3_13_1_GroupID(t *testing.T) {
+	ctx := context.Background()
+	_, db := testcontainer.NewPgDatabase(t)
+	// 3.12 kept the external ID of a synced group in email.
+	_, err := db.ExecContext(ctx, `
+		CREATE TABLE user_group (email TEXT PRIMARY KEY, name TEXT NOT NULL);
+		INSERT INTO user_group (email, name) VALUES
+			('00000000-0000-4000-8000-000000000001', 'object ID'),
+			('engineering', 'custom external ID'),
+			('', 'no external ID'),
+			('dev@example.com', 'email');
+	`)
+	require.NoError(t, err)
+
+	statement, err := migrator.MigrationFS.ReadFile("migration/3.13/0001##add_group_id_column.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(statement))
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name  string
+		id    string
+		email sql.NullString
+	}{
+		{name: "object ID", id: "00000000-0000-4000-8000-000000000001"},
+		{name: "custom external ID", id: "engineering"},
+		{name: "no external ID", email: sql.NullString{Valid: true}},
+		{name: "email", email: sql.NullString{String: "dev@example.com", Valid: true}},
+	} {
+		var id string
+		var email sql.NullString
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT id, email FROM user_group WHERE name = $1`, tc.name).Scan(&id, &email))
+		require.Equal(t, tc.email, email, tc.name)
+		if tc.id != "" {
+			require.Equal(t, tc.id, id, tc.name)
+		} else {
+			require.NoError(t, uuid.Validate(id), "%s: want a random ID", tc.name)
+		}
+	}
 }
