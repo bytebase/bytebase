@@ -73,7 +73,7 @@ export function StandardRuleSwitches({
         <span
           className={cn(
             "size-1.5 shrink-0 rounded-full",
-            reviewOn ? "bg-accent" : "bg-warning"
+            reviewOn ? "bg-choice" : "bg-warning"
           )}
         />
         {reviewOn
@@ -97,7 +97,7 @@ export function StandardRuleSwitches({
           return (
             <SwitchRow
               key={rule}
-              className="px-4 py-3"
+              className="p-4"
               title={text.title}
               description={text.description}
               details={<StandardRuleFacts rule={rule} />}

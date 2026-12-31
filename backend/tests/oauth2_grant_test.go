@@ -13,13 +13,16 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
-	"connectrpc.com/connect"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 const (
@@ -62,6 +65,32 @@ func oauth2ConsentForm(clientID string, extra url.Values) url.Values {
 	return form
 }
 
+// browserToken returns the access token of a new browser session for the bearer's user.
+// Tests hold the token of an API login, which cannot approve a connection.
+func browserToken(t *testing.T, ctl *controller, bearer string) string {
+	t.Helper()
+	claims := jwt.MapClaims{}
+	_, _, err := jwt.NewParser().ParseUnverified(bearer, claims)
+	require.NoError(t, err)
+	email, err := claims.GetSubject()
+	require.NoError(t, err)
+	workspaceID, ok := claims["workspace_id"].(string)
+	require.True(t, ok)
+
+	stores, err := store.New(t.Context(), ctl.profile.PgURL)
+	require.NoError(t, err)
+	defer stores.Close()
+	secret, err := stores.GetAuthSecret(t.Context())
+	require.NoError(t, err)
+	sessionID := uuid.NewString()
+	require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+		SessionID: sessionID, TokenHash: sessionID, UserEmail: email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	token, err := auth.GenerateAccessToken(email, workspaceID, sessionID, secret, time.Hour)
+	require.NoError(t, err)
+	return token
+}
+
 // postOAuth2Consent posts a consent form as the bearer's user and returns the
 // raw answer, so a caller can read either a refusal page or the meta-refresh
 // carrying the callback.
@@ -70,7 +99,7 @@ func postOAuth2Consent(t *testing.T, ctl *controller, bearer string, form url.Va
 	req, err := http.NewRequest(http.MethodPost, ctl.rootURL+"/api/oauth2/authorize", strings.NewReader(form.Encode()))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set("Authorization", "Bearer "+browserToken(t, ctl, bearer))
 	resp, err := (&http.Client{}).Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -224,9 +253,9 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 	a.NoError(err)
 	defer db.Close()
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	a.NoError(err)
-	workspaceID := strings.TrimPrefix(workspace.Msg.Name, "workspaces/")
+	workspaceID := strings.TrimPrefix(workspace.Name, "workspaces/")
 
 	bearer := ctl.authInterceptor.token
 	clientID := registerOAuth2Client(t, ctl)
@@ -291,8 +320,8 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 		require.NotEmpty(t, refreshToken)
 		require.Equal(t, &storedGrant{Resource: canonical, Scope: "mcp:read-write"}, storedRefreshToken(ctx, t, db, clientID, refreshToken))
 
-		// A refresh that names a different scope or resource is refused, and
-		// refusal happens before consumption so the client can retry correctly.
+		// A refresh that names a narrower scope or another resource is refused,
+		// and refusal happens before consumption so the client can retry correctly.
 		errCode, _ := oauth2Error(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"scope": {"mcp:read-only"}}), http.StatusBadRequest)
 		require.Equal(t, "invalid_scope", errCode)
 		errCode, _ = oauth2Error(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"resource": {"https://evil.example.com/mcp"}}), http.StatusBadRequest)
@@ -386,9 +415,8 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 	})
 
 	t.Run("a requested scope set is consented as its maximum", func(t *testing.T) {
-		// One `scope` value naming both tiers, which is what the v1 bootstrap
-		// produces — the 401 challenge advertises every mode
-		// pre-authentication, so clients ask for all of them. The set resolves
+		// One `scope` value naming both tiers, as a client that asks for every
+		// mode sends it. The set resolves
 		// to one stored mode; a multi-mode string must never reach the grant
 		// record. And the client can keep sending the set it asked for: it
 		// normalizes to the same mode, so the exchange matches.
@@ -399,6 +427,19 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 		require.Equal(t, "mcp:read-write", first["scope"])
 		refreshToken := stringField(t, first, "refresh_token")
 		require.Equal(t, "mcp:read-write", storedRefreshToken(ctx, t, db, clientID, refreshToken).Scope)
+	})
+
+	t.Run("a Read only grant answers a client resending a wider scope with Read only", func(t *testing.T) {
+		// The client asked for every mode and the person picked Read only on the
+		// consent page, so the client resends more than was granted.
+		code := consentOAuth2Code(t, ctl, bearer, clientID, url.Values{"resource": {canonical}, "scope": {"mcp:read-only"}})
+		first := oauth2TokenOK(t, ctl, oauth2ExchangeForm(clientID, code, url.Values{"scope": {"mcp:read-only mcp:read-write"}}))
+		require.Equal(t, "mcp:read-only", first["scope"])
+		refreshToken := stringField(t, first, "refresh_token")
+		require.Equal(t, &storedGrant{Resource: canonical, Scope: "mcp:read-only"}, storedRefreshToken(ctx, t, db, clientID, refreshToken))
+
+		second := oauth2TokenOK(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"scope": {"mcp:read-write"}}))
+		require.Equal(t, "mcp:read-only", second["scope"])
 	})
 }
 

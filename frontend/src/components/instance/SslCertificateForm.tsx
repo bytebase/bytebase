@@ -121,7 +121,7 @@ function DroppableTextarea({
       onDragOver={handleDragOver}
       disabled={disabled}
       placeholder={placeholder}
-      className="w-full whitespace-pre-wrap resize-none"
+      usage="code"
     />
   );
 }
@@ -167,7 +167,7 @@ function CaSourceSelector({
     >
       <SelectTrigger
         aria-label={t("data-source.ssl.ca-source.self")}
-        className="w-full sm:w-80"
+        className="w-full max-w-full sm:w-80"
       >
         <SelectValue>
           {options.find((option) => option.value === value)?.label}
@@ -258,7 +258,7 @@ function ClientCertSourceSelector({
     >
       <SelectTrigger
         aria-label={t("data-source.ssl.client-cert-source.self")}
-        className="w-full sm:w-80"
+        className="w-full max-w-full sm:w-80"
       >
         <SelectValue>
           {options.find((option) => option.value === value)?.label}
@@ -478,8 +478,9 @@ export function SslCertificateForm({
           disabled={disabled}
         >
           <SelectTrigger
+            data-connection-tls
             aria-label={t("data-source.ssl.posture.self")}
-            className="w-full sm:w-80"
+            className="w-full sm:max-w-80"
           >
             <SelectValue>
               {
@@ -866,15 +867,13 @@ export function SslCertificateForm({
       )}
 
       {!showPostureUi && showUseSslSwitch && (
-        <div className="flex flex-row items-center gap-x-1">
+        <div className="flex text-sm font-normal leading-5 text-control">
           <Switch
+            label={t("data-source.ssl-connection")}
             checked={resolvedUseSsl}
             onCheckedChange={(val) => onUseSslChange?.(val)}
             disabled={disabled}
           />
-          <span className="text-sm font-normal leading-5 text-control">
-            {t("data-source.ssl-connection")}
-          </span>
         </div>
       )}
 

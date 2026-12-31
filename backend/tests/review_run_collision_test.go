@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -101,13 +100,13 @@ func TestCollision_ReviewRunProjectPurge(t *testing.T) {
 
 	// Project purge is an explicit archive-then-purge lifecycle.
 	_, err = ctl.projectServiceClient.DeleteProject(ctx,
-		connect.NewRequest(&v1pb.DeleteProjectRequest{Name: fixture.ProjectA.Name}))
+		&v1pb.DeleteProjectRequest{Name: fixture.ProjectA.Name})
 	a.NoError(err)
 	_, err = ctl.projectServiceClient.DeleteProject(ctx,
-		connect.NewRequest(&v1pb.DeleteProjectRequest{
+		&v1pb.DeleteProjectRequest{
 			Name:  fixture.ProjectA.Name,
 			Purge: true,
-		}))
+		})
 	a.NoError(err)
 
 	a.Empty(listReviewRuns(ctx, t, ctl, projectAID), "project A review_run rows should be purged")

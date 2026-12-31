@@ -8,6 +8,7 @@ import {
   MAIN_SCROLL_RESTORATION_ID,
   markListScrollRestorationEntry,
   NavigationScrollRestoration,
+  useListScrollRestorationKey,
   useListScrollRestorationLoadMore,
 } from "./NavigationScrollRestoration";
 
@@ -188,6 +189,25 @@ afterEach(() => {
 });
 
 describe("NavigationScrollRestoration", () => {
+  test("lists mounted after Back can still read the consumed restoration key", async () => {
+    function Snapshot() {
+      return <output>{useListScrollRestorationKey() ?? "fresh"}</output>;
+    }
+    function DeferredList() {
+      const [ready, setReady] = useState(false);
+      useLayoutEffect(() => setReady(true), []);
+      return ready ? <Snapshot /> : null;
+    }
+    const { main, router, unmount } = await renderRouter(<DeferredList />);
+    expect(main.textContent).toBe("fresh");
+    recordScroll(main, 240);
+    markListScrollRestorationEntry(router.state.location);
+    await act(async () => { await router.navigate("/second"); });
+    await act(async () => { await router.navigate(-1); });
+    expect(main.textContent).toBe("first-entry");
+    unmount();
+  });
+
   test("does not restore an unmarked POP navigation", async () => {
     const { main, router, unmount } = await renderRouter();
 

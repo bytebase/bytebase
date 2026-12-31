@@ -231,7 +231,7 @@ beforeEach(() => {
     workspace: { name: context.workspaceName },
     workspaceResourceName: () => context.workspaceName,
     hasWorkspacePermission: mocks.permission,
-    hasInstanceFeature: mocks.feature,
+    hasFeature: mocks.feature,
     refreshSubscription: mocks.getSubscription,
   } as unknown as AppStoreState;
   mocks.permission.mockReturnValue(true);

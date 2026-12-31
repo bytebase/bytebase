@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -30,6 +31,10 @@ type FindDatabaseGroupMessage struct {
 type UpdateDatabaseGroupMessage struct {
 	Title      *string
 	Expression *expr.Expr
+
+	// ValidateReplaced, when set, sees the stored group, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *DatabaseGroupMessage) error
 }
 
 // DeleteDatabaseGroup deletes a database group.
@@ -150,32 +155,19 @@ func (s *Store) UpdateDatabaseGroup(ctx context.Context, projectID, resourceID s
 	}
 
 	q := qb.Q().Space("UPDATE db_group SET ? WHERE project = ? AND resource_id = ? RETURNING project, resource_id, name, expression", set, projectID, resourceID)
+	current := qb.Q().Space("SELECT project, resource_id, name, expression FROM db_group WHERE project = ? AND resource_id = ?", projectID, resourceID)
 
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
-	}
-
-	var updatedDatabaseGroup DatabaseGroupMessage
-	var exprBytes []byte
-	if err := s.GetDB().QueryRowContext(
-		ctx,
-		query,
-		args...,
-	).Scan(
-		&updatedDatabaseGroup.ProjectID,
-		&updatedDatabaseGroup.ResourceID,
-		&updatedDatabaseGroup.Title,
-		&exprBytes,
-	); err != nil {
-		return nil, errors.Wrapf(err, "failed to scan")
-	}
-	var expression expr.Expr
-	if err := common.ProtojsonUnmarshaler.Unmarshal(exprBytes, &expression); err != nil {
-		return nil, errors.Wrapf(err, "failed to unmarshal expression")
-	}
-	updatedDatabaseGroup.Expression = &expression
-	return &updatedDatabaseGroup, nil
+	return replaceRow(ctx, s, current, q, func(row *sql.Row) (*DatabaseGroupMessage, error) {
+		group := &DatabaseGroupMessage{Expression: &expr.Expr{}}
+		var exprBytes []byte
+		if err := row.Scan(&group.ProjectID, &group.ResourceID, &group.Title, &exprBytes); err != nil {
+			return nil, errors.Wrapf(err, "failed to scan")
+		}
+		if err := common.ProtojsonUnmarshaler.Unmarshal(exprBytes, group.Expression); err != nil {
+			return nil, errors.Wrapf(err, "failed to unmarshal expression")
+		}
+		return group, nil
+	}, patch.ValidateReplaced)
 }
 
 // CreateDatabaseGroup creates a database group.

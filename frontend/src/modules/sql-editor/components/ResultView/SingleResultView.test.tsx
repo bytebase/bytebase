@@ -161,7 +161,7 @@ vi.mock("@/components/ui/switch", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, render }: { children: React.ReactNode; render?: React.ReactElement }) => render ?? <>{children}</>,
 }));
 
 vi.mock("@/modules/sql-editor/hooks/useSQLEditorState", () => ({
@@ -205,6 +205,7 @@ vi.mock("@/stores/app", () => {
   // plan view reads the database's synced metadata through it; an empty
   // catalog is what a test that has not set one up should see.
   const state = {
+    notify: vi.fn(),
     getDatabaseMetadata: () => ({ schemas: [] }),
     getOrFetchDatabaseMetadata: async () => undefined,
     metadataByName: {},
@@ -238,10 +239,17 @@ vi.mock("@/utils/v1/sql", () => ({
 }));
 
 vi.mock("./DetailPanel", () => ({
-  DetailPanel: ({ result }: { result: { rows: unknown[] } }) => (
+  DetailPanel: ({
+    result,
+    statement,
+  }: {
+    result: { rows: unknown[] };
+    statement?: string;
+  }) => (
     <div
       data-testid="detail-panel"
       data-result-row-count={result.rows.length}
+      data-statement={statement}
     />
   ),
 }));
@@ -252,6 +260,7 @@ vi.mock("./context", () => ({
   ),
   useSelectionContext: () => ({
     canCopyAsInsert: false,
+    copying: false,
     copy: vi.fn(),
   }),
 }));
@@ -414,7 +423,7 @@ describe("SingleResultView document view", () => {
     expect(screen.getByTestId("result-table")).toBeInTheDocument();
   });
 
-  test("keeps export recovery outside the non-wrapping result toolbar", () => {
+  test("keeps export recovery outside the wrapping result toolbar", () => {
     const { container } = render(
       <SingleResultView
         disallowCopyingData={false}
@@ -426,7 +435,7 @@ describe("SingleResultView document view", () => {
       />
     );
     const toolbar = container.querySelector(".result-toolbar");
-    expect(toolbar).not.toBeNull();
+    expect(toolbar).toHaveClass("flex-wrap");
     expect(toolbar?.previousElementSibling).toBe(screen.getByRole("alert"));
     expect(screen.getByTestId("result-table").parentElement).toHaveClass("min-h-32");
   });
@@ -468,7 +477,7 @@ describe("SingleResultView document view", () => {
       })).toHaveClass("min-h-7", "flex-nowrap");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
-      ).toHaveClass("bg-selected", "text-selected-text");
+      ).toHaveClass("bg-background", "text-main");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
       ).not.toHaveClass("bg-accent", "text-accent-text");
@@ -594,7 +603,8 @@ describe("SingleResultView document view", () => {
     expect(screen.queryByText("sql-editor.json-view")).not.toBeInTheDocument();
   });
 
-  test("copies JSON", () => {
+  test("copies JSON", async () => {
+    writeTextToClipboard.mockResolvedValueOnce(true);
     render(
       <SingleResultView
         disallowCopyingData={false}
@@ -605,7 +615,9 @@ describe("SingleResultView document view", () => {
       />
     );
 
-    fireEvent.click(screen.getByText("common.copy-all"));
+    const copy = screen.getByRole("button", { name: "common.copy-all" });
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.querySelector(".lucide-check")).not.toBeNull());
 
     expect(writeTextToClipboard).toHaveBeenCalledWith(
       expect.stringContaining('"ssn": "******"')
@@ -850,11 +862,10 @@ describe("SingleResultView explain visualizer", () => {
 
     fireEvent.click(screen.getByText("common.plan"));
 
-    await waitFor(() => expect(runQuery).toHaveBeenCalled());
-    expect(runQuery.mock.calls[0][1].params.statement).toBe("second");
-    expect(screen.getByTestId("inline-plan")).toHaveTextContent(
+    expect(await screen.findByTestId("inline-plan")).toHaveTextContent(
       "plan of second"
     );
+    expect(runQuery.mock.calls[0][1].params.statement).toBe("second");
   });
 
   test.each([[Engine.MSSQL, QueryOption_ExplainFormat.XML, "<ShowPlanXML/>"]])(
@@ -1292,6 +1303,29 @@ const rowsResult = (statement = "SELECT * FROM t") =>
       }),
     ],
   });
+
+describe("SingleResultView detail panel", () => {
+  test("gets the statement the user ran, not the one the driver executed", () => {
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{
+          ...params,
+          engine: Engine.POSTGRES,
+          statement: "SELECT * FROM t",
+        }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={rowsResult("SELECT * FROM t LIMIT 1000")}
+        showExport={false}
+      />
+    );
+
+    expect(screen.getByTestId("detail-panel")).toHaveAttribute(
+      "data-statement",
+      "SELECT * FROM t"
+    );
+  });
+});
 
 describe("SingleResultView plan view", () => {
   beforeEach(() => {

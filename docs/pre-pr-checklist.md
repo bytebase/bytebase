@@ -256,6 +256,9 @@ Confirm the root verification gates covered every changed package and affected
 behavior. For composite-key changes, also complete section 3d; for contention
 changes, complete section 5. New migrations require updating `TestLatestVersion`.
 
+For a change to what an MCP client reads, also complete
+[Test MCP changes in an AI tool](agents/mcp-testing.md).
+
 ## 9. Final Verification
 
 Before running `gh pr create`:

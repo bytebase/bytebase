@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { fireEvent } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -14,6 +15,8 @@ import { ProjectWebhookForm } from "./ProjectWebhookForm";
   true;
 
 const mocks = vi.hoisted(() => ({
+  beforeEach: vi.fn((_guard: (to: unknown, from: unknown, next: (value?: boolean) => void) => void) => () => {}),
+  push: vi.fn(),
   getOrFetchSettingByName: vi.fn(),
   permission: true,
   supportDirectMessage: false,
@@ -41,7 +44,8 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@/app/router", () => ({
   router: {
-    push: vi.fn(),
+    beforeEach: mocks.beforeEach,
+    push: mocks.push,
     resolve: vi.fn(() => ({ href: "#" })),
   },
 }));
@@ -59,6 +63,7 @@ vi.mock("@/types", () => ({
     {
       type: WebhookType.SLACK,
       name: "Slack",
+      urlPlaceholder: "Webhook URL",
       supportDirectMessage: mocks.supportDirectMessage,
     },
   ],
@@ -104,9 +109,10 @@ afterEach(() => {
     container.remove();
   }
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
-const renderForm = (createMode: boolean) => {
+const renderForm = (createMode: boolean, allowEdit = true) => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -115,7 +121,7 @@ const renderForm = (createMode: boolean) => {
   act(() => {
     root.render(
       <ProjectWebhookForm
-        allowEdit={true}
+        allowEdit={allowEdit}
         create={createMode}
         project={create(ProjectSchema, { name: "projects/p" })}
         webhook={create(WebhookSchema, {
@@ -132,6 +138,93 @@ const renderForm = (createMode: boolean) => {
 };
 
 describe("ProjectWebhookForm", () => {
+  test("does not offer tests or editing to read-only users", () => {
+    const container = renderForm(false, false);
+    expect(container).not.toHaveTextContent("project.webhook.test-webhook");
+    expect(container).not.toHaveTextContent("common.update");
+    expect(container.querySelector('[role="checkbox"]')).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("locks the submitted draft until the request settles", async () => {
+    const container = renderForm(true);
+    const url = container.querySelector('input[placeholder="Webhook URL"]')!;
+    fireEvent.change(url, { target: { value: "https://example.com/hook" } });
+    const request = Promise.withResolvers<never>();
+    store.createProjectWebhook.mockReturnValueOnce(request.promise);
+    const button = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "common.create"
+    )!;
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(url.closest("[inert]")).not.toBeNull();
+    await act(async () => request.reject(new Error("Unavailable")));
+    expect(url.closest("[inert]")).toBeNull();
+    expect(button).toBeEnabled();
+  });
+
+  test("protects unsaved edits but clears the guard before navigating after create", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const container = renderForm(true);
+    const url = container.querySelector('input[placeholder="Webhook URL"]')!;
+    const submit = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "common.create"
+    )!;
+    const next = vi.fn();
+    const leave = () => mocks.beforeEach.mock.calls.at(-1)![0]({}, {}, next);
+    fireEvent.change(url, { target: { value: "https://example.com/hook" } });
+    expect(submit).toBeEnabled();
+    store.createProjectWebhook.mockRejectedValueOnce(new Error("Failed"));
+    await act(async () => submit.click());
+    expect(store.createProjectWebhook).toHaveBeenCalledOnce();
+    expect(store.createProjectWebhook).toHaveBeenCalledWith(
+      "projects/p", expect.objectContaining({ url: "https://example.com/hook" }), { byCaller: true }
+    );
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Failed");
+    expect(url).toHaveValue("https://example.com/hook");
+    expect(mocks.push).not.toHaveBeenCalled();
+    leave();
+    expect(next).toHaveBeenCalledWith(false);
+    confirm.mockClear();
+    next.mockClear();
+
+    store.createProjectWebhook.mockResolvedValueOnce(create(ProjectSchema, { name: "projects/p" }));
+    mocks.push.mockImplementationOnce(leave);
+    await act(async () => submit.click());
+    expect(next).toHaveBeenCalledWith();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(submit).toBeDisabled();
+    fireEvent.change(url, { target: { value: "https://example.com/other" } });
+    leave();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  test("keeps webhook test failures inline for the tested draft only", async () => {
+    const container = renderForm(false);
+    const testButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "project.webhook.test-webhook"
+    )!;
+    store.testProjectWebhook.mockResolvedValueOnce({ error: "Provider unavailable" });
+    await act(async () => testButton.click());
+    expect(store.testProjectWebhook).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ url: "" }), { byCaller: true }
+    );
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Provider unavailable");
+    const title = container.querySelector('input[value="release channel"]')!;
+    fireEvent.change(title, { target: { value: "New channel" } });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    const update = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "common.update"
+    )!;
+    store.updateProjectWebhook.mockRejectedValueOnce(new Error("Save failed"));
+    await act(async () => update.click());
+    expect(store.updateProjectWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "New channel" }), ["title"], { byCaller: true }
+    );
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Save failed");
+    expect(title).toHaveValue("New channel");
+  });
+
   test("keeps direct-message configuration help in a shared non-failure alert footer", async () => {
     mocks.supportDirectMessage = true;
     const container = renderForm(true);

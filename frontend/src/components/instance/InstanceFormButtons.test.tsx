@@ -12,6 +12,7 @@ import {
   DataSourceType,
   InstanceSchema,
   SyncDatabasesSchema,
+  Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
 import { InstanceFormButtons } from "./InstanceFormButtons";
 
@@ -69,8 +70,6 @@ vi.mock("@/app/analytics/provider", () => ({
 vi.mock("@/stores/app", () => {
   const appState = {
     hasFeature: mocks.hasFeature,
-    instanceLicenseCount: () => 100,
-    activatedInstanceCount: () => 1,
     isSaaSMode: () => false,
     createInstance: mocks.createInstance,
     updateInstance: mocks.updateInstance,
@@ -136,6 +135,7 @@ vi.mock("../ui/button", async (importOriginal) => ({
   Button: ({
     children,
     disabled,
+    "aria-disabled": ariaDisabled,
     onClick,
     appearance,
     variant,
@@ -144,6 +144,7 @@ vi.mock("../ui/button", async (importOriginal) => ({
   }: {
     children: React.ReactNode;
     disabled?: boolean;
+    "aria-disabled"?: boolean;
     onClick?: () => void;
     appearance?: string;
     variant?: string;
@@ -156,6 +157,7 @@ vi.mock("../ui/button", async (importOriginal) => ({
       data-size={size}
       className={className}
       disabled={disabled}
+      aria-disabled={ariaDisabled}
       type="button"
       onClick={onClick}
     >
@@ -224,6 +226,9 @@ beforeEach(() => {
     isCreating: true,
     allowEdit: true,
     allowCreate: true,
+    specs: { showSSH: true, showSSL: true },
+    hasPermission: () => true,
+    resourceIdFieldRef: { current: null },
     basicInfo: create(InstanceSchema, {
       title: "Production",
       engine: Engine.POSTGRES,
@@ -265,6 +270,329 @@ beforeEach(() => {
 });
 
 describe("InstanceFormButtons", () => {
+  test("invalid connection actions offer field review without submitting", async () => {
+    const review = vi.fn();
+    const testConnection = vi.fn();
+    mocks.context = {
+      ...mocks.context,
+      testConnection,
+      allowCreate: false,
+      checkDataSource: () => false,
+      getDataSourceErrors: () => ({ host: "required" }),
+      labelErrors: ["Missing label key"],
+      resourceIdValidated: false,
+    };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
+      const testButton = within(container).getByText("instance.test-connection");
+      const createButton = within(container).getByText("common.add-instance");
+      for (const button of [testButton, createButton]) {
+        expect(button).toBeEnabled();
+        expect(button).not.toHaveAttribute("aria-disabled", "true");
+        await act(async () => button.click());
+      }
+      expect(review).toHaveBeenNthCalledWith(1, new Set(["host"]));
+      expect(review).toHaveBeenNthCalledWith(2, new Set(["host", "resourceId", "labels"]));
+      expect(testConnection).not.toHaveBeenCalled();
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("review does not override permissions, missing handlers or pending requests", async () => {
+    const review = vi.fn();
+    mocks.context = {
+      ...mocks.context,
+      allowCreate: false,
+      checkDataSource: () => false,
+      hasPermission: () => false,
+    };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      expect(within(container).getByText("instance.test-connection")).toBeDisabled();
+      expect(within(container).getByText("common.add-instance")).toBeDisabled();
+      await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
+      expect(within(container).getByText("instance.test-connection")).toBeEnabled();
+      expect(within(container).getByText("common.add-instance")).toBeDisabled();
+      mocks.context = {
+        ...mocks.context,
+        hasPermission: () => true,
+        state: { isTestingConnection: true, isRequesting: false },
+      };
+      await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
+      expect(within(container).getByText("instance.testing-connection")).toBeDisabled();
+      expect(within(container).getByText("common.add-instance")).toBeDisabled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test.each([
+    ["lookup DB.example.com. on 127.0.0.1:53: no such host", true, true],
+    ["unknown host: db.example.com", true, true],
+    ["getaddrinfo ENOTFOUND db.example.com", true, true],
+    ['could not translate host name "db.example.com" to address: Name or service not known', true, true],
+    ["connecting to db.example.com: lookup vault.example.com: no such host", false, false],
+    ["getaddrinfo ENOTFOUND db.example.com.other", false, false],
+    ["lookup vault.db.example.com: no such host", false, false],
+    ["unknown host", false, false],
+    ["name or service not known", false, false],
+    ["ECONNREFUSED", false, true],
+    ["network unreachable", false, true],
+  ] as const)("identifies direct DNS failures: %s", async (message, missing, reviewHost) => {
+    mocks.context = {
+      ...mocks.context,
+      editingDataSource: create(DataSourceSchema, {
+        host: "db.example.com",
+        authenticationType: DataSource_AuthenticationType.PASSWORD,
+      }),
+      testConnection: vi.fn().mockResolvedValue({
+        success: false, failureCategory: "network_unreachable", message,
+      }),
+    };
+    const onHostNotFound = vi.fn();
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons onHostNotFound={onHostNotFound} onReviewField={vi.fn()} />));
+      await act(async () => within(container).getByText("instance.test-connection").click());
+      expect(onHostNotFound).toHaveBeenLastCalledWith(missing);
+      expect(
+        within(container).queryAllByText(
+          "instance.connection-recovery.network.host-not-found-title"
+        )
+      ).toHaveLength(missing ? 1 : 0);
+      expect(
+        within(container).queryAllByText("instance.review-host")
+      ).toHaveLength(reviewHost && !missing ? 1 : 0);
+      expect(
+        within(container).queryAllByText("instance.set-up-ssh-tunnel")
+      ).toHaveLength(reviewHost ? 1 : 0);
+      if (!reviewHost) {
+        expect(within(container).getByText("instance.connection-recovery.unknown.title")).toBeTruthy();
+        expect(within(container).getByText(message)).toBeTruthy();
+      }
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test.each([
+    ["auth_failed", "instance.connection-recovery.auth.title"],
+    ["unknown", "instance.connection-recovery.unknown.title"],
+  ])("shows one expandable, redacted %s result in the form until the connection changes", async (failureCategory, title) => {
+    const testConnection = vi.fn().mockResolvedValue({
+      success: false,
+      failureCategory,
+      message: "driver error 123; password=hidden-value",
+    });
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const feedback = document.createElement("div");
+    const root = createRoot(container);
+    const render = () => root.render(<InstanceFormButtons feedbackContainer={feedback} />);
+    try {
+      await act(async () => render());
+      await act(async () => within(container).getByText("instance.test-connection").click());
+      expect(testConnection).toHaveBeenCalledExactlyOnceWith(mocks.context.editingDataSource, true);
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+      expect(mocks.pushNotification).not.toHaveBeenCalled();
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      const alert = within(feedback).getByRole("alert");
+      expect(alert).toHaveTextContent(title);
+      expect(alert.querySelector("details")).not.toHaveAttribute("open");
+      expect(alert.querySelector("details")).toHaveTextContent("driver error 123");
+      expect(alert).not.toHaveTextContent("hidden-value");
+      mocks.context = { ...mocks.context, editingDataSource: { useSsl: true } };
+      await act(async () => render());
+      expect(feedback).toBeEmptyDOMElement();
+      expect(testConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test.each([
+    ["instance.test-connection", true],
+    ["instance.test-connection", false],
+    ["common.add-instance", true],
+    ["common.add-instance", false],
+  ] as const)("ignores a late %s response (success: %s) after edits", async (action, success) => {
+    let finish!: () => void;
+    const testConnection = vi.fn(() => new Promise(resolve => {
+      finish = () => resolve({ success, failureCategory: "auth_failed", message: "old result" });
+    }));
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => within(container).getByText(action).click());
+      const next = { host: "other.example.com" };
+      mocks.context = { ...mocks.context, editingDataSource: next, adminDataSource: next };
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => finish());
+      expect(testConnection).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[role="alert"], [role="status"], [data-testid="dialog-content"]')).toBeNull();
+      expect(mocks.pushNotification).not.toHaveBeenCalled();
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test.each(["success", "failure", "scope change"])(
+    "keeps submitted Create results tied to the form, not draft revisions: %s",
+    async (outcome) => {
+      const result = Promise.withResolvers<{ name: string }>();
+      mocks.createInstance.mockReturnValueOnce(result.promise);
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const render = () =>
+        act(async () => root.render(<InstanceFormButtons onCreated={mocks.onCreated} />));
+      try {
+        await render();
+        await act(async () => within(container).getByText("common.add-instance").click());
+        expect(mocks.createInstance).toHaveBeenCalledOnce();
+        mocks.context = {
+          ...mocks.context,
+          basicInfo: create(InstanceSchema, { engine: Engine.POSTGRES, title: "Changed" }),
+          parent: outcome === "scope change" ? "projects/other" : undefined,
+        };
+        await render();
+        const instance = create(InstanceSchema, { name: "instances/prod", title: "Production" });
+        await act(async () => {
+          if (outcome === "failure") {
+            result.reject(new ConnectError("permission denied", Code.PermissionDenied));
+          } else {
+            result.resolve(instance);
+          }
+        });
+        if (outcome === "success") {
+          expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith(instance);
+          expect(mocks.pushNotification).toHaveBeenCalledOnce();
+        } else {
+          expect(mocks.onCreated).not.toHaveBeenCalled();
+          expect(mocks.pushNotification).not.toHaveBeenCalled();
+          if (outcome === "failure") {
+            expect(within(container).getByRole("alert")).toHaveTextContent("permission denied");
+          }
+        }
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
+  test("a late Create response cannot redirect or notify after leaving", async () => {
+    const result = Promise.withResolvers<{name: string}>();
+    mocks.createInstance.mockReturnValueOnce(result.promise);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => root.render(<InstanceFormButtons onCreated={mocks.onCreated} />));
+    await act(async () => within(container).getByText("common.add-instance").click());
+    expect(mocks.createInstance).toHaveBeenCalledOnce();
+    await act(async () => root.unmount());
+    await act(async () => result.resolve(create(InstanceSchema, { name: "instances/example" })));
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+  });
+
+  test.each(["pending", "completed"])("invalidates a %s connection check when the vendor changes", async (phase) => {
+    let finish!: () => void;
+    const testConnection = vi.fn(() => new Promise(resolve => {
+      finish = () => resolve({ success: true, message: "" });
+    }));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const render = (vendor: Vendor, title = "Production") => {
+      const basicInfo = create(InstanceSchema, { engine: Engine.POSTGRES, title, vendor });
+      mocks.context = { ...mocks.context, basicInfo, testConnection };
+      root.render(<InstanceFormButtons />);
+    };
+    try {
+      await act(async () => render(Vendor.VENDOR_UNSPECIFIED));
+      await act(async () => within(container).getByText("instance.test-connection").click());
+      if (phase === "completed") {
+        await act(async () => finish());
+        await act(async () => render(Vendor.VENDOR_UNSPECIFIED, "Renamed"));
+        expect(within(container).getByRole("status")).toHaveTextContent("instance.successfully-connected-instance");
+      }
+      await act(async () => render(Vendor.NEON, "Renamed"));
+      if (phase === "pending") await act(async () => finish());
+      expect(within(container).queryByRole("status")).toBeNull();
+      expect(testConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("does not offer a write when Bytebase denies the validation request", async () => {
+    const testConnection = vi.fn().mockResolvedValue({
+      success: false, isConnectionFailure: false, message: "permission denied",
+      failureCategory: "unknown",
+    });
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => within(container).getByText("common.add-instance").click());
+      expect(within(container).getByRole("alert")).toHaveTextContent("permission denied");
+      expect(within(container).queryByText("common.continue-anyway")).toBeNull();
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("shows a rejected instance ID only at the resource ID field", async () => {
+    const field = {resourceId: "example", addValidationError: vi.fn()};
+    mocks.context = {...mocks.context, basicInfo: create(InstanceSchema, {name:"instances/example", title:"Example",engine:Engine.POSTGRES}), resourceIdFieldRef:{current:field}};
+    mocks.createInstance.mockRejectedValue(new ConnectError("ID already exists", Code.AlreadyExists));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => within(container).getByText("common.add-instance").click());
+      expect(field.addValidationError).toHaveBeenCalledExactlyOnceWith("resource-id.validation.duplicated", {focus:true});
+      expect(within(container).queryByRole("alert")).toBeNull();
+      expect(mocks.createInstance).toHaveBeenCalledExactlyOnceWith(expect.anything(),false,{report:{byCaller:true}});
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("only explicit confirmation proceeds past a failed preflight", async () => {
+    const testConnection = vi.fn().mockResolvedValue({
+      isConnectionFailure: true,
+      success: false, failureCategory: "unknown", message: "failure",
+    });
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      const start = () => within(container).getByText("common.add-instance").click();
+      await act(async () => start());
+      const dialog = () => within(within(container).getByTestId("dialog-content"));
+      await act(async () => dialog().getByText("common.cancel").click());
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+      await act(async () => start());
+      await act(async () => dialog().getByText("common.continue-anyway").click());
+      expect(testConnection).toHaveBeenCalledTimes(2);
+      expect(mocks.createInstance).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   test("does not require the external-secret feature for an inactive IAM draft", async () => {
     mocks.hasFeature.mockReturnValue(false);
     const dataSource = create(DataSourceSchema, {
@@ -410,7 +738,7 @@ describe("InstanceFormButtons", () => {
     });
   });
 
-  test("uses project-aware create action text when creating from a project", async () => {
+  test("uses Add instance for the project creation action", async () => {
     mocks.context = { ...mocks.context, parent: "projects/demo" };
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -420,9 +748,9 @@ describe("InstanceFormButtons", () => {
     });
 
     expect(container.textContent).toContain(
-      "instance.connect-database-to-project"
+      "common.add-instance"
     );
-    expect(container.textContent).not.toContain("common.create");
+    expect(container.textContent).not.toContain("instance.connect-database-to-project");
 
     await act(async () => {
       root.unmount();
@@ -448,7 +776,7 @@ describe("InstanceFormButtons", () => {
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
       (button) =>
-        button.textContent?.includes("instance.connect-database-to-project")
+        button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -460,6 +788,7 @@ describe("InstanceFormButtons", () => {
       false,
       {
         parent: "projects/demo",
+        report: { byCaller: true },
       }
     );
     expect(mocks.fetchDatabases).not.toHaveBeenCalled();
@@ -562,7 +891,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -574,7 +903,7 @@ describe("InstanceFormButtons", () => {
         syncDatabases: create(SyncDatabasesSchema, { databases: [] }),
       }),
       false,
-      undefined
+      { report: { byCaller: true } }
     );
 
     await act(async () => {
@@ -592,7 +921,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -712,7 +1041,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     );
     await act(async () => {
       createButton?.click();
@@ -767,6 +1096,7 @@ describe("InstanceFormButtons", () => {
     context.testConnection.mockResolvedValue({
       success: false,
       message: "dial tcp 10.0.0.5:5432: i/o timeout",
+      isConnectionFailure: true,
       failureCategory: "ssl_tls_failed",
     });
 
@@ -778,7 +1108,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -810,6 +1140,7 @@ describe("InstanceFormButtons", () => {
     context.testConnection.mockResolvedValue({
       success: false,
       message: "permission denied",
+      isConnectionFailure: true,
       failureCategory: "permission_denied",
     });
 
@@ -821,7 +1152,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     ) as HTMLButtonElement;
     await act(async () => {
       createButton.click();
@@ -843,7 +1174,7 @@ describe("InstanceFormButtons", () => {
     const root = createRoot(container);
     try {
       await act(async () => root.render(<InstanceFormButtons />));
-      const createButton = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("common.create"));
+      const createButton = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("common.add-instance"));
       await act(async () => {
         createButton?.click();
         await flushPromises();
@@ -865,6 +1196,7 @@ describe("InstanceFormButtons", () => {
     context.testConnection.mockResolvedValue({
       success: false,
       message: "database authentication failed",
+      isConnectionFailure: true,
       failureCategory: "auth_failed",
     });
 
@@ -876,7 +1208,7 @@ describe("InstanceFormButtons", () => {
     });
 
     const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.create")
+      (button) => button.textContent?.includes("common.add-instance")
     );
     await act(async () => {
       createButton?.click();

@@ -56,6 +56,7 @@ import {
   WORKSPACE_ROUTE_403,
   WORKSPACE_ROUTE_404,
   WORKSPACE_ROUTE_AUDIT_LOG,
+  WORKSPACE_ROUTE_CHOOSE_PROJECT,
   WORKSPACE_ROUTE_CUSTOM_APPROVAL,
   WORKSPACE_ROUTE_DATA_CLASSIFICATION,
   WORKSPACE_ROUTE_EXPORT_DESTINATIONS,
@@ -85,6 +86,7 @@ import { RouteGroupOutlet } from "@/app/router/RouteGroupOutlet";
 import { releaseDetailRedirectLoader } from "@/app/router/releaseDetailRedirect";
 import type { Permission } from "@/types";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
+import { PLAN_DETAIL_PERMISSIONS } from "@/utils/iam/permission-utils";
 
 // Workspace and project routes nested under the dashboard layouts. Leaf route
 // modules are lazy-loaded from their owner under src/routes.
@@ -114,6 +116,14 @@ const workspaceLevelRoutes: RouteObject[] = [
         name: WORKSPACE_ROOT_MODULE,
         url: new URL(request.url),
       }),
+  },
+  {
+    path: "choose-project",
+    handle: { name: WORKSPACE_ROUTE_CHOOSE_PROJECT },
+    lazy: lazyPage(
+      () => import("@/routes/workspace/ChooseProjectPage"),
+      (m) => m.ChooseProjectPage
+    ),
   },
   {
     path: "landing",
@@ -957,11 +967,7 @@ const projectV1Routes: RouteObject[] = [
         path: "plans/:planId",
         handle: {
           layoutAsPage: true,
-          requiredPermissionList: (): Permission[] => [
-            "bb.plans.get",
-            "bb.planCheckRuns.get",
-            "bb.taskRuns.list",
-          ],
+          requiredPermissionList: () => [...PLAN_DETAIL_PERMISSIONS],
         },
         lazy: lazyPage(
           () => import("@/routes/project/plan-detail/ProjectPlanDetailPage"),

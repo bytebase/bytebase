@@ -34,6 +34,10 @@ type PatchReviewConfigMessage struct {
 	Name      *string
 	Enforce   *bool
 	Payload   *storepb.ReviewConfigPayload
+
+	// ValidateReplaced, when set, sees the stored config, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *ReviewConfigMessage) error
 }
 
 // GetReviewConfig gets sql review by id.
@@ -195,34 +199,21 @@ func (s *Store) UpdateReviewConfig(ctx context.Context, patch *PatchReviewConfig
 			name,
 			payload
 	`, set, patch.ID, patch.Workspace)
+	current := qb.Q().Space("SELECT id, workspace, enabled, name, payload FROM review_config WHERE id = ? AND workspace = ?", patch.ID, patch.Workspace)
 
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
-	}
-
-	var sqlReview ReviewConfigMessage
-	var payload []byte
-
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
-		&sqlReview.ID,
-		&sqlReview.Workspace,
-		&sqlReview.Enforce,
-		&sqlReview.Name,
-		&payload,
-	); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
+	updated, err := replaceRow(ctx, s, current, q, func(row *sql.Row) (*ReviewConfigMessage, error) {
+		config := &ReviewConfigMessage{Payload: &storepb.ReviewConfigPayload{}}
+		var payload []byte
+		if err := row.Scan(&config.ID, &config.Workspace, &config.Enforce, &config.Name, &payload); err != nil {
+			return nil, err
 		}
-		return nil, err
+		if err := common.ProtojsonUnmarshaler.Unmarshal(payload, config.Payload); err != nil {
+			return nil, err
+		}
+		return config, nil
+	}, patch.ValidateReplaced)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
 	}
-
-	reviewConfigPyload := &storepb.ReviewConfigPayload{}
-	if err := common.ProtojsonUnmarshaler.Unmarshal(payload, reviewConfigPyload); err != nil {
-		return nil, err
-	}
-
-	sqlReview.Payload = reviewConfigPyload
-
-	return &sqlReview, nil
+	return updated, err
 }

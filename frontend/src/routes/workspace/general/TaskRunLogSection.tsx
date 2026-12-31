@@ -3,8 +3,8 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import {
   forwardRef,
   useCallback,
-  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +12,7 @@ import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
 import { NumberInput } from "@/components/ui/number-input";
 import { Switch } from "@/components/ui/switch";
 import { useAppStore } from "@/stores/app";
-import type { SectionHandle } from "./useSettingSection";
+import { type SectionHandle, saveProfile } from "./useSettingSection";
 
 const SUGGESTED_RETENTION_DAYS = 90;
 const MAX_RETENTION_DAYS = 36500;
@@ -54,7 +54,8 @@ export const TaskRunLogSection = forwardRef<
   const revert = useCallback(() => setDraft(undefined), []);
 
   const update = useCallback(async () => {
-    await useAppStore.getState().updateWorkspaceProfile({
+    await saveProfile({
+      report: { byCaller: true },
       payload: { taskRunLogRetentionDays: retentionDays },
       updateMask: create(FieldMaskSchema, {
         paths: ["value.workspace_profile.task_run_log_retention_days"],
@@ -65,7 +66,7 @@ export const TaskRunLogSection = forwardRef<
 
   useImperativeHandle(ref, () => ({ isDirty, revert, update }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange();
   }, [draft, savedDays, onDirtyChange]);
 
@@ -95,18 +96,14 @@ export const TaskRunLogSection = forwardRef<
               inputClassName="pr-14"
               suffix={t("settings.general.workspace.maximum-expiration.days")}
             />
-            <label className="flex items-center gap-x-2">
-              <Switch
-                checked={keepForever}
-                disabled={!allowEdit}
-                onCheckedChange={(checked) =>
-                  setDraft({ keepForever: checked, days })
-                }
-              />
-              <span>
-                {t("settings.general.workspace.task-run-log.keep-forever")}
-              </span>
-            </label>
+            <Switch
+              label={t("settings.general.workspace.task-run-log.keep-forever")}
+              checked={keepForever}
+              disabled={!allowEdit}
+              onCheckedChange={(checked) =>
+                setDraft({ keepForever: checked, days })
+              }
+            />
           </div>
         </FormField>
       </FormFieldGroup>

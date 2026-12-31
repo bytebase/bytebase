@@ -94,6 +94,7 @@ export type { SelectionState };
 export interface SelectionContext {
   state: SelectionState;
   disabled: boolean;
+  copying: boolean;
   toggleSelectRow: (row: number) => void;
   toggleSelectColumn: (column: number) => void;
   toggleSelectCell: (row: number, column: number) => void;
@@ -323,7 +324,7 @@ export function SQLResultViewProvider({
   // delegate rendering to the chosen formatter (formatAsText / CSV / SQL).
   const copy = useCallback(
     (scope: CopyScope, format: CopyFormatter) => {
-      if (selectionDisabled) return;
+      if (selectionDisabled || copying) return;
       const payload = format({
         scope,
         selection: selectionState,
@@ -342,6 +343,7 @@ export function SQLResultViewProvider({
     },
     [
       selectionDisabled,
+      copying,
       selectionState,
       rows,
       columns,
@@ -395,6 +397,7 @@ export function SQLResultViewProvider({
     () => ({
       state: selectionState,
       disabled: selectionDisabled,
+      copying,
       toggleSelectRow,
       toggleSelectColumn,
       toggleSelectCell,
@@ -405,6 +408,7 @@ export function SQLResultViewProvider({
     [
       selectionState,
       selectionDisabled,
+      copying,
       toggleSelectRow,
       toggleSelectColumn,
       toggleSelectCell,

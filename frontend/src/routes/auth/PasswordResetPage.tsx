@@ -5,10 +5,12 @@ import { useTranslation } from "react-i18next";
 import { authServiceClientConnect, userServiceClientConnect } from "@/api";
 import { router } from "@/app/router";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
-import logoFull from "@/assets/logo-full.svg";
+import { AuthCard } from "@/components/auth/AuthCard";
 import { AuthDivider } from "@/components/auth/AuthDivider";
+import { AuthFooter } from "@/components/auth/AuthFooter";
 import { UserPasswordFields } from "@/components/auth/UserPasswordFields";
 import { computePasswordValidation } from "@/components/auth/userPasswordValidation";
+import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { credentialProofCallOptions } from "@/components/CredentialProofInput";
 import { RouterLink } from "@/components/RouterLink";
 import { Button } from "@/components/ui/button";
@@ -193,112 +195,118 @@ export function PasswordResetPage() {
   };
 
   return (
-    <div className="h-full flex flex-col justify-center mx-auto w-full max-w-sm">
-      <img src={logoFull} alt="Bytebase" className="h-12 w-auto" />
-      <h2 className="mt-6 text-2xl font-semibold text-main">
-        {t("auth.password-reset.title")}
-      </h2>
-      <p className="textinfo mt-2">{t("auth.password-reset.content")}</p>
+    <div className="flex w-full flex-col items-center">
+      <AuthCard>
+        <BytebaseLogo className="mx-auto mb-3 h-8" />
+        <h1 className="text-center text-lg font-semibold text-main">
+          {t("auth.password-reset.title")}
+        </h1>
+        <p className="textinfo mt-2 text-center">
+          {t("auth.password-reset.content")}
+        </p>
 
-      <div className="mt-8 flex flex-col gap-y-6">
-        {codeMode && (
-          <>
+        <div className="mt-6 flex flex-col gap-y-4">
+          {codeMode && (
+            <>
+              <div>
+                <label className="block text-sm font-medium leading-5 text-control">
+                  {t("common.email")}
+                  <span className="text-error ml-0.5">*</span>
+                </label>
+                <Input
+                  className="mt-1"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  disabled
+                  required
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium leading-5 text-control">
+                  {t("auth.password-reset.code-label")}
+                  <span className="text-error ml-0.5">*</span>
+                </label>
+                <div className="mt-1">
+                  <OtpInput
+                    value={codeParts}
+                    onChange={setCodeParts}
+                    length={6}
+                  />
+                </div>
+                <div className="mt-2 flex items-center justify-end">
+                  <Button
+                    appearance="secondary"
+                    size="md"
+                    type="button"
+                    className="h-auto p-0 text-sm text-accent disabled:text-control-light disabled:cursor-not-allowed"
+                    disabled={resendCountdown > 0}
+                    onClick={resendCode}
+                  >
+                    {resendCountdown > 0
+                      ? t("auth.sign-in.resend-in", {
+                          seconds: resendCountdown,
+                        })
+                      : t("auth.sign-in.resend-code")}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {!codeMode && (
             <div>
-              <label className="block text-sm font-medium leading-5 text-control">
-                {t("common.email")}
+              <label
+                htmlFor={currentPasswordId}
+                className="block text-sm font-medium leading-5 text-control"
+              >
+                {t("credential-proof.password-label")}
                 <span className="text-error ml-0.5">*</span>
               </label>
               <Input
+                id={currentPasswordId}
                 className="mt-1"
-                type="email"
-                autoComplete="email"
-                value={email}
-                disabled
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
                 required
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => setCurrentPassword(e.target.value)}
               />
             </div>
-            <div>
-              <label className="block text-sm font-medium leading-5 text-control">
-                {t("auth.password-reset.code-label")}
-                <span className="text-error ml-0.5">*</span>
-              </label>
-              <div className="mt-1">
-                <OtpInput
-                  value={codeParts}
-                  onChange={setCodeParts}
-                  length={6}
-                />
-              </div>
-              <div className="mt-2 flex items-center justify-end">
-                <Button
-                  appearance="secondary"
-                  size="md"
-                  type="button"
-                  className="h-auto p-0 text-sm text-accent disabled:text-control-light disabled:cursor-not-allowed"
-                  disabled={resendCountdown > 0}
-                  onClick={resendCode}
-                >
-                  {resendCountdown > 0
-                    ? t("auth.sign-in.resend-in", {
-                        seconds: resendCountdown,
-                      })
-                    : t("auth.sign-in.resend-code")}
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
+          )}
 
-        {!codeMode && (
-          <div>
-            <label
-              htmlFor={currentPasswordId}
-              className="block text-sm font-medium leading-5 text-control"
-            >
-              {t("credential-proof.password-label")}
-              <span className="text-error ml-0.5">*</span>
-            </label>
-            <Input
-              id={currentPasswordId}
-              className="mt-1"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              required
-              onChange={(e) => setCurrentPassword(e.target.value)}
-            />
-          </div>
-        )}
+          <UserPasswordFields
+            password={password}
+            passwordConfirm={passwordConfirm}
+            onPasswordChange={setPassword}
+            onPasswordConfirmChange={setPasswordConfirm}
+            passwordRestriction={passwordRestriction}
+          />
 
-        <UserPasswordFields
-          password={password}
-          passwordConfirm={passwordConfirm}
-          onPasswordChange={setPassword}
-          onPasswordConfirmChange={setPasswordConfirm}
-          passwordRestriction={passwordRestriction}
-        />
-
-        <Button
-          size="lg"
-          className="w-full"
-          disabled={!allowConfirm}
-          onClick={onConfirm}
-        >
-          {t("common.confirm")}
-        </Button>
-      </div>
-
-      {codeMode && (
-        <AuthDivider className="mt-6">
-          <RouterLink
-            to={{ name: AUTH_SIGNIN_MODULE }}
-            className="accent-link bg-background px-2"
+          <Button
+            size="lg"
+            className="w-full"
+            disabled={!allowConfirm}
+            onClick={onConfirm}
           >
-            {t("auth.password-forget.return-to-sign-in")}
-          </RouterLink>
-        </AuthDivider>
-      )}
+            {t("common.confirm")}
+          </Button>
+        </div>
+
+        {codeMode && (
+          <AuthDivider className="mt-6">
+            <RouterLink
+              to={{ name: AUTH_SIGNIN_MODULE }}
+              className="accent-link bg-background px-2"
+            >
+              {t("auth.password-forget.return-to-sign-in")}
+            </RouterLink>
+          </AuthDivider>
+        )}
+      </AuthCard>
+
+      <AuthFooter />
     </div>
   );
 }

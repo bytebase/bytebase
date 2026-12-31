@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"time"
 
-	"connectrpc.com/connect"
-
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
 func (ctl *controller) adminQuery(ctx context.Context, database *v1pb.Database, query string) ([]*v1pb.QueryResult, error) {
-	stream := ctl.sqlServiceClient.AdminExecute(ctx)
+	stream, err := ctl.sqlServiceClient.AdminExecute(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if err := stream.Send(&v1pb.AdminExecuteRequest{
 		Name:      database.Name,
 		Statement: query,
@@ -22,7 +23,7 @@ func (ctl *controller) adminQuery(ctx context.Context, database *v1pb.Database, 
 	if err != nil {
 		return nil, err
 	}
-	if err := stream.CloseRequest(); err != nil {
+	if err := stream.CloseSend(); err != nil {
 		return nil, err
 	}
 	return resp.Results, nil
@@ -34,13 +35,13 @@ func (ctl *controller) GetSQLReviewResult(ctx context.Context, plan *v1pb.Plan) 
 	defer ticker.Stop()
 
 	for range ticker.C {
-		resp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{
+		resp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{
 			Name: fmt.Sprintf("%s/planCheckRun", plan.Name),
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		check := resp.Msg
+		check := resp
 		hasStatementAdvise := false
 		for _, result := range check.Results {
 			if result.Type == v1pb.PlanCheckRun_Result_STATEMENT_ADVISE {

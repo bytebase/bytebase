@@ -70,6 +70,7 @@ function GhostFlagRow({
         </span>
         {param.type === "bool" ? (
           <Switch
+            aria-label={param.key}
             size="sm"
             checked={isEnabled}
             onCheckedChange={(checked) => set(checked)}

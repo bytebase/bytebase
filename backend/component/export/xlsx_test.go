@@ -109,7 +109,7 @@ func TestXLSXEncoderBasicAndAllRowValueKinds(t *testing.T) {
 		"2025-03-14 15:09:26.123456",
 		"2025-03-14T23:09:26.123456+08:00",
 		"AQID",
-		structVal.String(),
+		`{"k":"v"}`,
 	}
 	require.Equal(t, wantRow, rows[1])
 }

@@ -16,7 +16,10 @@ import {
 } from "@/components/CredentialProofInput";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { SettingsSaveFooter } from "@/components/SettingsSaveFooter";
 import { getAvatarColor, getInitials } from "@/components/UserAvatar";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +34,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FeatureModal } from "@/components/ui/feature-modal";
+import {
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+  FormSection,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import { useCurrentUser } from "@/hooks/useAppState";
@@ -46,7 +55,7 @@ import {
   UpdateUserRequestSchema,
 } from "@/types/proto-es/v1/user_service_pb";
 import { hasWorkspacePermissionV2, setDocumentTitle } from "@/utils";
-import { SettingsCard, SettingsRow } from "./SettingsCard";
+import { getErrorDetail } from "@/utils/connect";
 import { getPasswordErrors, UserPasswordSection } from "./UserPasswordSection";
 
 /**
@@ -90,6 +99,7 @@ export function AccountSettingsPage() {
   const [title, setTitle] = useState(user.title);
   const [phone, setPhone] = useState(user.phone);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string>();
 
   // --- Password section ---
   const [password, setPassword] = useState("");
@@ -151,34 +161,43 @@ export function AccountSettingsPage() {
     });
   }, [t]);
 
+  const handleRevertProfile = useCallback(() => {
+    setTitle(user.title);
+    setPhone(user.phone);
+    setProfileError(undefined);
+  }, [user.title, user.phone]);
+
   const handleSaveProfile = useCallback(async () => {
-    if (!profileDirty) return;
+    if (!profileDirty || savingProfile) return;
     const paths: string[] = [];
     if (title !== user.title) paths.push("title");
     if (phone !== user.phone) paths.push("phone");
     setSavingProfile(true);
+    setProfileError(undefined);
     try {
       const updated = await updateUser(
         create(UpdateUserRequestSchema, {
           user: { ...user, title, phone },
           updateMask: create(FieldMaskSchema, { paths }),
-        })
+        }),
+        { byCaller: true }
       );
       setCurrentUser(updated);
       notifyUpdated();
     } catch (error) {
-      notifyError(error);
+      setProfileError(getErrorDetail(error) || t("common.failed"));
     } finally {
       setSavingProfile(false);
     }
   }, [
     profileDirty,
+    savingProfile,
     title,
     phone,
     user,
     updateUser,
     notifyUpdated,
-    notifyError,
+    t,
   ]);
 
   const handleUpdatePassword = useCallback(async () => {
@@ -273,24 +292,7 @@ export function AccountSettingsPage() {
 
   return (
     <WorkspacePageLayout>
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-y-8">
-        <div className="flex items-center gap-x-4">
-          <div
-            className="flex size-11 shrink-0 items-center justify-center rounded-full text-base font-semibold text-accent-text"
-            style={{ backgroundColor: getAvatarColor(user.email) }}
-          >
-            {getInitials(title || user.email)}
-          </div>
-          <div className="flex min-w-0 flex-col gap-y-1">
-            <h1 className="text-2xl font-semibold text-main">
-              {t("settings.account.self")}
-            </h1>
-            <p className="text-sm text-control-light">
-              {t("settings.account.description")}
-            </p>
-          </div>
-        </div>
-
+      <div className="divide-y divide-block-border">
         {/* Who you are. Email leads because it identifies the account; the two
             fields you can actually change follow it.
 
@@ -298,236 +300,290 @@ export function AccountSettingsPage() {
             it is already on the members page, and rendering it made a personal
             settings page read the entire workspace IAM policy — the full
             membership graph — to draw one badge. */}
-        <div className="flex flex-col gap-y-3">
-          <SettingsCard>
-            <SettingsRow
-              label={t("settings.profile.email")}
-              description={t("settings.account.email-managed")}
-            >
-              <span className="text-sm text-main">{user.email}</span>
-            </SettingsRow>
+        <FormSection
+          title={t("settings.account.self")}
+          description={t("settings.account.description")}
+        >
+          <fieldset disabled={savingProfile} className="contents">
+            <FormFieldGroup className="max-w-xl">
+              <div className="flex items-center gap-x-3">
+                <div
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-base font-semibold text-accent-text"
+                  style={{ backgroundColor: getAvatarColor(user.email) }}
+                >
+                  {getInitials(title || user.email)}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-main">
+                    {title || user.email}
+                  </div>
+                  <div className="truncate text-xs text-control-light">
+                    {user.email}
+                  </div>
+                </div>
+              </div>
 
-            <SettingsRow label={t("settings.profile.display-name")}>
-              <Input
-                value={title}
-                autoComplete="off"
-                maxLength={200}
-                className="w-56"
-                placeholder={t("settings.profile.display-name-placeholder")}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </SettingsRow>
-
-            {isEndUser && (
-              <SettingsRow
-                label={t("settings.profile.phone")}
-                description={t("settings.profile.phone-tips")}
+              <FormField
+                title={
+                  <FormLabel htmlFor="account-email">
+                    {t("settings.profile.email")}
+                  </FormLabel>
+                }
+                description={t("settings.account.email-managed")}
               >
-                <Input
-                  value={phone}
-                  type="tel"
-                  autoComplete="off"
-                  className="w-56"
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </SettingsRow>
-            )}
-          </SettingsCard>
+                <Input id="account-email" value={user.email} disabled />
+              </FormField>
 
-          <div className="flex justify-end">
-            <Button
-              disabled={!profileDirty || savingProfile}
-              onClick={handleSaveProfile}
-            >
-              {t("common.save")}
-            </Button>
-          </div>
-        </div>
+              <FormField>
+                <FormLabel htmlFor="account-display-name">
+                  {t("settings.profile.display-name")}
+                </FormLabel>
+                <Input
+                  id="account-display-name"
+                  value={title}
+                  autoComplete="off"
+                  maxLength={200}
+                  placeholder={t("settings.profile.display-name-placeholder")}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    if (profileError) setProfileError(undefined);
+                  }}
+                />
+              </FormField>
+
+              {isEndUser && (
+                <FormField
+                  title={
+                    <FormLabel htmlFor="account-phone">
+                      {t("settings.profile.phone")}
+                    </FormLabel>
+                  }
+                  description={t("settings.profile.phone-tips")}
+                >
+                  <Input
+                    id="account-phone"
+                    value={phone}
+                    type="tel"
+                    autoComplete="off"
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (profileError) setProfileError(undefined);
+                    }}
+                  />
+                </FormField>
+              )}
+            </FormFieldGroup>
+          </fieldset>
+        </FormSection>
 
         {/* How you prove it is you. Password and two-factor answer the same
             question, so they share a group rather than getting a heading each. */}
         {isEndUser && (
-          <div className="flex flex-col gap-y-3">
-            <h2 className="text-base font-semibold text-main">
-              {t("settings.account.security")}
-            </h2>
-            <SettingsCard>
+          <FormSection title={t("settings.account.security")}>
+            <div className="flex max-w-xl flex-col divide-y divide-block-border">
               {passwordSigninAvailable && (
-                <SettingsRow
-                  label={t("settings.profile.password")}
-                  description={t("settings.account.password-notice")}
-                >
-                  <Button
-                    appearance="outline"
-                    onClick={() => setShowChangePassword(true)}
-                  >
-                    {t("settings.account.update-password")}
-                  </Button>
-                </SettingsRow>
+                <div className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-main">
+                      {t("settings.profile.password")}
+                    </div>
+                    <p className="mt-0.5 text-sm text-control-light">
+                      {t("settings.account.password-notice")}
+                    </p>
+                  </div>
+                  <div className="shrink-0">
+                    <Button
+                      appearance="outline"
+                      onClick={() => setShowChangePassword(true)}
+                    >
+                      {t("settings.account.update-password")}
+                    </Button>
+                  </div>
+                </div>
               )}
 
-              <SettingsRow
-                align="start"
-                label={
-                  <span className="flex items-center">
-                    {t("two-factor.self")}
+              <div className="flex flex-col gap-3 py-4 first:pt-0 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-main">
+                    <span>{t("two-factor.self")}</span>
+                    {isMFAEnabled && (
+                      <Badge variant="success">{t("common.enabled")}</Badge>
+                    )}
                     <FeatureBadge
                       feature={PlanFeature.FEATURE_TWO_FA}
-                      className="ml-2 inline-flex text-accent"
+                      className="inline-flex text-accent"
                     />
-                  </span>
-                }
-                description={
-                  <>
+                  </div>
+                  <p className="mt-0.5 text-sm text-control-light">
                     {t("two-factor.description")}{" "}
                     <LearnMoreLink href="https://docs.bytebase.com/administration/2fa?source=console" />
-                  </>
-                }
-              >
-                {isMFAEnabled && (
-                  <Button
-                    variant="destructive"
-                    onClick={handleRequestDisable2FA}
-                  >
-                    {t("common.disable")}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {isMFAEnabled && (
+                    <Button
+                      variant="destructive"
+                      onClick={handleRequestDisable2FA}
+                    >
+                      {t("common.disable")}
+                    </Button>
+                  )}
+                  <Button appearance="outline" onClick={handleEnable2FA}>
+                    {isMFAEnabled ? t("common.edit") : t("common.enable")}
                   </Button>
-                )}
-                <Button appearance="outline" onClick={handleEnable2FA}>
-                  {isMFAEnabled ? t("common.edit") : t("common.enable")}
-                </Button>
-              </SettingsRow>
+                </div>
+              </div>
 
               {isMFAEnabled && (
-                <SettingsRow
-                  align="start"
-                  label={t("two-factor.recovery-codes.self")}
-                  description={t("two-factor.recovery-codes.description")}
-                >
-                  {!showRegenerateView && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        aria-label={t("common.more")}
-                        className="cursor-pointer rounded-xs p-1 outline-hidden hover:bg-control-bg focus-visible:ring-2 focus-visible:ring-accent"
-                      >
-                        <Ellipsis className="size-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent className="min-w-36">
-                        <DropdownMenuItem
-                          className="py-1.5"
-                          onClick={() => setShowRegenerateView(true)}
-                        >
-                          {t("common.regenerate")}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                <div className="flex flex-col gap-3 pt-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-main">
+                        {t("two-factor.recovery-codes.self")}
+                      </div>
+                      <p className="mt-0.5 text-sm text-control-light">
+                        {t("two-factor.recovery-codes.description")}
+                      </p>
+                    </div>
+                    {!showRegenerateView && (
+                      <div className="shrink-0">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            aria-label={t("common.more")}
+                            className="cursor-pointer rounded-xs p-1 outline-hidden hover:bg-control-bg focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <Ellipsis className="size-4" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent className="min-w-36">
+                            <DropdownMenuItem
+                              className="py-1.5"
+                              onClick={() => setShowRegenerateView(true)}
+                            >
+                              {t("common.regenerate")}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Gated on MFA too: disabling the second factor while this panel
+                      is open would otherwise leave it stranded on screen, offering
+                      to regenerate recovery codes the account no longer has. */}
+                  {showRegenerateView && (
+                    <RegenerateRecoveryCodesView
+                      onClose={() => setShowRegenerateView(false)}
+                    />
                   )}
-                </SettingsRow>
+                </div>
               )}
-            </SettingsCard>
-
-            {/* Gated on MFA too: disabling the second factor while this panel
-                is open would otherwise leave it stranded on screen, offering
-                to regenerate recovery codes the account no longer has. */}
-            {isMFAEnabled && showRegenerateView && (
-              <RegenerateRecoveryCodesView
-                onClose={() => setShowRegenerateView(false)}
-              />
-            )}
-          </div>
+            </div>
+          </FormSection>
         )}
-
-        <FeatureModal
-          open={showFeatureModal}
-          feature={PlanFeature.FEATURE_TWO_FA}
-          onOpenChange={setShowFeatureModal}
-        />
-
-        {/* Change my email */}
-        <Dialog
-          open={showChangePassword}
-          onOpenChange={(next) => {
-            setShowChangePassword(next);
-            if (!next) {
-              setPassword("");
-              setPasswordConfirm("");
-              setPasswordProofValue("");
-            }
-          }}
-        >
-          <DialogContent className="max-w-md">
-            <DialogTitle>{t("settings.account.update-password")}</DialogTitle>
-            <DialogDescription>
-              {t("settings.account.password-notice")}
-            </DialogDescription>
-            <div className="mt-4 flex flex-col gap-y-4">
-              <CredentialProofInput
-                value={passwordProofValue}
-                onChange={setPasswordProofValue}
-              />
-              <UserPasswordSection
-                password={password}
-                passwordConfirm={passwordConfirm}
-                onPasswordChange={setPassword}
-                onPasswordConfirmChange={setPasswordConfirm}
-                passwordRestriction={passwordRestriction}
-                required={false}
-              />
-            </div>
-            <div className="mt-4 flex justify-end gap-x-2">
-              <Button
-                appearance="outline"
-                disabled={savingPassword}
-                onClick={() => setShowChangePassword(false)}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                disabled={!allowSavePassword || savingPassword}
-                onClick={handleUpdatePassword}
-              >
-                {t("settings.account.update-password")}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {/* Disable my 2FA */}
-        <Dialog
-          open={showDisable2FAConfirm}
-          onOpenChange={setShowDisable2FAConfirm}
-        >
-          <DialogContent className="max-w-md">
-            <DialogTitle>{t("two-factor.disable.self")}</DialogTitle>
-            <DialogDescription>
-              {t("two-factor.disable.description")}
-            </DialogDescription>
-            <div className="mt-4">
-              <CredentialProofInput
-                value={disable2FAProofValue}
-                onChange={setDisable2FAProofValue}
-              />
-            </div>
-            <div className="mt-4 flex justify-end gap-x-2">
-              <Button
-                appearance="outline"
-                onClick={() => setShowDisable2FAConfirm(false)}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={
-                  disabling2FA ||
-                  !isCredentialProofReady("factor", disable2FAProofValue)
-                }
-                onClick={handleDisable2FA}
-              >
-                {t("common.disable")}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
       </div>
+
+      {(profileDirty || savingProfile || profileError) && (
+        <SettingsSaveFooter
+          saving={savingProfile}
+          updateDisabled={!profileDirty}
+          onCancel={handleRevertProfile}
+          onUpdate={handleSaveProfile}
+        >
+          {profileError && <Alert variant="error" description={profileError} />}
+        </SettingsSaveFooter>
+      )}
+
+      <FeatureModal
+        open={showFeatureModal}
+        feature={PlanFeature.FEATURE_TWO_FA}
+        onOpenChange={setShowFeatureModal}
+      />
+
+      {/* Change my email */}
+      <Dialog
+        open={showChangePassword}
+        onOpenChange={(next) => {
+          setShowChangePassword(next);
+          if (!next) {
+            setPassword("");
+            setPasswordConfirm("");
+            setPasswordProofValue("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogTitle>{t("settings.account.update-password")}</DialogTitle>
+          <DialogDescription>
+            {t("settings.account.password-notice")}
+          </DialogDescription>
+          <div className="mt-4 flex flex-col gap-y-4">
+            <CredentialProofInput
+              value={passwordProofValue}
+              onChange={setPasswordProofValue}
+            />
+            <UserPasswordSection
+              password={password}
+              passwordConfirm={passwordConfirm}
+              onPasswordChange={setPassword}
+              onPasswordConfirmChange={setPasswordConfirm}
+              passwordRestriction={passwordRestriction}
+              required={false}
+            />
+          </div>
+          <div className="mt-4 flex justify-end gap-x-2">
+            <Button
+              appearance="outline"
+              disabled={savingPassword}
+              onClick={() => setShowChangePassword(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              disabled={!allowSavePassword || savingPassword}
+              onClick={handleUpdatePassword}
+            >
+              {t("settings.account.update-password")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Disable my 2FA */}
+      <Dialog
+        open={showDisable2FAConfirm}
+        onOpenChange={setShowDisable2FAConfirm}
+      >
+        <DialogContent className="max-w-md">
+          <DialogTitle>{t("two-factor.disable.self")}</DialogTitle>
+          <DialogDescription>
+            {t("two-factor.disable.description")}
+          </DialogDescription>
+          <div className="mt-4">
+            <CredentialProofInput
+              value={disable2FAProofValue}
+              onChange={setDisable2FAProofValue}
+            />
+          </div>
+          <div className="mt-4 flex justify-end gap-x-2">
+            <Button
+              appearance="outline"
+              onClick={() => setShowDisable2FAConfirm(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={
+                disabling2FA ||
+                !isCredentialProofReady("factor", disable2FAProofValue)
+              }
+              onClick={handleDisable2FA}
+            >
+              {t("common.disable")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </WorkspacePageLayout>
   );
 }

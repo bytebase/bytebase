@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
+import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   Table,
   TableBody,
@@ -18,7 +19,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { getRuleKey } from "@/lib/sql-review/utils";
 import { cn } from "@/lib/utils";
@@ -193,18 +193,11 @@ export function RuleFilter({
 
   return (
     <div className="gap-y-3">
-      <Tabs
+      <SectionTabs
         value={params.selectedCategory}
-        onValueChange={(val) => onChangeCategory(val as string)}
+        items={tabItemList}
+        onValueChange={onChangeCategory}
       >
-        <TabsList className="flex-wrap border-b-0!">
-          {tabItemList.map((item) => (
-            <TabsTrigger key={item.value} value={item.value}>
-              {item.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-
         <div className="mt-2 flex flex-col justify-start items-start md:flex-row md:items-center md:justify-between">
           {!hideLevelFilter && (
             <RuleLevelFilter
@@ -243,7 +236,7 @@ export function RuleFilter({
         {/* We render the content outside TabsPanel since we control filtering ourselves */}
         <hr className="my-3 border-control-border" />
         {children(filteredRuleList)}
-      </Tabs>
+      </SectionTabs>
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import { Building2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -10,13 +9,8 @@ import {
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { HeaderBreadcrumb } from "@/components/header/HeaderBreadcrumb";
 import { ProfileMenuTrigger } from "@/components/header/ProfileMenuTrigger";
-import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
-import {
-  useRecentVisit,
-  useSwitchWorkspace,
-  useWorkspace,
-} from "@/hooks/useAppState";
+import { useWorkspaceSwitch } from "@/components/header/useWorkspaceSwitch";
+import { useRecentVisit, useWorkspace } from "@/hooks/useAppState";
 import { getProjectName, isValidProjectName } from "@/lib/resourceName";
 import { useSqlEditorAgentOverlay } from "@/modules/sql-editor/hooks/useSqlEditorAgentOverlay";
 import { isSqlEditorWorkspaceLandingRoute } from "@/modules/sql-editor/model/landing";
@@ -33,13 +27,14 @@ import { useSQLEditorTheme } from "./theme/SQLEditorThemeScope";
 
 export function SQLEditorHeader() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  useSqlEditorAgentOverlay(profileMenuOpen);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const { start: switchWorkspace, dialog } = useWorkspaceSwitch();
+  useSqlEditorAgentOverlay(profileMenuOpen || projectPickerOpen || !!dialog);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const route = useCurrentRoute();
   const { record } = useRecentVisit();
   const workspace = useWorkspace();
-  const switchWorkspace = useSwitchWorkspace();
   const theme = useSQLEditorTheme();
   const projectName = useSQLEditorEditorState((s) => s.project);
   const visibleProjectName = isSqlEditorWorkspaceLandingRoute(route)
@@ -69,8 +64,8 @@ export function SQLEditorHeader() {
   }, [loadWorkspacePermissionState]);
 
   const handleSelectProject = useCallback(
-    (project: Project, event: React.MouseEvent<HTMLElement>) => {
-      const openInNewTab = event.ctrlKey || event.metaKey;
+    (project: Project, event?: React.MouseEvent<HTMLElement>) => {
+      const openInNewTab = event?.ctrlKey || event?.metaKey;
       const sourceProject = getSQLEditorEditorState().project;
       if (!openInNewTab && project.name !== sourceProject) {
         const tabsState = getSQLEditorTabsState();
@@ -79,7 +74,7 @@ export function SQLEditorHeader() {
           if (
             tab &&
             (tab.status !== "CLEAN" ||
-              (!tab.savedQuery && tab.statement.trim()))
+              (!tab.savedQuery && tab.statement?.trim()))
           ) {
             window.alert(t("sql-editor.tab.unsaved-changes"));
             return;
@@ -92,13 +87,10 @@ export function SQLEditorHeader() {
           project: getProjectName(project.name),
         },
       });
+      if (openInNewTab && !window.open(route.fullPath, "_blank")) return;
       record(route.fullPath);
       setRecentProject(project.name);
-      if (openInNewTab) {
-        window.open(route.fullPath, "_blank");
-      } else {
-        void navigate.push(route);
-      }
+      if (!openInNewTab) void navigate.push(route);
     },
     [navigate, record, setRecentProject, t]
   );
@@ -107,7 +99,10 @@ export function SQLEditorHeader() {
     const tabsState = getSQLEditorTabsState();
     for (const persisted of tabsState.openTmpTabList) {
       const tab = tabsState.tabsById.get(persisted.id);
-      if (tab && tab.status !== "CLEAN") {
+      if (
+        tab &&
+        (tab.status !== "CLEAN" || (!tab.savedQuery && tab.statement?.trim()))
+      ) {
         window.alert(t("sql-editor.tab.unsaved-changes"));
         return false;
       }
@@ -122,18 +117,23 @@ export function SQLEditorHeader() {
       });
 
       if (workspaceName === workspace?.name) {
+        const openInNewTab = event.ctrlKey || event.metaKey;
+        if (openInNewTab && !window.open(route.fullPath, "_blank")) return;
         record(route.fullPath);
-        if (event.ctrlKey || event.metaKey) {
-          window.open(route.fullPath, "_blank");
-        } else {
-          void navigate.push(route);
-        }
+        if (!openInNewTab) void navigate.push(route);
         return;
       }
 
-      void switchWorkspace(workspaceName, route.fullPath);
+      if (handleBeforeSwitchWorkspace())
+        switchWorkspace(workspaceName, route.fullPath);
     },
-    [navigate, record, switchWorkspace, workspace?.name]
+    [
+      navigate,
+      record,
+      switchWorkspace,
+      workspace?.name,
+      handleBeforeSwitchWorkspace,
+    ]
   );
 
   return (
@@ -143,39 +143,24 @@ export function SQLEditorHeader() {
           builtinTheme={isDarkTheme(theme) ? "dark" : "light"}
           className="h-9 max-w-28 sm:max-w-44 md:h-10"
         />
-        {workspace?.name && (
-          <Tooltip
-            content={t("sql-editor.landing.workspace")}
-            render={<span className="inline-flex shrink-0 md:hidden" />}
-          >
-            <Button
-              type="button"
-              appearance="secondary"
-              size="sm"
-              className="shrink-0"
-              aria-label={t("sql-editor.landing.workspace")}
-              onClick={(event) => handleSelectWorkspace(workspace.name, event)}
-            >
-              <Building2 className="size-4" aria-hidden="true" />
-            </Button>
-          </Tooltip>
-        )}
         <HeaderBreadcrumb
+          onOpenChange={setProjectPickerOpen}
           projectId={projectId}
           currentProjectName={visibleProjectName}
           projectSwitchExcludeDefaultProject={!allowAccessDefaultProject}
-          onBeforeSwitchWorkspace={handleBeforeSwitchWorkspace}
           onSelectWorkspace={handleSelectWorkspace}
           onSelectProject={handleSelectProject}
         />
       </div>
       <div className="shrink-0">
         <ProfileMenuTrigger
+          onSwitchWorkspace={handleSelectWorkspace}
           size="medium"
           link
           onOpenChange={setProfileMenuOpen}
         />
       </div>
+      {dialog}
     </header>
   );
 }

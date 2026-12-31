@@ -66,6 +66,8 @@ const grantMaskingExemptionDescription = `Exempt one member from data masking in
 | expireTime   | No       | RFC 3339 time the exemption ends, e.g. "2026-10-27T00:00:00Z" |
 | reason       | No       | Why, recorded with the exemption |
 
+Where Bytebase cannot tell which columns a result comes from, as through an encrypted view, only an exemption without schema, table and columns applies, and every database the statement names needs one.
+
 An exemption is a standing policy change bypassing query and export masking on covered data; administer_workspace changes masking rules, and request_access_grant requests one-off access. Pass several columns together in columns so the user confirms once. Do not ask in chat first: the confirmation form is the question, and call_api refuses OrgPolicyService/UpdatePolicy.`
 
 const revokeMaskingExemptionDescription = `Remove one member's masking exemption in a Bytebase project after user confirmation.
@@ -87,7 +89,11 @@ func (s *Server) registerMaskingExemptionTools() {
 	}, s.handleRevokeMaskingExemption)
 }
 
-type exemptionWrite struct{ policy string }
+type exemptionWrite struct {
+	policy string
+	// body is the whole update, once the tool has built it.
+	body map[string]any
+}
 
 func (*exemptionWrite) confirmedProcedure() string {
 	return v1connect.OrgPolicyServiceUpdatePolicyProcedure
@@ -96,6 +102,9 @@ func (w *exemptionWrite) confirmedResource() string { return w.policy }
 func (w *exemptionWrite) confirmedRequest() proto.Message {
 	return &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: w.policy}}
 }
+
+func (w *exemptionWrite) requestToCheck() any { return w.body }
+
 func (*exemptionWrite) requiredFeature() v1pb.PlanFeature {
 	return v1pb.PlanFeature_FEATURE_DATA_MASKING
 }
@@ -362,12 +371,12 @@ func removeExemptionMember(exemptions []rawExemption, member, condition string) 
 }
 
 func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolRequest, write *exemptionWrite, read, written []rawExemption, message string, choice confirmChoice, unasked unaskedWrite, output *MaskingExemptionOutput, notDone, done, toChange string) (*mcp.CallToolResult, any, error) {
-	body := map[string]any{
+	write.body = map[string]any{
 		"policy":       map[string]any{"name": write.policy, "type": "MASKING_EXEMPTION", "maskingExemptionPolicy": map[string]any{"exemptions": written}},
 		"updateMask":   "maskingExemptionPolicy",
 		"allowMissing": true,
 	}
-	encoded, err := json.Marshal(map[string]any{"read": read, "write": body})
+	encoded, err := json.Marshal(map[string]any{"read": read, "write": write.body})
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
 	}
@@ -390,8 +399,8 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolReq
 			Suggestion: "call the tool again to ask the user about the exemptions as they are now",
 		}), nil, nil
 	}
-	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy})
-	resp, err := s.apiRequest(confirmedCtx, write.confirmedProcedure(), body)
+	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy, Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}})
+	resp, err := s.apiRequest(confirmedCtx, write.confirmedProcedure(), write.body)
 	if err != nil {
 		return formatToolError(errors.Wrapf(err, "failed to update %s", write.policy)), nil, nil
 	}

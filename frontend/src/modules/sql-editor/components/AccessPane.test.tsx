@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { RequestDrawerHost } from "./RequestDrawerHost";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -192,6 +193,13 @@ vi.mock("./AccessGrantItem", () => ({
   ),
 }));
 
+vi.mock("@/modules/access-control/RequestRoleSheet", () => ({
+  RequestRoleSheet: () => null,
+}));
+vi.mock("./theme/useActiveSQLEditorTheme", () => ({
+  useActiveSQLEditorTheme: () => ({ id: "light", tokens: {} }),
+}));
+
 vi.mock("./AccessGrantRequestDrawer", () => ({
   AccessGrantRequestDrawer: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="access-grant-request-drawer">
@@ -241,7 +249,7 @@ const renderIntoContainer = (element: ReactElement) => {
     container,
     render: () => {
       act(() => {
-        root.render(element);
+        root.render(<RequestDrawerHost>{element}</RequestDrawerHost>);
       });
     },
     unmount: () => {
@@ -474,6 +482,10 @@ describe("AccessPane", () => {
     expect(
       container.querySelector("[data-testid='access-grant-request-drawer']")
     ).not.toBeNull();
+    const requests = mocks.searchMyAccessGrants.mock.calls.length;
+    await act(async () => container.querySelector<HTMLButtonElement>("[data-close-btn]")!.click());
+    expect(mocks.searchMyAccessGrants).toHaveBeenCalledTimes(requests + 1);
+    expect(container.querySelector("[data-testid='access-grant-request-drawer']")).toBeNull();
 
     unmount();
   });

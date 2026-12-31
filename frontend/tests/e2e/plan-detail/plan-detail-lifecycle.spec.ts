@@ -515,6 +515,13 @@ test.describe("Forced labels stay in metadata and block only submission (S3)", (
 
     const labels = page.getByRole("button", { name: /Issue Labels/ }).first();
     await expect(labels).toContainText("*");
+    await labels.press("Enter");
+    const requiredOption = page.getByRole("button", { name: REQUIRED_LABEL, exact: true });
+    await requiredOption.focus();
+    await page.keyboard.press("Escape");
+    await expect(requiredOption).toBeHidden();
+    await expect(labels).toBeFocused();
+    await expect(labels).toContainText("*");
     await labels.click();
     await page
       .getByRole("button", { name: REQUIRED_LABEL, exact: true })

@@ -37,7 +37,7 @@ describe("SegmentedControl", () => {
     document.body.innerHTML = "";
   });
 
-  test("keeps wrapped provider segments separated by control-border gutters", () => {
+  test("keeps the selected fill and a separate keyboard indicator when segments wrap", () => {
     const { container, unmount } = renderIntoContainer(
       createElement(SegmentedControl, {
         ariaLabel: "Password source",
@@ -50,10 +50,8 @@ describe("SegmentedControl", () => {
 
     const group = container.querySelector('[role="radiogroup"]');
     expect(group?.className).toContain("flex-wrap");
-    expect(group?.className).toContain("gap-px");
-    expect(group?.className).toContain("border-control-border");
-    expect(group?.className).toContain("bg-control-border");
-    expect(group?.className?.split(" ")).not.toContain("p-px");
+    expect(group?.className).toContain("gap-1");
+    expect(group).toHaveClass("rounded-sm", "bg-control-bg-hover");
     expect(group?.getAttribute("aria-describedby")).toBe(
       "password-source-description"
     );
@@ -66,8 +64,14 @@ describe("SegmentedControl", () => {
     expect(segments.every((segment) => !segment.className.includes("border-l"))).toBe(
       true
     );
-    expect(segments[0]?.className).toContain("bg-selected");
-    expect(segments[0]?.className).toContain("text-selected-text");
+    expect(segments[0]).toHaveClass(
+      "bg-background",
+      "text-main",
+      "inset-ring-control-border",
+      "has-focus-visible:outline-indicator"
+    );
+    expect(segments[1]).toHaveClass("bg-transparent", "text-control-light", "hover:text-main");
+    expect(segments[1].lastElementChild).toHaveClass("wrap-anywhere");
     expect(segments[4]?.className).toContain("cursor-not-allowed");
     expect(segments[4]?.className).toContain("opacity-50");
 
@@ -105,6 +109,8 @@ describe("SegmentedControl", () => {
     });
     expect(onValueChange).toHaveBeenLastCalledWith("aws");
     expect(radios[2]?.getAttribute("aria-checked")).toBe("true");
+    expect(radios[0].closest("label")).toHaveClass("bg-transparent");
+    expect(radios[2].closest("label")).toHaveClass("bg-background", "text-main");
 
     act(() => {
       radios[4]?.click();
@@ -118,7 +124,8 @@ describe("SegmentedControl", () => {
   test("does not replace a selected disabled segment background on hover", () => {
     const { container, unmount } = renderIntoContainer(
       createElement(SegmentedControl, {
-        ariaLabel: "Database sync",
+        ariaLabel: "Result layout",
+        appearance: "soft",
         value: "azure",
         onValueChange: () => undefined,
         options: providerOptions,
@@ -126,10 +133,12 @@ describe("SegmentedControl", () => {
     );
 
     const selectedDisabledSegment = container.querySelectorAll("label")[4];
-    expect(selectedDisabledSegment?.className).toContain("bg-selected");
-    expect(selectedDisabledSegment?.className).not.toContain(
-      "hover:bg-background"
+    expect(selectedDisabledSegment).toHaveClass(
+      "bg-background",
+      "after:bg-primary",
+      "opacity-50"
     );
+    expect(selectedDisabledSegment.className).not.toContain("hover:");
 
     unmount();
   });

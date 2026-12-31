@@ -3,7 +3,7 @@ package v1
 import (
 	"context"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -56,20 +56,20 @@ func setAuditWorkspaceID(ctx context.Context, workspaceID string) {
 // of them is a verdict about a permission the caller holds.
 func permissionDeniedError(ctx context.Context, err error) *connect.Error {
 	common.SetPermissionDenied(ctx)
-	return connect.NewError(connect.CodePermissionDenied, err)
+	return connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
 }
 
 // withSetHandlerReached registers a callback the ACL interceptor uses to report
 // that it admitted the request to its handler.
-func withSetHandlerReached(ctx context.Context, setHandlerReached func()) context.Context {
+func withSetHandlerReached(ctx context.Context, setHandlerReached func(bool)) context.Context {
 	return context.WithValue(ctx, handlerReachedKey, setHandlerReached)
 }
 
-// setHandlerReached reports that the current request passed every interceptor
+// setHandlerReached reports whether the current request passed every interceptor
 // check and is about to run its handler. The audit interceptor stores a row
 // only for such a call.
-func setHandlerReached(ctx context.Context) {
-	if setter, ok := ctx.Value(handlerReachedKey).(func()); ok {
-		setter()
+func setHandlerReached(ctx context.Context, reached bool) {
+	if setter, ok := ctx.Value(handlerReachedKey).(func(bool)); ok {
+		setter(reached)
 	}
 }

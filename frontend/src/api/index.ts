@@ -33,11 +33,7 @@ import { UserService } from "@/types/proto-es/v1/user_service_pb";
 import { WorkloadIdentityService } from "@/types/proto-es/v1/workload_identity_service_pb";
 import { SavedQueryService } from "@/types/proto-es/v1/saved_query_service_pb";
 import { WorkspaceService } from "@/types/proto-es/v1/workspace_service_pb";
-import {
-  authInterceptor,
-  errorNotificationInterceptor,
-  activeInterceptor,
-} from "./middlewares";
+import { authInterceptor, errorNotificationInterceptor } from "./middlewares";
 import { protobufJsonRegistry } from "@/types/protobufJsonRegistry";
 import { isDev } from "@/utils/util";
 
@@ -51,11 +47,7 @@ const address =
 const transport = createConnectTransport({
   baseUrl: address,
   useBinaryFormat: isDev() ? false : true,
-  interceptors: [
-    authInterceptor,
-    activeInterceptor,
-    errorNotificationInterceptor,
-  ],
+  interceptors: [authInterceptor, errorNotificationInterceptor],
   fetch: (input, init) => fetch(input, { ...init, credentials: "include" }),
   jsonOptions: {
     registry: protobufJsonRegistry,

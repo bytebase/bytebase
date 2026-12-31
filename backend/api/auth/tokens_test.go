@@ -22,7 +22,7 @@ const (
 // API interceptor can recognize it without knowing every deployment's resource
 // URI.
 func TestGenerateOAuth2AccessTokenClaims(t *testing.T) {
-	tokenStr, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "", testSecret, time.Hour)
+	tokenStr, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "", nil, testSecret, time.Hour)
 	require.NoError(t, err)
 
 	claims := jwt.MapClaims{}
@@ -42,7 +42,7 @@ func TestGenerateOAuth2AccessTokenClaims(t *testing.T) {
 // TestWebTokensCarryNoTokenUse pins that only OAuth2 MCP tokens get the
 // token_use claim; a web session token must not be mistakable for one.
 func TestWebTokensCarryNoTokenUse(t *testing.T) {
-	tokenStr, err := GenerateAccessToken("demo@example.com", "ws-test", testSecret, time.Hour)
+	tokenStr, err := GenerateAccessToken("demo@example.com", "ws-test", "", testSecret, time.Hour)
 	require.NoError(t, err)
 
 	claims := jwt.MapClaims{}
@@ -60,7 +60,7 @@ func TestWebTokensCarryNoTokenUse(t *testing.T) {
 // no longer key on the fixed bb.oauth2.access audience once tokens carry a
 // per-deployment resource URI instead.
 func TestExtractClaimsFromExpiredTokenTokenUse(t *testing.T) {
-	tokenStr, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "", testSecret, -time.Minute)
+	tokenStr, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "", nil, testSecret, -time.Minute)
 	require.NoError(t, err)
 
 	claims, err := ExtractClaimsFromExpiredToken(tokenStr, testSecret)
@@ -68,7 +68,7 @@ func TestExtractClaimsFromExpiredTokenTokenUse(t *testing.T) {
 	require.Equal(t, TokenUseMCP, claims.TokenUse)
 	require.Equal(t, []string{testResource}, []string(claims.Audience))
 
-	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", testSecret, time.Hour)
+	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", "", testSecret, time.Hour)
 	require.NoError(t, err)
 	webClaims, err := ExtractClaimsFromExpiredToken(webToken, testSecret)
 	require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestWorkloadIdentityTokenCarriesActorClaim(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &federated, parsed.federatedIdentity())
 
-	tokenStr, err = GenerateAPIToken("ci@service.bytebase.com", "ws-test", testSecret)
+	tokenStr, err = GenerateAccessToken("ci@service.bytebase.com", "ws-test", "", testSecret, time.Hour)
 	require.NoError(t, err)
 	require.NotContains(t, parse(t, tokenStr), "act")
 }

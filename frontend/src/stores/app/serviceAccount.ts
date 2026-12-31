@@ -20,6 +20,7 @@ import type {
   AppSliceCreator,
   ServiceAccountSlice,
 } from "./types";
+import { listCallOptions } from "./utils";
 
 const serviceAccountNamePrefix = "serviceAccounts/";
 
@@ -76,7 +77,7 @@ export const createServiceAccountSlice: AppSliceCreator<ServiceAccountSlice> = (
           showDeleted: params.showDeleted,
           filter: buildAccountListFilter(params.filter ?? {}),
         }),
-        {
+        listCallOptions(params.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             params.silent ?? false

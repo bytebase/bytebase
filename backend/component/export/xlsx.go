@@ -513,14 +513,12 @@ func isHexDigit(b byte) bool {
 }
 
 func xlsxText(value *v1pb.RowValue) string {
-	if text, _, ok := scalarText(value); ok {
+	if text, _, ok := valueText(value); ok {
 		return text
 	}
 	switch kind := value.GetKind().(type) {
 	case *v1pb.RowValue_BytesValue:
 		return base64.StdEncoding.EncodeToString(kind.BytesValue)
-	case *v1pb.RowValue_ValueValue:
-		return kind.ValueValue.String()
 	default:
 		return ""
 	}

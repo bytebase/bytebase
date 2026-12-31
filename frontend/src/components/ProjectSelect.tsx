@@ -69,6 +69,8 @@ export function ProjectSelect({
     items: projects,
     search,
     hasMore,
+    loading,
+    loadError,
     loadingMore,
     loadMore,
   } = usePaginatedSelect({ fetchPage });
@@ -132,12 +134,15 @@ export function ProjectSelect({
       noResultsContent={emptyContent}
       onSearch={search}
       hasMore={hasMore}
+      loading={loading}
+      loadError={loadError}
       loadingMore={loadingMore}
       onLoadMore={loadMore}
       disabled={disabled}
       className={className}
       options={allProjects.map((p) => ({
         value: p.name,
+        selectedOnly: !projects.includes(p),
         label: p.title,
         description: extractProjectResourceName(p.name),
       }))}

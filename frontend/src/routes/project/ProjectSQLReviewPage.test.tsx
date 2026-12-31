@@ -630,7 +630,7 @@ describe("ProjectSQLReviewPage", () => {
     expect(mocks.fetchPolicy).not.toHaveBeenCalledWith(
       expect.objectContaining({ parentPath: WORKSPACE })
     );
-    expect(screen.queryByRole("alert")).toHaveTextContent(
+    expect(screen.getByRole("note")).toHaveTextContent(
       "sql-review.standard-rules.workspace-rules-hidden"
     );
     expect(screen.getAllByText("sql-review.standard-rules.on")).toHaveLength(1);
@@ -866,7 +866,7 @@ describe("ProjectSQLReviewPage", () => {
         container.querySelector('[data-slot="sticky-action-footer-content"]')
       ).toHaveClass("mx-auto", "max-w-6xl");
       expect(
-        container.querySelector('[data-slot="sticky-action-footer"]')
+        container.querySelector('[data-slot="sticky-action-footer"]')?.parentElement
       ).toHaveClass("mt-auto");
     });
 

@@ -299,7 +299,7 @@ const nameProject = async (name = "Payments") => {
 };
 const editProjectId = (id: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  type(screen.getByPlaceholderText("Project ID"), id);
+  type(screen.getByRole("textbox", { name: "Project ID" }), id);
 };
 
 const goToGoal = () => fireEvent.click(continueButton());
@@ -4038,7 +4038,7 @@ describe("WorkspaceSetupPage", () => {
 
         tryAgain();
 
-        await screen.findByText(ID_EXISTS, { selector: "li" });
+        await screen.findByText(ID_EXISTS, { selector: '[data-slot="form-error"]' });
         expect(continueButton()).toBeDisabled();
         expect(writes()).not.toContain("projectMembers");
         expect(mocks.prepareSampleProjectInstance).not.toHaveBeenCalled();
@@ -4053,7 +4053,7 @@ describe("WorkspaceSetupPage", () => {
 
         // Once the field's own check has answered, it is the one place that
         // says so.
-        await screen.findByText(ID_EXISTS, { selector: "li" });
+        await screen.findByText(ID_EXISTS, { selector: '[data-slot="form-error"]' });
         expect(screen.getAllByText(ID_EXISTS)).toHaveLength(1);
         expect(continueButton()).toBeDisabled();
         expect(mocks.prepareSampleProjectInstance).not.toHaveBeenCalled();
@@ -4099,7 +4099,7 @@ describe("WorkspaceSetupPage", () => {
 
         finishAlone();
 
-        await screen.findByText(ID_EXISTS, { selector: "li" });
+        await screen.findByText(ID_EXISTS, { selector: '[data-slot="form-error"]' });
         expect(screen.getAllByText(ID_EXISTS)).toHaveLength(1);
         expect(continueButton()).toBeDisabled();
         expect(mocks.getProject).not.toHaveBeenCalled();
@@ -4109,7 +4109,7 @@ describe("WorkspaceSetupPage", () => {
         first.unmount();
         render(<WorkspaceSetupPage />);
 
-        await screen.findByText(ID_EXISTS, { selector: "li" });
+        await screen.findByText(ID_EXISTS, { selector: '[data-slot="form-error"]' });
         expect(continueButton()).toBeDisabled();
         expect(mocks.prepareSampleProjectInstance).not.toHaveBeenCalled();
         expect(mocks.routerReplace).not.toHaveBeenCalled();

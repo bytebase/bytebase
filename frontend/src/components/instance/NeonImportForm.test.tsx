@@ -36,8 +36,7 @@ const mocks = vi.hoisted(() => ({
   license: {
     instanceCountLimit: 100,
     totalInstanceCount: 0,
-    instanceLicenseCount: 100,
-    activatedInstanceCount: 0,
+    scheduledInstanceSync: true,
   },
 }));
 vi.mock("@/api", () => ({
@@ -68,8 +67,7 @@ vi.mock("@/stores/app", () => {
   const state = {
     instanceCountLimit: () => mocks.license.instanceCountLimit,
     totalInstanceCount: () => mocks.license.totalInstanceCount,
-    instanceLicenseCount: () => mocks.license.instanceLicenseCount,
-    activatedInstanceCount: () => mocks.license.activatedInstanceCount,
+    scheduledInstanceSync: () => mocks.license.scheduledInstanceSync,
     refreshServerInfo: mocks.refresh,
     hasFeature: () => mocks.intervalFeature,
   };
@@ -102,8 +100,7 @@ beforeEach(() => {
   Object.assign(mocks.license, {
     instanceCountLimit: 100,
     totalInstanceCount: 0,
-    instanceLicenseCount: 100,
-    activatedInstanceCount: 0,
+    scheduledInstanceSync: true,
   });
 });
 afterEach(cleanup);
@@ -333,7 +330,6 @@ test("imports 21 selections with one confirmation as batches of 20 and 1", async
     parent: "projects/checkout",
     credential: { case: "neonCredential", value: { apiKey: "napi_example" } },
   });
-  expect(first.imports[0]).not.toHaveProperty("activation");
   expect(first.imports[0]).toMatchObject({
     instanceId: "neon-storefront-0",
     username: "app_owner",
@@ -479,34 +475,6 @@ test("restarting discovery keeps the selection of branches returned again", asyn
   expect(button(/select.configure.*"count":1/)).toBeEnabled();
 });
 
-test("shows the activation limit at selection and after refreshing before import", async () => {
-  Object.assign(mocks.license, {
-    instanceCountLimit: 50,
-    totalInstanceCount: 20,
-    instanceLicenseCount: 10,
-    activatedInstanceCount: 9,
-  });
-  mocks.discover.mockResolvedValue(page(branches(2)));
-  mount();
-  await connect();
-  selectAll();
-  expect(button(/select.configure.*"count":2/)).toBeDisabled();
-  expect(screen.getByText(/subscription.usage.free-activations/)).toBeVisible();
-  fireEvent.click(
-    screen.getByRole("checkbox", { name: /row-select-label.*storefront-1/ })
-  );
-  fireEvent.click(button(/select.configure.*"count":1/));
-  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2));
-  mocks.refresh.mockImplementation(async () => {
-    mocks.license.activatedInstanceCount = 10;
-  });
-  fireEvent.click(button(/neon.import-count.*"count":1/));
-  expect(await screen.findByText(/subscription.usage.free-activations/)).toBeVisible();
-  expect(screen.getByText("subscription.usage.activation-limit")).toBeVisible();
-  expect(button(/neon.import-count.*"count":1/)).toBeDisabled();
-  expect(mocks.batch).not.toHaveBeenCalled();
-});
-
 test("blocks a selection above what the workspace can still add", async () => {
   Object.assign(mocks.license, { instanceCountLimit: 5, totalInstanceCount: 3 });
   mocks.discover.mockResolvedValue(page(branches(3)));
@@ -557,7 +525,6 @@ test("reads the remaining instance number again when Select and Configure open a
 test("shows no instance limit number under an unlimited license", async () => {
   Object.assign(mocks.license, {
     instanceCountLimit: Number.MAX_VALUE,
-    instanceLicenseCount: Number.MAX_VALUE,
   });
   mocks.discover.mockResolvedValue(page(branches(1)));
   mount();
@@ -662,17 +629,16 @@ test.each([
   }
 );
 
-test("keeps successful imports and separates instance and activation limits without retrying", async () => {
+test("keeps successful imports and reports each instance limit without retrying", async () => {
   mocks.discover.mockResolvedValue(page(branches(3)));
   mocks.batch.mockImplementationOnce(async (request: BatchRequest) => {
     const response = created(request);
-    const resources = ["instances", "activatedInstances"];
-    for (const [index, resource] of resources.entries()) {
+    for (const index of [0, 1]) {
       const count = String(index + 4);
       const info = create(ErrorInfoSchema, {
         domain: "bytebase.com",
         reason: "INSTANCE_LIMIT_EXCEEDED",
-        metadata: { resource, count, limit: count, increase: "1" },
+        metadata: { resource: "instances", count, limit: count, increase: "1" },
       });
       response.results[index].outcome = {
         case: "failure",
@@ -695,12 +661,8 @@ test("keeps successful imports and separates instance and activation limits with
   selectAll();
   await startImport(3);
   expect(
-    await screen.findByText("subscription.usage.activation-limit")
-  ).toBeVisible();
-  expect(
-    screen.getByText("subscription.usage.instance-count.title")
-  ).toBeVisible();
-  expect(screen.getByText("subscription.usage.free-activations")).toBeVisible();
+    await screen.findAllByText("subscription.usage.instance-count.title")
+  ).toHaveLength(2);
   for (const count of [4, 5]) {
     const usage = new RegExp(
       `usage.exceeded.*"count":${count}.*"limit":${count}.*"increase":1`
@@ -752,7 +714,7 @@ test("checks an instance ID edited on the Import step against the other entries"
   );
 });
 
-test("sends the default interval where the plan fixes it, and a schedule that is off where instances are not activated", async () => {
+test("sends the default interval where the plan fixes it, and a schedule that is off where the plan syncs none on a schedule", async () => {
   const importOne = async () => {
     mocks.discover.mockResolvedValue(page(branches(1)));
     mocks.batch.mockImplementation(async (request: BatchRequest) =>
@@ -768,7 +730,7 @@ test("sends the default interval where the plan fixes it, and a schedule that is
   };
   mocks.intervalFeature = false;
   expect((await importOne()).instance.syncInterval).toEqual({ seconds: 3600n });
-  Object.assign(mocks.license, { instanceLicenseCount: 0 });
+  Object.assign(mocks.license, { scheduledInstanceSync: false });
   expect((await importOne()).instance.syncInterval).toEqual({ seconds: 0n });
 });
 
@@ -884,6 +846,16 @@ test("closes the stop confirmation when the last batch returns first", async () 
   ).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByText("instance.neon.import.title.stopped")).toBeNull();
+});
+
+test("the active import protects a hidden manual draft without a second guard", () => {
+  const view = mount({ hasManualDraft: true });
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
+  fireEvent.click(button("common.cancel"));
+  expect(onDismiss).toHaveBeenCalledOnce();
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
+  view.rerender(<NeonImportForm active={false} hasManualDraft onDismiss={onDismiss} />);
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
 });
 
 test("Back preserves selections and settings", async () => {

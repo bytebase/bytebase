@@ -14,7 +14,13 @@ import {
   TIMESTAMP_COLUMN_WIDTH,
 } from "@/components/timestampColumn";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Table,
   TableBody,
@@ -23,7 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { BlockTooltip, Tooltip } from "@/components/ui/tooltip";
+import { BlockTooltip } from "@/components/ui/tooltip";
 import {
   type ColumnWithWidth,
   distributeColumnWidths,
@@ -39,7 +45,7 @@ import {
   type AccessGrantDisplayStatus,
   accessGrantStatusReading,
   getAccessGrantDisplayStatusText,
-  getAccessGrantExpireTimeMs,
+  getAccessGrantExpirationText,
   getAccessGrantStatusTagType,
 } from "@/utils/accessGrant";
 import { AccessGrantActions } from "./AccessGrantActions";
@@ -271,7 +277,9 @@ export function AccessGrantRow({
   const { t } = useTranslation();
   const status = useTimeReading(accessGrantStatusReading, { grant, issue });
   const createdTimeMs = getTimeForPbTimestampProtoEs(grant.createTime);
-  const expireTimeMs = getAccessGrantExpireTimeMs(grant);
+  const expiration = getAccessGrantExpirationText(grant);
+  const expireTimeMs =
+    expiration.type === "datetime" ? expiration.expireTimeMs : undefined;
 
   const cells: Record<GrantColumnKey, ReactNode> = {
     status: (
@@ -282,8 +290,10 @@ export function AccessGrantRow({
     creator: <EllipsisText text={extractUserEmail(grant.creator)} />,
     databases: <DatabaseTargets targets={grant.targets} />,
     statement: (
-      <div className="flex items-center gap-x-1 overflow-hidden">
-        <TruncatedQuery query={grant.query} />
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div className="w-full min-w-0">
+          <TruncatedQuery query={grant.query} />
+        </div>
         {grant.unmask && (
           <Badge variant="warning" className="shrink-0">
             {t("sql-editor.grant-type-unmask")}
@@ -299,8 +309,16 @@ export function AccessGrantRow({
     expiration:
       expireTimeMs !== undefined ? (
         <HumanizeTs mode="operational" truncate tsMs={expireTimeMs} />
-      ) : (
+      ) : status === "REJECTED" || status === "CANCELED" ? (
         "-"
+      ) : expiration.type === "duration" ? (
+        <span className="whitespace-normal wrap-anywhere">
+          {t("issue.access-grant.duration-after-approval", {
+            duration: expiration.value,
+          })}
+        </span>
+      ) : (
+        t("project.members.never-expires")
       ),
     created:
       createdTimeMs !== undefined ? (
@@ -352,7 +370,9 @@ function TruncatedQuery({ query }: { query: string }) {
   return (
     <BlockTooltip
       content={
-        <pre className="max-w-lg whitespace-pre-wrap font-mono">{query}</pre>
+        <pre className="text-compact max-w-lg whitespace-pre-wrap font-mono">
+          {query}
+        </pre>
       }
       delayDuration={300}
       open={isTruncated && open}
@@ -361,6 +381,7 @@ function TruncatedQuery({ query }: { query: string }) {
       render={
         <span
           ref={ref}
+          tabIndex={isTruncated ? 0 : undefined}
           className="block font-mono text-xs truncate min-w-0 flex-1"
         />
       }
@@ -371,6 +392,7 @@ function TruncatedQuery({ query }: { query: string }) {
 }
 
 function DatabaseTargets({ targets }: { targets: string[] }) {
+  const { t } = useTranslation();
   if (targets.length === 0) return <span>-</span>;
 
   const visible = targets.slice(0, 2);
@@ -380,37 +402,37 @@ function DatabaseTargets({ targets }: { targets: string[] }) {
     <RouterLink
       key={target}
       to={{ path: `/${target}` }}
-      className="normal-link hover:underline cursor-pointer text-sm"
+      className="normal-link hover:underline text-sm whitespace-normal wrap-anywhere"
     >
       {getDatabaseName(target)}
     </RouterLink>
   );
 
-  const inline = (
-    <div className="flex items-center truncate gap-x-1">
-      {visible.map((target, i) => (
-        <span key={target} className="flex items-center gap-x-1">
-          {i > 0 && <span className="text-sm">, </span>}
-          {renderLink(target)}
-        </span>
-      ))}
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {visible.map(renderLink)}
       {rest > 0 && (
-        <span className="text-sm text-control-placeholder"> +{rest}</span>
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                appearance="outline"
+                size="xs"
+                aria-label={`${t("common.databases")} (${targets.length})`}
+              />
+            }
+          >
+            +{rest}
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            aria-label={t("common.databases")}
+            className="flex flex-col gap-2 max-h-64 overflow-y-auto max-w-sm"
+          >
+            {targets.map(renderLink)}
+          </PopoverContent>
+        </Popover>
       )}
     </div>
-  );
-
-  if (rest <= 0) return inline;
-
-  return (
-    <Tooltip
-      content={
-        <div className="flex flex-col gap-y-1">
-          {targets.map((target) => renderLink(target))}
-        </div>
-      }
-    >
-      {inline}
-    </Tooltip>
   );
 }

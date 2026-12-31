@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/go-cmp/cmp"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -310,15 +310,86 @@ func TestValidateIAMPolicyExpression(t *testing.T) {
 			maximumExpiration: thirtyDays,
 			wantErr:           true,
 		},
+		{
+			name:              "inclusive bound within cap",
+			expr:              fmt.Sprintf(`request.time <= timestamp("%s")`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "inclusive bound exceeds cap",
+			expr:              fmt.Sprintf(`request.time <= timestamp("%s")`, timeNow.AddDate(0, 0, 60).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "reversed bound within cap",
+			expr:              fmt.Sprintf(`timestamp("%s") > request.time`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "reversed bound exceeds cap",
+			expr:              fmt.Sprintf(`timestamp("%s") >= request.time`, timeNow.AddDate(0, 0, 60).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "the earlier bound wins",
+			expr:              overCap + " && " + withinCap,
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "every alternative is bounded",
+			expr:              fmt.Sprintf(`(%s && resource.database == "a") || (%s && resource.database == "b")`, withinCap, withinCap),
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "one alternative exceeds cap",
+			expr:              withinCap + " || " + overCap,
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "one alternative has no bound",
+			expr:              withinCap + ` || resource.database == "a"`,
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "negated bound",
+			expr:              fmt.Sprintf(`!(request.time >= timestamp("%s"))`, timeNow.AddDate(0, 0, 60).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "lower bound only",
+			expr:              fmt.Sprintf(`request.time > timestamp("%s")`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "computed bound",
+			expr:              fmt.Sprintf(`request.time < timestamp("%s") + duration("8760h")`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "bound inside a conditional",
+			expr:              withinCap + ` ? true : resource.database == "a"`,
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
 	}
 
 	for _, tt := range tests {
-		err := validateExpirationInExpression(tt.expr, tt.maximumExpiration)
-		if tt.wantErr {
-			require.Error(t, err, tt.name)
-		} else {
-			require.NoError(t, err, tt.name)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateExpirationInExpression(tt.expr, tt.maximumExpiration)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
 	}
 }
 
@@ -613,9 +684,9 @@ func TestProjectPurgeCleansSampleBeforeDeletingMetadata(t *testing.T) {
 	projectService := NewProjectService(stores, nil, nil, manager, nil)
 	projectName := common.FormatProject(projectID)
 
-	_, err := projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName}))
+	_, err := projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName})
 	require.NoError(t, err)
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName, Purge: true}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName, Purge: true})
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	project, err := stores.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:   "default",
@@ -626,7 +697,7 @@ func TestProjectPurgeCleansSampleBeforeDeletingMetadata(t *testing.T) {
 	require.NotNil(t, project)
 
 	cleanupErr = nil
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName, Purge: true}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName, Purge: true})
 	require.NoError(t, err)
 	require.Equal(t, []string{projectID, projectID}, manager.projectPurgeCalls)
 
@@ -677,9 +748,9 @@ func TestProjectPurgeRemovesSelfHostSample(t *testing.T) {
 	projectService := NewProjectService(stores, nil, nil, manager, nil)
 	projectName := common.FormatProject(projectID)
 
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName})
 	require.NoError(t, err)
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName, Purge: true}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName, Purge: true})
 	require.NoError(t, err)
 
 	_, err = os.Stat(dataDir)
@@ -722,7 +793,8 @@ func TestBindingsGainingMembersAreValidated(t *testing.T) {
 		{"loses a member", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com"}, Condition: thirtyDays}, ""},
 		{"gains a member past the maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com", "user:bob@example.com", "user:carol@example.com"}, Condition: thirtyDays}, "failed to validate expiration"},
 		{"swaps a member at the same count", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com", "user:carol@example.com"}, Condition: thirtyDays}, "failed to validate expiration"},
-		{"gains a member with no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:erin@example.com", "user:frank@example.com"}, Condition: &expr.Expr{}}, "request.time is required"},
+		{"gains a member with no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:erin@example.com", "user:frank@example.com"}, Condition: &expr.Expr{}}, "requires a condition that ends the access"},
+		{"a project owner needs no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: common.FormatRole(store.ProjectOwnerRole), Members: []string{"user:frank@example.com"}, Condition: &expr.Expr{}}, ""},
 		{"keeps allUsers where it is not allowed", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{"user:alice@example.com", common.AllUsers}, Condition: &expr.Expr{}}, ""},
 		{"loses a member beside allUsers", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{common.AllUsers}, Condition: &expr.Expr{}}, ""},
 		{"gains a member beside allUsers", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{"user:alice@example.com", common.AllUsers, "user:bob@example.com"}, Condition: &expr.Expr{}}, ""},
@@ -785,10 +857,10 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 		return context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
 	}
 	search := func(email, filter string) []string {
-		resp, err := service.SearchProjects(callerContext(email), connect.NewRequest(&v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, ShowDeleted: true}))
+		resp, err := service.SearchProjects(callerContext(email), &v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, ShowDeleted: true})
 		require.NoError(t, err, "%s %s", email, filter)
 		var got []string
-		for _, project := range resp.Msg.Projects {
+		for _, project := range resp.Projects {
 			got = append(got, project.Name)
 		}
 		return got
@@ -810,6 +882,38 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	} {
 		require.Equal(t, tc.want, search(tc.email, tc.filter), "%s %s", tc.email, tc.filter)
 	}
+
+	mcpOnly := func(email, filter string) []string {
+		var searched []string
+		found, err := service.SearchProjects(callerContext(email), &v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true})
+		require.NoError(t, err)
+		for _, project := range found.Projects {
+			searched = append(searched, project.Name)
+		}
+		return searched
+	}
+	require.Equal(t, []string{"projects/project-all-users", "projects/project-b", "projects/project-d"}, mcpOnly("dev@example.com", ""), "with no list, every active project the caller can open")
+	saveMCP := func(projects ...string) {
+		_, err := stores.SaveMCPSetting(ctx, "default", nil, func(*storepb.MCPSetting, bool, map[string]bool) (*storepb.MCPSetting, error) {
+			return store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, projects, true), nil
+		})
+		require.NoError(t, err)
+	}
+	saveMCP("project-a", "project-b", "project-foreign")
+	require.Equal(t, []string{"projects/project-a", "projects/project-b"}, mcpOnly("admin@example.com", ""))
+	require.Equal(t, []string{"projects/project-b"}, mcpOnly("dev@example.com", ""), "an allowed project the caller cannot open is not named")
+	firstPage, err := service.SearchProjects(callerContext("dev@example.com"), &v1pb.SearchProjectsRequest{PageSize: 1, McpOnly: true})
+	require.NoError(t, err)
+	require.Len(t, firstPage.Projects, 1, "the hidden project-a takes no place on the page")
+	require.Empty(t, firstPage.NextPageToken, "the page token does not hint at the hidden project-a")
+	require.Equal(t, []string{"projects/project-b"}, mcpOnly("admin@example.com", `name.contains("project b") || resource_id.contains("project-d")`), "the filter narrows, whatever it holds")
+	saveMCP()
+	require.Empty(t, mcpOnly("admin@example.com", ""), "a list left empty is no project, never all")
+	_, err = stores.SaveMCPSetting(ctx, "default", nil, func(*storepb.MCPSetting, bool, map[string]bool) (*storepb.MCPSetting, error) {
+		return &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE, ProjectLimit: &storepb.MCPSetting_ProjectLimit{}}, nil
+	})
+	require.NoError(t, err)
+	require.Empty(t, mcpOnly("admin@example.com", ""), "a setting this build does not serve allows no project")
 
 	// BatchGetProjects authorizes each name with CheckPermission; search must return the same projects.
 	for _, email := range []string{"admin@example.com", "dev@example.com", "member@example.com", "nobody@example.com"} {
@@ -887,6 +991,37 @@ func TestProjectPermissionLookupsDoNotGrowWithProjects(t *testing.T) {
 	require.Equal(t, one, loads(projectIDs))
 }
 
+func TestBatchGetProjects(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &ProjectService{store: stores}
+
+	for _, tc := range []struct {
+		name    string
+		names   []string
+		wantErr string
+	}{
+		{name: "none"},
+		{name: "in request order with duplicates", names: []string{"projects/project-b", "projects/project-a", "projects/project-b"}},
+		{name: "archived", names: []string{"projects/project-archived", "projects/project-a"}},
+		{name: "missing", names: []string{"projects/project-a", "projects/nope"}, wantErr: `not_found: project "projects/nope" not found`},
+		{name: "another workspace", names: []string{"projects/project-a", "projects/project-other"}, wantErr: `not_found: project "projects/project-other" not found`},
+		{name: "malformed", names: []string{"projects/project-a", "malformed"}, wantErr: `invalid_argument: invalid request "malformed"`},
+	} {
+		resp, err := service.BatchGetProjects(ctx, &v1pb.BatchGetProjectsRequest{Names: tc.names})
+		if tc.wantErr != "" {
+			require.EqualError(t, err, tc.wantErr, tc.name)
+			continue
+		}
+		require.NoError(t, err, tc.name)
+		var names []string
+		for _, project := range resp.Projects {
+			names = append(names, project.Name)
+		}
+		require.Equal(t, tc.names, names, tc.name)
+	}
+}
+
 func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
@@ -904,14 +1039,14 @@ func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
 	require.NoError(t, err)
 	service := &ProjectService{store: stores}
 
-	get, err := service.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{Name: "projects/project-a"}))
+	get, err := service.GetProject(ctx, &v1pb.GetProjectRequest{Name: "projects/project-a"})
 	require.NoError(t, err)
-	require.Len(t, get.Msg.Webhooks, 1)
+	require.Len(t, get.Webhooks, 1)
 
-	list, err := service.ListProjects(ctx, connect.NewRequest(&v1pb.ListProjectsRequest{}))
+	list, err := service.ListProjects(ctx, &v1pb.ListProjectsRequest{})
 	require.NoError(t, err)
 	got := map[string][]string{}
-	for _, project := range list.Msg.Projects {
+	for _, project := range list.Projects {
 		got[project.Name] = nil
 		for _, webhook := range project.Webhooks {
 			got[project.Name] = append(got[project.Name], webhook.Title)

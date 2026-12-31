@@ -37,8 +37,9 @@ export function AgentTooltip({
             className={LAYER_SURFACE_CLASS}
           >
             <BaseTooltip.Popup
+              role="tooltip"
               data-agent-tooltip-content
-              className="max-w-56 rounded-sm bg-main px-2.5 py-1.5 text-xs text-main-text shadow-md"
+              className="max-w-[min(14rem,calc(100vw-1rem))] wrap-anywhere rounded-xs bg-main px-2.5 py-1.5 text-xs text-main-text"
             >
               {content}
               <BaseTooltip.Arrow className="fill-main" />

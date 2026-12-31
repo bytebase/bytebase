@@ -60,7 +60,7 @@ describe("DatabaseDetailHeader", () => {
     container.remove();
   });
 
-  it("truncates long database identifiers without hiding their full values", () => {
+  it("keeps the full resource path without repeating the database heading", () => {
     const databaseName = "bb_sample_0123456789abcdef";
     const resourceName = `projects/project-a/instances/sample-0123456789abcdef/databases/${databaseName}`;
 
@@ -74,8 +74,7 @@ describe("DatabaseDetailHeader", () => {
 
     const id = container.querySelector(`[title="${databaseName}"]`);
     const resource = container.querySelector(`[title="${resourceName}"]`);
-    expect(id?.getAttribute("class")).toContain("min-w-0");
-    expect(id?.getAttribute("class")).toContain("truncate");
+    expect(id).toBeNull();
     expect(resource?.getAttribute("class")).toContain("min-w-0");
     expect(resource?.getAttribute("class")).toContain("truncate");
   });

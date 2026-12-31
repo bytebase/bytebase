@@ -42,12 +42,13 @@ service AccessGrantService {
     option (bytebase.v1.permission) = "bb.accessGrants.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    // WRITE, but an MCP session is refused a request that no approval rule
-    // sends to a person (refuseUnattendedMCPAccessGrant).
+    // An MCP session asks the user first when no approval rule sends the
+    // request to a person (confirmUnattendedAccess).
     option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
-  // Activates a pending access grant.
+  // Activates a revoked access grant again. Its request must have been approved,
+  // and it must not have expired. An active grant is returned unchanged.
   rpc ActivateAccessGrant(ActivateAccessGrantRequest) returns (AccessGrant) {
     option (google.api.http) = {
       post: "/v1/{name=projects/*/accessGrants/*}:activate"
@@ -57,8 +58,7 @@ service AccessGrantService {
     option (bytebase.v1.permission) = "bb.accessGrants.activate";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = DRIVES_THE_APPROVAL_DECISION;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Revokes an active access grant.

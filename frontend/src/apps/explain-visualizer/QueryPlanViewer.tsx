@@ -317,7 +317,7 @@ function CopyablePanel({
 }
 
 const MONOSPACE_BLOCK_CLASS =
-  "font-mono text-xs leading-4 break-words whitespace-pre-wrap text-main";
+  "font-mono text-compact break-words whitespace-pre-wrap text-main";
 
 /**
  * The text plan tab's content. The tab mounts it only while open, so a large

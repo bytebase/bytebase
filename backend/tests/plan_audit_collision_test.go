@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -45,7 +44,7 @@ func TestCollision_PlanSpecAuditEmission(t *testing.T) {
 	cdc := originalSpec.GetChangeDatabaseConfig()
 	a.NotNil(cdc, "fresh plan A spec is expected to be a ChangeDatabaseConfig")
 
-	_, err := ctl.planServiceClient.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err := ctl.planServiceClient.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: planA2.Name,
 			Specs: []*v1pb.Plan_Spec{{
@@ -60,15 +59,15 @@ func TestCollision_PlanSpecAuditEmission(t *testing.T) {
 			}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
 	// Positive sanity: the fresh issue in project A gained the audit row.
 	commentsA, err := ctl.issueServiceClient.ListIssueComments(ctx,
-		connect.NewRequest(&v1pb.ListIssueCommentsRequest{Parent: issueA2.Name}))
+		&v1pb.ListIssueCommentsRequest{Parent: issueA2.Name})
 	a.NoError(err)
 	var sawUpdateA bool
-	for _, c := range commentsA.Msg.IssueComments {
+	for _, c := range commentsA.IssueComments {
 		if c.GetPlanUpdate() != nil {
 			sawUpdateA = true
 			break
@@ -93,15 +92,15 @@ func TestCollision_PlanMetadataUpdate(t *testing.T) {
 
 	fixture := setupCollidingProjects(ctx, t, ctl)
 	beforeB := snapshotProject(ctx, t, ctl, fixture.ProjectB)
-	updated, err := ctl.planServiceClient.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	updated, err := ctl.planServiceClient.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name:  fixture.PlanA.Name,
 			Title: "updated only in project A",
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
+	})
 	a.NoError(err)
-	a.Equal("updated only in project A", updated.Msg.Title)
+	a.Equal("updated only in project A", updated.Title)
 	afterB := snapshotProject(ctx, t, ctl, fixture.ProjectB)
 	assertProjectUnchanged(t, beforeB, afterB, "project B after plan A metadata update")
 }

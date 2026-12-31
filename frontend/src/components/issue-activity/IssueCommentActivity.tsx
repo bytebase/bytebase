@@ -263,7 +263,7 @@ function IssueCommentHeader({
         renderPlanChangeReference={renderPlanChangeReference}
       />
       {similarCount !== undefined && similarCount > 1 && (
-        <Badge className="px-2 text-xs" variant="default">
+        <Badge>
           {t("activity.n-similar-activities", { count: similarCount })}
         </Badge>
       )}
@@ -780,7 +780,7 @@ function SpecDiffRow({
           <summary className="cursor-pointer text-control-light">
             {t("common.detail")}
           </summary>
-          <pre className="mt-1 max-h-48 overflow-auto rounded-sm bg-control-bg p-2">
+          <pre className="text-compact mt-1 max-h-48 overflow-auto rounded-sm bg-control-bg p-2">
             {JSON.stringify({ from: entry.from, to: entry.to }, null, 2)}
           </pre>
         </details>

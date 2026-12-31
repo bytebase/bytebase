@@ -7,6 +7,7 @@ import {
   Unlink,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { LoadedSelection } from "@/components/loadedSelection";
 import {
   type SelectionAction,
   SelectionActionBar,
@@ -34,11 +35,7 @@ export interface DatabaseBatchOperationsBarProps {
   onUnassign?: () => void;
   // Project context: change database schema
   onChangeDatabase?: () => void;
-  /**
-   * True when every visible database on the current page is selected.
-   * Drives the leading checkbox's checked vs. indeterminate state.
-   */
-  allSelected: boolean;
+  pageSelection: LoadedSelection;
   /**
    * Toggles between "select every visible database" and "clear selection".
    */
@@ -54,7 +51,7 @@ export function DatabaseBatchOperationsBar({
   onTransferProject,
   onUnassign,
   onChangeDatabase,
-  allSelected,
+  pageSelection,
   onToggleSelectAll,
 }: DatabaseBatchOperationsBarProps) {
   const { t } = useTranslation();
@@ -128,7 +125,12 @@ export function DatabaseBatchOperationsBar({
     <SelectionActionBar
       count={databases.length}
       label={t("common.n-selected", { n: databases.length })}
-      allSelected={allSelected}
+      pageSelection={pageSelection}
+      blockedReason={
+        actions.every((action) => action.hidden || action.disabled)
+          ? t("list.bulk-permission-denied")
+          : undefined
+      }
       onToggleSelectAll={onToggleSelectAll}
       actions={actions}
     />

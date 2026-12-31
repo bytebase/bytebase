@@ -2,6 +2,10 @@ package review
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"sync"
 	"testing"
@@ -15,6 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/enterprise"
+	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
@@ -1007,6 +1012,68 @@ func TestEvaluateAccessGrantApproval(t *testing.T) {
 	require.True(t, plain.GetApprovalFindingDone())
 	require.Nil(t, plain.GetApprovalTemplate(), "a rule for another source does not apply to an access request")
 	require.Equal(t, storepb.RiskLevel_LOW, riskLevel)
+}
+
+func newApprovalLicenseService(ctx context.Context, t *testing.T, s *store.Store, workspaceID string) *enterprise.LicenseService {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	privateKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, s, false, string(privateKey))
+	require.NoError(t, err)
+	licensetest.SetPublicKey(t, licenses, &key.PublicKey)
+	_, err = s.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_SYSTEM, Workspace: workspaceID, Value: &storepb.SystemSetting{}})
+	require.NoError(t, err)
+	license, err := licenses.CreateLicense(&enterprise.LicenseParams{Plan: v1pb.PlanType_ENTERPRISE.String(), Seats: 10, Instances: 10, WorkspaceID: workspaceID})
+	require.NoError(t, err)
+	require.NoError(t, licenses.StoreLicense(ctx, workspaceID, license))
+	return licenses
+}
+
+func TestEvaluateRoleGrantApproval(t *testing.T) {
+	ctx := context.Background()
+	const workspaceID = "workspace-a"
+	s := setupApprovalRunnerStoreInWorkspace(ctx, t, workspaceID)
+	projectID := "project-a"
+	setupApprovalProjectInstanceDatabase(ctx, t, s)
+	project, err := s.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &projectID})
+	require.NoError(t, err)
+	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, workspaceID)
+	setRule := func(condition string) {
+		_, err := s.UpsertSetting(ctx, &store.SettingMessage{
+			Name:      storepb.SettingName_WORKSPACE_APPROVAL,
+			Workspace: workspaceID,
+			Value: &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
+				Source:    storepb.WorkspaceApprovalSetting_Rule_REQUEST_ROLE,
+				Condition: &expr.Expr{Expression: condition},
+				Template:  &storepb.ApprovalTemplate{Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			}}},
+		})
+		require.NoError(t, err)
+	}
+	request := func(role string) *store.IssueMessage {
+		return &store.IssueMessage{ProjectID: projectID, Type: storepb.Issue_ROLE_GRANT, Payload: &storepb.Issue{
+			RoleGrant: &storepb.RoleGrant{Role: role, User: "users/creator@example.com"},
+		}}
+	}
+	licenses := newApprovalLicenseService(ctx, t, s, workspaceID)
+
+	setRule(`request.role == "roles/projectDeveloper"`)
+	covered := request("roles/projectDeveloper")
+	approval, _, err := EvaluateRoleGrantApproval(ctx, s, licenses, project, covered)
+	require.NoError(t, err)
+	require.True(t, approval.GetApprovalFindingDone())
+	require.Equal(t, []string{"roles/projectOwner"}, approval.GetApprovalTemplate().GetFlow().GetRoles())
+	require.Nil(t, covered.Payload.GetApproval(), "the request is not changed")
+
+	approval, _, err = EvaluateRoleGrantApproval(ctx, s, licenses, project, request("roles/projectViewer"))
+	require.NoError(t, err)
+	require.True(t, approval.GetApprovalFindingDone())
+	require.Nil(t, approval.GetApprovalTemplate())
+
+	setRule("no_such_variable == 1")
+	_, _, err = EvaluateRoleGrantApproval(ctx, s, licenses, project, request("roles/projectViewer"))
+	require.Error(t, err)
 }
 
 func TestBuildCELVariablesForAccessGrantRejectsArchivedProjectInstanceWithoutCache(t *testing.T) {

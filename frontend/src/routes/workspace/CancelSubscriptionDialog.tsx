@@ -9,6 +9,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormCharacterCount, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -111,24 +112,27 @@ export function CancelSubscriptionDialog({
             </RadioGroup>
           </div>
 
-          <div className="flex flex-col gap-y-2">
-            <div className="text-sm font-medium text-main">
+          <FormField>
+            <FormLabel htmlFor="cancel-subscription-comment">
               {t("subscription.purchase.cancel-dialog.comment-label")}
-            </div>
+            </FormLabel>
             <Textarea
+              id="cancel-subscription-comment"
+              aria-describedby="cancel-subscription-count"
               disabled={submitting}
               value={comment}
               maxLength={COMMENT_MAX_LENGTH}
-              rows={3}
               placeholder={t(
                 "subscription.purchase.cancel-dialog.comment-placeholder"
               )}
               onChange={(e) => setComment(e.target.value)}
             />
-            <div className="text-xs text-control-placeholder text-right">
-              {comment.length}/{COMMENT_MAX_LENGTH}
-            </div>
-          </div>
+            <FormCharacterCount
+              id="cancel-subscription-count"
+              value={comment}
+              limit={COMMENT_MAX_LENGTH}
+            />
+          </FormField>
           {failed && <Alert variant="error">{t("common.failed")}</Alert>}
         </div>
 

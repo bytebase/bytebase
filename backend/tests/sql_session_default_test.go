@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -29,26 +28,26 @@ func newSessionDefaultFixture(ctx context.Context, t *testing.T, ctl *controller
 	a := require.New(t)
 	f := &sessionDefaultFixture{ctl: ctl, ownerToken: ctl.authInterceptor.token}
 	for _, role := range []struct{ id, permission string }{{"session-read", "bb.sql.select"}, {"session-write", "bb.sql.dml"}} {
-		_, err := ctl.roleServiceClient.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{
+		_, err := ctl.roleServiceClient.CreateRole(ctx, &v1pb.CreateRoleRequest{
 			Role:   &v1pb.Role{Title: role.id, Permissions: []string{role.permission}},
 			RoleId: role.id,
-		}))
+		})
 		a.NoError(err)
 	}
-	policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{Resource: ctl.project.Name}))
+	policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{Resource: ctl.project.Name})
 	a.NoError(err)
-	f.baseline = policy.Msg.Bindings
+	f.baseline = policy.Bindings
 
 	f.email = fmt.Sprintf("session-%s@example.com", generateRandomString("u"))
-	user, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	user, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Email: f.email, Password: "1024bytebase", Title: "Session User"},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, user.Msg.Workspace, "user:"+f.email, "roles/workspaceMember")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, user.Workspace, "user:"+f.email, "roles/workspaceMember")
 	a.NoError(err)
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: f.email, Password: "1024bytebase"}))
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: f.email, Password: "1024bytebase"})
 	a.NoError(err)
-	f.token = login.Msg.Token
+	f.token = login.Token
 	return f
 }
 
@@ -61,10 +60,10 @@ func (f *sessionDefaultFixture) grant(ctx context.Context, t *testing.T, conditi
 	for role, condition := range conditions {
 		bindings = append(bindings, &v1pb.Binding{Role: role, Members: []string{member}, Condition: &expr.Expr{Expression: condition}})
 	}
-	policy, err := f.ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{Resource: f.ctl.project.Name}))
+	policy, err := f.ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{Resource: f.ctl.project.Name})
 	require.NoError(t, err)
-	policy.Msg.Bindings = slices.Concat(f.baseline, bindings)
-	_, err = f.ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{Resource: f.ctl.project.Name, Policy: policy.Msg}))
+	policy.Bindings = slices.Concat(f.baseline, bindings)
+	_, err = f.ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{Resource: f.ctl.project.Name, Policy: policy})
 	require.NoError(t, err)
 }
 
@@ -72,9 +71,9 @@ func (f *sessionDefaultFixture) query(ctx context.Context, t *testing.T, databas
 	t.Helper()
 	f.ctl.authInterceptor.token = f.token
 	defer func() { f.ctl.authInterceptor.token = f.ownerToken }()
-	resp, err := f.ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: database.Name, Statement: statement, Limit: 100}))
+	resp, err := f.ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: statement, Limit: 100})
 	require.NoError(t, err)
-	return resp.Msg.Results
+	return resp.Results
 }
 
 // requireDenied asserts that the last statement was refused on a resource
@@ -108,14 +107,14 @@ func TestSQLEditorChecksTheDatabaseUSESwitchesTo(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 	allowed := ctl.createTestMySQLDatabase(ctx, t)
 	instanceName, allowedName, _ := strings.Cut(allowed.Name, "/databases/")
-	instance, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instanceName}))
+	instance, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	secretName := generateRandomString("db")[:8]
-	require.NoError(t, ctl.createDatabaseByRollout(ctx, ctl.project, instance.Msg, nil, secretName))
-	secret, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: instanceName + "/databases/" + secretName}))
+	require.NoError(t, ctl.createDatabaseByRollout(ctx, ctl.project, instance, nil, secretName))
+	secret, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: instanceName + "/databases/" + secretName})
 	require.NoError(t, err)
 	ctl.changeDatabase(ctx, t, ctl.project, allowed, "CREATE TABLE t (v varchar(16)); INSERT INTO t VALUES ('allowed');")
-	ctl.changeDatabase(ctx, t, ctl.project, secret.Msg, "CREATE TABLE t (v varchar(16)); INSERT INTO t VALUES ('secret');")
+	ctl.changeDatabase(ctx, t, ctl.project, secret, "CREATE TABLE t (v varchar(16)); INSERT INTO t VALUES ('secret');")
 
 	f := newSessionDefaultFixture(ctx, t, ctl)
 	onAllowed := fmt.Sprintf(`resource.database == %q`, allowed.Name)
@@ -123,14 +122,14 @@ func TestSQLEditorChecksTheDatabaseUSESwitchesTo(t *testing.T) {
 
 	requireRows(t, f.query(ctx, t, allowed, "SELECT v FROM t"), "allowed")
 	requireRows(t, f.query(ctx, t, allowed, fmt.Sprintf("USE `%s`; SELECT v FROM t", allowedName)), "allowed")
-	requireDenied(t, f.query(ctx, t, allowed, fmt.Sprintf("USE `%s`; SELECT v FROM t", secretName)), secret.Msg.Name)
-	requireDenied(t, f.query(ctx, t, allowed, fmt.Sprintf("USE `%s`; SELECT 1", secretName)), secret.Msg.Name)
-	requireDenied(t, f.query(ctx, t, allowed, fmt.Sprintf("USE `%s`; DELETE FROM t", secretName)), secret.Msg.Name)
+	requireDenied(t, f.query(ctx, t, allowed, fmt.Sprintf("USE `%s`; SELECT v FROM t", secretName)), secret.Name)
+	requireDenied(t, f.query(ctx, t, allowed, fmt.Sprintf("USE `%s`; SELECT 1", secretName)), secret.Name)
+	requireDenied(t, f.query(ctx, t, allowed, fmt.Sprintf("USE `%s`; DELETE FROM t", secretName)), secret.Name)
 
 	f.ctl.authInterceptor.token = f.ownerToken
-	ownerRows, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: secret.Msg.Name, Statement: "SELECT count(*) FROM t", Limit: 1}))
+	ownerRows, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: secret.Name, Statement: "SELECT count(*) FROM t", Limit: 1})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), ownerRows.Msg.Results[0].Rows[0].Values[0].GetInt64Value(), "the refused DELETE must not run")
+	require.Equal(t, int64(1), ownerRows.Results[0].Rows[0].Values[0].GetInt64Value(), "the refused DELETE must not run")
 }
 
 // TestSQLEditorMasksTheSchemaSearchPathSwitchesTo masks a statement after SET
@@ -144,7 +143,7 @@ func TestSQLEditorMasksTheSchemaSearchPathSwitchesTo(t *testing.T) {
 	ctl.changeDatabase(ctx, t, ctl.project, database, `CREATE TABLE public.t (v text); INSERT INTO public.t VALUES ('allowed');
 CREATE SCHEMA secret; CREATE TABLE secret.t (v text); INSERT INTO secret.t VALUES ('123-45-6789');`)
 	// The seeded masking rules mask bb.national_id in full.
-	_, err := ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
+	_, err := ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, &v1pb.UpdateDatabaseCatalogRequest{
 		Catalog: &v1pb.DatabaseCatalog{
 			Name: database.Name + "/catalog",
 			Schemas: []*v1pb.SchemaCatalog{{
@@ -157,7 +156,7 @@ CREATE SCHEMA secret; CREATE TABLE secret.t (v text); INSERT INTO secret.t VALUE
 				}},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	query := func(schema, statement string) []*v1pb.QueryResult {
@@ -165,9 +164,9 @@ CREATE SCHEMA secret; CREATE TABLE secret.t (v text); INSERT INTO secret.t VALUE
 		if schema != "" {
 			request.Schema = &schema
 		}
-		resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(request))
+		resp, err := ctl.sqlServiceClient.Query(ctx, request)
 		a.NoError(err)
-		return resp.Msg.Results
+		return resp.Results
 	}
 	requireRows(t, query("", "SELECT v FROM secret.t"), "******")
 	requireRows(t, query("", "SET search_path TO secret; SELECT v FROM t"), "******")

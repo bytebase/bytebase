@@ -576,11 +576,40 @@ function FormError({
   );
 }
 
+function FormFieldFeedback({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+      {children}
+    </div>
+  );
+}
+
+function FormCharacterCount({
+  id,
+  value,
+  limit,
+}: {
+  id: string;
+  value: string;
+  limit: number;
+}) {
+  return (
+    <span
+      id={id}
+      className="ms-auto shrink-0 whitespace-nowrap text-end text-xs tabular-nums text-control-light"
+    >
+      {value.length.toLocaleString()} / {limit.toLocaleString()}
+    </span>
+  );
+}
+
 export {
+  FormCharacterCount,
   FormControlGroup,
   FormControlRow,
   FormError,
   FormField,
+  FormFieldFeedback,
   FormFieldGroup,
   FormLabel,
   FormSection,

@@ -162,9 +162,19 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 	}
 	now := time.Now()
 	intervals := map[string]time.Duration{}
+	// Read each workspace's license once a cycle, not once for each instance.
+	scheduled := map[string]bool{}
+	syncsOnSchedule := func(workspace string) bool {
+		enabled, ok := scheduled[workspace]
+		if !ok {
+			enabled = s.licenseService.ScheduledInstanceSync(ctx, workspace)
+			scheduled[workspace] = enabled
+		}
+		return enabled
+	}
 	for _, instance := range instances {
 		instance := instance
-		interval := s.getOrDefaultSyncInterval(ctx, instance)
+		interval := getOrDefaultSyncInterval(instance, syncsOnSchedule)
 		intervals[instance.ResourceID] = interval
 		if interval == defaultSyncInterval {
 			continue
@@ -503,52 +513,42 @@ func (s *Syncer) SyncInstance(ctx context.Context, instance *store.InstanceMessa
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "failed to sync database for instance: %s. Failed to find database list", instance.ResourceID)
 	}
-	var filteredDatabaseMetadatas []*metadatapb.DatabaseSchemaMetadata
-	var databaseProjectID string
-	if instance.ProjectID != nil {
-		databaseProjectID = *instance.ProjectID
-	} else {
-		databaseProjectID, err = s.store.GetDefaultProjectID(ctx, instance.Workspace)
+	stored := map[string]bool{}
+	for _, database := range databases {
+		stored[database.DatabaseName] = true
+	}
+	found := map[string]bool{}
+	var newNames, droppedNames []string
+	for _, database := range instanceMeta.Databases {
+		if allowlist := instance.Metadata.SyncDatabases; allowlist != nil && !slices.Contains(allowlist.Databases, database.Name) {
+			continue
+		}
+		found[database.Name] = true
+		if !stored[database.Name] {
+			newNames = append(newNames, database.Name)
+		}
+	}
+	for name := range stored {
+		if !found[name] {
+			droppedNames = append(droppedNames, name)
+		}
+	}
+
+	// The databases of a project instance belong to its project.
+	var defaultProjectID string
+	if len(newNames) > 0 && instance.ProjectID == nil {
+		defaultProjectID, err = s.store.GetDefaultProjectID(ctx, instance.Workspace)
 		if err != nil {
 			return nil, nil, nil, errors.Wrapf(err, "failed to get default project ID for instance %q", instance.ResourceID)
 		}
 	}
-
-	for _, databaseMetadata := range instanceMeta.Databases {
-		if instance.Metadata.SyncDatabases != nil && !slices.Contains(instance.Metadata.SyncDatabases.Databases, databaseMetadata.Name) {
-			continue
-		}
-		filteredDatabaseMetadatas = append(filteredDatabaseMetadatas, databaseMetadata)
-		idx := slices.IndexFunc(databases, func(db *store.DatabaseMessage) bool { return db.DatabaseName == databaseMetadata.Name })
-
-		if idx < 0 {
-			newDatabase, err := s.store.CreateDatabaseDefault(ctx, &store.DatabaseMessage{
-				InstanceID:   instance.ResourceID,
-				DatabaseName: databaseMetadata.Name,
-				ProjectID:    databaseProjectID,
-			})
-			if err != nil {
-				return nil, nil, nil, errors.Wrapf(err, "failed to create instance %q database %q in sync runner", instance.ResourceID, databaseMetadata.Name)
-			}
-			if newDatabase != nil {
-				newDatabases = append(newDatabases, newDatabase)
-			}
-		}
+	newDatabases, err = s.store.CreateDefaultDatabases(ctx, instance.ResourceID, defaultProjectID, newNames)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-
-	for _, database := range databases {
-		idx := slices.IndexFunc(filteredDatabaseMetadatas, func(db *metadatapb.DatabaseSchemaMetadata) bool { return db.Name == database.DatabaseName })
-		if idx < 0 {
-			if _, err := s.store.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{
-				InstanceID:   instance.ResourceID,
-				DatabaseName: database.DatabaseName,
-				Deleted:      new(true),
-			}); err != nil {
-				return nil, nil, nil, errors.Errorf("failed to update database %q for instance %q", database.DatabaseName, instance.ResourceID)
-			}
-		}
+	if err := s.store.DeleteDatabases(ctx, instance.ResourceID, droppedNames); err != nil {
+		return nil, nil, nil, err
 	}
-
 	return updatedInstance, instanceMeta.Databases, newDatabases, nil
 }
 
@@ -702,18 +702,14 @@ func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.In
 	return backupDB != nil
 }
 
-func (s *Syncer) getOrDefaultSyncInterval(ctx context.Context, instance *store.InstanceMessage) time.Duration {
+func getOrDefaultSyncInterval(instance *store.InstanceMessage, syncsOnSchedule func(workspace string) bool) time.Duration {
 	if !instance.Metadata.GetSyncInterval().IsValid() {
 		return defaultSyncInterval
 	}
 	if instance.Metadata.GetSyncInterval().GetSeconds() == 0 && instance.Metadata.GetSyncInterval().GetNanos() == 0 {
 		return defaultSyncInterval
 	}
-	activated := instance.Metadata.GetActivation()
-	if s.licenseService != nil {
-		activated = s.licenseService.IsInstanceEffectivelyActivated(ctx, instance.Workspace, instance)
-	}
-	if !activated {
+	if !syncsOnSchedule(instance.Workspace) {
 		return defaultSyncInterval
 	}
 	return instance.Metadata.GetSyncInterval().AsDuration()

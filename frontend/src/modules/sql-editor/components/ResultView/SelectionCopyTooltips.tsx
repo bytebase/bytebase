@@ -48,7 +48,7 @@ export function SelectionCopyTooltips() {
 
   return (
     <div
-      className="w-full absolute h-full bg-background flex flex-row justify-start items-center text-control"
+      className="absolute inset-0 bg-background flex flex-row justify-start items-center text-control"
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();

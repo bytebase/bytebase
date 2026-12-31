@@ -21,6 +21,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -57,11 +58,57 @@ type approvalMock struct {
 	refuse  string
 	reads   int
 	updates []approvalCall
+	serverCheck
+}
+
+// serverCheck answers what a tool with its own form sends before it asks, as the
+// server does: with a refusal, or with its own question.
+type serverCheck struct {
+	// handsOver is set when the general form takes the request, so the mock
+	// records what it sends.
+	handsOver bool
+	// checkRefusal, when set, is what the save would refuse the request with.
+	checkRefusal string
+	checked      []map[string]any
+}
+
+func (c *serverCheck) refuseTheSave(why string) { c.checkRefusal = why }
+
+func (c *serverCheck) answer(w http.ResponseWriter, r *http.Request, body map[string]any) bool {
+	if c.handsOver || !auth.IsMCPFormPreview(r.Context()) {
+		return false
+	}
+	c.checked = append(c.checked, body)
+	if c.checkRefusal != "" {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": "already_exists", "message": c.checkRefusal})
+		return true
+	}
+	_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPChangeConfirmationRequired(&auth.MCPChange{Verb: "Save"}))
+	return true
 }
 
 type approvalCall struct {
 	body      map[string]any
 	confirmed *auth.MCPConfirmedDecision
+	// preview is set for a request sent to learn what the general form shows.
+	preview bool
+}
+
+// requireHandedOver checks that the general form took a request: it reached the
+// server as sent, to learn what the form shows, and no other form was asked.
+func requireHandedOver(t *testing.T, res *mcp.CallToolResult, user *asker, calls []approvalCall, body map[string]any) {
+	t.Helper()
+	require.False(t, res.IsError, resultText(t, res))
+	require.Zero(t, user.asked.Load())
+	require.Len(t, calls, 1)
+	require.True(t, calls[0].preview)
+	require.Nil(t, calls[0].confirmed)
+	sent, err := json.Marshal(body)
+	require.NoError(t, err)
+	received, err := json.Marshal(calls[0].body)
+	require.NoError(t, err)
+	require.JSONEq(t, string(sent), string(received))
 }
 
 func (m *approvalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -104,10 +151,13 @@ func (m *approvalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"issues": issues, "nextPageToken": nextPageToken})
 	case v1connect.SettingServiceUpdateSettingProcedure:
-		call := approvalCall{}
+		call := approvalCall{preview: auth.IsMCPFormPreview(r.Context())}
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
+		}
+		if m.answer(w, r, call.body) {
+			return
 		}
 		m.updates = append(m.updates, call)
 		if m.refuse != "" {
@@ -203,7 +253,7 @@ func updateArguments(body map[string]any) map[string]any {
 // about body, as alice, at askedAt.
 func signedApprovalState(t *testing.T, s *Server, stored *v1pb.WorkspaceApprovalSetting, body map[string]any, askedAt time.Time) string {
 	t.Helper()
-	change, err := parseApprovalRulesChange(body, "")
+	change, err := parseApprovalRulesChange(body)
 	require.NoError(t, err)
 	diff, err := diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), "")
 	require.NoError(t, err)
@@ -263,6 +313,7 @@ func TestAdministerWorkspaceAppliesConfirmedApprovalRules(t *testing.T) {
 	require.Equal(t, &auth.MCPConfirmedDecision{
 		Procedure: v1connect.SettingServiceUpdateSettingProcedure,
 		Resource:  approvalSettingName,
+		Actions:   []auth.MCPAction{auth.MCPActionManageChangePolicies},
 		Digest:    auth.MCPValueDigest(&v1pb.WorkspaceApprovalSetting{Rules: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule()}}),
 	}, calls[0].confirmed, "the update must carry the confirmation and the rules the user saw")
 	output, err := json.Marshal(res.StructuredContent)
@@ -418,11 +469,7 @@ func TestAdministerWorkspaceRefusesAClientThatCannotConfirm(t *testing.T) {
 	require.Empty(t, mock.calls())
 }
 
-func TestAdministerWorkspaceRefusesBeforeAsking(t *testing.T) {
-	tooMany := []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule()}
-	for i := range descriptionLines + 1 {
-		tooMany = append(tooMany, changeRule(fmt.Sprintf("e%d", i), fmt.Sprintf("resource.environment_id == 'e%d'", i)))
-	}
+func TestAdministerApprovalRulesLeavesTheRestToTheGeneralForm(t *testing.T) {
 	withField := approvalBody(t, fallbackRule(), prodRule)
 	withField["validateOnly"] = true
 	annotated := changeRule("Prod", "resource.environment_id == 'prod'", "roles/workspaceDBA")
@@ -431,32 +478,48 @@ func TestAdministerWorkspaceRefusesBeforeAsking(t *testing.T) {
 	annotatedRoleRule.Condition.Title = "roles"
 	editedRoleRule := roleRequestRule("roles/workspaceDBA")
 	for name, tc := range map[string]struct {
+		stored []*v1pb.WorkspaceApprovalSetting_Rule
+		body   map[string]any
+	}{
+		"another setting":        {body: map[string]any{"setting": map[string]any{"name": "settings/AI"}}},
+		"a field it cannot say":  {body: withField},
+		"a condition annotation": {body: approvalBody(t, fallbackRule(), annotated)},
+		"a stored condition annotation": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), annotated},
+			body: approvalBody(t, fallbackRule(), prodRule, testRule)},
+		"a stored annotation on another source's rule": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), annotatedRoleRule},
+			body: approvalBody(t, fallbackRule(), roleRequestRule("roles/projectOwner"), prodRule)},
+		"the fallback removed": {body: approvalBody(t, prodRule)},
+		"another source's rule edited in place": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), roleRequestRule("roles/projectOwner")},
+			body: approvalBody(t, fallbackRule(), editedRoleRule, prodRule)},
+		"two rules of other sources swapped": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), roleRequestRule("roles/projectOwner")},
+			body: approvalBody(t, roleRequestRule("roles/projectOwner"), fallbackRule(), prodRule)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &approvalMock{}
+			mock.handsOver = true
+			stored := tc.stored
+			if stored == nil {
+				stored = []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule()}
+			}
+			mock.setStored(stored...)
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, session := connectToApprovalServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
+			res := callAdminister(t, session, administerParams(tc.body))
+			requireHandedOver(t, res, user, mock.calls(), tc.body)
+		})
+	}
+}
+
+func TestAdministerWorkspaceRefusesBeforeAsking(t *testing.T) {
+	tooMany := []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule()}
+	for i := range descriptionLines + 1 {
+		tooMany = append(tooMany, changeRule(fmt.Sprintf("e%d", i), fmt.Sprintf("resource.environment_id == 'e%d'", i)))
+	}
+	for name, tc := range map[string]struct {
 		stored    []*v1pb.WorkspaceApprovalSetting_Rule
 		arguments map[string]any
 		want      []string
 	}{
-		"another operation": {arguments: map[string]any{"operationId": "SettingService/ListSettings", "body": map[string]any{}},
-			want: []string{"UNSUPPORTED_CHANGE", "with the tool that serves them"}},
-		"another setting": {arguments: map[string]any{"operationId": administerUpdateSetting, "body": map[string]any{"setting": map[string]any{"name": "settings/MCP"}}},
-			want: []string{"UNSUPPORTED_CHANGE"}},
-		"a field it cannot say": {arguments: updateArguments(withField),
-			want: []string{"the request sets validate_only"}},
-		"a condition annotation": {arguments: updateArguments(approvalBody(t, fallbackRule(), annotated)),
-			want: []string{"the request sets setting.value.workspace_approval.rules.condition.title", "https://bb.example.com/custom-approval"}},
-		"a stored condition annotation": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), annotated},
-			arguments: updateArguments(approvalBody(t, fallbackRule(), prodRule, testRule)),
-			want:      []string{"a stored approval rule sets setting.value.workspace_approval.rules.condition.title", "https://bb.example.com/custom-approval"}},
-		"a stored annotation on another source's rule": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), annotatedRoleRule},
-			arguments: updateArguments(approvalBody(t, fallbackRule(), roleRequestRule("roles/projectOwner"), prodRule)),
-			want:      []string{"FIELD_NOT_SUPPORTED", "a stored approval rule sets", "https://bb.example.com/custom-approval"}},
-		"the fallback removed": {arguments: updateArguments(approvalBody(t, prodRule)),
-			want: []string{"OTHER_RULES_CHANGED", "the source CHANGE_DATABASE", "https://bb.example.com/custom-approval"}},
-		"another source's rule edited in place": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), roleRequestRule("roles/projectOwner")},
-			arguments: updateArguments(approvalBody(t, fallbackRule(), editedRoleRule, prodRule)),
-			want:      []string{"OTHER_RULES_CHANGED"}},
-		"two rules of other sources swapped": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule(), roleRequestRule("roles/projectOwner")},
-			arguments: updateArguments(approvalBody(t, roleRequestRule("roles/projectOwner"), fallbackRule(), prodRule)),
-			want:      []string{"OTHER_RULES_CHANGED"}},
 		"no rule list": {stored: []*v1pb.WorkspaceApprovalSetting_Rule{prodRule},
 			arguments: updateArguments(map[string]any{"setting": map[string]any{"name": "settings/WORKSPACE_APPROVAL"}}),
 			want:      []string{"INVALID_REQUEST", "setting.value.workspaceApproval"}},

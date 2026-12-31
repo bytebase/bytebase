@@ -1,4 +1,4 @@
-import { Edit, EllipsisVertical } from "lucide-react";
+import { EllipsisVertical, Pencil } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -14,6 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { preCreateIssue } from "@/lib/plan/issue";
 import { useAppStore } from "@/stores/app";
@@ -142,7 +143,7 @@ export function ProjectDatabaseGroupDetailPage({
   if (!isValidDatabaseGroupName(databaseGroup.name)) return null;
 
   return (
-    <div className="min-h-full flex-1 relative flex flex-col gap-y-4 px-4 pt-4">
+    <div className="min-h-full flex-1 relative flex flex-col gap-y-4 px-4 lg:px-6 pt-4">
       <FeatureAttention feature={PlanFeature.FEATURE_DATABASE_GROUPS} />
 
       {hasDatabaseGroupFeature && !editing && (
@@ -170,7 +171,7 @@ export function ProjectDatabaseGroupDetailPage({
             project={project}
           >
             <Button disabled={!canUpdate} onClick={() => setEditing(true)}>
-              <Edit className="size-4 mr-1" />
+              <Pencil />
               {t("common.configure")}
             </Button>
           </PermissionGuard>
@@ -179,10 +180,16 @@ export function ProjectDatabaseGroupDetailPage({
             <DropdownMenu>
               <DropdownMenuTrigger
                 ref={deleteAnchor}
-                className="inline-flex items-center justify-center h-8 px-1 rounded-xs text-sm text-control hover:bg-control-bg cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                <EllipsisVertical className="size-4" />
-              </DropdownMenuTrigger>
+                render={
+                  <IconButton
+                    icon={EllipsisVertical}
+                    tooltip
+                    aria-label={t("common.more-actions-for", {
+                      name: databaseGroup.title || resourceName,
+                    })}
+                  />
+                }
+              />
               <DropdownMenuContent>
                 <DropdownMenuItem
                   className="text-error"

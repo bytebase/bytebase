@@ -2,10 +2,47 @@
 @import "@fontsource-variable/zalando-sans";
 @import "@fontsource-variable/roboto-mono";
 
+@layer components {
+  /* Size only default Lucide glyphs; explicit size utilities still win. */
+  .bb-button > svg.lucide[width="24"][height="24"] {
+    width: var(--button-icon-size);
+    height: var(--button-icon-size);
+    flex-shrink: 0;
+  }
+}
+
+@utility px-page {
+  padding-inline: var(--page-inset);
+}
+
+@custom-variant touch-ui (@media (width < 48rem), (pointer: coarse));
+
+/* Reserve room around the control for the target, clear of neighboring inputs. */
+@utility hit-area {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+  }
+}
+
 @theme {
   --font-sans: "Zalando Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono:
     "Roboto Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-lg: 8px;
+
+  --text-compact: 13px;
+  --text-compact--line-height: 20px;
   --radius-full: 9999px;
   --animate-progress-indeterminate: progress-indeterminate 1.2s ease-in-out
     infinite;
@@ -21,10 +58,98 @@
 }
 
 /*
+  Window heights the MCP consent page lays out by, in
+  docs/design/mcp-consent-layout.md (D1, D6).
+*/
+@custom-variant pinnable (@media (height >= 30rem));
+@custom-variant tall (@media (height >= 40rem));
+@custom-variant roomy (@media (height >= 56rem));
+@custom-variant snug-phone (@media (width < 40rem) and (height < 44rem));
+
+/*
+  Shades the edge of a scroller that still hides something. The local layers
+  travel with the content and cover the shade at either end.
+*/
+@utility scroll-shade {
+  background:
+    linear-gradient(rgb(var(--color-background)) 30%, transparent) top / 100%
+    2rem no-repeat local,
+    linear-gradient(transparent, rgb(var(--color-background)) 70%) bottom / 100%
+    2rem no-repeat local,
+    linear-gradient(rgb(var(--color-overlay) / 0.1), transparent) top / 100%
+    0.5rem no-repeat scroll,
+    linear-gradient(transparent, rgb(var(--color-overlay) / 0.1)) bottom / 100%
+    0.5rem no-repeat scroll;
+}
+
+/*
   Colors for dark theme
   Only used by Web Terminal now
 */
 @config "../../../tailwind.config.js";
+
+@layer utilities {
+  /* Only the visible field owns the halo. Nested actions keep their own focus. */
+  .field-focus,
+  .field-group {
+    --field-ink: var(--color-indicator);
+
+    &:hover:where(
+      :not(
+        :disabled,
+        [aria-disabled="true"],
+        [readonly],
+        [data-disabled],
+        :has(input:disabled, textarea:disabled)
+      )
+    ) {
+      border-color: color-mix(
+        in srgb,
+        rgb(var(--color-control-outline)),
+        rgb(var(--color-control)) 25%
+      );
+    }
+
+    &:is([aria-expanded="true"], [data-popup-open], [aria-pressed="true"]) {
+      border-color: rgb(var(--field-ink));
+    }
+
+    &:is([aria-invalid="true"], .border-error, [data-invalid]),
+    &.field-group:has([aria-invalid="true"]) {
+      --field-ink: var(--color-error);
+      border-color: rgb(var(--field-ink));
+    }
+  }
+
+  .field-focus:focus,
+  .field-group:has(:is(input, textarea):focus) {
+    border-color: rgb(var(--field-ink));
+    box-shadow: 0 0 0 2px rgb(var(--field-ink) / 15%);
+    outline: 1px solid transparent;
+    outline-offset: 0;
+  }
+
+  [data-keyboard-navigation] .field-focus:focus-visible,
+  [data-keyboard-navigation]
+    .field-group:has(:is(input, textarea):focus-visible) {
+    outline-color: rgb(var(--field-ink));
+  }
+
+  .field-group :is(input, textarea):focus {
+    box-shadow: none;
+    outline: none;
+  }
+
+  /* A flush search row has only a bottom edge. Thicken it for keyboard focus. */
+  .field-group.project-picker-search:has(input:focus) {
+    box-shadow: none;
+    outline: none;
+  }
+
+  [data-keyboard-navigation] .project-picker-search:has(input:focus-visible) {
+    box-shadow: inset 0 -1px rgb(var(--field-ink));
+  }
+}
 
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
@@ -115,6 +240,14 @@
   transform: translate3d(0, 0, 0);
 }
 
+/* line-clamp for an inline element, such as a name inside a sentence. */
+@utility inline-clamp-2 {
+  overflow: hidden;
+  display: -webkit-inline-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 @utility writing-vertical-rl {
   writing-mode: vertical-rl;
 }
@@ -132,6 +265,11 @@
 
 @layer base {
   :root {
+    --page-inset: 16px;
+
+    @media (min-width: 1024px) {
+      --page-inset: 24px;
+    }
     --color-accent: 43 102 255; /* #2b66ff */
     --color-accent-disabled: 170 194 255; /* #aac2ff */
     --color-accent-hover: 28 73 190; /* #1c49be */
@@ -152,10 +290,16 @@
     --color-primary-text: var(--color-main-text);
     --color-primary-hover-text: var(--color-primary-text);
     --color-primary-pressed-text: var(--color-primary-hover-text);
-    --color-primary-disabled: 241 243 245; /* #f1f3f5 */
-    --color-primary-disabled-text: var(--color-control-light);
+    --color-primary-disabled: 244 245 246; /* #f4f5f6 */
+    --color-primary-disabled-text: 139 148 155; /* #8b949b */
 
-    --color-selected: var(--color-control-bg-hover);
+    --color-choice: var(--color-primary);
+    --color-choice-text: var(--color-primary-text);
+    --color-choice-bg: 238 240 242; /* #eef0f2 */
+    --color-choice-hover: 228 231 234; /* #e4e7ea */
+    --color-choice-bg-text: var(--color-main);
+
+    --color-selected: 233 238 249; /* #e9eef9 */
     --color-selected-hover: 219 230 250; /* #dbe6fa */
     --color-selected-text: var(--color-link);
 
@@ -163,8 +307,8 @@
     --color-control-hover: 11 17 15; /* #0b110f */
     --color-control-light: 90 99 105; /* #5a6369 */
     --color-control-light-hover: 45 53 53; /* #2d3535 */
-    --color-control-bg: 245 246 255; /* #f5f6ff */
-    --color-control-bg-hover: 233 238 249; /* #e9eef9 */
+    --color-control-bg: 246 247 248; /* #f6f7f8 */
+    --color-control-bg-hover: 236 238 240; /* #eceef0 */
     --color-control-placeholder: 90 99 105; /* #5a6369 */
 
     --color-info: 28 73 190; /* #1c49be */
@@ -185,9 +329,9 @@
     --color-classification-level-4: 245 158 11; /* #f59e0b */
     --color-classification-level-5: 239 68 68; /* #ef4444 */
 
-    --color-link-hover: 233 238 249; /* #e9eef9 */
-    --color-block-border: 219 224 234; /* #dbe0ea */
-    --color-control-border: 207 213 224; /* #cfd5e0 */
+    --color-link-hover: 236 238 240; /* #eceef0 */
+    --color-block-border: 226 229 233; /* #e2e5e9 */
+    --color-control-border: 207 212 220; /* #cfd4dc */
     /* Essential field boundaries need more contrast than decorative dividers. */
     --color-control-outline: 117 127 140; /* #757f8c */
     --color-sidebar: 252 252 253; /* #fcfcfd */
@@ -209,52 +353,12 @@
 }
 
 @layer utilities {
-  .btn-primary {
-    @apply select-none inline-flex border border-transparent rounded-sm text-accent-text bg-accent hover:bg-accent-hover disabled:bg-accent disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-normal {
-    @apply select-none inline-flex border border-control-border rounded-sm text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-secondary {
-    @apply select-none inline-flex items-center text-main hover:text-control-hover disabled:opacity-50 disabled:cursor-not-allowed text-sm leading-5 font-normal focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-small {
-    @apply select-none inline-flex border border-control-border rounded-sm text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-2 text-xs leading-5 focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-select {
-    @apply text-sm select-none text-main bg-white border border-control-border disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed rounded-sm shadow-xs text-left cursor-default focus:outline-hidden focus:ring-1 focus:ring-control focus:border-control;
-  }
-
-  .btn-cancel {
-    @apply select-none inline-flex text-control rounded-sm hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-icon {
-    @apply cursor-pointer flex flex-row items-center select-none rounded-full text-control bg-transparent hover:text-control-hover disabled:opacity-50 disabled:cursor-not-allowed focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-1;
-  }
-
-  .btn-icon-primary {
-    @apply select-none rounded-full text-white bg-accent hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-1;
-  }
-
-  .btn-danger {
-    @apply select-none inline-flex border border-transparent rounded-sm text-accent-text bg-error hover:bg-error-hover disabled:bg-error disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-success {
-    @apply select-none inline-flex border border-transparent rounded-sm text-accent-text bg-success hover:bg-success-hover disabled:bg-success disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
   .tab {
-    @apply rounded-sm text-control font-normal text-sm focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply rounded-xs text-control font-normal text-sm focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .control {
-    @apply focus:ring-control focus:border-control border-control-border rounded-sm select-none;
+    @apply focus:ring-control focus:border-control border-control-border rounded-xs select-none;
   }
 
   .textlabel {
@@ -270,11 +374,11 @@
   }
 
   .textfield {
-    @apply text-main disabled:text-control disabled:bg-control-bg disabled:cursor-not-allowed disabled:opacity-70 focus:ring-control focus:border-control sm:text-sm border-control-border rounded-sm;
+    @apply text-main disabled:text-control disabled:bg-control-bg disabled:cursor-not-allowed disabled:opacity-70 focus:ring-control focus:border-control sm:text-sm border-control-border rounded-xs;
   }
 
   .textarea {
-    @apply text-main focus:ring-control focus:border-control sm:text-sm border-control-border shadow-xs;
+    @apply text-main focus:ring-control focus:border-control sm:text-sm border-control-border;
   }
 
   .radio-set-row {

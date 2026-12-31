@@ -17,19 +17,25 @@ function TableHeader({
   className,
   ...props
 }: ComponentPropsWithoutRef<"thead">) {
-  return <thead className={cn("[&_tr]:border-b", className)} {...props} />;
+  return (
+    <thead
+      className={cn("bg-control-bg [&_tr]:border-b", className)}
+      {...props}
+    />
+  );
 }
 
 interface TableBodyProps extends ComponentPropsWithoutRef<"tbody"> {
   striped?: boolean;
 }
 
-function TableBody({ className, striped = true, ...props }: TableBodyProps) {
+function TableBody({ className, striped = false, ...props }: TableBodyProps) {
   return (
     <tbody
       className={cn(
         "[&_tr:last-child]:border-0",
-        striped && "[&_tr:nth-child(even)]:bg-control-bg/50",
+        striped &&
+          "[&>tr:nth-child(even):not(:hover):not([data-striped=false])]:bg-control-bg/50",
         className
       )}
       {...props}
@@ -47,9 +53,8 @@ function TableRow({ className, striped = true, ...props }: TableRowProps) {
       data-striped={striped ? undefined : "false"}
       className={cn(
         "border-b border-block-border transition-colors hover:bg-control-bg/60",
-        "data-[state=selected]:!bg-selected data-[state=selected]:hover:!bg-selected-hover",
-        "data-[state=selected]:[&>td:first-child]:inset-shadow-[3px_0_0] data-[state=selected]:[&>td:first-child]:inset-shadow-selected-text",
-        !striped && "!bg-transparent",
+        "data-[state=selected]:!bg-choice-bg data-[state=selected]:hover:!bg-choice-hover",
+        "data-[state=selected]:[&>td:first-child]:inset-shadow-[3px_0_0] data-[state=selected]:[&>td:first-child]:inset-shadow-choice",
         className
       )}
       {...props}
@@ -88,6 +93,13 @@ function TableHead({
 }: TableHeadProps) {
   return (
     <th
+      aria-sort={
+        sortable && sortActive
+          ? sortDir === "asc"
+            ? "ascending"
+            : "descending"
+          : undefined
+      }
       className={cn(
         "h-10 px-4 py-2 text-left align-middle text-control-light",
         typography.groupLabel,
@@ -102,10 +114,13 @@ function TableHead({
       {...props}
     >
       {sortable ? (
-        <span className="inline-flex items-center gap-x-1">
+        <button
+          type="button"
+          className="inline-flex min-h-6 items-center gap-x-1 rounded-sm cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
           {children}
           <SortIndicator active={!!sortActive} dir={sortDir} />
-        </span>
+        </button>
       ) : (
         children
       )}
@@ -126,6 +141,7 @@ function SortIndicator({
   const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
   return (
     <Icon
+      aria-hidden
       className={cn(
         "w-3.5 h-3.5",
         active ? "text-accent" : "text-control-placeholder"

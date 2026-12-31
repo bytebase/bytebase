@@ -7,6 +7,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BeforeEachGuardOptions } from "@/app/router";
 import { nativeChange } from "@/test-utils/nativeChange";
 
 (
@@ -17,16 +18,14 @@ type CapturedBeforeEachGuard = (
   to: { fullPath: string },
   from: { fullPath: string },
   next: (target?: boolean) => void,
-  options?: {
-    historyAction?: "POP" | "PUSH" | "REPLACE";
-    reset?: () => void;
-    retry?: () => void;
-  }
+  options?: BeforeEachGuardOptions
 ) => void;
 
 const mocks = vi.hoisted(() => ({
   beforeEachGuard: undefined as CapturedBeforeEachGuard | undefined,
   deleteGroup: vi.fn(),
+  domains: ['example.com'],
+  canConfigure: true,
   isSaaSMode: true,
   pagedGroups: [] as Array<{
     email: string;
@@ -85,12 +84,17 @@ vi.mock("@/components/UserSelect", () => ({
 
 vi.mock("@/components/ui/alert", () => ({
   Alert: ({
+    actions,
     children,
     description,
   }: {
+    actions?: ReactNode;
     children?: ReactNode;
     description?: ReactNode;
-  }) => createElement("div", {}, description, children),
+  }) => createElement("div", { role: "note" }, description, children, actions),
+  AlertActions: ({ children }: { children?: ReactNode }) =>
+    createElement("div", {}, children),
+  alertActionLinkClassName: () => "",
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
@@ -123,12 +127,14 @@ vi.mock("@/components/ui/button", () => ({
     children,
     disabled,
     onClick,
+    "aria-label": label,
+    "aria-describedby": describedBy,
     variant: _variant,
     size: _size,
   }: ButtonHTMLAttributes<HTMLButtonElement> & {
     size?: string;
     variant?: string;
-  }) => createElement("button", { disabled, onClick }, children),
+  }) => createElement("button", { disabled, onClick, "aria-label": label, "aria-describedby": describedBy }, children),
 }));
 
 vi.mock("@/components/ui/copy-button", () => ({
@@ -146,8 +152,12 @@ vi.mock("@/components/ui/input", () => ({
 }));
 
 vi.mock("@/components/ui/search-input", () => ({
-  SearchInput: (props: InputHTMLAttributes<HTMLInputElement>) =>
-    createElement("input", props),
+  SearchInput: ({
+    wrapperClassName: _wrapperClassName,
+    ...props
+  }: InputHTMLAttributes<HTMLInputElement> & {
+    wrapperClassName?: string;
+  }) => createElement("input", props),
 }));
 
 vi.mock("@/components/ui/select", () => ({
@@ -201,8 +211,8 @@ vi.mock("@/components/ui/table", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: ReactNode }) =>
-    createElement("span", {}, children),
+  Tooltip: ({ children, render }: { children: ReactNode; render?: ReactNode }) =>
+    render ?? createElement("span", {}, children),
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
@@ -254,8 +264,8 @@ vi.mock("@/stores/app", () => {
     deleteGroup: mocks.deleteGroup,
     fetchGroup: vi.fn(),
     getOrFetchUserByIdentifier: vi.fn(),
-    getWorkspaceProfile: () => ({ domains: ["example.com"] }),
-    hasInstanceFeature: () => true,
+    getWorkspaceProfile: () => ({ domains: mocks.domains }),
+    hasFeature: () => true,
     isSaaSMode: () => mocks.isSaaSMode,
     listGroups: vi.fn(async () => ({ groups: [], nextPageToken: "" })),
     updateGroup: vi.fn(),
@@ -287,7 +297,7 @@ vi.mock("@/types/proto-es/v1/subscription_service_pb", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  hasWorkspacePermissionV2: () => true,
+  hasWorkspacePermissionV2: (permission: string) => permission !== "bb.settings.setWorkspaceProfile" || mocks.canConfigure,
   isValidEmail: (email: string) => email.includes("@"),
 }));
 
@@ -312,6 +322,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.deleteGroup.mockReset();
+  mocks.domains = ["example.com"];
+  mocks.canConfigure = true;
   mocks.beforeEachGuard = undefined;
   mocks.isSaaSMode = true;
   mocks.pagedGroups = [];
@@ -351,6 +363,27 @@ describe("GroupsPage directory sync", () => {
 });
 
 describe("GroupsPage create group sheet", () => {
+  it.each([true,false])("shows the missing domain reason without hover (can configure: %s)",async canConfigure=>{
+    mocks.domains = [];
+    mocks.canConfigure = canConfigure;
+    await renderPage();
+    const create=screen.getByRole("button",{name:"common.create"});
+    expect(create).toBeDisabled();
+    expect(create).toHaveAccessibleDescription("settings.members.groups.workspace-domain-required");
+    expect(screen.getByText("settings.members.groups.workspace-domain-required")).toBeVisible();
+    const link=screen.queryByRole("link",{name:"common.configure"});
+    if(canConfigure){
+      expect(link).toHaveAttribute("href","/settings/general");
+      await act(async()=>link?.click());
+      expect(mocks.routerPush).toHaveBeenCalledWith(expect.objectContaining({hash:"#domain-restriction"}));
+    } else expect(link).toBeNull();
+    mocks.domains = ["example.com"];
+    await renderPage();
+    expect(create).toBeEnabled();
+    expect(create).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByText("settings.members.groups.workspace-domain-required")).toBeNull();
+  });
+
   it("renders the title-required error under the title field", async () => {
     await renderPage();
 
@@ -454,7 +487,7 @@ describe("GroupsPage create group sheet", () => {
     expect(container.querySelector("[data-testid='sheet']")).toBeNull();
   });
 
-  it("replays blocked push navigation as push after discarding changes", async () => {
+  it("replays a blocked sidebar push with its visit state after discarding changes", async () => {
     await renderPage();
 
     const createButton = [...container.querySelectorAll("button")].find(
@@ -480,7 +513,7 @@ describe("GroupsPage create group sheet", () => {
         (target?: boolean) => {
           blocked = target === false;
         },
-        { historyAction: "PUSH" }
+        { historyAction: "PUSH", state: { sidebarPath: "/settings/users" } }
       );
       await Promise.resolve();
     });
@@ -498,7 +531,9 @@ describe("GroupsPage create group sheet", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.routerPush).toHaveBeenCalledWith("/settings/users");
+    expect(mocks.routerPush).toHaveBeenCalledWith("/settings/users", {
+      state: { sidebarPath: "/settings/users" },
+    });
     expect(mocks.routerReplace).not.toHaveBeenCalled();
   });
 
@@ -658,7 +693,8 @@ describe("GroupsPage group table", () => {
       },
     ];
     await renderPage();
-    expect(container.querySelector("svg.lucide-trash-2")).toHaveClass("size-4");
+    const action = container.querySelector("button[aria-label='common.delete-target']");
+    expect(action?.querySelector("svg.lucide-trash-2")).toHaveAttribute("width", "16");
   });
 
   it("renders a copy action for a group name", async () => {

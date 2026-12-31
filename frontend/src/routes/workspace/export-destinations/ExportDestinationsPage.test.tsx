@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@/types/proto-es/v1/setting_service_pb";
 
 const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
   stored: undefined as SharePointSetting | undefined,
 }));
 
@@ -31,7 +33,7 @@ vi.mock("@/stores/app", () => {
           value: { case: "export", value: { sharepoint: mocks.stored } },
         },
       },
-    getOrFetchSettingByName: async () => undefined,
+    getOrFetchSettingByName: mocks.read,
   });
   return {
     useAppStore: Object.assign(
@@ -46,6 +48,7 @@ import { ExportDestinationsPage } from "./ExportDestinationsPage";
 describe("ExportDestinationsPage", () => {
   beforeEach(() => {
     mocks.stored = undefined;
+    mocks.read.mockReset().mockResolvedValue(undefined);
   });
 
   test("links to the SharePoint guide", () => {
@@ -59,16 +62,36 @@ describe("ExportDestinationsPage", () => {
   });
 
   test("offers to configure SharePoint when it is not set up", async () => {
+    mocks.read.mockRejectedValueOnce(new ConnectError("Not set", Code.NotFound));
     render(<ExportDestinationsPage />);
     expect(
-      await screen.findByText("settings.export-destinations.not-configured")
-    ).toBeInTheDocument();
+      (
+        await screen.findAllByText("settings.export-destinations.not-configured")
+      ).length
+    ).toBeGreaterThan(0);
     fireEvent.click(
       screen.getByRole("button", {
         name: "common.configure export-data.destination.sharepoint",
       })
     );
     expect(screen.getByText("sharepoint-sheet")).toBeInTheDocument();
+  });
+
+  test("does not offer setup after a failed read and retries without losing a stored secret", async () => {
+    mocks.read.mockRejectedValueOnce(new ConnectError("Offline", Code.Unavailable));
+    render(<ExportDestinationsPage />);
+    const retry = await screen.findByRole("button", { name: "common.retry" });
+    expect(mocks.read).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+    expect(screen.queryByText("settings.export-destinations.not-configured")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /common.configure/ })).not.toBeInTheDocument();
+    mocks.stored = create(SharePointSettingSchema, {
+      tenantId: "tenant", clientId: "client", clientSecretSet: true,
+    });
+    fireEvent.click(retry);
+    expect(await screen.findByRole("button", {
+      name: "common.edit export-data.destination.sharepoint",
+    })).toBeEnabled();
+    expect(mocks.read).toHaveBeenCalledTimes(2);
   });
 
   test("shows a configured SharePoint application", async () => {
@@ -79,8 +102,9 @@ describe("ExportDestinationsPage", () => {
     });
     render(<ExportDestinationsPage />);
     expect(
-      await screen.findByText("settings.export-destinations.configured")
-    ).toBeInTheDocument();
+      (await screen.findAllByText("settings.export-destinations.configured"))
+        .length
+    ).toBeGreaterThan(0);
     expect(
       screen.getByRole("button", {
         name: "common.edit export-data.destination.sharepoint",

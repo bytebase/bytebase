@@ -38,10 +38,7 @@ type NotConfigured = { status: "not_configured" };
 type NotStarted = { status: "not_started" };
 
 type ReviewFacet =
-  | Available<{ runState: string }>
-  | Unavailable
-  | NotConfigured
-  | NotStarted;
+  Available<{ runState: string }> | Unavailable | NotConfigured | NotStarted;
 
 type IssueOverview = {
   project: string;

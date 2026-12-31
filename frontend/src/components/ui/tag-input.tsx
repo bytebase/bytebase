@@ -57,10 +57,8 @@ function TagInput({
     <div
       data-slot="tag-input"
       className={cn(
-        "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-outline px-1.5 py-1",
-        readOnly
-          ? "bg-control-bg"
-          : "focus-within:border-indicator focus-within:ring-1 focus-within:ring-accent",
+        "flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-outline px-1.5 py-1",
+        readOnly ? "bg-control-bg" : "field-group",
         aria["aria-invalid"] && "border-error",
         disabled && "cursor-not-allowed bg-control-bg opacity-50"
       )}
@@ -68,15 +66,15 @@ function TagInput({
       {value.map((item) => (
         <span
           key={item}
-          className="inline-flex items-center gap-x-1 rounded-xs border border-control-border bg-background px-2 py-0.5 font-mono text-xs text-main"
+          className="inline-flex min-w-0 max-w-full items-center gap-x-1 rounded-xs border border-control-border bg-background px-2 py-0.5 font-mono text-xs text-main"
         >
-          {item}
+          <span className="min-w-0 wrap-anywhere">{item}</span>
           {!disabled && !readOnly && (
             <button
               type="button"
               aria-label={removeLabel(item)}
               onClick={() => onChange(value.filter((v) => v !== item))}
-              className="rounded-xs text-control-light hover:text-main focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+              className="shrink-0 rounded-xs text-control-light hover:text-main focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
             >
               <XIcon className="size-3.5" />
             </button>
@@ -95,7 +93,7 @@ function TagInput({
           onKeyDown={handleKeyDown}
           onBlur={commit}
           className={cn(
-            "h-6 min-w-24 flex-1 border-0 bg-transparent px-1 text-sm text-main outline-hidden",
+            "h-5 min-w-24 flex-1 border-0 bg-transparent px-1 text-compact text-main outline-hidden",
             "placeholder:text-control-placeholder disabled:cursor-not-allowed"
           )}
           {...aria}

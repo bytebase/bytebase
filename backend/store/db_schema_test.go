@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -302,6 +303,70 @@ func TestListDatabasesWithCrossDatabaseForeignKeys(t *testing.T) {
 	require.Equal(t, []string{"local"}, names)
 }
 
+func TestListCatalogTags(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default'), ('instance-b', 'default');
+		INSERT INTO instance (resource_id, workspace, project) VALUES ('project-instance', 'default', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+
+	tagged := func(column *storepb.ColumnCatalog) *storepb.DatabaseConfig {
+		return &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{
+			Tables: []*storepb.TableCatalog{{Name: "t", Columns: []*storepb.ColumnCatalog{column}}},
+		}}}
+	}
+	// The same database name in two instances: db_schema is keyed by (instance, db_name).
+	for _, row := range []struct {
+		instanceID, database string
+		config               *storepb.DatabaseConfig
+	}{
+		{"instance-a", "semantic", tagged(&storepb.ColumnCatalog{Name: "a", SemanticType: "email"})},
+		{"instance-a", "classified", tagged(&storepb.ColumnCatalog{Name: "a", Classification: "1-1"})},
+		{"instance-a", "both", tagged(&storepb.ColumnCatalog{Name: "a", SemanticType: "email", Classification: "1-1"})},
+		{"instance-a", "document", &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{
+			Tables: []*storepb.TableCatalog{{Name: "t", ObjectSchema: &storepb.ObjectSchema{SemanticType: "email"}}},
+		}}}},
+		{"instance-a", "untagged", tagged(&storepb.ColumnCatalog{Name: "a"})},
+		{"instance-a", "shared", nil},
+		{"instance-b", "shared", tagged(&storepb.ColumnCatalog{Name: "a", SemanticType: "email"})},
+		{"project-instance", "shared", tagged(&storepb.ColumnCatalog{Name: "a", Classification: "1-1"})},
+	} {
+		_, err := s.UpsertDatabase(ctx, &store.DatabaseMessage{
+			ProjectID:    "default",
+			InstanceID:   row.instanceID,
+			DatabaseName: row.database,
+			Metadata:     &storepb.DatabaseMetadata{},
+		})
+		require.NoError(t, err)
+		stored, err := s.UpsertDBSchema(ctx, row.instanceID, row.database, schemaWithTable("t"), nil, time.Now())
+		require.NoError(t, err)
+		require.True(t, stored)
+		if row.config != nil {
+			require.NoError(t, s.UpdateDBSchema(ctx, row.instanceID, row.database, &store.UpdateDBSchemaMessage{Config: row.config}))
+		}
+	}
+
+	for _, tc := range []struct {
+		workspace, instanceID string
+		want                  map[string]store.CatalogTags
+	}{
+		{"default", "instance-a", map[string]store.CatalogTags{
+			"semantic":   {SemanticType: true},
+			"classified": {Classification: true},
+			"both":       {SemanticType: true, Classification: true},
+			"document":   {SemanticType: true},
+		}},
+		{"default", "instance-b", map[string]store.CatalogTags{"shared": {SemanticType: true}}},
+		{"default", "project-instance", map[string]store.CatalogTags{"shared": {Classification: true}}},
+		{"another", "instance-a", map[string]store.CatalogTags{}},
+	} {
+		tags, err := s.ListCatalogTags(ctx, tc.workspace, tc.instanceID)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, tags, "%s in workspace %s", tc.instanceID, tc.workspace)
+	}
+}
+
 // A replica that parsed a schema must not serve it after any replica changed the row.
 func TestGetDBSchemaSnapshotSeesAnotherReplicasWrites(t *testing.T) {
 	t.Parallel()
@@ -345,4 +410,41 @@ func TestGetDBSchemaSnapshotSeesAnotherReplicasWrites(t *testing.T) {
 	other, err := reader.GetDBSchemaSnapshot(ctx, "other-workspace", "instance-a", "shared")
 	require.NoError(t, err)
 	require.Nil(t, other)
+}
+
+// The database "db" exists on both instances, each with its own config.
+func TestUpdateDBSchemaValidatesTheConfigItReplaces(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default'), ('instance-b', 'default');
+		INSERT INTO db (instance, name, project) VALUES ('instance-a', 'db', 'default'), ('instance-b', 'db', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+	config := func(schema string) *storepb.DatabaseConfig {
+		return &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: schema}}}
+	}
+	stored := func(instance string) string {
+		schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: "default", InstanceID: instance, DatabaseName: "db"})
+		require.NoError(t, err)
+		return schema.GetConfig().GetSchemas()[0].GetName()
+	}
+	for _, instance := range []string{"instance-a", "instance-b"} {
+		_, err := s.UpsertDBSchema(ctx, instance, "db", schemaWithTable("t"), nil, time.Now())
+		require.NoError(t, err)
+		require.NoError(t, s.UpdateDBSchema(ctx, instance, "db", &store.UpdateDBSchemaMessage{Config: config(instance)}))
+	}
+
+	var replaced []string
+	update := func(refusal error) error {
+		return s.UpdateDBSchema(ctx, "instance-a", "db", &store.UpdateDBSchemaMessage{Config: config("new"), ValidateReplaced: func(previous *storepb.DatabaseConfig) error {
+			replaced = append(replaced, previous.GetSchemas()[0].GetName())
+			return refusal
+		}})
+	}
+	require.ErrorContains(t, update(errors.New("refused")), "refused")
+	require.Equal(t, "instance-a", stored("instance-a"))
+	require.NoError(t, update(nil))
+	require.Equal(t, []string{"instance-a", "instance-a"}, replaced)
+	require.Equal(t, "new", stored("instance-a"))
+	require.Equal(t, "instance-b", stored("instance-b"))
 }

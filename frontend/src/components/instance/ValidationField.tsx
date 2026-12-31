@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ValidationErrors } from "./validation";
 
 const validationMessages: Record<string, (t: TFunction) => string> = {
+  port: (t) => t("instance.validation.port"),
   "absolute-path": (t) => t("instance.validation.absolute-path"),
   "aws-credential": (t) => t("instance.validation.aws-credential"),
   "cloud-sql-host": (t) => t("instance.validation.cloud-sql-host"),
@@ -33,6 +34,9 @@ const validationMessages: Record<string, (t: TFunction) => string> = {
 };
 
 const ErrorsContext = createContext<ValidationErrors>({});
+export const AttemptedFields = createContext<ReadonlySet<string> | undefined>(
+  undefined
+);
 const FieldContext = createContext<{
   invalid: boolean;
   description?: string;
@@ -66,6 +70,7 @@ export function ValidationField({
 }) {
   const { t } = useTranslation();
   const errors = useContext(ErrorsContext);
+  const attempted = useContext(AttemptedFields);
   const [touched, setTouched] = useState(false);
   const id = useId();
   const fields =
@@ -77,7 +82,9 @@ export function ValidationField({
       fields.flatMap((field) => (errors[field] ? [errors[field]] : []))
     ),
   ];
-  const invalid = (showErrors || touched) && messages.length > 0;
+  const invalid =
+    messages.length > 0 &&
+    (showErrors || touched || fields.some((field) => attempted?.has(field)));
   return (
     <FieldContext.Provider
       value={{
@@ -89,6 +96,9 @@ export function ValidationField({
       <FormField
         {...props}
         data-invalid={invalid || undefined}
+        data-validation-field={
+          invalid ? fields.find((field) => errors[field]) : undefined
+        }
         onBlurCapture={(event) => {
           setTouched(true);
           props.onBlurCapture?.(event);

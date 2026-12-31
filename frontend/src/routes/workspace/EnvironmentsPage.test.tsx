@@ -26,7 +26,8 @@ vi.mock("@/utils/featureGates", async (importOriginal) => ({
 }));
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, options?: { name?: string }) =>
+    key === "common.reorder-target" ? `Reorder ${options?.name}` : key }),
 }));
 
 const makeEnv = (id: string, title: string, order: number) => ({
@@ -57,7 +58,7 @@ beforeEach(() => {
     loadSubscription: async () => undefined,
     workspaceResourceName: () => "workspaces/example",
     hasWorkspacePermission: () => true,
-    hasInstanceFeature: () => true,
+    hasFeature: () => true,
     fetchInstanceList: fetchInstances,
     fetchDatabases,
     deleteEnvironment,
@@ -94,6 +95,14 @@ test("always requires impact acknowledgment without a non-authoritative dependen
   expect(deleteEnvironment).not.toHaveBeenCalled();
   expect(fetchInstances).not.toHaveBeenCalled();
   expect(fetchDatabases).not.toHaveBeenCalled();
+});
+
+test("names each reorder handle with its environment", async () => {
+  render(<EnvironmentsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "common.reorder" }));
+  for (const env of [development, staging]) {
+    expect(await screen.findByRole("button", { name: `Reorder ${env.title}` })).toBeVisible();
+  }
 });
 
 test("holds a failed environment deletion open for explicit retry and locks it while pending", async () => {

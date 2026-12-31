@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	"github.com/bytebase/omni/document"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common/engines"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/document"
+
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -123,36 +123,36 @@ func numberRowValue(n json.Number) *v1pb.RowValue {
 	return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: text}}
 }
 
-func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb.Engine, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, string, error) {
-	if !engines.Supports(engine, engines.DocumentMasking) {
-		return nil, "", nil
-	}
+// planDocumentMasking plans the masking of the document results of the
+// statements of spans, or says why masking does not let them run.
+func (r *request) planDocumentMasking(ctx context.Context, spans []*omnianalysis.ResolvedSpan) (*documentMaskingPlan, *maskingRefusal, error) {
+	engine := r.instance.Metadata.GetEngine()
 	docMasker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
-		return nil, "", connect.NewError(connect.CodeInternal, errors.Errorf("engine %v offers document masking but omni has no DocumentMasker for it", engine))
+		return nil, nil, connect.Errorf(connect.CodeInternal, "engine %v offers document masking but omni has no DocumentMasker for it", engine)
 	}
 	maskerSet := newDocumentMaskerSet()
 	req := omnianalysis.DocumentMaskingRequest{
-		Spans: spans, Database: database.DatabaseName, Container: container,
+		Spans: spans, Database: r.database.DatabaseName, Container: r.queryContext.Container,
 		Load: func(name string) (*document.Database, error) {
-			return loadDocumentDatabase(ctx, qm, database.InstanceID, name, user, maskerSet)
+			return r.masker.documentDatabase(ctx, name, maskerSet)
 		},
 	}
-	if reader, ok := db.As[document.MappingReader](driver); ok {
+	if reader, ok := db.As[document.MappingReader](r.driver); ok {
 		req.Mappings = mappingReader{reader}
 	}
 	dm, err := docMasker.DocumentMasking(req)
 	if err != nil {
-		return nil, "", connect.NewError(connect.CodeInternal, err)
+		return nil, nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if err := checkDocumentMasking(ctx, dm); err != nil {
 		var refusal *document.Refusal
 		if errors.As(err, &refusal) {
-			return nil, refusal.Message, nil
+			return nil, &maskingRefusal{message: refusal.Message, reason: v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION}, nil
 		}
-		return nil, "", err
+		return nil, nil, err
 	}
-	return &documentMaskingPlan{masking: dm, maskers: maskerSet}, "", nil
+	return &documentMaskingPlan{masking: dm, maskers: maskerSet}, nil, nil
 }
 
 type mappingReader struct{ document.MappingReader }
@@ -164,7 +164,7 @@ func (r mappingReader) FieldMappings(ctx context.Context, tables []string) (docu
 		for i, table := range tables {
 			quoted[i] = strconv.Quote(table)
 		}
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Wrapf(err, "data masking is configured and cannot read the field mappings of %s", strings.Join(quoted, ", ")))
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "data masking is configured and cannot read the field mappings of %s: %v", strings.Join(quoted, ", "), err).WithCause(err)
 	}
 	return mappings, nil
 }
@@ -178,11 +178,11 @@ func checkDocumentMasking(ctx context.Context, masking document.Masking) error {
 	case errors.As(err, &refusal) && refusal.Condition:
 		return refusal
 	case refusal != nil:
-		return connect.NewError(connect.CodeInvalidArgument, errors.New(refusal.Message))
+		return connect.NewError(connect.CodeInvalidArgument, refusal.Message)
 	case connect.CodeOf(err) != connect.CodeUnknown:
 		return err
 	default:
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 }
 
@@ -209,7 +209,7 @@ func (p *documentMaskingPlan) maskResults(results []*v1pb.QueryResult) error {
 			continue
 		}
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, err)
+			return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		for j, row := range result.Rows {
 			for k, value := range rows[j] {
@@ -222,23 +222,19 @@ func (p *documentMaskingPlan) maskResults(results []*v1pb.QueryResult) error {
 	return nil
 }
 
-func loadDocumentDatabase(ctx context.Context, qm *queryMasker, instanceID, databaseName string, user *store.UserMessage, maskerSet *documentMaskerSet) (*document.Database, error) {
-	if err := qm.preload(ctx, instanceID, []string{databaseName}, user); err != nil {
+func (m *queryMasker) documentDatabase(ctx context.Context, databaseName string, maskerSet *documentMaskerSet) (*document.Database, error) {
+	if err := m.preload(ctx, []string{databaseName}); err != nil {
 		return nil, err
 	}
-	scope := qm.dbs[databaseName]
+	scope := m.dbs[databaseName]
 	if scope == nil || scope.schema == nil {
 		return &document.Database{}, nil
 	}
 	dbMsg := scope.db
 	if dbMsg == nil {
-		dbMsg = &store.DatabaseMessage{InstanceID: instanceID, DatabaseName: databaseName}
+		dbMsg = &store.DatabaseMessage{InstanceID: m.instance.ResourceID, DatabaseName: databaseName}
 	}
-	var classID string
-	var exemptions []*storepb.MaskingExemptionPolicy_Exemption
-	if proj := qm.projects[dbMsg.ProjectID]; proj != nil {
-		classID, exemptions = proj.classificationID, proj.exemptions
-	}
+	project := m.projectScope(dbMsg)
 	result := &document.Database{Metadata: scope.schema.GetProto()}
 	seen := map[string]bool{}
 	for _, s := range slices.Backward(scope.schema.GetConfig().GetSchemas()) {
@@ -247,7 +243,7 @@ func loadDocumentDatabase(ctx context.Context, qm *queryMasker, instanceID, data
 				continue
 			}
 			seen[t.GetName()] = true
-			docSchema, err := evaluateDocumentTable(dbMsg, classID, t, qm.eval, exemptions, maskerSet)
+			docSchema, err := evaluateDocumentTable(dbMsg, project.classificationID, t, m.eval, project.exemptions, maskerSet)
 			if err != nil {
 				return nil, errors.Wrapf(err, "failed to evaluate masking for collection %q", t.GetName())
 			}

@@ -45,11 +45,17 @@ export function ConnectionRecovery({
   className,
   evidence,
   actions,
+  compact = false,
+  refused = false,
+  hostNotFound = false,
 }: Readonly<{
   category: ConnectionFailureCategory;
   className?: string;
   evidence?: ReactNode;
   actions?: ReactNode;
+  compact?: boolean;
+  refused?: boolean;
+  hostNotFound?: boolean;
 }>) {
   const { t } = useTranslation();
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
@@ -129,21 +135,78 @@ export function ConnectionRecovery({
     },
   }[category];
 
+  const docsHref = isSaaSMode
+    ? "https://docs.bytebase.com/get-started/cloud#prerequisites"
+    : "https://docs.bytebase.com/get-started/connect/overview?source=console";
+
+  const details = (
+    <>
+      {evidence}
+      <ul className="mt-2 list-disc pl-5 text-sm leading-5">
+        {recovery.steps.slice(compact ? 1 : 0).map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ul>
+    </>
+  );
+
+  if (compact) {
+    return (
+      <Alert
+        variant="error"
+        title={
+          hostNotFound
+            ? t("instance.connection-recovery.network.host-not-found-title")
+            : refused
+              ? t("instance.connection-recovery.network.refused")
+              : recovery.title
+        }
+        description={recovery.steps[0]}
+        className={className}
+        actions={
+          <AlertActions>
+            {actions}
+            <a
+              className="inline-flex items-center gap-1 text-compact font-medium text-accent hover:text-main hover:underline"
+              href={docsHref}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("instance.connection-recovery.docs")}
+              <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+            </a>
+          </AlertActions>
+        }
+      >
+        <details className="mt-2">
+          <summary className="w-fit cursor-pointer text-compact font-medium text-accent hover:text-main">
+            {t("instance.connection-recovery.show-full-error")}
+          </summary>
+          {details}
+        </details>
+      </Alert>
+    );
+  }
+
   return (
     <Alert
       variant="warning"
-      title={recovery.title}
+      title={
+        hostNotFound ? (
+          <span id="host-lookup-error">{t("instance.host-not-found")}</span>
+        ) : refused ? (
+          t("instance.connection-recovery.network.refused")
+        ) : (
+          recovery.title
+        )
+      }
       description={recovery.description}
       className={className}
       actions={
         <AlertActions>
           <a
             className={alertActionLinkClassName()}
-            href={
-              isSaaSMode
-                ? "https://docs.bytebase.com/get-started/cloud#prerequisites"
-                : "https://docs.bytebase.com/get-started/connect/overview?source=console"
-            }
+            href={docsHref}
             target="_blank"
             rel="noreferrer"
           >
@@ -154,12 +217,7 @@ export function ConnectionRecovery({
         </AlertActions>
       }
     >
-      <ul className="mt-2 list-disc pl-5 text-sm leading-5">
-        {recovery.steps.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ul>
-      {evidence}
+      {details}
     </Alert>
   );
 }

@@ -73,7 +73,7 @@ const queryDatabaseDescription = `Execute a SQL query against a Bytebase databas
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| database  | Yes      | Database name or substring (e.g., "employee_db" or "employee") |
+| database  | Yes      | Database name or substring (e.g., "employee_db" or "employee"), or its full name (e.g., "instances/prod/databases/employee_db"), which matches only that database |
 | statement | Yes      | SQL query to execute |
 | instance  | No       | Workspace instance ID/name, or the full canonical name for a project instance |
 | project   | No       | Project name or ID to narrow resolution |
@@ -268,6 +268,11 @@ type queryResult struct {
 		RequiredPermissions []permission.Permission `json:"requiredPermissions"`
 		Resources           []string                `json:"resources"`
 	} `json:"permissionDenied"`
+	// MaskingRefusal is set when masking refused the statement for its
+	// conditions. Databases is empty when no access grant can cover it.
+	MaskingRefusal *struct {
+		Databases []string `json:"databases"`
+	} `json:"maskingRefusal"`
 }
 
 // maskingReason holds the MaskingReason fields the tool reports.
@@ -451,10 +456,20 @@ func queryFailure(results []queryResult, failed int, database string) *queryErro
 	} else if denied == nil {
 		advice = append(advice, whatRanUnknown)
 	}
-	// MCP sessions cannot file role requests, so a grant is the only access
-	// advice a denial gets.
+	// A grant covers this one statement. A role would give more than the denial
+	// is about, so the advice does not offer one.
 	if denied != nil && grantLifts(denied.RequiredPermissions) && withinDatabase(denied.Resources, database) {
 		advice = append(advice, grantAdvice)
+	}
+	if refused := results[failed].MaskingRefusal; refused != nil {
+		switch {
+		case len(refused.Databases) == 0:
+			advice = append(advice, unmaskNotGrantableAdvice)
+		case withinDatabase(refused.Databases, database):
+			advice = append(advice, unmaskGrantAdvice)
+		default:
+			advice = append(advice, unmaskGrantAcrossDatabasesAdvice)
+		}
 	}
 	qe.Suggestion = strings.Join(advice, "; ")
 	return qe
@@ -594,3 +609,17 @@ func withinDatabase(resources []string, database string) bool {
 // to the exact read-only statement it names (hashAccessGrantQuery).
 const grantAdvice = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
 	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+
+// unmaskGrantAdvice advises on a refusal by masking.
+const unmaskGrantAdvice = "to run it as written, in a Read-write session, request an access grant with unmask for failedStatement with request_access_grant and, " +
+	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests unmasked access in the SQL Editor"
+
+// unmaskGrantAcrossDatabasesAdvice is for a statement that names several
+// databases. request_access_grant names one, so its approver would not see that
+// the grant unmasks the others.
+const unmaskGrantAcrossDatabasesAdvice = "to run it as written, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"
+
+// unmaskNotGrantableAdvice is for a statement no access grant can cover as it
+// ran, as a SQL Server script that declares a variable or a query after USE.
+const unmaskNotGrantableAdvice = "no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
+	"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too"

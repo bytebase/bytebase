@@ -361,9 +361,9 @@ const renderIntoContainer = (element: ReactElement) => {
 function expectRegularAgentCommand(button: Element | null | undefined, compact = false) {
   if (compact) {
     expect(button).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
-    expect(button).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
+    expect(button).not.toHaveClass("h-7", "min-h-8", "text-compact", "whitespace-nowrap");
   } else {
-    expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+    expect(button).toHaveClass("h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere");
     expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
   }
   for (const icon of button?.querySelectorAll("svg") ?? []) {
@@ -390,7 +390,7 @@ function expectRegularAgentConfirmation(surface: HTMLElement) {
   for (const button of buttons) expectRegularAgentCommand(button);
   expect(actions).toHaveClass("flex-wrap", "gap-2");
   expect(buttons.filter(button => button.classList.contains("bg-primary") || button.classList.contains("bg-error"))).toHaveLength(1);
-  expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+  expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-background", "text-control");
 }
 
 const getCurrentQueuedUserMessage = () => {
@@ -605,6 +605,8 @@ test("offers non-destructive recovery when saved conversations cannot initialize
       name: "agent.storage.load-unavailable",
     });
     expect(recovery).toHaveAccessibleDescription("agent.storage.load-unavailable-description");
+    expect(recovery).toHaveClass("max-w-md");
+    expect(recovery.className).not.toMatch(/\b2xl:max-w-/);
     const alert = within(recovery).getByRole("alert");
     expect(alert).toHaveTextContent("agent.storage.load-unavailable-description");
     const retry = within(alert).getByRole("button", { name: "agent.storage.retry-loading" });
@@ -1288,7 +1290,7 @@ describe("SQL Editor scoped history", () => {
       expect(screen.getByText("common.read-only")).toBeVisible();
       const newChat = screen.getByText("common.read-only").parentElement?.querySelector("button");
       expectRegularAgentCommand(newChat, true);
-      expect(newChat).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+      expect(newChat).toHaveClass("border", "border-control-border", "bg-background", "text-control");
       expect(screen.queryByTestId("agent-input")).toBeNull();
       expect(store.getMessages(project.id)).toEqual(messages);
       expect(store.addMessage({ chatId: project.id, role: "user", content: "Do not execute" })).toBeNull();
@@ -5832,7 +5834,7 @@ describe("AgentWindow", () => {
       const restoreButton = notice.parentElement?.querySelector<HTMLButtonElement>("button");
       expect(restoreButton).toHaveAccessibleName("agent.unarchive-chat");
       expectRegularAgentCommand(restoreButton, true);
-      expect(restoreButton).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+      expect(restoreButton).toHaveClass("border", "border-control-border", "bg-background", "text-control");
       expect(store.getMessages(archivedChat.id)).toEqual(messages);
       expect(store.getDraft(archivedChat.id)?.text).toBe("Saved unsent question");
 
@@ -6310,7 +6312,7 @@ describe("AgentWindow", () => {
       const cancelButton = within(confirmation).getByRole("button", { name: "common.cancel" });
       const confirmButton = within(confirmation).getByRole("button", { name: "common.delete" });
       expect(confirmation).toHaveAttribute("role", "dialog");
-      expect(cancelButton).toHaveClass("h-7", "px-2", "text-xs", "leading-4", "border", "border-control-border", "bg-transparent", "text-control");
+      expect(cancelButton).toHaveClass("h-7", "px-2", "text-xs", "leading-4", "border", "border-control-border", "bg-background", "text-control");
       expect(confirmButton).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "bg-error");
       expect(confirmButton.parentElement).toHaveClass("flex-wrap", "justify-end", "gap-2");
       act(() => confirmButton.click());

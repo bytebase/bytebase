@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   cleanup,
   fireEvent,
@@ -8,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { act, type ComponentProps } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { toastManager } from "@/lib/toast";
 
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => false,
@@ -21,6 +23,7 @@ vi.mock("react-i18next", () => ({
 import { AccessGrantActions } from "./AccessGrantActions";
 
 afterEach(cleanup);
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("AccessGrantActions", () => {
   function renderActions(
@@ -292,8 +295,9 @@ describe("AccessGrantActions", () => {
   ] as const)(
     "keeps long $action failures and retry inside a scrollable confirmation",
     async ({ status, action }) => {
+      const notify = vi.spyOn(toastManager, "add");
       const message = `Request failed: ${"a".repeat(240)}`;
-      const submit = vi.fn().mockRejectedValueOnce(new Error(message))
+      const submit = vi.fn().mockRejectedValueOnce(new ConnectError(message, Code.FailedPrecondition))
         .mockResolvedValueOnce(undefined);
       renderActions({
         status,
@@ -305,6 +309,9 @@ describe("AccessGrantActions", () => {
       fireEvent.click(confirm);
       const failure = await within(popup).findByRole("alert");
       expect(failure).toHaveTextContent(message);
+      expect(notify).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ type: "error", description: message })
+      );
       expect(popup).toHaveClass("max-h-[var(--available-height)]", "overflow-y-auto");
       expect(failure).not.toHaveClass("overflow-y-auto");
       expect(confirm).toBeEnabled();
@@ -313,4 +320,21 @@ describe("AccessGrantActions", () => {
       expect(submit).toHaveBeenCalledTimes(2);
     }
   );
+
+  test("an unconfirmed revoke cannot be repeated by reopening the confirmation", async () => {
+    const notify = vi.spyOn(toastManager, "add");
+    const onRevoke = vi.fn().mockRejectedValue(new ConnectError("offline", Code.Unavailable));
+    renderActions({ onRevoke });
+    const label = "sql-editor.revoke-access";
+    const popup = await openConfirmation(label);
+    fireEvent.click(within(popup).getByRole("button", { name: label }));
+    expect(await within(popup).findByRole("alert")).toHaveTextContent("common.action-outcome-unknown");
+    expect(notify).not.toHaveBeenCalled();
+    expect(within(popup).getByRole("button", { name: label })).toBeDisabled();
+    fireEvent.click(within(popup).getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => expect(popup).not.toBeInTheDocument());
+    const reopened = await openConfirmation(label);
+    expect(within(reopened).getByRole("button", { name: label })).toBeDisabled();
+    expect(onRevoke).toHaveBeenCalledTimes(1);
+  });
 });

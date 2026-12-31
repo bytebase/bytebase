@@ -2,6 +2,7 @@ import { create as createProto } from "@bufbuild/protobuf";
 import { createContextValues } from "@connectrpc/connect";
 import { instanceServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { invalidatePagedDataCacheScope } from "@/hooks/pagedDataCache";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import { Engine, State } from "@/types/proto-es/v1/common_pb";
 import {
@@ -39,12 +40,7 @@ import {
 } from "@/utils";
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, InstanceFilter, InstanceSlice } from "./types";
-import {
-  activationChangedInWorkspace,
-  callOptions,
-  getLabelFilter,
-  toError,
-} from "./utils";
+import { callOptions, getLabelFilter, listCallOptions, toError } from "./utils";
 
 export const getListInstanceFilter = (params: InstanceFilter): string => {
   const list: string[] = [];
@@ -93,27 +89,15 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
 ) => {
   const unknownInstance = createUnknownInstance();
 
-  // Reads reject old revisions before upserting. A late write can still
-  // update its resource, but only the current license can supply activation.
   const upsertInstances = (
     revision: number,
     instances: Instance[]
   ): Instance[] => {
-    if (revision < get().workspaceRevision) return instances;
+    if (revision !== get().workspaceRevision) return instances;
     set((state) => {
       const instancesByName = { ...state.instancesByName };
       for (const instance of instances) {
-        if (revision === state.activationRevision) {
-          instancesByName[instance.name] = instance;
-          continue;
-        }
-        const current = instancesByName[instance.name];
-        if (!current) continue;
-        const updated = { ...instance, activation: current.activation };
-        if (state.staleActivation?.has(current)) {
-          state.staleActivation.add(updated);
-        }
-        instancesByName[instance.name] = updated;
+        instancesByName[instance.name] = instance;
       }
       return { instancesByName };
     });
@@ -124,9 +108,12 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     request: Promise<Instance>,
     validateOnly = false
   ) => {
-    const revision = get().activationRevision;
+    const revision = get().workspaceRevision;
     const instance = await request;
-    if (!validateOnly) upsertInstances(revision, [instance]);
+    if (!validateOnly) {
+      invalidatePagedDataCacheScope("instances");
+      upsertInstances(revision, [instance]);
+    }
     return instance;
   };
 
@@ -150,19 +137,14 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         return undefined;
       }
       const existing = get().instancesByName[name];
-      if (existing && !get().staleActivation?.has(existing)) return existing;
+      if (existing) return existing;
       const pending = get().instanceRequests[name];
       if (pending) return pending;
 
-      const revision = get().activationRevision;
       const request = instanceServiceClientConnect
         .getInstance(createProto(GetInstanceRequestSchema, { name }))
         .then((instance: Instance) => {
-          if (get().instanceRequests[name] !== request) {
-            return activationChangedInWorkspace(get(), revision)
-              ? get().fetchInstance(name)
-              : undefined;
-          }
+          if (get().instanceRequests[name] !== request) return undefined;
           set((state) => {
             const { [name]: _, ...instanceRequests } = state.instanceRequests;
             return {
@@ -203,7 +185,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
 
     getOrFetchInstanceByName: async (name, silent = false) => {
       const cached = get().instancesByName[name];
-      if (cached && !get().staleActivation?.has(cached)) return cached;
+      if (cached) return cached;
       if (!isValidInstanceName(name)) {
         return unknownInstance;
       }
@@ -221,15 +203,12 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       // as `validateInstanceId` rely on a rejection to mean "id is available".
       // Do NOT swallow into `unknownInstance()` here; that variant is
       // `fetchInstance`.
-      const revision = get().activationRevision;
+      const revision = get().workspaceRevision;
       const response = await instanceServiceClientConnect.getInstance(
         createProto(GetInstanceRequestSchema, { name }),
         { contextValues: createContextValues().set(silentContextKey, silent) }
       );
-      if (revision < get().workspaceRevision) return unknownInstance;
-      if (revision !== get().activationRevision) {
-        return get().getOrFetchInstanceByName(name, silent);
-      }
+      if (revision !== get().workspaceRevision) return unknownInstance;
       return upsertInstances(revision, [response])[0];
     },
 
@@ -241,7 +220,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           instanceId: extractInstanceResourceName(instance.name),
           validateOnly,
         }),
-        {
+        callOptions(options?.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             validateOnly
@@ -299,6 +278,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         })
       );
       if (workspaceRevision !== get().workspaceRevision) return;
+      invalidatePagedDataCacheScope("instances");
       set((state) => {
         const { [instance]: _removed, ...instancesByName } =
           state.instancesByName;
@@ -324,10 +304,11 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     batchUpdateInstances: async (requests, parent) => {
-      const revision = get().activationRevision;
+      const revision = get().workspaceRevision;
       const response = await instanceServiceClientConnect.batchUpdateInstances(
         createProto(BatchUpdateInstancesRequestSchema, { parent, requests })
       );
+      invalidatePagedDataCacheScope("instances");
       return upsertInstances(revision, response.instances);
     },
 
@@ -387,7 +368,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       ),
 
     fetchInstanceList: async (params) => {
-      const revision = get().activationRevision;
+      const revision = get().workspaceRevision;
       const response = await instanceServiceClientConnect.listInstances(
         createProto(ListInstancesRequestSchema, {
           parent: params.parent,
@@ -397,18 +378,15 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           filter: getListInstanceFilter(params.filter ?? {}),
           showDeleted: params.filter?.state !== State.ACTIVE,
         }),
-        {
+        listCallOptions(params.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             params.silent
           ),
         }
       );
-      if (get().activationRevision !== revision) {
-        if (revision < get().workspaceRevision) {
-          return { instances: [], nextPageToken: "" };
-        }
-        return get().fetchInstanceList(params);
+      if (get().workspaceRevision !== revision) {
+        return { instances: [], nextPageToken: "" };
       }
       return {
         instances: upsertInstances(revision, response.instances),

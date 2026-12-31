@@ -3,10 +3,13 @@ import { KeyRound, Smartphone } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCurrentRoute } from "@/app/router";
-import logoFull from "@/assets/logo-full.svg";
+import { AuthCard } from "@/components/auth/AuthCard";
+import { AuthFooter } from "@/components/auth/AuthFooter";
+import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OtpInput } from "@/components/ui/otp-input";
+import { Separator } from "@/components/ui/separator";
 import { resolveWorkspaceName } from "@/lib/workspace";
 import { useAppStore } from "@/stores/app";
 import { LoginRequestSchema } from "@/types/proto-es/v1/auth_service_pb";
@@ -53,21 +56,19 @@ export function MultiFactorPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl h-full py-6 flex flex-col justify-center items-center">
-      <div className="w-80 p-8 py-6 shadow-sm border border-control-border rounded-sm bg-background">
-        <img
-          src={logoFull}
-          alt="Bytebase"
-          className="h-12 w-auto mx-auto mb-8"
-        />
+    <div className="flex w-full flex-col items-center">
+      <AuthCard>
+        <BytebaseLogo className="mx-auto mb-4 h-8" />
         <form
-          className="w-full mt-4 h-auto flex flex-col justify-start items-center"
+          className="w-full h-auto flex flex-col justify-start items-center"
           onSubmit={onSubmit}
         >
           {mfaType === "OTP" ? (
             <>
-              <Smartphone className="w-8 h-auto opacity-60" />
-              <p className="my-2 mb-4">{t("multi-factor.auth-code")}</p>
+              <Smartphone className="size-7 text-control-light" />
+              <h1 className="my-2 mb-4 text-lg font-semibold text-main">
+                {t("multi-factor.auth-code")}
+              </h1>
               <OtpInput
                 value={otpCodes}
                 onChange={setOtpCodes}
@@ -76,8 +77,10 @@ export function MultiFactorPage() {
             </>
           ) : (
             <>
-              <KeyRound className="w-8 h-auto opacity-60" />
-              <p className="my-2 mb-4">{t("multi-factor.recovery-code")}</p>
+              <KeyRound className="size-7 text-control-light" />
+              <h1 className="my-2 mb-4 text-lg font-semibold text-main">
+                {t("multi-factor.recovery-code")}
+              </h1>
               <Input
                 value={recoveryCode}
                 onChange={(e) => setRecoveryCode(e.target.value)}
@@ -86,15 +89,17 @@ export function MultiFactorPage() {
               />
             </>
           )}
-          <div className="w-full mt-4">
-            <Button type="submit" className="w-full">
+          <div className="w-full mt-5">
+            <Button type="submit" size="lg" className="w-full">
               {t("common.verify")}
             </Button>
           </div>
-          <p className="textinfolabel mt-2">{challengeDescription}</p>
+          <p className="textinfolabel mt-3 text-center">
+            {challengeDescription}
+          </p>
         </form>
-        <hr className="my-3" />
-        <div className="text-sm mb-2">
+        <Separator className="my-4" />
+        <div className="text-sm text-control">
           <p>{t("multi-factor.other-methods.self")}:</p>
           <ul className="list-disc list-inside pl-2 pt-1">
             {mfaType !== "OTP" && (
@@ -125,7 +130,9 @@ export function MultiFactorPage() {
             )}
           </ul>
         </div>
-      </div>
+      </AuthCard>
+
+      <AuthFooter />
     </div>
   );
 }

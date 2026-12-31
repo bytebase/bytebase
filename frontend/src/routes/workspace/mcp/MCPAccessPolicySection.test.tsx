@@ -458,14 +458,17 @@ describe("MCPAccessPolicySection", () => {
 
     // The open state carries into editing, and the list follows the pick
     // rather than the stored mode.
-    const allowedGroup = () => container.querySelector("ul")?.textContent;
+    const proposeRow = () =>
+      [...container.querySelectorAll("li")].find((item) =>
+        item.textContent?.includes("settings.mcp.ladder.row.propose.title")
+      )?.textContent;
     clickText(container, "settings.mcp.policy.edit");
     await flush();
     expect(container.textContent).toContain("settings.mcp.ladder.heading");
-    expect(allowedGroup()).not.toContain("settings.mcp.ladder.row.propose.title");
+    expect(proposeRow()).toContain("settings.mcp.ladder.mark.refused");
     clickText(container, "settings.mcp.policy.mode.read-write.title");
     await flush();
-    expect(allowedGroup()).toContain("settings.mcp.ladder.row.propose.title");
+    expect(proposeRow()).toContain("settings.mcp.ladder.mark.allowed");
     expect(container.textContent).toContain("settings.mcp.ladder.tier.write");
     unmount();
   });

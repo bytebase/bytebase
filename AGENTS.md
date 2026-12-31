@@ -12,6 +12,7 @@ Bytebase is the standard for database development. Every product and engineering
 - For frontend work, read [frontend/AGENTS.md](frontend/AGENTS.md); before changing UI, also read the [UX contract](docs/agents/frontend-ux.md).
 - Before adding or modifying metadata SQL, pagination, or multi-row transactions anywhere in the repo, read [backend/store/AGENTS.md](backend/store/AGENTS.md). This includes CEL-to-SQL filters and raw reads in tests.
 - Before changing metadata/DDL conversions or their golden fixtures, read [backend/plugin/parser/AGENTS.md](backend/plugin/parser/AGENTS.md). It covers what these packages test and the `record` process for regenerating fixtures.
+- Before changing anything an MCP client reads (tools, their descriptions, forms, results, refusals), read [mcp-testing.md](docs/agents/mcp-testing.md). Such a change is tried in a real AI tool before review.
 - For issue operations, read [issue-tracker.md](docs/agents/issue-tracker.md). Linear is the tracker. For triage, also read [triage-labels.md](docs/agents/triage-labels.md).
 - Before creating a PR, complete [docs/pre-pr-checklist.md](docs/pre-pr-checklist.md).
 - `AGENTS.md` files are the instruction source of truth; `CLAUDE.md` files import them.
@@ -70,11 +71,10 @@ During iteration, run focused checks for the changed behavior. Before handoff, r
 
 ### Go changes
 
-1. Run `gofmt -w` on modified Go files.
-2. Run `GOGC=off GOMEMLIMIT=10GiB golangci-lint run --fix -j 8 --allow-parallel-runners`, then the same command without `--fix` until clean after corrections. Run at repo root without filenames so package context is available. Keep the flags: on a cold cache they take the run from ~730 to ~420 CPU-seconds and hold peak RSS near 10 GB, on a box shared with two CI runners.
-3. Run tests for changed packages and affected behavior, including required collision or contention coverage.
-4. Build: `go build -ldflags "-w -s" -p=16 -o ./bytebase-build/bytebase ./backend/bin/server/main.go`.
-5. After dependency changes, run `go mod tidy` and recheck affected code.
+1. Run `./scripts/lint-go.sh --fix`, then `./scripts/lint-go.sh` until clean. Pass package paths (e.g. `./backend/api/v1/...`) while iterating; run with no arguments before handoff to check the full repo.
+2. Run tests for changed packages and affected behavior, including required collision or contention coverage.
+3. Build: `go build -ldflags "-w -s" -p=16 -o ./bytebase-build/bytebase ./backend/bin/server/main.go`.
+4. After dependency changes, run `go mod tidy` and recheck affected code.
 
 For focused tests, quote the regex:
 

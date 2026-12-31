@@ -37,6 +37,8 @@ describe("themeToCssVars", () => {
     const { tokens } = fixture();
     tokens["--color-main-text"] = "#ffffff";
     tokens["--color-accent-text"] = "#ffffff";
+    tokens["--color-control-light"] = "#ffffff";
+    tokens["--color-control-placeholder"] = "#ffffff";
     const vars = themeToCssVars(tokens);
     for (const token of SQL_EDITOR_THEME_TOKENS) {
       expect(vars[token]).toBe(
@@ -54,8 +56,13 @@ describe("themeToCssVars", () => {
       "--color-primary-text": "255 255 255",
       "--color-primary-hover-text": "255 255 255",
       "--color-primary-pressed-text": "255 255 255",
-      "--color-primary-disabled": "241 243 245",
-      "--color-primary-disabled-text": "90 99 105",
+      "--color-primary-disabled": "244 245 246",
+      "--color-primary-disabled-text": "139 148 155",
+      "--color-choice": "11 17 15",
+      "--color-choice-text": "255 255 255",
+      "--color-choice-bg": "238 240 242",
+      "--color-choice-hover": "228 231 234",
+      "--color-choice-bg-text": "11 17 15",
       "--color-selected": "233 238 249",
       "--color-selected-hover": "219 230 250",
       "--color-selected-text": "28 73 190",
@@ -311,7 +318,7 @@ describe("editor control contrast", () => {
       "Faint accent"
     ),
   ])(
-    "keeps indicators and links visible on plain and selected surfaces in $name",
+    "keeps indicators, links, secondary labels and placeholders readable in $name",
     ({ tokens }) => {
       const saved = { ...tokens };
       const vars = themeToCssVars(tokens);
@@ -336,12 +343,22 @@ describe("editor control contrast", () => {
         "control-bg-hover",
         "selected",
         "selected-hover",
+        "choice-bg",
+        "choice-hover",
       ]) {
         check("control-outline", bg, 3);
+        check("choice", bg, 3);
         check("indicator", bg, 3);
         check("link", bg, 4.5);
+        check("control-light", bg, 4.5);
+        check("control-placeholder", bg, 4.5);
       }
       check("indicator-text", "indicator", 4.5);
+      check("choice-text", "choice", 4.5);
+      check("choice-bg-text", "choice-bg", 4.5);
+      check("choice-bg-text", "choice-hover", 4.5);
+      expect(vars["--color-choice-bg"]).not.toBe(vars["--color-choice-hover"]);
+      expect(vars["--color-choice-bg"]).not.toBe(vars["--color-background"]);
       check("selected-text", "selected", 4.5);
       check("selected-text", "selected-hover", 4.5);
       expect(tokens).toEqual(saved);

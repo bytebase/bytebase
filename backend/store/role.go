@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -30,6 +31,10 @@ type UpdateRoleMessage struct {
 	Name        *string
 	Description *string
 	Permissions *map[permission.Permission]bool
+
+	// ValidateReplaced, when set, sees the stored role, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *RoleMessage) error
 }
 
 // FindRoleMessage is the message for finding roles.
@@ -224,29 +229,26 @@ func (s *Store) UpdateRole(ctx context.Context, patch *UpdateRoleMessage) (*Role
 		WHERE resource_id = ? AND workspace = ?
 		RETURNING name, description, permissions
 	`, set, patch.ResourceID, patch.Workspace)
+	current := qb.Q().Space("SELECT name, description, permissions FROM role WHERE resource_id = ? AND workspace = ?", patch.ResourceID, patch.Workspace)
 
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
-	}
-
-	role := &RoleMessage{
-		ResourceID:  patch.ResourceID,
-		Permissions: map[permission.Permission]bool{},
-	}
-	var permissionBytes []byte
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&role.Name, &role.Description, &permissionBytes); err != nil {
-		return nil, err
-	}
-	var rolePermissions storepb.RolePermissions
-	if err := common.ProtojsonUnmarshaler.Unmarshal(permissionBytes, &rolePermissions); err != nil {
-		return nil, err
-	}
-	for _, v := range rolePermissions.Permissions {
-		role.Permissions[v] = true
-	}
-
-	return role, nil
+	return replaceRow(ctx, s, current, q, func(row *sql.Row) (*RoleMessage, error) {
+		role := &RoleMessage{
+			ResourceID:  patch.ResourceID,
+			Permissions: map[permission.Permission]bool{},
+		}
+		var permissionBytes []byte
+		if err := row.Scan(&role.Name, &role.Description, &permissionBytes); err != nil {
+			return nil, err
+		}
+		var rolePermissions storepb.RolePermissions
+		if err := common.ProtojsonUnmarshaler.Unmarshal(permissionBytes, &rolePermissions); err != nil {
+			return nil, err
+		}
+		for _, v := range rolePermissions.Permissions {
+			role.Permissions[v] = true
+		}
+		return role, nil
+	}, patch.ValidateReplaced)
 }
 
 // DeleteRole deletes an existing role.

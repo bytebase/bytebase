@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { SQLEditorTreeNode } from "@/types";
 
 (
@@ -24,7 +25,7 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
 }));
 
 vi.mock("@/components/instance/constants", () => ({
-  EngineIconPath: { MYSQL: "/icon/mysql.svg" },
+  EngineIconPath: { [Engine.MYSQL]: "/icon/mysql.svg" },
 }));
 
 vi.mock("@/utils", () => ({
@@ -34,7 +35,7 @@ vi.mock("@/utils", () => ({
   getInstanceResource: () => ({
     name: "instances/prod",
     title: "Prod",
-    engine: "MYSQL",
+    engine: Engine.MYSQL,
   }),
   instanceV1Name: (inst: { title: string }) => inst.title,
   isDatabaseV1Queryable: () => true,
@@ -44,14 +45,6 @@ vi.mock("@/modules/sql-editor/components/RequestQueryButton", () => ({
   RequestQueryButton: () => (
     <div data-testid="request-query-button">request</div>
   ),
-}));
-
-vi.mock("@bufbuild/protobuf", () => ({
-  create: vi.fn((_schema, data) => data),
-}));
-
-vi.mock("@/types/proto-es/v1/common_pb", () => ({
-  PermissionDeniedDetailSchema: { typeName: "PermissionDeniedDetailSchema" },
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({

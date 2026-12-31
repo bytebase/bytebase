@@ -155,24 +155,21 @@ func TestQuery_ChainedCalls(t *testing.T) {
 }
 
 func TestQuery_ConditionalBuilding(t *testing.T) {
-	// Simulate building a query with optional filters
-	id := 123
-	name := "Alice"
-	var status *string // nil
-
-	q := Q().Space("SELECT * FROM users").Where("TRUE")
-
-	if id != 0 {
-		q.And("id = ?", id)
-	}
-	if name != "" {
-		q.And("name = ?", name)
-	}
-	if status != nil { //nolint:govet
-		q.And("status = ?", *status)
+	build := func(id int, name string, status *string) *Query {
+		q := Q().Space("SELECT * FROM users").Where("TRUE")
+		if id != 0 {
+			q.And("id = ?", id)
+		}
+		if name != "" {
+			q.And("name = ?", name)
+		}
+		if status != nil {
+			q.And("status = ?", *status)
+		}
+		return q
 	}
 
-	sql, args, err := q.ToSQL()
+	sql, args, err := build(123, "Alice", nil).ToSQL()
 	require.NoError(t, err)
 	require.Equal(t, "SELECT * FROM users WHERE TRUE AND id = $1 AND name = $2", sql)
 	require.Equal(t, []any{123, "Alice"}, args)

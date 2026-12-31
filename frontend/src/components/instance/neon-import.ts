@@ -280,63 +280,19 @@ export function draftNeed(
 
 // ---- License ----
 
-export type NeonLicense = {
+// Undefined is no limit.
+export function remainingInstanceCapacity(license: {
   instanceCountLimit: number;
   totalInstanceCount: number;
-  instanceLicenseCount: number;
-  activatedInstanceCount: number;
-};
-
-const isUnlimited = (count: number) => count >= Number.MAX_SAFE_INTEGER;
-
-const isUnifiedLicense = (license: NeonLicense) =>
-  license.instanceCountLimit <= license.instanceLicenseCount;
-
-// Mirrors the server: activation is requested whenever the license provides it.
-export function importsActivated(license: NeonLicense): boolean {
-  return isUnifiedLicense(license) || license.instanceLicenseCount > 0;
+}) {
+  if (license.instanceCountLimit >= Number.MAX_SAFE_INTEGER) return undefined;
+  return Math.max(0, license.instanceCountLimit - license.totalInstanceCount);
 }
 
-export function neonImportCapacity(license: NeonLicense) {
-  let remaining: number | undefined;
-  if (!isUnlimited(license.instanceCountLimit)) {
-    remaining = Math.max(
-      0,
-      license.instanceCountLimit - license.totalInstanceCount
-    );
-  }
-  if (
-    importsActivated(license) &&
-    !isUnifiedLicense(license) &&
-    !isUnlimited(license.instanceLicenseCount)
-  ) {
-    const activations = Math.max(
-      0,
-      license.instanceLicenseCount - license.activatedInstanceCount
-    );
-    // The server checks the total instance limit first when both are full.
-    if (remaining === undefined || activations < remaining) {
-      return { remaining: activations, activationLimited: true };
-    }
-  }
-  return { remaining, activationLimited: false };
-}
-
-export function remainingInstanceCapacity(license: NeonLicense) {
-  return neonImportCapacity(license).remaining;
-}
-
-export function neonLimitWarning(t: TFunction, activationLimited: boolean) {
-  return activationLimited
-    ? {
-        title: t("subscription.usage.activation-limit"),
-        description: t("subscription.usage.free-activations"),
-      }
-    : {
-        title: t("instance.neon.limit-reached.title"),
-        description: t("instance.neon.limit-reached.body"),
-      };
-}
+export const neonLimitWarning = (t: TFunction) => ({
+  title: t("instance.neon.limit-reached.title"),
+  description: t("instance.neon.limit-reached.body"),
+});
 
 // ---- Structured errors ----
 
@@ -507,10 +463,7 @@ export function neonReasonText(
 // code alone, because the server returns these codes for ImportInstances only
 // from its interceptors and admission checks, before any creation starts.
 export type NeonRejection =
-  | "invalid"
-  | "unauthenticated"
-  | "permission-denied"
-  | "destination-not-found";
+  "invalid" | "unauthenticated" | "permission-denied" | "destination-not-found";
 
 export function requestRejection(error: unknown): NeonRejection | undefined {
   if (!(error instanceof ConnectError)) return undefined;
@@ -544,11 +497,7 @@ export function rejectionText(t: TFunction, rejection: NeonRejection): string {
 // ---- Import run ----
 
 export type NeonEntryState =
-  | "unsent"
-  | "awaiting"
-  | "created"
-  | "failed"
-  | "unknown";
+  "unsent" | "awaiting" | "created" | "failed" | "unknown";
 
 // lost: the request ended without a usable response. stopped: the user stopped
 // the import while the request was active. reported: the server answered that
@@ -633,16 +582,16 @@ export function chunkIndices(indices: readonly number[]): number[][] {
   return chunks;
 }
 
-// Whether setup sets the schedule: "off" where the license activates no
-// instance, so the schedule would never run; "default" where the plan cannot
+// Whether setup sets the schedule: "off" where the plan syncs no
+// instance on a schedule; "default" where the plan cannot
 // change the interval, so every instance takes the default one.
 export type NeonScheduleMode = "editable" | "default" | "off";
 
 export function scheduleMode(
-  activated: boolean,
+  scheduledSync: boolean,
   intervalEditable: boolean
 ): NeonScheduleMode {
-  if (!activated) return "off";
+  if (!scheduledSync) return "off";
   return intervalEditable ? "editable" : "default";
 }
 
@@ -818,12 +767,7 @@ export async function runImportBatches(
 }
 
 export type NeonFailureKind =
-  | "password"
-  | "role"
-  | "database"
-  | "instance-id"
-  | "limit"
-  | "other";
+  "password" | "role" | "database" | "instance-id" | "limit" | "other";
 
 export function failureKind(reason: string): NeonFailureKind {
   switch (reason) {

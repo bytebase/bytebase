@@ -43,10 +43,10 @@ service IssueService {
     option (bytebase.v1.permission) = "bb.issues.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    // WRITE covers the DATABASE_CHANGE issue this method exists for. MCP
-    // sessions are refused every other type (grantIssueRefusal in
-    // backend/api/v1/mcp_gate.go): a ROLE_GRANT issue can complete on creation
-    // with no human step, and an access request goes through
+    // WRITE covers DATABASE_CHANGE and ROLE_GRANT issues. MCP sessions are
+    // refused every other type (grantIssueRefusal in
+    // backend/api/v1/mcp_gate.go), and confirm a role request that needs no
+    // approval. An access request goes through
     // AccessGrantService/CreateAccessGrant instead.
     option (bytebase.v1.mcp_method_class) = WRITE;
   }
@@ -214,8 +214,7 @@ service IssueService {
     };
     option (bytebase.v1.auth_method) = CUSTOM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = DRIVES_THE_APPROVAL_DECISION;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Gets the review run of an issue. The run carries the execution state

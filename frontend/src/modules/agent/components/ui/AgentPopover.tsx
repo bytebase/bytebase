@@ -1,6 +1,7 @@
 import { Popover as BasePopover } from "@base-ui/react/popover";
 import type { ComponentProps } from "react";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "@/components/ui/layer";
+import { popoverBoundsClassName } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 export const AgentPopover = BasePopover.Root;
@@ -31,7 +32,8 @@ export function AgentPopoverContent({
       >
         <BasePopover.Popup
           className={cn(
-            "max-h-[var(--available-height)] overflow-y-auto rounded-sm border border-control-border bg-background text-sm text-control shadow-md focus:outline-hidden",
+            popoverBoundsClassName,
+            "rounded-sm border border-control-border bg-background text-sm text-control shadow-md focus:outline-hidden",
             className
           )}
           {...props}

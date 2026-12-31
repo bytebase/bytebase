@@ -1,5 +1,11 @@
 import { create } from "@bufbuild/protobuf";
+import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  silentContextKey,
+  skipErrorNotificationContextKey,
+} from "@/api/context-key";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import {
   AISettingSchema,
@@ -7,14 +13,25 @@ import {
   SettingSchema,
   SettingValueSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
+import { WorkspaceSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { createWorkspaceSlice } from "./workspace";
 
 const mocks = vi.hoisted(() => ({
   updateSetting: vi.fn(),
+  getSetting: vi.fn(),
+  updateWorkspace: vi.fn(),
+  getWorkspace: vi.fn(),
 }));
 
 vi.mock("@/api", () => ({
-  settingServiceClientConnect: { updateSetting: mocks.updateSetting },
+  settingServiceClientConnect: {
+    updateSetting: mocks.updateSetting,
+    getSetting: mocks.getSetting,
+  },
+  workspaceServiceClientConnect: {
+    getWorkspace: mocks.getWorkspace,
+    updateWorkspace: mocks.updateWorkspace,
+  },
 }));
 vi.mock("@/stores/workspaceSwitchChannel", () => ({
   workspaceSwitchChannel: { addEventListener: vi.fn() },
@@ -48,8 +65,141 @@ const aiSetting = (enabled: boolean, sqlReviewEnabled = false) =>
     }),
   });
 
+test("caller-managed integration reads preserve auth handling and can retry a shared failure", async () => {
+  const store = createStore();
+  const name = Setting_SettingName.APP_IM;
+  const denied = new ConnectError("Forbidden", Code.PermissionDenied);
+  mocks.getSetting.mockRejectedValueOnce(denied);
+  const read = store.getOrFetchSettingByName(name, { byCaller: true });
+  const shared = store.getOrFetchSettingByName(name);
+  await expect(read).rejects.toBe(denied);
+  await expect(shared).resolves.toBeUndefined();
+  expect(mocks.getSetting).toHaveBeenCalledOnce();
+  const { contextValues } = mocks.getSetting.mock.calls[0][1];
+  expect(contextValues.get(skipErrorNotificationContextKey)).toBe(true);
+  expect(contextValues.get(silentContextKey)).toBeFalsy();
+  const setting = create(SettingSchema, { name: "settings/APP_IM" });
+  mocks.getSetting.mockResolvedValueOnce(setting);
+  await expect(
+    store.getOrFetchSettingByName(name, { byCaller: true })
+  ).resolves.toBe(setting);
+});
+
+test("retains the normalized external URL when the actuator refresh fails", async () => {
+  const store = createStore();
+  store.fetchServerInfo = vi
+    .fn()
+    .mockRejectedValue(new Error("actuator unavailable"));
+  mocks.updateSetting.mockResolvedValueOnce(
+    create(SettingSchema, {
+      name: "settings/WORKSPACE_PROFILE",
+      value: {
+        value: {
+          case: "workspaceProfile",
+          value: { externalUrl: "https://portal.example.com" },
+        },
+      },
+    })
+  );
+  await store.updateWorkspaceProfile({
+    payload: { externalUrl: "https://portal.example.com/" },
+    updateMask: create(FieldMaskSchema, {
+      paths: ["value.workspace_profile.external_url"],
+    }),
+    report: { byCaller: true },
+  });
+  expect(store.getWorkspaceProfile().externalUrl).toBe(
+    "https://portal.example.com"
+  );
+  expect(store.fetchServerInfo).toHaveBeenCalledOnce();
+  expect(mocks.updateSetting).toHaveBeenCalledOnce();
+});
+
+describe("data classification recovery", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test.each([true, false])(
+    "checks the full configuration after a lost response (match: %s)",
+    async (match) => {
+      const store = createStore();
+      const classification = (level: number) =>
+        create(SettingValueSchema, {
+          value: {
+            case: "dataClassification",
+            value: {
+              configs: [
+                {
+                  id: "config",
+                  classification: { contact: { id: "contact", level } },
+                },
+              ],
+            },
+          },
+        });
+      const error = new ConnectError("lost", Code.Unavailable);
+      const current = create(SettingSchema, {
+        name: "settings/DATA_CLASSIFICATION",
+        value: classification(match ? 1 : 2),
+      });
+      mocks.updateSetting.mockRejectedValueOnce(error);
+      mocks.getSetting.mockResolvedValueOnce(current);
+      const result = store.upsertSetting({
+        name: Setting_SettingName.DATA_CLASSIFICATION,
+        value: classification(1),
+      });
+      if (match) {
+        await expect(result).resolves.toBe(current);
+        expect(store.settingsByName[current.name]).toBe(current);
+      } else {
+        await expect(result).rejects.toBe(error);
+        expect(store.settingsByName[current.name]).toBeUndefined();
+      }
+      expect(mocks.getSetting).toHaveBeenCalledOnce();
+      expect(mocks.updateSetting).toHaveBeenCalledOnce();
+    }
+  );
+});
+
 describe("workspace AI setting cache", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  test("checks the workspace name after a lost response without replaying the write", async () => {
+    const store = createStore();
+    store.workspace = create(WorkspaceSchema, {
+      name: "workspaces/demo",
+      title: "Demo",
+    });
+    const next = { ...store.workspace, title: "Platform" };
+    mocks.updateWorkspace.mockRejectedValueOnce(
+      new ConnectError("lost", Code.Unavailable)
+    );
+    mocks.getWorkspace.mockResolvedValueOnce(next);
+    await store.updateWorkspace(next, ["title"], {
+      byCaller: true,
+      verify: true,
+    });
+    expect(store.workspace.title).toBe("Platform");
+    expect(mocks.getWorkspace).toHaveBeenCalledOnce();
+    expect(mocks.updateWorkspace).toHaveBeenCalledOnce();
+  });
+
+  test("a redacted API key cannot confirm a lost key update", async () => {
+    const store = createStore();
+    const error = new ConnectError("lost", Code.Unavailable);
+    mocks.updateSetting.mockRejectedValueOnce(error);
+    mocks.getSetting.mockResolvedValueOnce(aiSetting(true));
+    await expect(
+      store.upsertSetting({
+        name: Setting_SettingName.AI,
+        verifyAI: true,
+        value: aiSetting(true).value!,
+        updateMask: create(FieldMaskSchema, { paths: ["value.ai.api_key"] }),
+      })
+    ).rejects.toBe(error);
+    expect(mocks.getSetting).toHaveBeenCalledOnce();
+    expect(mocks.updateSetting).toHaveBeenCalledOnce();
+    expect(store.serverInfo?.aiEnabled).toBe(false);
+  });
 
   test("updates Ask AI availability from a successful setting response", async () => {
     const store = createStore();

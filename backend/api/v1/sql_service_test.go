@@ -2,21 +2,27 @@ package v1
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/query"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -71,7 +77,7 @@ func TestExportRejectsRetiredRolloutNames(t *testing.T) {
 		"projects/p/plans/1/rollout",
 		"projects/p/plans/1/rollout/stages/dev",
 	} {
-		_, err := s.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{Name: name, Statement: "SELECT 1"}))
+		_, err := s.Export(ctx, &v1pb.ExportRequest{Name: name, Statement: "SELECT 1"})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "name %q", name)
 	}
 }
@@ -254,23 +260,57 @@ func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 			// Seed the existing instance before the license service enforces growth limits.
 			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, tc.saas, "")
 			require.NoError(t, err)
-			service := &SQLService{store: stores, licenseService: licenses}
+			service := &SQLService{store: stores, licenseService: licenses, profile: &config.Profile{SaaS: tc.saas}}
 			name := formatDatabaseResourceName(instance, db)
-			_, exportErr := service.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{Name: name, Statement: "SELECT 1"}))
-			_, queryErr := service.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"}))
+			_, exportErr := service.Export(ctx, &v1pb.ExportRequest{Name: name, Statement: "SELECT 1"})
+			_, queryErr := service.Query(ctx, &v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"})
 			results := []error{exportErr, queryErr}
 			if tc.want == connect.CodeUnavailable {
 				// Admin mode must reject an unverified policy before reading the stream.
-				results = append(results, service.AdminExecute(ctx, nil))
+				results = append(results, service.AdminExecute(ctx, v1connect.SQLServiceAdminExecuteServerStream{}))
 			}
 			for _, err := range results {
 				require.Equal(t, tc.want, connect.CodeOf(err), "%v", err)
 				if tc.want == connect.CodeUnavailable {
-					require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable).Error())
+					require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).Error())
 				} else {
 					require.ErrorContains(t, err, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION.String())
 				}
 			}
+		})
+	}
+}
+
+func TestAdminExecuteKeepsReceiveErrorCode(t *testing.T) {
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "default")
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: "default", Payload: &storepb.WorkspacePayload{},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
+	require.NoError(t, err)
+	server := connect.NewServer(ErrorInterceptor)
+	v1connect.RegisterSQLServiceHandler(server, &SQLService{store: stores, licenseService: licenses})
+
+	for _, tc := range []struct {
+		name    string
+		receive error
+		want    error
+	}{
+		{"expired session", connect.NewError(connect.CodeUnauthenticated, "access token expired, please retry"), connect.NewError(connect.CodeUnauthenticated, "access token expired, please retry")},
+		{"missing database", connect.NewError(connect.CodeNotFound, "database not found"), connect.NewError(connect.CodeNotFound, "database not found")},
+		{"client gone", context.Canceled, connect.NewError(connect.CodeCanceled, "context canceled")},
+		{"end of stream", io.EOF, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := &common.HookedStream{ServerStream: &fakeServerStream{}, OnReceive: func(any) error { return tc.receive }}
+			err := server.Call(ctx, v1connect.SQLServiceAdminExecuteProcedure, nil, stream)
+			if tc.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tc.want.Error())
 		})
 	}
 }
@@ -719,7 +759,7 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "test", Workspace: "default",
 		// lower_case_table_names=1 makes the instance fold case, so DB_B names db_b.
-		Metadata: &storepb.Instance{Engine: engine, Activation: true, MysqlLowerCaseTableNames: 1, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: engine, MysqlLowerCaseTableNames: 1, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	var connected *store.DatabaseMessage
@@ -742,7 +782,7 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 
 func (f *explainAccessFixture) check(ctx context.Context, email string, isExplain bool, statement string, span *omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrant(nil, false)(ctx, f.instance, f.database, user, []*omnianalysis.ResolvedSpan{span}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+	return f.service.accessCheckWithGrant(user, f.instance, f.database, db.QueryContext{Explain: isExplain}, nil, false)(ctx, query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), []omnianalysis.QuerySpanStatement{{Text: statement}}, false)
 }
 
 func reads(databases ...string) omnianalysis.ColumnSet {
@@ -829,4 +869,65 @@ func TestCheckRequestSchema(t *testing.T) {
 		require.ErrorContains(t, err, `query database "HR" instead`)
 	}
 	require.NoError(t, checkRequestSchema(instance(storepb.Engine_POSTGRES), schema("hr")))
+}
+
+func TestEffectiveQueryDataPolicyFixesResultSizeInSaaS(t *testing.T) {
+	t.Parallel()
+	s, createWorkspace := newTestSubscriptionService(t, true)
+	ctx := createWorkspace(t, "ws")
+	installTestLicense(ctx, t, s.licenseService, "ws", v1pb.PlanType_TEAM)
+
+	for _, stored := range []int64{1024, 10 * common.DefaultMaximumSQLResultSize} {
+		_, err := s.store.UpsertSetting(ctx, &store.SettingMessage{
+			Name:      storepb.SettingName_WORKSPACE_PROFILE,
+			Workspace: "ws",
+			Value:     &storepb.WorkspaceProfileSetting{SqlResultSize: stored},
+		})
+		require.NoError(t, err)
+
+		policy, err := (&SQLService{store: s.store, licenseService: s.licenseService, profile: &config.Profile{SaaS: true}}).getQueryRestriction(ctx, 0, "project")
+		require.NoError(t, err)
+		require.Equal(t, common.DefaultMaximumSQLResultSize, policy.MaximumResultSize)
+
+		policy, err = (&SQLService{store: s.store, licenseService: s.licenseService, profile: &config.Profile{SaaS: false}}).getQueryRestriction(ctx, 0, "project")
+		require.NoError(t, err)
+		require.Equal(t, stored, policy.MaximumResultSize)
+	}
+}
+
+func TestQueryDataPolicyGuardsAdminDataSource(t *testing.T) {
+	t.Parallel()
+	s, createWorkspace := newTestSubscriptionService(t, false)
+	ctx := createWorkspace(t, "ws")
+	_, err := s.store.UpsertSetting(ctx, &store.SettingMessage{
+		Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "ws", Value: &storepb.WorkspaceProfileSetting{},
+	})
+	require.NoError(t, err)
+	service := &SQLService{store: s.store, licenseService: s.licenseService, profile: &config.Profile{}}
+	admin := &storepb.DataSource{Id: "admin", Type: storepb.DataSourceType_ADMIN}
+	readOnly := &storepb.DataSource{Id: "ro", Type: storepb.DataSourceType_READ_ONLY}
+	choose := func(dataSourceID string, dataSources ...*storepb.DataSource) error {
+		instance := &store.InstanceMessage{Metadata: &storepb.Instance{DataSources: dataSources}}
+		restriction, err := service.getQueryRestriction(ctx, 0, "project")
+		require.NoError(t, err)
+		_, err = service.getQueryableDataSource(ctx, instance, restriction, dataSourceID)
+		return err
+	}
+
+	require.NoError(t, choose("admin", admin, readOnly), "a plan without the query policy refuses no admin data source")
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(choose("ro", admin, readOnly)))
+
+	installTestLicense(ctx, t, s.licenseService, "ws", v1pb.PlanType_ENTERPRISE)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(choose("admin", admin, readOnly)))
+	require.NoError(t, choose("admin", admin), "an instance with no read-only data source has only the admin one to query")
+	require.NoError(t, choose("ro", admin, readOnly))
+
+	payload, err := protojson.Marshal(&storepb.QueryDataPolicy{AllowAdminDataSource: true})
+	require.NoError(t, err)
+	_, err = s.store.CreatePolicy(ctx, &store.PolicyMessage{
+		Workspace: "ws", ResourceType: storepb.Policy_WORKSPACE, Resource: common.FormatWorkspace("ws"),
+		Type: storepb.Policy_QUERY_DATA, Payload: string(payload), Enforce: true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, choose("admin", admin, readOnly))
 }

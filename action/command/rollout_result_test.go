@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/action/result"
@@ -39,29 +39,32 @@ type sourcesTestServer struct {
 	sheetRequests []*v1pb.GetSheetRequest
 }
 
-func (s *sourcesTestServer) GetRelease(context.Context, *connect.Request[v1pb.GetReleaseRequest]) (*connect.Response[v1pb.Release], error) {
-	return connect.NewResponse(s.release), nil
+func (s *sourcesTestServer) GetRelease(context.Context, *v1pb.GetReleaseRequest) (*v1pb.Release, error) {
+	return s.release, nil
 }
 
-func (s *sourcesTestServer) GetSheet(_ context.Context, req *connect.Request[v1pb.GetSheetRequest]) (*connect.Response[v1pb.Sheet], error) {
+func (s *sourcesTestServer) GetSheet(_ context.Context, req *v1pb.GetSheetRequest) (*v1pb.Sheet, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sheetRequests = append(s.sheetRequests, req.Msg)
-	if err := s.sheetErrs[req.Msg.GetName()]; err != nil {
+	s.sheetRequests = append(s.sheetRequests, req)
+	if err := s.sheetErrs[req.GetName()]; err != nil {
 		return nil, err
 	}
-	content, ok := s.sheets[req.Msg.GetName()]
+	content, ok := s.sheets[req.GetName()]
 	if !ok {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "permission denied")
 	}
-	return connect.NewResponse(&v1pb.Sheet{Name: req.Msg.GetName(), Content: content}), nil
+	return &v1pb.Sheet{Name: req.GetName(), Content: content}, nil
 }
 
 func newSourcesTestClient(t *testing.T, s *sourcesTestServer) *client {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.Handle(v1connect.NewReleaseServiceHandler(s))
-	mux.Handle(v1connect.NewSheetServiceHandler(s))
+	srv := connect.NewServer()
+	v1connect.RegisterReleaseServiceHandler(srv, s)
+	v1connect.RegisterSheetServiceHandler(srv, s)
+	connecthttp.Mount(mux, srv)
+
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	c, err := newClient(server.URL, credential{accessToken: "token"}, defaultClientOptions())
@@ -112,7 +115,7 @@ func TestReadSources(t *testing.T) {
 		s := &sourcesTestServer{
 			release:   release(absent),
 			sheets:    map[string][]byte{"projects/example/sheets/s2": []byte("SELECT 2;")},
-			sheetErrs: map[string]error{"projects/example/sheets/s1": connect.NewError(connect.CodeInternal, errors.New("boom"))},
+			sheetErrs: map[string]error{"projects/example/sheets/s1": connect.NewError(connect.CodeInternal, "boom")},
 		}
 		sources := readTestSources(t, s, refs)
 
@@ -184,26 +187,26 @@ func (s *resultTestServer) count(method string) {
 	s.calls[method]++
 }
 
-func (s *resultTestServer) GetRollout(context.Context, *connect.Request[v1pb.GetRolloutRequest]) (*connect.Response[v1pb.Rollout], error) {
+func (s *resultTestServer) GetRollout(context.Context, *v1pb.GetRolloutRequest) (*v1pb.Rollout, error) {
 	s.count("GetRollout")
 	if s.rolloutErr != nil {
 		return nil, s.rolloutErr
 	}
-	return connect.NewResponse(s.rollout), nil
+	return s.rollout, nil
 }
 
-func (s *resultTestServer) ListTaskRuns(context.Context, *connect.Request[v1pb.ListTaskRunsRequest]) (*connect.Response[v1pb.ListTaskRunsResponse], error) {
+func (s *resultTestServer) ListTaskRuns(context.Context, *v1pb.ListTaskRunsRequest) (*v1pb.ListTaskRunsResponse, error) {
 	s.count("ListTaskRuns")
-	return connect.NewResponse(&v1pb.ListTaskRunsResponse{TaskRuns: s.taskRuns}), nil
+	return &v1pb.ListTaskRunsResponse{TaskRuns: s.taskRuns}, nil
 }
 
-func (s *resultTestServer) GetTaskRunLog(_ context.Context, req *connect.Request[v1pb.GetTaskRunLogRequest]) (*connect.Response[v1pb.TaskRunLog], error) {
+func (s *resultTestServer) GetTaskRunLog(_ context.Context, req *v1pb.GetTaskRunLogRequest) (*v1pb.TaskRunLog, error) {
 	s.count("GetTaskRunLog")
-	log, ok := s.logs[req.Msg.GetParent()]
+	log, ok := s.logs[req.GetParent()]
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("log unavailable"))
+		return nil, connect.NewError(connect.CodeInternal, "log unavailable")
 	}
-	return connect.NewResponse(log), nil
+	return log, nil
 }
 
 // newResultTest returns a server holding a prod stage with two finished
@@ -243,7 +246,9 @@ func newResultTest(t *testing.T) (*resultTestServer, *world.World, *client) {
 		},
 	}
 	mux := http.NewServeMux()
-	mux.Handle(v1connect.NewRolloutServiceHandler(s))
+	srv := connect.NewServer()
+	v1connect.RegisterRolloutServiceHandler(srv, s)
+	connecthttp.Mount(mux, srv)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	c, err := newClient(server.URL, credential{accessToken: "token"}, defaultClientOptions())
@@ -274,7 +279,7 @@ func TestCollectResult(t *testing.T) {
 
 	t.Run("a failed refresh reports the last state seen and asks nothing more", func(t *testing.T) {
 		s, w, c := newResultTest(t)
-		s.rolloutErr = connect.NewError(connect.CodeInternal, errors.New("boom"))
+		s.rolloutErr = connect.NewError(connect.CodeInternal, "boom")
 
 		got := collectResult(context.Background(), w, c)
 

@@ -201,6 +201,34 @@ describe("Select multi-select chips", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
+  test("uses stable values for object chips and restores focus after removal", async () => {
+    const { Select, SelectTrigger, SelectValue } = await loadSelect();
+    const onValueChange = vi.fn();
+    const values = [{ id: "east" }, { id: "west" }];
+    render(
+      <Select
+        multiple
+        value={values}
+        onValueChange={onValueChange}
+        items={values.map(({ id }) => ({
+          value: { id },
+          label: `${id} / orders`,
+        }))}
+        isItemEqualToValue={(a, b) => a.id === b.id}
+        itemToStringValue={(v) => v.id}
+      >
+        <SelectTrigger aria-label="Targets">
+          <SelectValue />
+        </SelectTrigger>
+      </Select>
+    );
+    fireEvent.click(screen.getByRole("button", { name: /west \/ orders/ }));
+    expect(onValueChange.mock.calls[0]?.[0]).toEqual([{ id: "east" }]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("combobox", { name: "Targets" })
+    );
+  });
+
   test("honors cancellation of chip removal", async () => {
     const { Select, SelectTrigger, SelectValue } = await loadSelect();
     render(

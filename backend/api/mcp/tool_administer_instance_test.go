@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -46,7 +45,6 @@ const journeyOneBody = `{
     "title": "HR Staging",
     "engine": "POSTGRES",
     "environment": "environments/test",
-    "activation": true,
     "dataSources": [{
       "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
       "type": "ADMIN",
@@ -74,14 +72,9 @@ type instanceMock struct {
 	// and another status refuses the request, as the handler does.
 	testRefusal   int
 	createRefusal int
-	// inactive makes the create answer with an instance that is not activated
-	// in effect, and unsynced with one whose instance sync failed.
-	inactive  bool
+	// unsynced makes the create answer with an instance whose sync failed.
 	unsynced  bool
 	creations []approvalCall
-	// maskingSkips is what the license says of an instance that is not
-	// activated: whether masking would skip it.
-	maskingSkips bool
 	// createFails, when set, is how the create fails after a passing test.
 	createFails createFailure
 	// release ends a create that runs past its caller's deadline, as a sync
@@ -98,6 +91,7 @@ type instanceMock struct {
 	syncTimeWritten   bool
 	reads             int
 	readWhileCreating bool
+	serverCheck
 }
 
 // createFailure is how a create fails after its connection test passed: with a
@@ -113,7 +107,7 @@ const (
 )
 
 func newInstanceMock() *instanceMock {
-	return &instanceMock{environments: []string{"test", "prod"}, maskingSkips: true, release: make(chan struct{})}
+	return &instanceMock{environments: []string{"test", "prod"}, release: make(chan struct{})}
 }
 
 // storedInstance is the instance a create stores for body, before any sync, as
@@ -170,10 +164,13 @@ func (m *instanceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body, _ := protojson.Marshal(&v1pb.Setting{Name: "settings/ENVIRONMENT", Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Environment{Environment: environments}}})
 		_, _ = w.Write(body)
 	case v1connect.InstanceServiceCreateInstanceProcedure:
-		call := approvalCall{}
+		call := approvalCall{preview: auth.IsMCPFormPreview(r.Context())}
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
+		}
+		if m.answer(w, r, call.body) {
+			return
 		}
 		m.creations = append(m.creations, call)
 		if validateOnly, ok := call.body["validateOnly"].(bool); ok && validateOnly {
@@ -209,7 +206,7 @@ func (m *instanceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			m.runPastTheDeadline()
 			return
 		}
-		created := &v1pb.Instance{Name: journeyOneInstance, Title: "HR Staging", Engine: v1pb.Engine_POSTGRES, Activation: !m.inactive}
+		created := &v1pb.Instance{Name: journeyOneInstance, Title: "HR Staging", Engine: v1pb.Engine_POSTGRES}
 		if !m.unsynced {
 			created.LastSyncTime = timestamppb.New(time.Date(2026, 11, 6, 9, 0, 0, 0, time.UTC))
 		}
@@ -253,11 +250,6 @@ func connectToInstanceServer(t *testing.T, mock *instanceMock, opts *mcp.ClientO
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
 	s, err := newServerWithStore(newTestServerStore(), profile, revalidationSecret, mock)
 	require.NoError(t, err)
-	s.maskingSkipsUnactivated = func(context.Context, string) bool {
-		mock.mu.Lock()
-		defer mock.mu.Unlock()
-		return mock.maskingSkips
-	}
 	e := echo.New()
 	s.RegisterRoutes(e)
 	ts := httptest.NewServer(e)
@@ -308,7 +300,7 @@ func signedInstanceState(t *testing.T, s *Server, body map[string]any, askedAt t
 	change, err := parseInstanceCreation(body, "ws-test")
 	require.NoError(t, err)
 	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
-	form, err := instanceForm(alice, change, s.maskingSkipsUnactivated(alice, "ws-test"), "")
+	form, err := instanceForm(alice, change, "")
 	require.NoError(t, err)
 	return s.signConfirmationState(alice, change, adminFormDigest(form, change.request), askedAt)
 }
@@ -326,7 +318,7 @@ func TestAdministerInstanceAddsJourneyOnesServer(t *testing.T) {
 	require.Equal(t, "Action", title)
 	require.Equal(t, []string{"Add instance", "Change it in chat"}, labels)
 	require.Equal(t, strings.Join([]string{
-		`Add activated instance "hr-staging" to "hr", as alice@example.com?`,
+		`Add instance "hr-staging" to "hr", as alice@example.com?`,
 		`Host "localhost", port 5433, user "postgres", TLS not required`,
 		`Environment "test". Its databases join the project for good.`,
 	}, "\n"), asked.Message)
@@ -338,7 +330,7 @@ func TestAdministerInstanceAddsJourneyOnesServer(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, asked.Message+string(schema), journeyOnePassword, "the form never shows the password")
 
-	confirmed := &auth.MCPConfirmedDecision{Procedure: v1connect.InstanceServiceCreateInstanceProcedure, Resource: journeyOneInstance}
+	confirmed := &auth.MCPConfirmedDecision{Procedure: v1connect.InstanceServiceCreateInstanceProcedure, Resource: journeyOneInstance, Actions: []auth.MCPAction{auth.MCPActionManageInstances}}
 	calls := mock.calls()
 	require.Len(t, calls, 2, "a connection test, then the create")
 	require.Equal(t, true, calls[0].body["validateOnly"])
@@ -395,7 +387,7 @@ func TestAdministerInstanceFitsACloudHostInFourLines(t *testing.T) {
 	})))
 	asked := user.lastParams(t)
 	require.Equal(t, strings.Join([]string{
-		`Add activated instance "hr-staging" to "hr", as alice@example.com?`,
+		`Add instance "hr-staging" to "hr", as alice@example.com?`,
 		`Host "` + cloudHost + `",`,
 		`> port 5432, user "postgres", TLS required and verified`,
 		`Environment "test". Its databases join the project for good.`,
@@ -423,7 +415,7 @@ func TestAdministerInstanceFitsLongerNamesInFourLines(t *testing.T) {
 	})))
 	lines := strings.Split(user.lastParams(t).Message, "\n")
 	require.Len(t, lines, messageLines)
-	require.Equal(t, `Add activated instance "analytics-staging-pg" to "data-platform", as alice@example.com?`, lines[0],
+	require.Equal(t, `Add instance "analytics-staging-pg" to "data-platform", as alice@example.com?`, lines[0],
 		"only the question may run past a line, and only by the email")
 	for _, line := range lines[1:] {
 		require.LessOrEqual(t, lineColumns(line), messageLineWidth, line)
@@ -456,119 +448,29 @@ func TestAdministerInstanceStatesTheTLSMode(t *testing.T) {
 	}
 }
 
-func TestAdministerInstanceKeepsTheMaskingWarningInTheMessage(t *testing.T) {
-	notActivated := func(_, instance, _ map[string]any) { instance["activation"] = false }
-
-	t.Run("journey 1's server, not activated", func(t *testing.T) {
-		mock := newInstanceMock()
-		user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
-		_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-		callAdminister(t, session, instanceParams(instanceBody(t, notActivated)))
-		asked := user.lastParams(t)
-		lines := strings.Split(asked.Message, "\n")
-		require.Len(t, lines, messageLines)
-		require.Equal(t, instanceNotActivated, lines[3])
-		require.NotContains(t, choiceDescription(t, asked), "ctivated")
-	})
-
-	t.Run("a cloud host, not activated, keeps the warning and moves the fixed sentence", func(t *testing.T) {
-		mock := newInstanceMock()
-		user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
-		_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-		callAdminister(t, session, instanceParams(instanceBody(t, func(request, instance, dataSource map[string]any) {
-			notActivated(request, instance, dataSource)
-			dataSource["host"] = cloudHost
-		})))
-		asked := user.lastParams(t)
-		lines := strings.Split(asked.Message, "\n")
-		require.Len(t, lines, messageLines)
-		require.Equal(t, `Host "`+cloudHost+`", port 5433, user "postgres", TLS not required. Environment "test". `+instanceNotActivated,
-			unwrapMessage(strings.Join(lines[1:], "\n")))
-		require.Equal(t, "Its databases join the project for good.\nTitle \"HR Staging\", password set (not shown)", choiceDescription(t, asked))
-	})
-
-	t.Run("no warning where masking would not skip it, so a cloud host fits", func(t *testing.T) {
-		mock := newInstanceMock()
-		mock.maskingSkips = false
-		user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
-		_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-		callAdminister(t, session, instanceParams(instanceBody(t, func(request, instance, dataSource map[string]any) {
-			notActivated(request, instance, dataSource)
-			dataSource["host"] = cloudHost
-		})))
-		asked := user.lastParams(t)
-		require.Len(t, strings.Split(asked.Message, "\n"), messageLines)
-		require.NotContains(t, asked.Message+choiceDescription(t, asked), "ctivated")
-	})
-
-	t.Run("no warning for an activated instance", func(t *testing.T) {
-		mock := newInstanceMock()
-		user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
-		_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-		callAdminister(t, session, instanceParams(instanceBody(t, nil)))
-		require.NotContains(t, user.lastParams(t).Message, instanceNotActivated)
-	})
-}
-
-func TestAdministerInstanceNamesTheActivationInTheQuestion(t *testing.T) {
-	ask := func(t *testing.T, edit func(request, instance, dataSource map[string]any)) (*mcp.ElicitParams, *mcp.CallToolResult) {
+func TestAdministerInstanceNamesBothIDsInTheQuestion(t *testing.T) {
+	ask := func(t *testing.T, instanceID string) []string {
 		t.Helper()
-		mock := newInstanceMock()
 		user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
-		_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-		res := callAdminister(t, session, instanceParams(instanceBody(t, edit)))
-		if user.asked.Load() == 0 {
-			return nil, res
-		}
-		return user.lastParams(t), res
+		_, session := connectToInstanceServer(t, newInstanceMock(), &mcp.ClientOptions{ElicitationHandler: user.handle})
+		res := callAdminister(t, session, instanceParams(instanceBody(t, func(request, _, _ map[string]any) {
+			request["parent"], request["instanceId"] = "projects/data-platform", instanceID
+		})))
+		require.NotZero(t, user.asked.Load(), resultText(t, res))
+		return strings.Split(user.lastParams(t).Message, "\n")
 	}
-	notActivated := func(_, instance, _ map[string]any) { instance["activation"] = false }
+	// An instance ID and a project ID of 48 characters together fill the
+	// question's 70 columns.
+	fills := "analytics-staging-pg-0001-us-east-1"
+	require.Len(t, fills+"data-platform", 48)
 
-	t.Run("activated", func(t *testing.T) {
-		asked, _ := ask(t, nil)
-		require.Equal(t, `Add activated instance "hr-staging" to "hr", as alice@example.com?`, strings.Split(asked.Message, "\n")[0])
-	})
+	question := ask(t, fills)[0]
+	require.Equal(t, `Add instance "`+fills+`" to "data-platform", as alice@example.com?`, question)
+	require.Equal(t, messageLineWidth, lineColumns(strings.TrimSuffix(question, ", as alice@example.com?")+"?"))
 
-	t.Run("not activated", func(t *testing.T) {
-		asked, _ := ask(t, notActivated)
-		require.Equal(t, `Add instance "hr-staging" to "hr", as alice@example.com?`, strings.Split(asked.Message, "\n")[0])
-	})
-
-	// An instance ID and a project ID of 38 characters together fill the
-	// activated question's 70 columns.
-	ids := func(instanceID string) func(request, instance, dataSource map[string]any) {
-		return func(request, _, _ map[string]any) {
-			request["parent"] = "projects/data-platform"
-			request["instanceId"] = instanceID
-		}
-	}
-	fills := "analytics-staging-pg-0001"
-	require.Len(t, fills+"data-platform", 38)
-
-	t.Run("an activated question of 70 columns names both IDs", func(t *testing.T) {
-		asked, res := ask(t, ids(fills))
-		require.NotNil(t, asked, resultText(t, res))
-		question := strings.Split(asked.Message, "\n")[0]
-		require.Equal(t, `Add activated instance "analytics-staging-pg-0001" to "data-platform", as alice@example.com?`, question)
-		require.Equal(t, messageLineWidth, lineColumns(strings.TrimSuffix(question, ", as alice@example.com?")+"?"))
-	})
-
-	t.Run("a question past 70 columns takes a second row", func(t *testing.T) {
-		asked, res := ask(t, ids(fills+"xx"))
-		require.NotNil(t, asked, resultText(t, res))
-		lines := strings.Split(asked.Message, "\n")
-		require.Len(t, lines, messageLines)
-		require.Equal(t, []string{`Add activated instance "analytics-staging-pg-0001xx" to`, `> "data-platform", as alice@example.com?`}, lines[:2])
-	})
-
-	t.Run("the same IDs fit when not activated", func(t *testing.T) {
-		asked, res := ask(t, func(request, instance, dataSource map[string]any) {
-			ids(fills+"x")(request, instance, dataSource)
-			notActivated(request, instance, dataSource)
-		})
-		require.NotNil(t, asked, resultText(t, res))
-		require.Equal(t, `Add instance "analytics-staging-pg-0001x" to "data-platform", as alice@example.com?`, strings.Split(asked.Message, "\n")[0])
-	})
+	lines := ask(t, fills+"xx")
+	require.Len(t, lines, messageLines)
+	require.Equal(t, []string{`Add instance "` + fills + `xx" to`, `> "data-platform", as alice@example.com?`}, lines[:2])
 }
 
 func TestAdministerInstanceStatesNoEnvironment(t *testing.T) {
@@ -596,45 +498,60 @@ func TestAdministerInstanceStatesTheConnectionDatabaseInTheDescription(t *testin
 	require.Equal(t, "Title \"HR Staging\", no password\nConnects to database \"hr_staging\", and syncs every database on the server.", description)
 }
 
+func TestAdministerInstanceLeavesTheRestToTheGeneralForm(t *testing.T) {
+	for name, edit := range map[string]func(request, instance, dataSource map[string]any){
+		"two data sources": func(_, instance, dataSource map[string]any) {
+			instance["dataSources"] = []any{dataSource, map[string]any{"id": "ro", "type": "READ_ONLY", "host": "localhost", "port": "5433", "username": "reader"}}
+		},
+		"no parent":                   func(request, _, _ map[string]any) { delete(request, "parent") },
+		"every project":               func(request, _, _ map[string]any) { request["parent"] = "projects/-" },
+		"a parent below a project":    func(request, _, _ map[string]any) { request["parent"] = "projects/hr/instances" },
+		"another engine":              func(_, instance, _ map[string]any) { instance["engine"] = "MYSQL" },
+		"cloud IAM sign-in":           func(_, _, dataSource map[string]any) { dataSource["authenticationType"] = "AWS_RDS_IAM" },
+		"a connection test requested": func(request, _, _ map[string]any) { request["validateOnly"] = true },
+		"the instance's name":         func(_, instance, _ map[string]any) { instance["name"] = "instances/hr-staging" },
+		"labels":                      func(_, instance, _ map[string]any) { instance["labels"] = map[string]any{"team": "hr"} },
+		"a CA certificate":            func(_, _, dataSource map[string]any) { dataSource["sslCa"] = "-----BEGIN CERTIFICATE-----" },
+		"an SSH tunnel":               func(_, _, dataSource map[string]any) { dataSource["sshHost"] = "bastion" },
+		"extra connection parameters": func(_, _, dataSource map[string]any) {
+			dataSource["extraConnectionParameters"] = map[string]any{"sslrootcert": "/etc/passwd"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newInstanceMock()
+			mock.handsOver = true
+			user := &asker{}
+			_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
+			body := instanceBody(t, edit)
+			res := callAdminister(t, session, instanceParams(body))
+			requireHandedOver(t, res, user, mock.calls(), body)
+		})
+	}
+}
+
 func TestAdministerInstanceRefusesBeforeAsking(t *testing.T) {
 	for name, tc := range map[string]struct {
 		edit func(request, instance, dataSource map[string]any)
 		want string
 	}{
-		"no parent":                {func(request, _, _ map[string]any) { delete(request, "parent") }, "UNSUPPORTED_CHANGE"},
-		"every project":            {func(request, _, _ map[string]any) { request["parent"] = "projects/-" }, "UNSUPPORTED_CHANGE"},
-		"a parent below a project": {func(request, _, _ map[string]any) { request["parent"] = "projects/hr/instances" }, "UNSUPPORTED_CHANGE"},
-		"the default project":      {func(request, _, _ map[string]any) { request["parent"] = "projects/default-ws-test" }, "cannot own an instance"},
-		"the old default project":  {func(request, _, _ map[string]any) { request["parent"] = "projects/default" }, "cannot own an instance"},
-		"another engine":           {func(_, instance, _ map[string]any) { instance["engine"] = "MYSQL" }, "adds PostgreSQL instances"},
-		"no data source":           {func(_, instance, _ map[string]any) { instance["dataSources"] = []any{} }, "has 0 data sources"},
-		"two data sources": {func(_, instance, dataSource map[string]any) {
-			instance["dataSources"] = []any{dataSource, map[string]any{"id": "ro", "type": "READ_ONLY", "host": "localhost", "port": "5433", "username": "reader"}}
-		}, "has 2 data sources"},
-		"cloud IAM sign-in":           {func(_, _, dataSource map[string]any) { dataSource["authenticationType"] = "AWS_RDS_IAM" }, "signs in with AWS_RDS_IAM"},
-		"an invalid instance ID":      {func(request, _, _ map[string]any) { request["instanceId"] = "HR_Staging" }, `the instance ID "HR_Staging" is not valid`},
-		"no title":                    {func(_, instance, _ map[string]any) { instance["title"] = "  " }, "the instance has no title"},
-		"an environment ID alone":     {func(_, instance, _ map[string]any) { instance["environment"] = "test" }, `the environment "test" is not an environment's name`},
-		"a read-only data source":     {func(_, _, dataSource map[string]any) { dataSource["type"] = "READ_ONLY" }, "the data source's type is READ_ONLY"},
-		"a host list":                 {func(_, _, dataSource map[string]any) { dataSource["host"] = "db1,db2" }, `the host "db1,db2" is not one host name or IP address`},
-		"a trailing comma":            {func(_, _, dataSource map[string]any) { dataSource["host"] = "db," }, `the host "db," is not one host name or IP address`},
-		"a Unix socket":               {func(_, _, dataSource map[string]any) { dataSource["host"] = "/var/run/postgresql" }, `the host "/var/run/postgresql" is not one host name or IP address`},
-		"a Windows socket path":       {func(_, _, dataSource map[string]any) { dataSource["host"] = `C:\pg` }, `the host "C:\\pg" is not one host name or IP address`},
-		"no host":                     {func(_, _, dataSource map[string]any) { dataSource["host"] = " " }, "the data source has no host"},
-		"no port":                     {func(_, _, dataSource map[string]any) { delete(dataSource, "port") }, `the port "" is not a number`},
-		"options after the port":      {func(_, _, dataSource map[string]any) { dataSource["port"] = "5432 host=other.example" }, "is not a number from 1 to 65535"},
-		"port zero":                   {func(_, _, dataSource map[string]any) { dataSource["port"] = "0" }, `the port "0" is not a number`},
-		"a port past 65535":           {func(_, _, dataSource map[string]any) { dataSource["port"] = "65536" }, `the port "65536" is not a number`},
-		"a signed port":               {func(_, _, dataSource map[string]any) { dataSource["port"] = "+5432" }, `the port "+5432" is not a number`},
-		"no username":                 {func(_, _, dataSource map[string]any) { delete(dataSource, "username") }, "the data source has no username"},
-		"a connection test requested": {func(request, _, _ map[string]any) { request["validateOnly"] = true }, "the request sets validate_only"},
-		"the instance's name":         {func(_, instance, _ map[string]any) { instance["name"] = "instances/hr-staging" }, "the request sets instance.name"},
-		"labels":                      {func(_, instance, _ map[string]any) { instance["labels"] = map[string]any{"team": "hr"} }, "the request sets instance.labels"},
-		"a CA certificate":            {func(_, _, dataSource map[string]any) { dataSource["sslCa"] = "-----BEGIN CERTIFICATE-----" }, "the request sets instance.data_sources.ssl_ca"},
-		"an SSH tunnel":               {func(_, _, dataSource map[string]any) { dataSource["sshHost"] = "bastion" }, "the request sets instance.data_sources.ssh_host"},
-		"extra connection parameters": {func(_, _, dataSource map[string]any) {
-			dataSource["extraConnectionParameters"] = map[string]any{"sslrootcert": "/etc/passwd"}
-		}, "the request sets instance.data_sources.extra_connection_parameters"},
+		"the default project":     {func(request, _, _ map[string]any) { request["parent"] = "projects/default-ws-test" }, "cannot own an instance"},
+		"the old default project": {func(request, _, _ map[string]any) { request["parent"] = "projects/default" }, "cannot own an instance"},
+		"no data source":          {func(_, instance, _ map[string]any) { instance["dataSources"] = []any{} }, "the instance has no data source"},
+		"an invalid instance ID":  {func(request, _, _ map[string]any) { request["instanceId"] = "HR_Staging" }, `the instance ID "HR_Staging" is not valid`},
+		"no title":                {func(_, instance, _ map[string]any) { instance["title"] = "  " }, "the instance has no title"},
+		"an environment ID alone": {func(_, instance, _ map[string]any) { instance["environment"] = "test" }, `the environment "test" is not an environment's name`},
+		"a read-only data source": {func(_, _, dataSource map[string]any) { dataSource["type"] = "READ_ONLY" }, "the data source's type is READ_ONLY"},
+		"a host list":             {func(_, _, dataSource map[string]any) { dataSource["host"] = "db1,db2" }, `the host "db1,db2" is not one host name or IP address`},
+		"a trailing comma":        {func(_, _, dataSource map[string]any) { dataSource["host"] = "db," }, `the host "db," is not one host name or IP address`},
+		"a Unix socket":           {func(_, _, dataSource map[string]any) { dataSource["host"] = "/var/run/postgresql" }, `the host "/var/run/postgresql" is not one host name or IP address`},
+		"a Windows socket path":   {func(_, _, dataSource map[string]any) { dataSource["host"] = `C:\pg` }, `the host "C:\\pg" is not one host name or IP address`},
+		"no host":                 {func(_, _, dataSource map[string]any) { dataSource["host"] = " " }, "the data source has no host"},
+		"no port":                 {func(_, _, dataSource map[string]any) { delete(dataSource, "port") }, `the port "" is not a number`},
+		"options after the port":  {func(_, _, dataSource map[string]any) { dataSource["port"] = "5432 host=other.example" }, "is not a number from 1 to 65535"},
+		"port zero":               {func(_, _, dataSource map[string]any) { dataSource["port"] = "0" }, `the port "0" is not a number`},
+		"a port past 65535":       {func(_, _, dataSource map[string]any) { dataSource["port"] = "65536" }, `the port "65536" is not a number`},
+		"a signed port":           {func(_, _, dataSource map[string]any) { dataSource["port"] = "+5432" }, `the port "+5432" is not a number`},
+		"no username":             {func(_, _, dataSource map[string]any) { delete(dataSource, "username") }, "the data source has no username"},
 		"a long instance ID and a host that leave no room": {func(request, _, dataSource map[string]any) {
 			request["instanceId"] = "a" + strings.Repeat("b", 61) + "c"
 			dataSource["host"] = strings.Repeat("h", 100) + ".example.com"
@@ -781,19 +698,6 @@ func TestAdministerInstanceRefusesAnAnswerToAnotherRequest(t *testing.T) {
 
 // The form never shows the password, so only the request in the digest ties an
 // answer to the password the user's agent sent.
-func TestAdministerInstanceRefusesAnAnswerOverAnActivationTurnedOn(t *testing.T) {
-	mock := newInstanceMock()
-	s, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: (&asker{}).handle})
-	state := signedInstanceState(t, s, instanceBody(t, func(_, instance, _ map[string]any) { instance["activation"] = false }), time.Now())
-	params := instanceParams(instanceBody(t, nil))
-	params.InputResponses = mcp.InputResponseMap{confirmDecisionRequestID: confirmAnswer(confirmChoiceApply)}
-	params.RequestState = state
-	res := callAdminister(t, session, params)
-	require.True(t, res.IsError, resultText(t, res))
-	require.Contains(t, resultText(t, res), "STALE_CONFIRMATION")
-	require.Empty(t, mock.calls())
-}
-
 func TestAdministerInstanceRefusesAnAnswerOverAnotherPassword(t *testing.T) {
 	mock := newInstanceMock()
 	s, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: (&asker{}).handle})
@@ -973,10 +877,6 @@ func TestAdministerInstanceReportsWhatTheCreateLeft(t *testing.T) {
 	}{
 		"an instance sync that failed": {setup: func(m *instanceMock) { m.unsynced = true },
 			want: `Added: instance "hr-staging" in project "hr", environment "test". Bytebase has not synced its databases yet; the instance page shows the sync.` + "\n"},
-		"not activated in effect": {setup: func(m *instanceMock) { m.inactive = true },
-			want: `Bytebase synced its databases into the project. It is not activated, so masking skips it.` + "\n"},
-		"not activated, with no masking to skip it": {setup: func(m *instanceMock) { m.inactive = true; m.maskingSkips = false },
-			want: `Bytebase synced its databases into the project.` + "\n"},
 		"no environment": {edit: func(_, instance, _ map[string]any) { delete(instance, "environment") },
 			want: `Added: instance "hr-staging" in project "hr". Bytebase synced`},
 	} {
@@ -1051,109 +951,60 @@ func TestConfirmAdminChangeNamesEachEntrysChange(t *testing.T) {
 	}
 }
 
-type licenseFacts struct {
-	masking, unified bool
-}
-
-func (l licenseFacts) IsFeatureEnabled(context.Context, string, v1pb.PlanFeature) error {
-	if !l.masking {
-		return errors.New("feature not in plan")
-	}
-	return nil
-}
-
-func (l licenseFacts) IsUnifiedInstanceLicense(context.Context, string) bool { return l.unified }
-
-func TestMaskingSkipsAnUnactivatedInstanceOnlyWithMaskingAndASeatLicense(t *testing.T) {
-	for _, tc := range []struct {
-		license licenseFacts
-		want    bool
-	}{
-		{licenseFacts{masking: true}, true},
-		{licenseFacts{masking: true, unified: true}, false},
-		{licenseFacts{}, false},
-		{licenseFacts{unified: true}, false},
-	} {
-		require.Equal(t, tc.want, maskingSkipsUnactivatedUnder(tc.license)(context.Background(), "ws-test"), "%+v", tc.license)
-	}
-}
-
-// An instance of a workspace with per-instance licenses is not activated unless
-// the request says so, and a cloud database requires TLS: these must fit.
+// A cloud database has a long host name and requires TLS: these must fit.
 func TestAdministerInstanceFitsOrdinaryCloudHosts(t *testing.T) {
 	const (
 		rds        = "prod-payments-db.c1abcdefghij.us-east-1.rds.amazonaws.com"
 		aurora     = "payments-ledger-prod.cluster-c1abcdefghij.us-east-1.rds.amazonaws.com"
 		auroraRead = "payments-ledger-prod.cluster-ro-c1abcdefghij.ap-southeast-2.rds.amazonaws.com"
+		joins      = "Its databases join the project for good."
 	)
-	ask := func(t *testing.T, instanceID, project, host string, activation bool) *mcp.ElicitParams {
+	ask := func(t *testing.T, instanceID, project, host string) *mcp.ElicitParams {
 		t.Helper()
 		user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
 		_, session := connectToInstanceServer(t, newInstanceMock(), &mcp.ClientOptions{ElicitationHandler: user.handle})
 		res := callAdminister(t, session, instanceParams(instanceBody(t, func(request, instance, dataSource map[string]any) {
 			request["parent"], request["instanceId"] = "projects/"+project, instanceID
-			instance["environment"], instance["activation"] = "environments/prod", activation
+			instance["environment"] = "environments/prod"
 			dataSource["host"], dataSource["port"], dataSource["username"] = host, "5432", "bytebase"
 			dataSource["useSsl"], dataSource["verifyTlsCertificate"] = true, true
 		})))
 		require.False(t, res.IsError, resultText(t, res))
 		return user.lastParams(t)
 	}
-	const facts = `port 5432, user "bytebase", TLS required and verified. Environment "prod". `
 
 	for name, host := range map[string]string{"an IP address": "10.0.12.34", "an RDS endpoint": rds, "an Aurora endpoint": aurora, "an Aurora read-only endpoint": auroraRead} {
-		t.Run(name+", not activated", func(t *testing.T) {
-			asked := ask(t, "payments-prod", "payments", host, false)
-			lines := strings.Split(asked.Message, "\n")
-			require.LessOrEqual(t, len(lines), messageLines)
-			require.Equal(t, `Add instance "payments-prod" to "payments", as alice@example.com?`, lines[0])
-			require.Equal(t, `Host "`+host+`", `+facts+instanceNotActivated, unwrapMessage(strings.Join(lines[1:], "\n")))
-			require.True(t, strings.HasPrefix(choiceDescription(t, asked), "Its databases join the project for good.\n"), choiceDescription(t, asked))
-		})
+		for _, ids := range [][2]string{{"payments-prod", "payments"}, {"prod-payments-us-east-1", "payments-platform"}} {
+			t.Run(name+" as "+ids[0], func(t *testing.T) {
+				lines := strings.Split(ask(t, ids[0], ids[1], host).Message, "\n")
+				require.LessOrEqual(t, len(lines), messageLines)
+				require.Equal(t, fmt.Sprintf("Add instance %q to %q, as alice@example.com?", ids[0], ids[1]), lines[0])
+				last := len(lines) - 1
+				require.Equal(t, `Host "`+host+`", port 5432, user "bytebase", TLS required and verified`, unwrapMessage(strings.Join(lines[1:last], "\n")))
+				require.Equal(t, `Environment "prod". `+joins, lines[last])
+			})
+		}
 	}
 
-	t.Run("an Aurora endpoint, activated, reads as before", func(t *testing.T) {
-		asked := ask(t, "payments-prod", "payments", aurora, true)
-		require.Equal(t, []string{
-			`Add activated instance "payments-prod" to "payments", as alice@example.com?`,
-			`Host "payments-ledger-prod.cluster-c1abcdefghij.us-east-1.rds.`,
-			`>amazonaws.com", port 5432, user "bytebase", TLS required and verified`,
-			`Environment "prod". Its databases join the project for good.`,
-		}, strings.Split(asked.Message, "\n"))
-	})
-
-	// A question that names the activation in a second row would leave the
-	// host one row, so the activation goes beside the environment, and every
-	// value of the request stays in the message.
-	for name, host := range map[string]string{"an RDS endpoint": rds, "an Aurora read-only endpoint": auroraRead} {
-		t.Run("two long IDs, activated, and "+name, func(t *testing.T) {
-			asked := ask(t, "prod-payments-us-east-1", "payments-platform", host, true)
-			lines := strings.Split(asked.Message, "\n")
-			require.Len(t, lines, messageLines)
-			require.Equal(t, `Add instance "prod-payments-us-east-1" to "payments-platform", as alice@example.com?`, lines[0])
-			require.Equal(t, `Host "`+host+`", `+facts+"Activated.", unwrapMessage(strings.Join(lines[1:], "\n")))
-			require.True(t, strings.HasPrefix(choiceDescription(t, asked), "Its databases join the project for good.\n"), choiceDescription(t, asked))
-		})
-	}
-
-	t.Run("two IDs that fit one row keep the activation in the question", func(t *testing.T) {
-		asked := ask(t, "payments-prod", "payments", auroraRead, true)
+	t.Run("a host of 95 characters moves the fixed sentence under the choice", func(t *testing.T) {
+		host := strings.Repeat("h", 83) + ".example.com"
+		asked := ask(t, "payments-prod", "payments", host)
 		lines := strings.Split(asked.Message, "\n")
 		require.Len(t, lines, messageLines)
-		require.Equal(t, `Add activated instance "payments-prod" to "payments", as alice@example.com?`, lines[0])
-		require.Equal(t, `Environment "prod". Its databases join the project for good.`, lines[3])
+		require.Equal(t, `Host "`+host+`", port 5432, user "bytebase", TLS required and verified. Environment "prod".`, unwrapMessage(strings.Join(lines[1:], "\n")))
+		require.True(t, strings.HasPrefix(choiceDescription(t, asked), joins+"\n"), choiceDescription(t, asked))
 	})
 
 	// The user is the one value of the request that can leave the message, and
 	// only for a host this long. It then leads the description, which both of
 	// Claude Code's renderers show.
-	t.Run("a host of 95 characters, not activated, moves the user under the choice", func(t *testing.T) {
-		host := strings.Repeat("h", 83) + ".example.com"
-		asked := ask(t, "payments-prod", "payments", host, false)
+	t.Run("a host of 139 characters moves the user there too", func(t *testing.T) {
+		host := strings.Repeat("h", 63) + "." + strings.Repeat("h", 63) + ".example.com"
+		asked := ask(t, "payments-prod", "payments", host)
 		lines := strings.Split(asked.Message, "\n")
 		require.Len(t, lines, messageLines)
-		require.Equal(t, `Host "`+host+`", port 5432, TLS required and verified. Environment "prod". `+instanceNotActivated, unwrapMessage(strings.Join(lines[1:], "\n")))
-		require.True(t, strings.HasPrefix(choiceDescription(t, asked), "User \"bytebase\". Its databases join the project for good.\n"), choiceDescription(t, asked))
+		require.Equal(t, `Host "`+host+`", port 5432, TLS required and verified. Environment "prod".`, unwrapMessage(strings.Join(lines[1:], "\n")))
+		require.True(t, strings.HasPrefix(choiceDescription(t, asked), `User "bytebase". `+joins+"\n"), choiceDescription(t, asked))
 	})
 }
 
@@ -1165,16 +1016,15 @@ const instanceTooLong = "this instance's names and host are too long for one con
 func TestAdministerInstanceRefusalStatesTheRuleAndNoLineCount(t *testing.T) {
 	ctx := withUserEmail(context.Background(), "alice@example.com")
 	for n := 1; n <= 200; n++ {
-		c, err := parseInstanceCreation(instanceBody(t, func(_, instance, dataSource map[string]any) {
-			instance["activation"] = false
+		c, err := parseInstanceCreation(instanceBody(t, func(_, _, dataSource map[string]any) {
 			dataSource["host"], dataSource["useSsl"] = strings.Repeat("h", n), false
 		}), "ws-test")
 		require.NoError(t, err)
-		_, err = instanceForm(ctx, c, true, "")
+		_, err = instanceForm(ctx, c, "")
 		if err == nil {
 			continue
 		}
-		fits := slices.ContainsFunc(instanceLayouts(c, c.request.GetInstanceId(), true, tlsNotRequired), func(layout formLayout) bool {
+		fits := slices.ContainsFunc(instanceLayouts(c, c.request.GetInstanceId(), tlsNotRequired), func(layout formLayout) bool {
 			form, _ := fitLayout(ctx, layout)
 			return form != nil
 		})
@@ -1195,24 +1045,21 @@ func TestAdministerInstanceNeverFitsOnlyWithWeakerTLS(t *testing.T) {
 		require.LessOrEqual(t, len(mode), len(tlsNotVerified), "the layouts are measured with the longest wording")
 	}
 	ctx := withUserEmail(context.Background(), "alice@example.com")
-	outcome := func(host string, activation, useSSL, verify bool) string {
-		c, err := parseInstanceCreation(instanceBody(t, func(_, instance, dataSource map[string]any) {
-			instance["activation"] = activation
+	outcome := func(host string, useSSL, verify bool) string {
+		c, err := parseInstanceCreation(instanceBody(t, func(_, _, dataSource map[string]any) {
 			dataSource["host"], dataSource["useSsl"], dataSource["verifyTlsCertificate"] = host, useSSL, verify
 		}), "ws-test")
 		require.NoError(t, err)
-		if _, err := instanceForm(ctx, c, true, ""); err != nil {
+		if _, err := instanceForm(ctx, c, ""); err != nil {
 			return "refused"
 		}
 		return "fits"
 	}
 	for n := 1; n <= 200; n++ {
 		host := strings.Repeat("h", n)
-		for _, activation := range []bool{true, false} {
-			strict := outcome(host, activation, true, true)
-			require.Equal(t, strict, outcome(host, activation, true, false), "host of %d", n)
-			require.Equal(t, strict, outcome(host, activation, false, false), "host of %d", n)
-		}
+		strict := outcome(host, true, true)
+		require.Equal(t, strict, outcome(host, true, false), "host of %d", n)
+		require.Equal(t, strict, outcome(host, false, false), "host of %d", n)
 	}
 }
 
@@ -1222,8 +1069,8 @@ func TestAdministerInstanceNeverFitsOnlyWithWeakerTLS(t *testing.T) {
 func TestAdministerInstanceAdvisesAShorterIDWithRoomForAnyTLSSetting(t *testing.T) {
 	ctx := withUserEmail(context.Background(), "alice@example.com")
 	creation := func(id, host string) *instanceCreation {
-		c, err := parseInstanceCreation(instanceBody(t, func(request, instance, dataSource map[string]any) {
-			request["instanceId"], instance["activation"] = id, false
+		c, err := parseInstanceCreation(instanceBody(t, func(request, _, dataSource map[string]any) {
+			request["instanceId"] = id
 			dataSource["host"], dataSource["useSsl"] = host, false
 		}), "ws-test")
 		require.NoError(t, err)
@@ -1233,11 +1080,11 @@ func TestAdministerInstanceAdvisesAShorterIDWithRoomForAnyTLSSetting(t *testing.
 	for n := 1; n <= 200; n++ {
 		host := strings.Repeat("h", n)
 		short := creation(shortestID, host)
-		if _, err := instanceForm(ctx, short, true, ""); err == nil || !fitsALayout(ctx, instanceLayouts(short, shortestID, true, tlsNotRequired)) {
+		if _, err := instanceForm(ctx, short, ""); err == nil || !fitsALayout(ctx, instanceLayouts(short, shortestID, tlsNotRequired)) {
 			continue
 		}
 		checked++
-		_, err := instanceForm(ctx, creation("a"+strings.Repeat("b", 61)+"c", host), true, "LINK")
+		_, err := instanceForm(ctx, creation("a"+strings.Repeat("b", 61)+"c", host), "LINK")
 		var refused *toolError
 		require.ErrorAs(t, err, &refused)
 		require.Equal(t, "add the instance signed in to the Bytebase console: LINK", refused.Suggestion, "host of %d", n)

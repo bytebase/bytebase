@@ -70,9 +70,9 @@ export const buildMaskingExemption = async ({
     }
 
     const [celString] = await batchConvertParsedExprToCELString([parsedExpr]);
-    if (celString) {
-      extraExpressions.push(`(${celString})`);
-    }
+    if (!celString?.trim())
+      throw new Error("Invalid masking exemption expression");
+    extraExpressions.push(`(${celString})`);
   } else {
     const resources = radioValue === "SELECT" ? databaseResources : undefined;
     const resourceExpressions = (
@@ -81,6 +81,12 @@ export const buildMaskingExemption = async ({
 
     let resourceCondition = "";
     const nonEmpty = resourceExpressions.filter(Boolean);
+    if (
+      radioValue === "SELECT" &&
+      (!nonEmpty.length || nonEmpty.length !== resourceExpressions.length)
+    ) {
+      throw new Error("Invalid masking exemption resources");
+    }
     if (nonEmpty.length === 1) {
       resourceCondition = nonEmpty[0];
     } else if (nonEmpty.length > 1) {

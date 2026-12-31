@@ -100,7 +100,7 @@ func (s spec) mapConfig(ctx context.Context, d *Driver, config db.ConnectionConf
 		Password:        config.Password,
 		ReadOnly:        config.ConnectionContext.ReadOnly,
 		EngineVersion:   config.ConnectionContext.EngineVersion,
-		ApplicationName: applicationName(config.ConnectionContext.TaskRunUID),
+		ApplicationName: applicationName(config.ConnectionContext.TaskRun),
 		ConnectTimeout:  connectTimeout,
 	}}
 	for _, step := range s.config {
@@ -159,13 +159,13 @@ func fallbackDatabase(o *opening) error {
 	return nil
 }
 
-// applicationName names a task run's session db.TaskRunApplicationName, by
-// which the rollout page finds it, and any other session "bytebase".
-func applicationName(taskRunUID *int64) string {
-	if taskRunUID == nil {
+// applicationName names a task run's session so that the rollout page finds it,
+// and any other session "bytebase".
+func applicationName(taskRun *db.TaskRun) string {
+	if taskRun == nil {
 		return "bytebase"
 	}
-	return db.TaskRunApplicationName(*taskRunUID)
+	return taskRun.ApplicationName()
 }
 
 // allHosts lists the data source's host and every additional address, each

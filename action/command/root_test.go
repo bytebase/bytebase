@@ -9,7 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/action/world"
@@ -195,9 +196,10 @@ func TestCheckVersionCompatibilityAllowsVersionsWithinWindow(t *testing.T) {
 func newActuatorInfoTestClient(t *testing.T, version string) *client {
 	t.Helper()
 
-	path, handler := v1connect.NewActuatorServiceHandler(&actuatorInfoTestService{version: version})
+	connectServer := connect.NewServer()
+	v1connect.RegisterActuatorServiceHandler(connectServer, &actuatorInfoTestService{version: version})
 	mux := http.NewServeMux()
-	mux.Handle(path, handler)
+	connecthttp.Mount(mux, connectServer)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
@@ -211,6 +213,6 @@ type actuatorInfoTestService struct {
 	version string
 }
 
-func (s *actuatorInfoTestService) GetActuatorInfo(context.Context, *connect.Request[v1pb.GetActuatorInfoRequest]) (*connect.Response[v1pb.ActuatorInfo], error) {
-	return connect.NewResponse(&v1pb.ActuatorInfo{Version: s.version}), nil
+func (s *actuatorInfoTestService) GetActuatorInfo(context.Context, *v1pb.GetActuatorInfoRequest) (*v1pb.ActuatorInfo, error) {
+	return &v1pb.ActuatorInfo{Version: s.version}, nil
 }

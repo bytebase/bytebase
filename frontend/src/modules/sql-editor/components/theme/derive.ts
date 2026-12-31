@@ -25,8 +25,8 @@ export function themeToCssVars(
   for (const token of SQL_EDITOR_THEME_TOKENS) {
     vars[token] = hexToRgbString(tokens[token]);
   }
-  // Compute action colors per scope without adding required tokens to saved themes.
-  Object.assign(vars, actionColors(tokens));
+  // Adjust contrast per scope without changing the saved theme.
+  Object.assign(vars, surfaceColors(tokens));
   vars["--color-accent-text"] = onFill(
     tokens["--color-accent"],
     tokens["--color-accent-text"]
@@ -122,7 +122,7 @@ const mix = (a: RGB3, b: RGB3, t: number): RGB3 =>
 const luminance = ([r, g, b]: RGB3): number =>
   (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
-function actionColors(tokens: SQLEditorTheme["tokens"]) {
+function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
   // Nested light scopes must reset the parent theme, even for a copied preset.
   const defaultLight = SQL_EDITOR_THEME_TOKENS.every(
     (key) => tokens[key] === light.tokens[key]
@@ -132,11 +132,11 @@ function actionColors(tokens: SQLEditorTheme["tokens"]) {
   const pressed = defaultLight
     ? hover
     : toHex(mix(hexToRgb(primary), hexToRgb(hover), 0.5));
-  const disabled = defaultLight ? "#f1f3f5" : tokens["--color-control-bg"];
+  const disabled = defaultLight ? "#f4f5f6" : tokens["--color-control-bg"];
   const background = hexToRgb(tokens["--color-background"]);
   const accent = hexToRgb(tokens["--color-accent"]);
   const selected = defaultLight
-    ? tokens["--color-control-bg-hover"]
+    ? "#e9eef9"
     : toHex(mix(background, accent, 0.12));
   const selectedHover = defaultLight
     ? "#dbe6fa"
@@ -149,6 +149,25 @@ function actionColors(tokens: SQLEditorTheme["tokens"]) {
     selected,
     selectedHover,
   ];
+  // Keep neutral tints inside the existing contrast range so a saved theme's
+  // links and focus rings do not change elsewhere in the editor.
+  const darkSurface = luminance(background) < 0.5;
+  const limit = (darkSurface ? Math.max : Math.min)(
+    ...surfaces.map(relativeLuminance)
+  );
+  const choice = contrastShade([primary], surfaces, 3);
+  const tint = (percent: number) =>
+    toHex(mix(background, hexToRgb(choice), percent / 100));
+  let strength = darkSurface ? 15 : 10;
+  while (strength > 0) {
+    const value = relativeLuminance(tint(strength));
+    if (darkSurface ? value <= limit : value >= limit) break;
+    strength--;
+  }
+  const choiceBg = defaultLight
+    ? "#eef0f2"
+    : tint(strength * (darkSurface ? 2 / 3 : 0.6));
+  const choiceHover = defaultLight ? "#e4e7ea" : tint(strength);
   const indicator = contrastShade([tokens["--color-accent"]], surfaces, 3);
   const outline = contrastShade(
     [defaultLight ? "#757f8c" : tokens["--color-control-border"]],
@@ -157,9 +176,22 @@ function actionColors(tokens: SQLEditorTheme["tokens"]) {
   );
   const accents = [tokens["--color-accent"], tokens["--color-accent-hover"]];
   return {
+    "--color-control-light": hexToRgbString(
+      contrastShade([tokens["--color-control-light"]], surfaces)
+    ),
+    "--color-control-placeholder": hexToRgbString(
+      contrastShade([tokens["--color-control-placeholder"]], surfaces)
+    ),
     "--color-control-outline": hexToRgbString(outline),
     "--color-indicator": hexToRgbString(indicator),
     "--color-indicator-text": onFill(indicator, tokens["--color-accent-text"]),
+    "--color-choice": hexToRgbString(choice),
+    "--color-choice-text": onFill(choice, label),
+    "--color-choice-bg": hexToRgbString(choiceBg),
+    "--color-choice-hover": hexToRgbString(choiceHover),
+    "--color-choice-bg-text": hexToRgbString(
+      contrastShade([tokens["--color-main"]], [choiceBg, choiceHover])
+    ),
     "--color-link": hexToRgbString(contrastShade(accents, surfaces)),
     "--color-primary": hexToRgbString(primary),
     "--color-primary-text": onFill(primary, label),
@@ -168,10 +200,9 @@ function actionColors(tokens: SQLEditorTheme["tokens"]) {
     "--color-primary-pressed": hexToRgbString(pressed),
     "--color-primary-pressed-text": onFill(pressed, label),
     "--color-primary-disabled": hexToRgbString(disabled),
-    "--color-primary-disabled-text": onFill(
-      disabled,
-      tokens["--color-control-light"]
-    ),
+    "--color-primary-disabled-text": defaultLight
+      ? "139 148 155"
+      : onFill(disabled, tokens["--color-control-light"]),
     "--color-selected": hexToRgbString(selected),
     "--color-selected-hover": hexToRgbString(selectedHover),
     "--color-selected-text": hexToRgbString(

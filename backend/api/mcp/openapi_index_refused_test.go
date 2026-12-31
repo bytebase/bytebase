@@ -25,9 +25,9 @@ func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
 	const forbiddenPath = "/bytebase.v1.AuthService/Login"
 	require.True(t, refused(forbiddenPath), "precondition: Login is annotated FORBIDDEN")
 
-	const excluded = "bytebase.v1.UserService.ListUsers"
-	const excludedPath = "/bytebase.v1.UserService/ListUsers"
-	require.True(t, refused(excludedPath), "precondition: ListUsers is annotated EXCLUDED")
+	const excluded = "bytebase.v1.SubscriptionService.CancelPurchase"
+	const excludedPath = "/bytebase.v1.SubscriptionService/CancelPurchase"
+	require.True(t, refused(excludedPath), "precondition: CancelPurchase is annotated EXCLUDED")
 
 	t.Run("still resolvable by operation ID", func(t *testing.T) {
 		for operation, path := range map[string]string{forbidden: forbiddenPath, excluded: excludedPath} {
@@ -46,36 +46,20 @@ func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
 	})
 
 	t.Run("a service whose every method is refused is not on the served list", func(t *testing.T) {
-		// Every identity-provider method is refused: the writes choose what
-		// will later be trusted to mint a credential, and the reads are
-		// workspace administration.
-		require.NotContains(t, idx.Services(), "IdentityProviderService")
-		require.Empty(t, idx.GetServiceEndpoints("IdentityProviderService"))
-		require.Contains(t, idx.UnavailableServices(), "IdentityProviderService")
+		require.NotContains(t, idx.Services(), "AIService")
+		require.Empty(t, idx.GetServiceEndpoints("AIService"))
+		require.Contains(t, idx.UnavailableServices(), "AIService")
 	})
 
 	t.Run("a service keeps only the methods a ceiling serves", func(t *testing.T) {
-		// ProjectService is the mixed case. Its reads are served. UpdateProject
-		// is WRITE, served only through set_just_in_time_access, and
-		// SetIamPolicy only through administer_workspace; both stay advertised,
-		// like ApproveIssue, so an agent that calls one meets the gate's denial
-		// naming the tool. Its other writes administer the workspace and
-		// TestWebhook posts to a third party, so those stay refused and
-		// unadvertised.
+		// SubscriptionService is the mixed case: its read is served, and its
+		// writes buy or change the subscription.
 		var served []string
-		for _, ep := range idx.GetServiceEndpoints("ProjectService") {
+		for _, ep := range idx.GetServiceEndpoints("SubscriptionService") {
 			served = append(served, ep.OperationID)
 		}
-		require.ElementsMatch(t, []string{
-			"bytebase.v1.ProjectService.GetProject",
-			"bytebase.v1.ProjectService.ListProjects",
-			"bytebase.v1.ProjectService.BatchGetProjects",
-			"bytebase.v1.ProjectService.SearchProjects",
-			"bytebase.v1.ProjectService.GetIamPolicy",
-			"bytebase.v1.ProjectService.SetIamPolicy",
-			"bytebase.v1.ProjectService.UpdateProject",
-		}, served)
-		require.Contains(t, idx.Services(), "ProjectService")
+		require.Equal(t, []string{"bytebase.v1.SubscriptionService.GetSubscription"}, served)
+		require.Contains(t, idx.Services(), "SubscriptionService")
 	})
 
 	t.Run("served endpoints are unaffected", func(t *testing.T) {
@@ -86,6 +70,6 @@ func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
 }
 
 func refused(path string) bool {
-	_, ok := mcpRefusal(path)
+	_, _, ok := mcpRefusal(path)
 	return ok
 }

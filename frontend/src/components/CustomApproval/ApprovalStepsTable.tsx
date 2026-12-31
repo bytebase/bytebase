@@ -5,6 +5,7 @@ import { RoleSelect } from "@/components/RoleSelect";
 import { PresetRoleType } from "@/types";
 import { displayRoleTitle } from "@/utils";
 import { Button } from "../ui/button";
+import { IconButton } from "../ui/icon-button";
 import {
   Table,
   TableBody,
@@ -87,31 +88,36 @@ export function ApprovalStepsTable({
                 {editable && (
                   <TableCell className="py-2">
                     <div className="flex gap-x-2">
-                      <Button
-                        appearance="outline"
-                        size="sm"
+                      <IconButton
+                        tooltip
+                        icon={ArrowUp}
+                        aria-label={t(
+                          "custom-approval.approval-flow.node.move-up",
+                          { step: index + 1 }
+                        )}
                         disabled={index === 0 || !allowAdmin}
                         onClick={() => reorder(index, -1)}
-                      >
-                        <ArrowUp className="size-4" />
-                      </Button>
-                      <Button
-                        appearance="outline"
-                        size="sm"
+                      />
+                      <IconButton
+                        tooltip
+                        icon={ArrowDown}
+                        aria-label={t(
+                          "custom-approval.approval-flow.node.move-down",
+                          { step: index + 1 }
+                        )}
                         disabled={index === roles.length - 1 || !allowAdmin}
                         onClick={() => reorder(index, 1)}
-                      >
-                        <ArrowDown className="size-4" />
-                      </Button>
+                      />
                       {allowAdmin && (
-                        <Button
-                          appearance="outline"
-                          size="sm"
-                          title={t("custom-approval.approval-flow.node.delete")}
+                        <IconButton
+                          tooltip
+                          icon={Trash2}
+                          aria-label={t(
+                            "custom-approval.approval-flow.node.delete",
+                            { step: index + 1 }
+                          )}
                           onClick={() => removeStep(index)}
-                        >
-                          <Trash2 className="size-3" />
-                        </Button>
+                        />
                       )}
                     </div>
                   </TableCell>

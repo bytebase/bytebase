@@ -68,15 +68,22 @@ function AvailableComposer({
   const { t } = useTranslation();
   useToolbarEntry(false);
   return (
-    <LandingAgentComposer
-      sqlEditor
-      compact
-      contextName={project?.name ?? workspaceName}
-      contextTitle={
-        project?.title ?? workspaceTitle ?? t("sql-editor.landing.workspace")
-      }
-      workspaceName={workspaceName}
-      placeholder={t("agent.contextual-start.sql-heading")}
-    />
+    <>
+      {!project && (
+        <h2 className="text-center text-2xl font-semibold text-main">
+          {t("sql-editor.landing.task-heading")}
+        </h2>
+      )}
+      <LandingAgentComposer
+        sqlEditor
+        compact
+        contextName={project?.name ?? workspaceName}
+        contextTitle={
+          project?.title ?? workspaceTitle ?? t("sql-editor.landing.workspace")
+        }
+        workspaceName={workspaceName}
+        placeholder={t("agent.contextual-start.sql-heading")}
+      />
+    </>
   );
 }

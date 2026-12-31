@@ -24,6 +24,7 @@ vi.mock("@/app/router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/router")>()),
   router: {
     push: vi.fn(),
+    resolve: (href: string) => ({ href }),
   },
 }));
 
@@ -39,6 +40,7 @@ vi.mock("@/components/HumanizeTs", async () => ({
   ...(await import("@/test-utils/humanizeTs")).humanizeTsStub(),
 }));
 
+import { router } from "@/app/router";
 import { TIMESTAMP_COLUMN_WIDTH } from "@/components/timestampColumn";
 import { DatabaseChangelogTable } from "./DatabaseChangelogTable";
 
@@ -71,6 +73,24 @@ beforeEach(() => {
 });
 
 describe("DatabaseChangelogTable", () => {
+  test("provides a focusable history link even without a rollout title and navigates once", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <DatabaseChangelogTable
+        loading={false}
+        changelogs={[create(ChangelogSchema, { name: "changelogs/1" })]}
+      />
+    );
+    render();
+    const link = container.querySelector("a")!;
+    const destination = "/projects/p1/databases/d1/changelogs/1";
+    expect(link.getAttribute("href")).toBe(destination);
+    expect(link.tabIndex).toBe(0);
+    expect(link.textContent).toContain("#1");
+    link.click();
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(destination);
+    unmount();
+  });
+
   test("sizes the date to its form and lets the title fill", () => {
     const { container, render, unmount } = renderIntoContainer(
       <DatabaseChangelogTable
@@ -118,7 +138,7 @@ describe("DatabaseChangelogTable", () => {
     unmount();
   });
 
-  test("inherits default zebra striping from shared table primitives", () => {
+  test("separates changelog entries with dividers without alternating fills", () => {
     const { container, render, unmount } = renderIntoContainer(
       <DatabaseChangelogTable
         loading={false}
@@ -133,9 +153,9 @@ describe("DatabaseChangelogTable", () => {
 
     const tbody = container.querySelector("tbody");
 
-    expect(tbody?.className).toContain(
-      "[&_tr:nth-child(even)]:bg-control-bg/50"
-    );
+    expect(tbody?.rows).toHaveLength(2);
+    expect(tbody?.rows[0].className).toContain("border-b");
+    expect(tbody?.className).not.toContain("nth-child");
 
     unmount();
   });

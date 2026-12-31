@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { formatTokenLimit, parseTokenLimit } from "../logic/tokenLimit";
 import { useAgentStore } from "../store/agent";
 import { DEFAULT_AGENT_PREFERENCES } from "../store/preferences";
+import { agentDecisionClassName } from "./AgentActionGroup";
 import {
   AgentPopover,
   AgentPopoverContent,
@@ -86,7 +87,7 @@ export function AgentPreferences() {
                   : t("agent.preferences.newline-help")}
               </span>
             </span>
-            <span className="flex min-h-9 w-11 shrink-0 items-center justify-end pointer-coarse:min-h-11">
+            <span className="flex min-h-8 w-11 shrink-0 items-center justify-end pointer-coarse:min-h-11">
               <Switch
                 id={`${id}-send`}
                 checked={preferences.sendWithEnter}
@@ -228,14 +229,14 @@ export function AgentPreferences() {
                 <Button
                   appearance="outline"
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   onClick={() => setResetOpen(false)}
                 >
                   {t("common.cancel")}
                 </Button>
                 <Button
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   onClick={() => {
                     setResetOpen(false);
                     useAgentStore.getState().resetPreferences();

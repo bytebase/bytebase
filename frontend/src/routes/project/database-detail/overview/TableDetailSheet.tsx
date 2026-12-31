@@ -477,8 +477,10 @@ function NoSQLCatalogEditor({
       </div>
       <Textarea
         data-testid="nosql-catalog-editor"
-        className="min-h-80 font-mono"
-        disabled={readonly}
+        usage="code"
+        rows={16}
+        aria-label={t("common.catalog")}
+        readOnly={readonly}
         value={catalogText}
         onChange={(event) => setCatalogText(event.target.value)}
       />
@@ -705,12 +707,6 @@ function EditableSemanticTypeCell({
   const hasSensitiveDataFeature = useAppStore((s) =>
     s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
-  const instanceMissingLicense = useAppStore((s) =>
-    s.instanceMissingLicense(
-      PlanFeature.FEATURE_DATA_MASKING,
-      getInstanceResource(database)
-    )
-  );
 
   useEffect(() => {
     void useAppStore
@@ -743,7 +739,7 @@ function EditableSemanticTypeCell({
             <X className="size-3" />
           </MiniActionButton>
         )}
-        {!readonly && (!hasSensitiveDataFeature || instanceMissingLicense) && (
+        {!readonly && !hasSensitiveDataFeature && (
           <MiniActionButton
             ariaLabel={t("common.edit")}
             dataTestId={`${testIdPrefix}-edit`}
@@ -755,7 +751,7 @@ function EditableSemanticTypeCell({
             <Pencil className="size-3" />
           </MiniActionButton>
         )}
-        {!readonly && hasSensitiveDataFeature && !instanceMissingLicense && (
+        {!readonly && hasSensitiveDataFeature && (
           <SemanticTypePicker
             currentValue={semanticTypeId}
             testId={`${testIdPrefix}-edit`}
@@ -770,10 +766,7 @@ function EditableSemanticTypeCell({
         <DialogContent className="p-6">
           <DialogTitle>{t("common.warning")}</DialogTitle>
           <div className="mt-4 empty:hidden">
-            <FeatureAttention
-              feature={PlanFeature.FEATURE_DATA_MASKING}
-              instance={getInstanceResource(database)}
-            />
+            <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
           </div>
           <div className="mt-4 flex justify-end gap-x-2">
             <Button

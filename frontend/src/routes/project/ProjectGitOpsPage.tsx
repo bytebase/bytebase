@@ -1,10 +1,7 @@
-import { ArrowLeft, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import {
-  PROJECT_V1_ROUTE_DATABASES,
-  PROJECT_V1_ROUTE_RELEASES,
-} from "@/app/router/handles";
+import { PROJECT_V1_ROUTE_DATABASES } from "@/app/router/handles";
 import { ExternalUrlAlert } from "@/components/ExternalUrlAlert";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { RouterLink } from "@/components/RouterLink";
@@ -280,18 +277,7 @@ export function ProjectGitOpsPage({ projectId }: { projectId: string }) {
     <ProjectPageLayout>
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-y-6 pb-6">
         <div className="flex flex-col gap-y-4">
-          <RouterLink
-            to={{ name: PROJECT_V1_ROUTE_RELEASES, params: { projectId } }}
-            className="inline-flex items-center gap-x-1 self-start text-sm text-accent hover:underline"
-          >
-            <ArrowLeft className="size-4" />
-            {t("gitops.back-to-releases")}
-          </RouterLink>
-
           <div className="flex flex-col gap-y-1">
-            <h1 className="text-2xl font-semibold text-main">
-              {t("gitops.setup.title")}
-            </h1>
             <p className="text-sm text-pretty text-control-light">
               {t("gitops.setup.outcome")}
             </p>

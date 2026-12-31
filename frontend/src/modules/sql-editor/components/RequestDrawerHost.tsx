@@ -20,6 +20,7 @@ type RequestRoleArgs = {
 };
 
 type AccessGrantArgs = {
+  onClose?: () => void;
   reason?: string;
   query?: string;
   targets: string[];
@@ -109,6 +110,7 @@ export function RequestDrawerHost({ children }: { children: ReactNode }) {
           onClose={() => {
             requestOpenRef.current = false;
             setGrantArgs(null);
+            grantArgs.onClose?.();
           }}
         />
       )}

@@ -5,31 +5,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { projectServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { ProjectPickerMenu } from "@/components/ProjectPickerMenu";
 import { ProjectTable } from "@/components/ProjectTable";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { PagedTableFooter, usePagedData } from "@/hooks/usePagedData";
-import { getProjectName } from "@/lib/resourceName";
+import {
+  fetchRecentProjects,
+  readRecentNames,
+  validProjectName,
+} from "@/lib/recentProjects";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { getListProjectFilter } from "@/stores/app/project";
-import { MAX_RECENT_PROJECT } from "@/stores/app/utils";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   type Project,
   ProjectSchema,
   SearchProjectsRequestSchema,
 } from "@/types/proto-es/v1/project_service_pb";
-import { isValidProjectName } from "@/types/v1/project";
-import {
-  storageKeyRecentProjects,
-  workspaceCacheScope,
-} from "@/utils/storage-keys";
-import { celStringList } from "@/utils/v1/celLiteral";
+import { workspaceCacheScope } from "@/utils/storage-keys";
 
 export interface ProjectPickerProps {
+  navigation?: boolean;
   onSelectProject: (
     project: Project,
     event: ReactMouseEvent<HTMLElement>
@@ -58,51 +58,10 @@ function pickerIdentity(app: ReturnType<typeof useAppStore.getState>) {
   ]);
 }
 
-function validProjectName(name: string | undefined): name is string {
-  return isValidProjectName(name) && !getProjectName(name).includes("/");
-}
-
-function readRecentNames(scope: string, email: string, excludedName: string) {
-  if (!email) return [];
-  try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(storageKeyRecentProjects(scope, email)) ?? "[]"
-    );
-    if (!Array.isArray(parsed)) return [];
-    return [
-      ...new Set(
-        parsed.filter(
-          (name): name is string =>
-            typeof name === "string" &&
-            validProjectName(name) &&
-            name !== excludedName
-        )
-      ),
-    ].slice(0, MAX_RECENT_PROJECT);
-  } catch {
-    return [];
-  }
-}
-
 function staleRequestError() {
   const error = new Error("Project picker request is no longer current");
   error.name = "AbortError";
   return error;
-}
-
-async function fetchRecentProjects(names: string[], signal: AbortSignal) {
-  const response = await projectServiceClientConnect.searchProjects(
-    create(SearchProjectsRequestSchema, {
-      filter: `resource_id in ${celStringList(names.map(getProjectName))}`,
-      pageSize: names.length,
-      showDeleted: false,
-    }),
-    {
-      signal,
-      contextValues: createContextValues().set(silentContextKey, true),
-    }
-  );
-  return response.projects;
 }
 
 export function ProjectPicker(props: ProjectPickerProps) {
@@ -118,6 +77,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
 
 function ProjectPickerContent({
   identity,
+  navigation,
   onSelectProject,
   currentProjectName,
   excludeDefaultProject = true,
@@ -221,13 +181,14 @@ function ProjectPickerContent({
 
   useEffect(() => {
     if (
+      !navigation &&
       recent.status === "ready" &&
       recent.projects.length > 0 &&
       !interacted.current
     ) {
       setSelectedTab("recent");
     }
-  }, [recent]);
+  }, [navigation, recent]);
 
   const filteredRecentProjects = useMemo(() => {
     const keyword = query.toLowerCase();
@@ -237,8 +198,8 @@ function ProjectPickerContent({
         project.name.toLowerCase().includes(keyword)
     );
   }, [query, recent.projects]);
-  const actualSelectedTab: PickerTab =
-    query && filteredRecentProjects.length === 0 ? "all" : selectedTab;
+  const actualSelectedTab =
+    query && !filteredRecentProjects.length ? "all" : selectedTab;
 
   const fetchList = useCallback(
     async ({
@@ -316,8 +277,29 @@ function ProjectPickerContent({
       ),
     [allowedProject, paged.dataList]
   );
-  const visibleProjects =
-    actualSelectedTab === "recent" ? filteredRecentProjects : allProjects;
+  const visibleProjects = useMemo(() => {
+    if (!navigation)
+      return actualSelectedTab === "recent"
+        ? filteredRecentProjects
+        : allProjects;
+    if (failed && !failure.pageToken) return query ? [] : recent.projects;
+    if (query || !recent.projects.length) return allProjects;
+    // The same project can be in both the recent batch and any directory page.
+    const ordered = new Map(
+      recent.projects.map((project) => [project.name, project])
+    );
+    for (const project of allProjects) ordered.set(project.name, project);
+    return [...ordered.values()];
+  }, [
+    navigation,
+    actualSelectedTab,
+    filteredRecentProjects,
+    allProjects,
+    failed,
+    failure,
+    query,
+    recent.projects,
+  ]);
   const currentProject = currentProjectName
     ? create(ProjectSchema, { name: currentProjectName })
     : undefined;
@@ -344,6 +326,34 @@ function ProjectPickerContent({
     setSelectedTab(tab);
   };
 
+  if (navigation) {
+    return (
+      <ProjectPickerMenu
+        toolbarActions={toolbarActions}
+        search={searchText}
+        onSearch={setSearchText}
+        retryRecent={
+          recent.status === "error"
+            ? () => setRecentAttempt((n) => n + 1)
+            : undefined
+        }
+        projects={visibleProjects}
+        currentProjectName={currentProjectName}
+        onSelectProject={handleSelect}
+        loading={
+          !actorReady ||
+          (!query && recent.status === "loading") ||
+          paged.isLoading
+        }
+        fetchingMore={paged.isFetchingMore}
+        loadMore={paged.hasMore ? paged.loadMore : undefined}
+        recentOnly={
+          failed && !failure.pageToken && !query && visibleProjects.length > 0
+        }
+        retry={failed ? retryAll : undefined}
+      />
+    );
+  }
   return (
     <Tabs
       className={cn("flex min-h-0 min-w-0 flex-col", className)}
@@ -390,7 +400,7 @@ function ProjectPickerContent({
           variant="error"
           className="mb-2 shrink-0"
           actions={
-            <AlertActions>
+            <AlertActions className="touch-ui:[&_button]:hit-area touch-ui:py-1.5">
               <AlertRetryButton
                 onClick={() => {
                   if (isCurrent()) setRecentAttempt((attempt) => attempt + 1);
@@ -446,7 +456,7 @@ function ProjectPickerContent({
             variant="error"
             className="mb-2 shrink-0"
             actions={
-              <AlertActions>
+              <AlertActions className="touch-ui:[&_button]:hit-area touch-ui:py-1.5">
                 <AlertRetryButton onClick={retryAll}>
                   {t("common.retry")}
                 </AlertRetryButton>
@@ -478,6 +488,7 @@ function ProjectPickerContent({
                   <Button
                     size="sm"
                     appearance="outline"
+                    className="touch-ui:hit-area touch-ui:my-1.5"
                     onClick={() => {
                       if (isCurrent()) setSearchText("");
                     }}
@@ -493,7 +504,7 @@ function ProjectPickerContent({
             onRowClick={handleSelect}
           />
         </div>
-        <div className="mt-2 shrink-0">
+        <div className="mt-2 shrink-0 touch-ui:[&_button]:hit-area touch-ui:py-1.5">
           <PagedTableFooter
             pageSize={paged.pageSize}
             pageSizeOptions={paged.pageSizeOptions}

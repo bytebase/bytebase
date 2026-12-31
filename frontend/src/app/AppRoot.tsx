@@ -8,6 +8,7 @@ import { RouterProvider } from "react-router/dom";
 import { rootGuard } from "@/app/router/guard";
 import { setAppRouter, setRouteNameIndex } from "@/app/router/navigation";
 import { buildRouteNameIndex, routes } from "@/app/router/routes";
+import { useKeyboardNavigation } from "@/app/useKeyboardNavigation";
 
 // Register the name→path index so the guard + auth lifecycle can resolve their
 // by-name redirects to paths.
@@ -44,6 +45,7 @@ export const appRouter = createBrowserRouter(routes);
 setAppRouter(appRouter);
 
 export function AppRoot() {
+  useKeyboardNavigation();
   return (
     <BaseTooltip.Provider>
       <RouterProvider router={appRouter} />

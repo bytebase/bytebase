@@ -1,11 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type {
-  GuideContext,
-  ResolvedGuide,
-  ResolvedGuideStep,
-} from "@/modules/workspace-setup-guide/types";
+import type { GuideContext } from "@/modules/workspace-setup-guide/types";
 import { WorkspaceLandingGettingStarted } from "./WorkspaceLandingGettingStarted";
 
 const mocks = vi.hoisted(() => ({
@@ -80,31 +75,11 @@ vi.mock("@/modules/workspace-setup-guide/GuideContextProvider", () => ({
     contextReady: mocks.contextReady,
   }),
 }));
-vi.mock("@/modules/workspace-setup-guide/WorkspaceHomeGettingStarted", () => ({
-  WorkspaceHomeGettingStarted: ({
-    guide,
-    onSelectStep,
-    onDismiss,
-  }: {
-    guide: ResolvedGuide;
-    onSelectStep: (step: ResolvedGuideStep) => void;
-    onDismiss: () => void;
-  }): ReactNode => (
-    <div data-testid="workspace-home-getting-started">
-      <button
-        type="button"
-        onClick={() => guide.activeStep && onSelectStep(guide.activeStep)}
-      >
-        {guide.activeStep?.definition.id}
-      </button>
-      {guide.complete && (
-        <button type="button" onClick={onDismiss}>
-          Dismiss
-        </button>
-      )}
-    </div>
-  ),
+vi.mock("react-i18next", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-i18next")>()),
+  useTranslation: () => ({ t: (key: string) => key }),
 }));
+vi.mock("@/components/SQLEditorButton", () => ({ SQLEditorButton: () => null }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -123,7 +98,12 @@ describe("WorkspaceLandingGettingStarted", () => {
   test("renders the current setup step and opens its destination", () => {
     render(<WorkspaceLandingGettingStarted />);
 
-    fireEvent.click(screen.getByRole("button", { name: "connect-instance" }));
+    const steps = screen.getAllByRole("listitem");
+    expect(steps).toHaveLength(3);
+    const action = screen.getByRole("button", { name: "landing.onboarding.connect-action" });
+    expect(steps[1]).toContainElement(action);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(action);
     expect(mocks.push).toHaveBeenCalledWith(
       expect.objectContaining({ params: { projectId: "orders" } })
     );
@@ -150,7 +130,7 @@ describe("WorkspaceLandingGettingStarted", () => {
     mocks.hasExploredDatabase = true;
     render(<WorkspaceLandingGettingStarted />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(screen.getByRole("button", { name: "workspace-setup-guide.dismiss" }));
     expect(mocks.saveIntroStateByKey).toHaveBeenCalledWith({
       key: "workspace-setup-guide.completed.workspace-setup",
       newState: true,

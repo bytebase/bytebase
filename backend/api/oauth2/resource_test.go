@@ -210,12 +210,14 @@ func TestCheckConsentedScope(t *testing.T) {
 	}{
 		{"omitted keeps the consented scope", url.Values{}, "mcp:read-only", ""},
 		{"exact match", url.Values{"scope": {"mcp:read-only"}}, "mcp:read-only", ""},
-		{"widening is rejected", url.Values{"scope": {"mcp:read-write"}}, "mcp:read-only", "invalid_scope"},
+		// The person picked Read only on the consent page while the client asked
+		// for more; the client resends what it asked for and gets the stored mode.
+		{"a wider request gets the stored mode", url.Values{"scope": {"mcp:read-write"}}, "mcp:read-only", ""},
 		{"narrowing is rejected too (the grant record is the authority)", url.Values{"scope": {"mcp:read-only"}}, "mcp:read-write", "invalid_scope"},
 		// The client keeps sending the set it originally requested; it has to
 		// normalize to the same mode consent stored, or every refresh would fail.
 		{"the original requested set matches the maximum it resolved to", url.Values{"scope": {"mcp:read-only mcp:read-write"}}, "mcp:read-write", ""},
-		{"a set whose maximum exceeds the grant is rejected", url.Values{"scope": {"mcp:read-only mcp:read-write"}}, "mcp:read-only", "invalid_scope"},
+		{"a set whose maximum exceeds the grant gets the stored mode", url.Values{"scope": {"mcp:read-only mcp:read-write"}}, "mcp:read-only", ""},
 		{"a set containing an unknown token is rejected", url.Values{"scope": {"mcp:read-write mcp:admin"}}, "mcp:read-write", "invalid_scope"},
 		// Same upgrade path as the resource: RFC 6749 §6 permits `scope` on a
 		// refresh, so a grant issued before the column must not start failing.

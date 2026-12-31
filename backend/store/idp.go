@@ -54,6 +54,10 @@ type UpdateIdentityProviderMessage struct {
 	Title  *string
 	Domain *string
 	Config *storepb.IdentityProviderConfig
+
+	// ValidateReplaced, when set, sees the stored provider, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *IdentityProviderMessage) error
 }
 
 // CreateIdentityProvider creates an identity provider.
@@ -249,36 +253,34 @@ func (s *Store) UpdateIdentityProvider(ctx context.Context, patch *UpdateIdentit
 			type,
 			config
 	`, set, patch.ResourceID)
+	current := qb.Q().Space("SELECT resource_id, workspace, name, domain, type, config FROM idp WHERE resource_id = ?", patch.ResourceID)
 
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
-	}
-
-	identityProvider := &IdentityProviderMessage{}
-	var workspace sql.NullString
-	var identityProviderType string
-	var identityProviderConfig string
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
-		&identityProvider.ResourceID,
-		&workspace,
-		&identityProvider.Title,
-		&identityProvider.Domain,
-		&identityProviderType,
-		&identityProviderConfig,
-	); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, &common.Error{Code: common.NotFound, Err: errors.Errorf("identity provider ID not found: %s", patch.ResourceID)}
+	return replaceRow(ctx, s, current, q, func(row *sql.Row) (*IdentityProviderMessage, error) {
+		identityProvider := &IdentityProviderMessage{}
+		var workspace sql.NullString
+		var identityProviderType string
+		var identityProviderConfig string
+		if err := row.Scan(
+			&identityProvider.ResourceID,
+			&workspace,
+			&identityProvider.Title,
+			&identityProvider.Domain,
+			&identityProviderType,
+			&identityProviderConfig,
+		); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, &common.Error{Code: common.NotFound, Err: errors.Errorf("identity provider ID not found: %s", patch.ResourceID)}
+			}
+			return nil, err
 		}
-		return nil, err
-	}
-	if workspace.Valid {
-		identityProvider.Workspace = workspace.String
-	}
+		if workspace.Valid {
+			identityProvider.Workspace = workspace.String
+		}
 
-	identityProvider.Type = convertIdentityProviderType(identityProviderType)
-	identityProvider.Config = convertIdentityProviderConfigString(identityProvider.Type, identityProviderConfig)
-	return identityProvider, nil
+		identityProvider.Type = convertIdentityProviderType(identityProviderType)
+		identityProvider.Config = convertIdentityProviderConfigString(identityProvider.Type, identityProviderConfig)
+		return identityProvider, nil
+	}, patch.ValidateReplaced)
 }
 
 func (s *Store) DeleteIdentityProvider(ctx context.Context, resourceID string) error {

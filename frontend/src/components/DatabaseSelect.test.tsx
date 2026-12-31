@@ -71,10 +71,12 @@ vi.mock("@/components/ui/combobox", () => ({
 vi.mock("@/components/DatabaseTargetDisplay", () => ({
   DatabaseTargetDisplay: ({
     database,
+    instanceLabel,
     keyword,
     target,
   }: {
     database?: { name: string };
+    instanceLabel?: string;
     keyword?: string;
     target?: string;
   }) => {
@@ -84,7 +86,7 @@ vi.mock("@/components/DatabaseTargetDisplay", () => ({
     );
     const { instanceName = "", databaseName = name } = matches?.groups ?? {};
     return (
-      <span>{`${instanceName} / ${databaseName}${keyword ? ` [${keyword}]` : ""}`}</span>
+      <span>{`${instanceLabel ?? instanceName} / ${databaseName}${keyword ? ` [${keyword}]` : ""}`}</span>
     );
   },
 }));
@@ -109,7 +111,7 @@ vi.mock("@/components/HighlightLabelText", () => ({
 vi.mock("@/utils", () => ({
   extractDatabaseResourceName: (name: string) => {
     const parts = name.split("/");
-    return { databaseName: parts[3] ?? name, instance: parts[1] ?? "" };
+    return { databaseName: parts[3] ?? name, instanceName: parts[1], instance: `instances/${parts[1]}` };
   },
   getDatabaseEnvironment: () => ({ name: "environments/prod" }),
   getDefaultPagination: () => 50,
@@ -158,7 +160,82 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+test.each(["single", "multiple"])(
+  "%s selection keeps the instance identifier after a search hides a duplicate",
+  async (mode) => {
+    const [east, west] = ["east", "west"].map((id) => ({
+      ...db(`instances/${id}/databases/orders`),
+      instanceResource: { title: "Primary" },
+    }));
+    mocks.cache.set(east.name, east);
+    mocks.fetchDatabases
+      .mockResolvedValueOnce({ databases: [east], nextPageToken: "next" })
+      .mockResolvedValueOnce({ databases: [west] })
+      .mockResolvedValueOnce({ databases: [db("instances/other/databases/logs")] });
+    const view = render(
+      mode === "multiple" ? (
+        <DatabaseSelect multiple value={[east.name]} onChange={vi.fn()} />
+      ) : (
+        <DatabaseSelect value={east.name} onChange={vi.fn()} />
+      )
+    );
+    await flush();
+    expect(combo.props?.options[0].label).toBe("Primary / orders");
+    await act(async () => {
+      await combo.props?.onLoadMore?.();
+    });
+    expect(combo.props?.options[0].label).toBe("instances/east / orders");
+    await act(async () => {
+      await combo.props?.onSearch?.("logs");
+    });
+    const selected = combo.props?.options.find((o) => o.value === east.name);
+    if (!selected) throw new Error("Selected database missing after search");
+    expect(selected).toMatchObject({
+      label: "instances/east / orders",
+      selectedOnly: true,
+    });
+    const value = render(combo.props?.renderValue?.(selected) as ReactElement);
+    expect(value.container.textContent).toContain("instances/east");
+    value.unmount();
+    mocks.fetchDatabases.mockResolvedValueOnce({ databases: [east] });
+    await act(async () => {
+      await combo.props?.onSearch?.("east");
+    });
+    expect(combo.props?.options[0].label).toBe("instances/east / orders");
+    view.rerender(
+      mode === "multiple" ? (
+        <DatabaseSelect multiple value={[]} onChange={vi.fn()} />
+      ) : (
+        <DatabaseSelect value="" onChange={vi.fn()} />
+      )
+    );
+    expect(combo.props?.options[0].label).toBe("Primary / orders");
+    view.unmount();
+  }
+);
+
 describe("DatabaseSelect — multi mode", () => {
+  test("uses resource identifiers for databases with identical instance and database titles", async () => {
+    const databases = ["east", "west"].map((id) => ({
+      ...db(`instances/${id}/databases/orders`),
+      instanceResource: { title: "Primary" },
+    }));
+    mocks.fetchDatabases.mockResolvedValue({ databases });
+    const view = render(
+      <DatabaseSelect
+        multiple
+        value={databases.map((db) => db.name)}
+        onChange={vi.fn()}
+      />
+    );
+    await flush();
+    expect(combo.props?.options.map((o) => o.label)).toEqual([
+      "instances/east / orders",
+      "instances/west / orders",
+    ]);
+    view.unmount();
+  });
+
   test("passes multiple=true and returns string[] from onChange", async () => {
     const dbA = db("instances/i/databases/a");
     const dbB = db("instances/i/databases/b");
@@ -368,7 +445,7 @@ describe("DatabaseSelect — multi mode", () => {
       (o) => o.value === "instances/i/databases/mydb"
     );
     expect(opt).toBeDefined();
-    expect(opt?.label).toBe("mydb"); // derived from resource name
+    expect(opt).toMatchObject({label: "instances/i/databases/mydb", selectedOnly: true});
     unmount();
   });
 
@@ -499,7 +576,7 @@ describe("DatabaseSelect — single mode (regression guard for Sync Schema)", ()
       (o) => o.value === "instances/i/databases/keep"
     );
     expect(opt).toBeDefined();
-    expect(opt?.label).toBe("keep");
+    expect(opt).toMatchObject({label:"i / keep",selectedOnly:true});
     unmount();
   });
 

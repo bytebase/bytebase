@@ -16,7 +16,7 @@ export function WelcomeProjects({
   const headingId = useId();
   return (
     <section
-      className="flex min-w-0 w-full flex-col gap-4"
+      className="flex min-w-0 w-full flex-col gap-3"
       aria-labelledby={headingId}
     >
       <header role="none">

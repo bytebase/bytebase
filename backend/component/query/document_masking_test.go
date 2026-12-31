@@ -8,13 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	"github.com/bytebase/omni/document"
-	metadatapb "github.com/bytebase/omni/metadata"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/document"
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -39,11 +40,6 @@ func TestMaskingFeatures(t *testing.T) {
 		if document {
 			_, hasDocumentMasker := parser.Capability[omnianalysis.DocumentMasker](engine)
 			require.True(t, hasDocumentMasker, engine)
-		} else {
-			plan, refusal, err := prepareDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, nil, "")
-			require.NoError(t, err)
-			require.Empty(t, refusal)
-			require.Nil(t, plan, engine)
 		}
 	}
 }
@@ -81,7 +77,7 @@ func TestCheckDocumentMaskingAndMappingReader(t *testing.T) {
 	require.EqualError(t, err, "invalid_argument: reads a view")
 	require.False(t, errors.As(err, &refusal))
 
-	precondition := connect.NewError(connect.CodeFailedPrecondition, errors.New("no mapping"))
+	precondition := connect.NewError(connect.CodeFailedPrecondition, "no mapping")
 	require.Equal(t, precondition, checkDocumentMasking(ctx, fakeMasking{check: precondition}))
 	require.EqualError(t, checkDocumentMasking(ctx, fakeMasking{check: errors.New("down")}), "internal: down")
 
@@ -153,7 +149,14 @@ func TestCheckRebuildsDocumentPlanFromSyncedMetadata(t *testing.T) {
 	const doc = `{"_id":"1","email":"alice@example.com"}`
 
 	qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, usersWithEmail(""), rules, nil)
-	plan, refusal, err := qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({})`), "", false, true)
+	check := func(stmt string) (*documentMaskingPlan, *maskingRefusal, error) {
+		r := (Env{}).newRequest(nil, mongo, dbMsg, nil, db.QueryContext{}, nil)
+		r.masker = qm
+		masking := &resultMasking{documents: true, lineage: lineage{spans: spansOf(stmt)}}
+		refusal, err := r.checkMasking(ctx, masking)
+		return masking.docPlan, refusal, err
+	}
+	plan, refusal, err := check(`db.users.find({})`)
 	require.NoError(t, err)
 	require.Empty(t, refusal)
 	stale := queryResultStrings(nil, doc)
@@ -166,17 +169,18 @@ func TestCheckRebuildsDocumentPlanFromSyncedMetadata(t *testing.T) {
 	require.NotContains(t, qm.dbs, "shop")
 	qm.dbs["shop"] = newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, usersWithEmail(masker.EmailSemanticTypeID), rules, nil).dbs["shop"]
 
-	plan, refusal, err = qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({})`), "", false, true)
+	plan, refusal, err = check(`db.users.find({})`)
 	require.NoError(t, err)
 	require.Empty(t, refusal)
 	synced := queryResultStrings(nil, doc)
 	require.NoError(t, plan.maskResults(synced))
 	require.Equal(t, `{"_id":"1","email":"******"}`, synced[0].Rows[0].Values[0].GetStringValue())
 
-	plan, refusal, err = qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({email: "alice@example.com"})`), "", false, true)
+	plan, refusal, err = check(`db.users.find({email: "alice@example.com"})`)
 	require.NoError(t, err)
 	require.Nil(t, plan)
-	require.Contains(t, refusal, "email")
+	require.Contains(t, refusal.message, "email")
+	require.Equal(t, v1pb.QueryResult_MaskingRefusal_MASKED_CONDITION, refusal.reason)
 }
 
 func TestMaskSingleValue(t *testing.T) {
@@ -411,6 +415,12 @@ func (d fakeMappingDriver) FieldMappings(context.Context, []string) (document.Ma
 	return d.mappings, nil
 }
 
+func planDocuments(ctx context.Context, qm *queryMasker, database *store.DatabaseMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, *maskingRefusal, error) {
+	r := (Env{}).newRequest(nil, qm.instance, database, driver, db.QueryContext{Container: container}, nil)
+	r.masker = qm
+	return r.planDocumentMasking(ctx, spans)
+}
+
 func newTestDocumentQueryMasker(engine storepb.Engine, dbMsg *store.DatabaseMessage, protoMeta *metadatapb.DatabaseSchemaMetadata, tables []*storepb.TableCatalog, rules []*storepb.MaskingRulePolicy_MaskingRule, exemptions []*storepb.MaskingExemptionPolicy_Exemption) *queryMasker {
 	config := &storepb.DatabaseConfig{
 		Schemas: []*storepb.SchemaCatalog{{Tables: tables}},
@@ -418,7 +428,8 @@ func newTestDocumentQueryMasker(engine storepb.Engine, dbMsg *store.DatabaseMess
 	schema := store.NewDatabaseMetadata(protoMeta, nil, config, engine, true)
 	stSetting := &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}
 	return &queryMasker{
-		eval: newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: rules}, nil, stSetting),
+		instance: instanceOn(engine),
+		eval:     newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: rules}, nil, stSetting),
 		dbs: map[string]*dbMaskScope{
 			dbMsg.DatabaseName: {db: dbMsg, schema: schema},
 		},
@@ -479,12 +490,12 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 	exemptions := []*storepb.MaskingExemptionPolicy_Exemption{
 		{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}},
 	}
-	runPrepare := func(t *testing.T, stmt string) (*documentMaskingPlan, string) {
+	runPrepare := func(t *testing.T, stmt string) (*documentMaskingPlan, *maskingRefusal) {
 		t.Helper()
 		qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, tables, rules, exemptions)
 		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_MONGODB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "")
 		require.NoError(t, err)
 		return plan, refusal
 	}
@@ -504,9 +515,9 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 		t.Parallel()
 		plan, refusal := runPrepare(t, `db.users.find({email: "a@b.com"})`)
 		require.Nil(t, plan)
-		require.Contains(t, refusal, "email")
-		require.NotContains(t, refusal, masker.EmailSemanticTypeID)
-		require.NotContains(t, refusal, "#")
+		require.Contains(t, refusal.message, "email")
+		require.NotContains(t, refusal.message, masker.EmailSemanticTypeID)
+		require.NotContains(t, refusal.message, "#")
 	})
 
 	t.Run("lookup masks each collection with its own rule algorithm", func(t *testing.T) {
@@ -551,7 +562,7 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 			{Text: `db.orders.aggregate([{$lookup: {from: {db: "hr", coll: "staff"}, localField: "staff_id", foreignField: "_id", as: "staff"}}])`},
 		})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "")
 		require.Nil(t, plan)
 		require.Empty(t, refusal)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -577,7 +588,7 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 			{Text: `db.users.aggregate([{$unwind: "$emails"}])`},
 		})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "")
 		require.NoError(t, err)
 		require.Empty(t, refusal)
 		res := queryResultStrings(nil, `{"_id":"1","emails":"alice@example.com"}`)
@@ -618,12 +629,12 @@ func TestDocumentMaskingCosmosDB(t *testing.T) {
 		{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}},
 	}
 
-	runPrepare := func(t *testing.T, container, stmt string) (*documentMaskingPlan, string) {
+	runPrepare := func(t *testing.T, container, stmt string) (*documentMaskingPlan, *maskingRefusal) {
 		t.Helper()
 		qm := newTestDocumentQueryMasker(storepb.Engine_COSMOSDB, dbMsg, protoMeta, tables, rules, exemptions)
 		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_COSMOSDB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_COSMOSDB, dbMsg, nil, nil, spans, container)
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, container)
 		require.NoError(t, err)
 		return plan, refusal
 	}
@@ -670,11 +681,11 @@ func TestDocumentMaskingCosmosDB(t *testing.T) {
 				}}},
 			},
 		}}
-		prepareInferred := func(stmt string) (*documentMaskingPlan, string) {
+		prepareInferred := func(stmt string) (*documentMaskingPlan, *maskingRefusal) {
 			qm := newTestDocumentQueryMasker(storepb.Engine_COSMOSDB, dbMsg, protoMeta, inferredTables, rules, exemptions)
 			spans, err := parser.GetQuerySpan(ctx, storepb.Engine_COSMOSDB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 			require.NoError(t, err)
-			plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_COSMOSDB, dbMsg, nil, nil, spans, "users")
+			plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "users")
 			require.NoError(t, err)
 			return plan, refusal
 		}
@@ -699,9 +710,9 @@ func TestDocumentMaskingCosmosDB(t *testing.T) {
 		t.Parallel()
 		plan, refusal := runPrepare(t, "users", `SELECT * FROM c WHERE c.email = "alice@example.com"`)
 		require.Nil(t, plan)
-		require.Contains(t, refusal, "email")
-		require.NotContains(t, refusal, masker.EmailSemanticTypeID)
-		require.NotContains(t, refusal, "#")
+		require.Contains(t, refusal.message, "email")
+		require.NotContains(t, refusal.message, masker.EmailSemanticTypeID)
+		require.NotContains(t, refusal.message, "#")
 	})
 
 	t.Run("container without ObjectSchema is unmasked under prod rule", func(t *testing.T) {
@@ -758,12 +769,12 @@ func TestDocumentMaskingElasticsearch(t *testing.T) {
 		},
 	}
 
-	runPrepare := func(t *testing.T, stmt string) (*documentMaskingPlan, string) {
+	runPrepare := func(t *testing.T, stmt string) (*documentMaskingPlan, *maskingRefusal) {
 		t.Helper()
 		qm := newTestDocumentQueryMasker(storepb.Engine_ELASTICSEARCH, dbMsg, protoMeta, tables, rules, exemptions)
 		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_ELASTICSEARCH, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_ELASTICSEARCH, dbMsg, nil, driver, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, driver, spans, "")
 		require.NoError(t, err)
 		return plan, refusal
 	}
@@ -788,9 +799,9 @@ func TestDocumentMaskingElasticsearch(t *testing.T) {
 		t.Parallel()
 		plan, refusal := runPrepare(t, "GET /users/_search\n{\"query\":{\"term\":{\"email\":\"alice@example.com\"}}}")
 		require.Nil(t, plan)
-		require.Contains(t, refusal, "email")
-		require.NotContains(t, refusal, masker.EmailSemanticTypeID)
-		require.NotContains(t, refusal, "#")
+		require.Contains(t, refusal.message, "email")
+		require.NotContains(t, refusal.message, masker.EmailSemanticTypeID)
+		require.NotContains(t, refusal.message, "#")
 	})
 
 	t.Run("index without ObjectSchema is unmasked under prod rule", func(t *testing.T) {
@@ -849,7 +860,7 @@ func TestLoadDocumentDatabaseFindLast(t *testing.T) {
 			},
 			projects: map[string]*projectMaskScope{dbMsg.ProjectID: {}},
 		}
-		got, err := loadDocumentDatabase(ctx, qm, dbMsg.InstanceID, dbMsg.DatabaseName, nil, newDocumentMaskerSet())
+		got, err := qm.documentDatabase(ctx, dbMsg.DatabaseName, newDocumentMaskerSet())
 		require.NoError(t, err)
 		return got
 	}

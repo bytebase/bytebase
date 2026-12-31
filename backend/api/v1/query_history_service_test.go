@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -26,9 +25,9 @@ func TestListQueryHistoriesKeepsHistoryOfMissingCreator(t *testing.T) {
 	`)
 	require.NoError(t, err)
 
-	resp, err := NewQueryHistoryService(stores).ListQueryHistories(ctx, connect.NewRequest(&v1pb.ListQueryHistoriesRequest{Parent: "projects/project-a"}))
+	resp, err := NewQueryHistoryService(stores).ListQueryHistories(ctx, &v1pb.ListQueryHistoriesRequest{Parent: "projects/project-a"})
 	require.NoError(t, err)
-	require.Len(t, resp.Msg.QueryHistories, 2)
-	require.Equal(t, "users/dev@example.com", resp.Msg.QueryHistories[0].Creator)
-	require.Equal(t, "users/gone@example.com", resp.Msg.QueryHistories[1].Creator)
+	require.Len(t, resp.QueryHistories, 2)
+	require.Equal(t, "users/dev@example.com", resp.QueryHistories[0].Creator)
+	require.Equal(t, "users/gone@example.com", resp.QueryHistories[1].Creator)
 }

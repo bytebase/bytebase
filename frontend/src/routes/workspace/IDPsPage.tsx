@@ -1,6 +1,5 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { cva } from "class-variance-authority";
 import {
   ArrowRight,
   Database,
@@ -21,6 +20,7 @@ import {
   ResourceIdField,
   type ResourceIdFieldRef,
 } from "@/components/ResourceIdField";
+import { RouterLink } from "@/components/RouterLink";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
@@ -91,7 +91,6 @@ import {
   identityProviderTypeToString,
 } from "@/utils";
 import { TestConnectionButton } from "./IdpTestConnection";
-import { useIdentityFeatureVisible } from "./identityFeatures";
 
 // ============================================================
 // Escape key stack
@@ -137,22 +136,6 @@ interface FieldMappingState {
   phone: string;
   groups: string;
 }
-
-const selectionCardVariants = cva(
-  "block rounded-sm border p-4 transition-colors",
-  {
-    variants: {
-      selected: {
-        true: "border-accent bg-accent/10",
-        false: "border-block-border hover:border-control-border",
-      },
-      disabled: {
-        true: "cursor-not-allowed opacity-50",
-        false: "cursor-pointer",
-      },
-    },
-  }
-);
 
 // ============================================================
 // ExternalURLInfo
@@ -216,7 +199,6 @@ function ExternalURLInfo({ type }: { type: IdentityProviderType }) {
 
 function ProviderConfigForm({
   providerType,
-  fixedOAuthEndpoints,
   configForOAuth2,
   configForOIDC,
   configForLDAP,
@@ -227,7 +209,6 @@ function ProviderConfigForm({
   onUpdateScopes,
 }: {
   providerType: IdentityProviderType;
-  fixedOAuthEndpoints: boolean;
   configForOAuth2: OAuth2IdentityProviderConfig;
   configForOIDC: OIDCIdentityProviderConfig;
   configForLDAP: LDAPIdentityProviderConfig;
@@ -289,7 +270,6 @@ function ProviderConfigForm({
             id="sso-oauth2-auth-url"
             aria-labelledby="sso-oauth2-auth-url-title"
             value={configForOAuth2.authUrl}
-            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, authUrl: e.target.value })
             }
@@ -309,7 +289,6 @@ function ProviderConfigForm({
             id="sso-oauth2-token-url"
             aria-labelledby="sso-oauth2-token-url-title"
             value={configForOAuth2.tokenUrl}
-            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, tokenUrl: e.target.value })
             }
@@ -329,7 +308,6 @@ function ProviderConfigForm({
             id="sso-oauth2-user-info-url"
             aria-labelledby="sso-oauth2-user-info-url-title"
             value={configForOAuth2.userInfoUrl}
-            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({
                 ...configForOAuth2,
@@ -369,6 +347,7 @@ function ProviderConfigForm({
           }
         >
           <RadioGroup
+            aria-label={t("settings.sso.form.authentication-style")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForOAuth2.authStyle)}
             onValueChange={(value) =>
@@ -380,31 +359,15 @@ function ProviderConfigForm({
           >
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_PARAMS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-parameters-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-parameters")}
-                </div>
-                <div className="text-control-light text-sm">
-                  {t("settings.sso.form.in-parameters-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-parameters")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_HEADER)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-header-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-header")}
-                </div>
-                <div className="text-control-light text-sm">
-                  {t("settings.sso.form.in-header-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-header")}
             </RadioGroupItem>
           </RadioGroup>
         </FormField>
@@ -512,6 +475,7 @@ function ProviderConfigForm({
           }
         >
           <RadioGroup
+            aria-label={t("settings.sso.form.authentication-style")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForOIDC.authStyle)}
             onValueChange={(value) =>
@@ -523,31 +487,15 @@ function ProviderConfigForm({
           >
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_PARAMS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-parameters-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-parameters")}
-                </div>
-                <div className="text-control-light text-sm">
-                  {t("settings.sso.form.in-parameters-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-parameters")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_HEADER)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-header-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-header")}
-                </div>
-                <div className="text-control-light text-sm">
-                  {t("settings.sso.form.in-header-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-header")}
             </RadioGroupItem>
           </RadioGroup>
         </FormField>
@@ -699,6 +647,7 @@ function ProviderConfigForm({
           }
         >
           <RadioGroup
+            aria-label={t("settings.sso.form.security-protocol")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForLDAP.securityProtocol)}
             onValueChange={(value) =>
@@ -714,45 +663,23 @@ function ProviderConfigForm({
               value={String(
                 LDAPIdentityProviderConfig_SecurityProtocol.START_TLS
               )}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.starttls-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.starttls")}
-                </div>
-                <div className="text-control-light text-sm">
-                  {t("settings.sso.form.starttls-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.starttls")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(LDAPIdentityProviderConfig_SecurityProtocol.LDAPS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.ldaps-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.ldaps")}
-                </div>
-                <div className="text-control-light text-sm">
-                  {t("settings.sso.form.ldaps-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.ldaps")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(
                 LDAPIdentityProviderConfig_SecurityProtocol.SECURITY_PROTOCOL_UNSPECIFIED
               )}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.none-description")}
             >
-              <div>
-                <div className="font-medium">{t("settings.sso.form.none")}</div>
-                <div className="text-control-light text-sm">
-                  {t("settings.sso.form.none-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.none")}
             </RadioGroupItem>
           </RadioGroup>
         </FormField>
@@ -1051,11 +978,7 @@ function CreateWizardDrawer({
     s.hasFeature(PlanFeature.FEATURE_ENTERPRISE_SSO)
   );
 
-  const showEnterpriseSSO = useIdentityFeatureVisible(
-    PlanFeature.FEATURE_ENTERPRISE_SSO
-  );
-  const firstStep = showEnterpriseSSO ? 1 : 2;
-  const [currentStep, setCurrentStep] = useState(firstStep);
+  const [currentStep, setCurrentStep] = useState(1);
   const [selectedType, setSelectedType] = useState<IdentityProviderType>(
     IdentityProviderType.OAUTH2
   );
@@ -1094,13 +1017,8 @@ function CreateWizardDrawer({
   });
 
   const templateList = useMemo(
-    () =>
-      getTemplateList(hasEnterpriseSSOFeature).filter(
-        (template) =>
-          showEnterpriseSSO ||
-          template.feature === PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO
-      ),
-    [hasEnterpriseSSOFeature, showEnterpriseSSO]
+    () => getTemplateList(hasEnterpriseSSOFeature),
+    [hasEnterpriseSSOFeature]
   );
 
   // Initialize with first template on mount
@@ -1293,7 +1211,7 @@ function CreateWizardDrawer({
   };
 
   const handlePrev = () => {
-    if (currentStep > firstStep) setCurrentStep(currentStep - 1);
+    if (currentStep > 1) setCurrentStep(currentStep - 1);
   };
 
   const handleNext = () => {
@@ -1354,7 +1272,7 @@ function CreateWizardDrawer({
 
   // Step labels
   const stepLabels = useMemo(() => {
-    const labels = showEnterpriseSSO ? [t("settings.sso.form.type")] : [];
+    const labels = [t("settings.sso.form.type")];
     if (selectedType === IdentityProviderType.OAUTH2) {
       labels.push(t("settings.sso.form.use-template"));
     }
@@ -1362,7 +1280,7 @@ function CreateWizardDrawer({
     labels.push(t("settings.sso.form.configuration"));
     labels.push(t("settings.sso.form.user-information-mapping"));
     return labels;
-  }, [selectedType, showEnterpriseSSO, t]);
+  }, [selectedType, t]);
 
   const getProviderDescription = (type: IdentityProviderType) => {
     switch (type) {
@@ -1413,7 +1331,7 @@ function CreateWizardDrawer({
             {/* Step indicators */}
             <StepIndicator
               steps={stepLabels.map((title) => ({ title }))}
-              currentIndex={currentStep - firstStep}
+              currentIndex={currentStep - 1}
             />
 
             {/* Step content */}
@@ -1434,7 +1352,8 @@ function CreateWizardDrawer({
                     </p>
                   </div>
                   <RadioGroup
-                    className="max-w-2xl mx-auto w-full flex-col items-stretch gap-4"
+                    aria-label={t("settings.sso.form.type")}
+                    className="max-w-2xl mx-auto w-full flex-col items-stretch gap-2"
                     value={String(selectedType)}
                     onValueChange={(value) => {
                       const item = PROVIDER_TYPE_LIST.find(
@@ -1454,43 +1373,27 @@ function CreateWizardDrawer({
                         .getState()
                         .hasFeature(item.feature);
                       return (
-                        <div
+                        <RadioGroupItem
                           key={item.type}
-                          className={selectionCardVariants({
-                            selected: selectedType === item.type,
-                            disabled: !hasFeature,
-                          })}
-                          onClick={() => {
-                            if (hasFeature) {
-                              handleTypeChange(item.type);
-                            }
-                          }}
-                        >
-                          <div className="flex items-start gap-x-3">
-                            <RadioGroupItem
-                              value={String(item.type)}
-                              aria-label={identityProviderTypeToString(
-                                item.type
-                              )}
-                              disabled={!hasFeature}
-                              radioClassName="mt-1.5"
-                            />
-                            <Icon
-                              className="mt-1 size-6 shrink-0"
-                              strokeWidth={1.5}
-                            />
-                            <div className="flex-1">
-                              <div className="flex items-center gap-x-2">
-                                <span className="text-sm font-medium text-main">
-                                  {identityProviderTypeToString(item.type)}
+                          card
+                          value={String(item.type)}
+                          disabled={!hasFeature}
+                          description={
+                            <>
+                              {getProviderDescription(item.type)}
+                              {!hasFeature && (
+                                <span className="block">
+                                  {t("subscription.contact-to-upgrade")}
                                 </span>
-                              </div>
-                              <p className="mt-1 text-control-light text-sm">
-                                {getProviderDescription(item.type)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
+                              )}
+                            </>
+                          }
+                        >
+                          <span className="flex items-center gap-2">
+                            <Icon className="size-4 shrink-0" aria-hidden />
+                            {identityProviderTypeToString(item.type)}
+                          </span>
+                        </RadioGroupItem>
                       );
                     })}
                   </RadioGroup>
@@ -1504,11 +1407,9 @@ function CreateWizardDrawer({
                     <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.use-template")}
                     </h2>
-                    {showEnterpriseSSO && (
-                      <p className="text-control-light">
-                        {t("settings.sso.form.template-description")}
-                      </p>
-                    )}
+                    <p className="text-control-light">
+                      {t("settings.sso.form.template-description")}
+                    </p>
                   </div>
                   <Select
                     value={selectedTemplate?.title ?? ""}
@@ -1627,7 +1528,6 @@ function CreateWizardDrawer({
                     )}
                     <ProviderConfigForm
                       providerType={selectedType}
-                      fixedOAuthEndpoints={!showEnterpriseSSO}
                       configForOAuth2={configForOAuth2}
                       configForOIDC={configForOIDC}
                       configForLDAP={configForLDAP}
@@ -1677,7 +1577,7 @@ function CreateWizardDrawer({
 
         {/* Footer */}
         <SheetFooter>
-          {currentStep === firstStep ? (
+          {currentStep === 1 ? (
             <Button appearance="outline" onClick={onClose}>
               {t("common.cancel")}
             </Button>
@@ -1699,7 +1599,7 @@ function CreateWizardDrawer({
 
         {isCreating && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/50">
-            <div className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+            <div className="size-6 animate-spin rounded-full border-2 border-control border-t-transparent" />
           </div>
         )}
       </SheetContent>
@@ -1747,14 +1647,10 @@ export function IDPsPage() {
     });
   };
 
-  const handleRowClick = (idp: IdentityProvider) => {
-    router.push({
-      name: WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
-      params: {
-        idpId: getIdentityProviderResourceId(idp.name),
-      },
-    });
-  };
+  const providerRoute = (idp: IdentityProvider) => ({
+    name: WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
+    params: { idpId: getIdentityProviderResourceId(idp.name) },
+  });
 
   return (
     <WorkspacePageLayout className="gap-y-4">
@@ -1811,12 +1707,20 @@ export function IDPsPage() {
                   <TableRow
                     key={idp.name}
                     className="cursor-pointer"
-                    onClick={() => handleRowClick(idp)}
+                    onClick={() => router.push(providerRoute(idp))}
                   >
                     <TableCell>
                       {getIdentityProviderResourceId(idp.name)}
                     </TableCell>
-                    <TableCell>{idp.title}</TableCell>
+                    <TableCell>
+                      <RouterLink
+                        to={providerRoute(idp)}
+                        onClick={(event) => event.stopPropagation()}
+                        className="rounded-xs font-medium text-main wrap-anywhere hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indicator"
+                      >
+                        {idp.title || getIdentityProviderResourceId(idp.name)}
+                      </RouterLink>
+                    </TableCell>
                     <TableCell>
                       {identityProviderTypeToString(idp.type)}
                     </TableCell>
@@ -1829,7 +1733,7 @@ export function IDPsPage() {
         </div>
       ) : (
         <div className="flex items-center justify-center h-32">
-          <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+          <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
         </div>
       )}
 

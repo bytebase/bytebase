@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import type { ResourceIdFieldRef } from "@/components/ResourceIdField";
 import { SecretInputProvider } from "@/components/SecretInput";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -22,6 +23,7 @@ import type {
   Instance,
 } from "@/types/proto-es/v1/instance_service_pb";
 import {
+  DataSource_AuthenticationType,
   DataSourceType,
   InstanceSchema,
 } from "@/types/proto-es/v1/instance_service_pb";
@@ -74,6 +76,7 @@ type TestConnectionResult = {
   success: boolean;
   message: string;
   failureCategory: ConnectionFailureCategory;
+  isConnectionFailure: boolean;
 };
 
 export interface InstanceFormContextValue {
@@ -109,7 +112,10 @@ export interface InstanceFormContextValue {
   setMissingFeature: React.Dispatch<
     React.SetStateAction<PlanFeature | undefined>
   >;
-  setResourceIdValidated: React.Dispatch<React.SetStateAction<boolean>>;
+  setGeneratedName: (name: string) => void;
+  resourceIdValidated: boolean | undefined;
+  setResourceIdValidated: (valid: boolean) => void;
+  resourceIdFieldRef: React.RefObject<ResourceIdFieldRef | null>;
   labelErrors: string[];
   setLabelErrors: React.Dispatch<React.SetStateAction<string[]>>;
   getDataSourceErrors: (dataSource: EditDataSource) => ValidationErrors;
@@ -181,13 +187,9 @@ export function InstanceFormProvider({
   });
   const intervalLocked = useAppStore(
     (s) =>
-      !!instance &&
-      !s.hasInstanceFeature(
-        PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
-        instance
-      )
+      !!instance && !s.hasFeature(PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME)
   );
-  // Keep the draft through activation reloads, but display and submit only
+  // Keep the draft through license reloads, but display and submit only
   // the persisted interval while the field is locked.
   const basicInfo = useMemo(
     () =>
@@ -201,10 +203,20 @@ export function InstanceFormProvider({
   const [labelKVList, setLabelKVList] = useState(() =>
     convertLabelsToKVList(basicInfo.labels, true)
   );
+  const [defaults, setDefaults] = useState(() => ({
+    info: basicInfoDraft,
+    labels: labelKVList,
+    sources: dataSourceEditState.dataSources,
+  }));
+  const setGeneratedName = useCallback((name: string) => {
+    setDefaults((prev) => ({ ...prev, info: { ...prev.info, name } }));
+    setBasicInfo((prev) => ({ ...prev, name }));
+  }, []);
   const [missingFeature, setMissingFeature] = useState<
     PlanFeature | undefined
   >();
-  const [resourceIdValidated, setResourceIdValidated] = useState(false);
+  const [resourceIdValidated, setResourceIdValidated] = useState<boolean>();
+  const resourceIdFieldRef = useRef<ResourceIdFieldRef>(null);
   const [labelErrors, setLabelErrors] = useState<string[]>([]);
   const [dataSourceResetEvent, setDataSourceResetEvent] = useState(0);
   const syncedInstanceRef = useRef({
@@ -227,15 +239,6 @@ export function InstanceFormProvider({
       state: instance?.state,
     };
     if (previous.name === next.name && previous.state === next.state) {
-      // Activation is saved independently; a license refresh must not turn it
-      // into a pending edit or reset the rest of the form.
-      if (instance) {
-        setBasicInfo((info) =>
-          info.activation === instance.activation
-            ? info
-            : { ...info, activation: instance.activation }
-        );
-      }
       return;
     }
 
@@ -263,6 +266,14 @@ export function InstanceFormProvider({
       return;
     }
 
+    setDefaults((prev) =>
+      prev.info.environment
+        ? prev
+        : {
+            ...prev,
+            info: { ...prev.info, environment: firstEnvironment.name },
+          }
+    );
     setBasicInfo((prev) =>
       prev.environment ? prev : { ...prev, environment: firstEnvironment.name }
     );
@@ -305,10 +316,7 @@ export function InstanceFormProvider({
   const hasReadOnlyDataSource = readonlyDataSourceList.length > 0;
 
   const hasReadonlyReplicaFeature = useAppStore((s) =>
-    s.hasInstanceFeature(
-      PlanFeature.FEATURE_INSTANCE_READ_ONLY_CONNECTION,
-      instance
-    )
+    s.hasFeature(PlanFeature.FEATURE_INSTANCE_READ_ONLY_CONNECTION)
   );
 
   const specs = useInstanceSpecs(basicInfo, adminDataSource, editingDataSource);
@@ -326,6 +334,7 @@ export function InstanceFormProvider({
       const ds = cloneDeep(
         omit(
           edit,
+          "sshEnabled",
           "pendingCreate",
           "updatedSecretFields",
           "updatedPassword",
@@ -346,6 +355,10 @@ export function InstanceFormProvider({
       if (isIAMAuthentication(ds.authenticationType)) {
         ds.password = "";
         ds.externalSecret = undefined;
+      } else if (isCreating) {
+        ds.iamExtension = { case: undefined };
+        if (ds.externalSecret || ds.saslConfig?.mechanism.case)
+          ds.password = "";
       }
       ds.port = effectivePortForEngine(engine, ds.port, ds.srv);
       if (!hasConnectionDatabase(engine, ds.type)) ds.database = "";
@@ -357,21 +370,32 @@ export function InstanceFormProvider({
         ds.srv = false;
         ds.authenticationDatabase = "";
       }
-      if (!specs.showSSH) {
+      if (
+        !specs.showSSH ||
+        (isCreating &&
+          (hideAdvancedFeatures ||
+            edit.sshEnabled === false ||
+            ds.authenticationType !== DataSource_AuthenticationType.PASSWORD))
+      ) {
         ds.sshHost = "";
         ds.sshPort = "";
         ds.sshUser = "";
         ds.sshPassword = "";
         ds.sshPrivateKey = "";
       }
-      if (!specs.showSSL) {
+      if (!specs.showSSL || (isCreating && !ds.useSsl)) {
         ds.sslCa = "";
         ds.sslCert = "";
         ds.sslKey = "";
+        if (isCreating) {
+          ds.sslCaPath = "";
+          ds.sslCertPath = "";
+          ds.sslKeyPath = "";
+        }
       }
       return ds;
     },
-    [specs]
+    [specs, isCreating, hideAdvancedFeatures]
   );
 
   // Asks movesKeytabToNewDestination about one data source of the form,
@@ -395,12 +419,16 @@ export function InstanceFormProvider({
         engine: basicInfo.engine,
         vendor: basicInfo.vendor,
         isSaaSMode,
+        validateTunnel: isCreating && specs.showSSH && !hideAdvancedFeatures,
         stored: instance?.dataSources.find((stored) => stored.id === ds.id),
         keytabResupply: needsKeytabResupply(ds),
       }),
     [
       basicInfo.engine,
       basicInfo.vendor,
+      isCreating,
+      specs.showSSH,
+      hideAdvancedFeatures,
       isSaaSMode,
       instance,
       needsKeytabResupply,
@@ -418,7 +446,7 @@ export function InstanceFormProvider({
   const allowCreate =
     hasPermission("bb.instances.create") &&
     !!basicInfo.title.trim() &&
-    resourceIdValidated &&
+    resourceIdValidated === true &&
     labelErrors.length === 0 &&
     checkDataSource([adminDataSource]);
 
@@ -464,10 +492,6 @@ export function InstanceFormProvider({
     extractDataSourceFromEdit,
   ]);
 
-  // Use ref for testConnection to avoid stale closures
-  const stateRef = useRef(state);
-  stateRef.current = state;
-
   const testConnection = useCallback(
     async (
       editingDS: EditDataSource,
@@ -482,14 +506,25 @@ export function InstanceFormProvider({
           });
         }
         setState((prev) => ({ ...prev, isTestingConnection: false }));
-        return { success: true, message: "", failureCategory: "unknown" };
+        return {
+          success: true,
+          message: "",
+          failureCategory: "unknown",
+          isConnectionFailure: false,
+        };
       };
       const fail = (host: string, err: unknown): TestConnectionResult => {
-        let failureCategory = normalizeConnectionFailureCategory(
+        // Only the database driver check sets this header. A rejected API
+        // request (including a permission failure) must not be overridable.
+        const category =
           err instanceof ConnectError
             ? err.metadata.get(connectionFailureCategoryHeader)
-            : undefined
-        );
+            : undefined;
+        let failureCategory = normalizeConnectionFailureCategory(category);
+        const isConnectionFailure =
+          !!category &&
+          err instanceof ConnectError &&
+          (err.code === Code.InvalidArgument || err.code === Code.Internal);
         // Gateways may return a bare HTTP error without Bytebase's category.
         // Connect maps 504 to Unavailable, which also covers non-timeout errors.
         if (
@@ -503,7 +538,7 @@ export function InstanceFormProvider({
           err instanceof ConnectError
             ? err.rawMessage
             : extractGrpcErrorMessage(err);
-        if (!silent) {
+        if (!silent || (isCreating && isConnectionFailure)) {
           const normalizedHost = host.trim().toLowerCase();
           if (isSaaSMode && isLocalConnectionHost(normalizedHost)) {
             error = `${error}\n\n${t(
@@ -516,6 +551,8 @@ export function InstanceFormProvider({
           ) {
             error = `${error}\n\n${t("instance.failed-to-connect-instance-localhost")}`;
           }
+        }
+        if (!silent) {
           pushNotification({
             module: "bytebase",
             style: "CRITICAL",
@@ -535,16 +572,25 @@ export function InstanceFormProvider({
           });
         }
         setState((prev) => ({ ...prev, isTestingConnection: false }));
-        return { success: false, message: error, failureCategory };
+        return {
+          success: false,
+          message: error,
+          failureCategory,
+          isConnectionFailure,
+        };
       };
 
       setState((prev) => ({ ...prev, isTestingConnection: true }));
 
       if (isCreating) {
+        // ValidateOnly still requires a syntactically valid instance ID.
+        // The connection check must not depend on unfinished creation fields.
         const inst: Instance = create(InstanceSchema, {
-          ...basicInfo,
-          engineVersion: "",
-          dataSources: [],
+          name: parent
+            ? `${parent}/instances/connection-test`
+            : "instances/connection-test",
+          engine: basicInfo.engine,
+          vendor: basicInfo.vendor,
         });
         const dataSourceCreate = extractDataSourceFromEdit(
           inst.engine,
@@ -607,14 +653,19 @@ export function InstanceFormProvider({
     ]
   );
 
-  // Debounced valueChanged to avoid expensive deep comparison on every keystroke.
-  const [valueChanged, setValueChanged] = useState(false);
-  const valueChangedTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Creation must guard the very first edit. Only existing instances can have
+  // many replicas that warrant debouncing the comparison.
+  const [instanceChanged, setInstanceChanged] = useState(false);
+  const valueChanged = instance
+    ? instanceChanged
+    : !isEqual(basicInfo, defaults.info) ||
+      !isEqual(labelKVList, defaults.labels) ||
+      !isEqual(dataSourceEditState.dataSources, defaults.sources);
   useEffect(() => {
-    clearTimeout(valueChangedTimerRef.current);
-    valueChangedTimerRef.current = setTimeout(() => {
+    if (!instance) return;
+    const timer = setTimeout(() => {
       if (instance?.state === State.DELETED) {
-        setValueChanged(false);
+        setInstanceChanged(false);
         return;
       }
       const original = {
@@ -626,9 +677,9 @@ export function InstanceFormProvider({
         basicInfo: { ...basicInfo, labels: currentLabels },
         dataSources: dataSourceEditState.dataSources,
       };
-      setValueChanged(!isEqual(editing, original));
+      setInstanceChanged(!isEqual(editing, original));
     }, 300);
-    return () => clearTimeout(valueChangedTimerRef.current);
+    return () => clearTimeout(timer);
   }, [instance, basicInfo, labelKVList, dataSourceEditState.dataSources]);
 
   const isEditing = valueChanged && allowEdit;
@@ -659,7 +710,10 @@ export function InstanceFormProvider({
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
       setMissingFeature,
+      setGeneratedName,
+      resourceIdValidated,
       setResourceIdValidated,
+      resourceIdFieldRef,
       labelErrors,
       setLabelErrors,
       checkDataSource,
@@ -696,6 +750,8 @@ export function InstanceFormProvider({
       readonlyDataSourceList,
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
+      setGeneratedName,
+      resourceIdValidated,
       labelErrors,
       checkDataSource,
       getDataSourceErrors,
@@ -721,7 +777,6 @@ export function InstanceFormProvider({
       <FeatureModal
         open={!!missingFeature}
         feature={missingFeature}
-        instance={instance}
         onOpenChange={(open) => {
           if (!open) setMissingFeature(undefined);
         }}

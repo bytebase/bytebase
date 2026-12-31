@@ -17,8 +17,7 @@ service SubscriptionService {
   rpc GetSubscription(GetSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {get: "/v1/subscription"};
     option (google.api.method_signature) = "";
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Exports active VCS users as CSV.
@@ -28,7 +27,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // Uploads an enterprise license (self-hosted only).
@@ -41,7 +40,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // CreatePurchase creates a new subscription purchase (SaaS only).
@@ -55,7 +54,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // UpdatePurchase updates an existing subscription (SaaS only).
@@ -69,7 +68,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // CancelPurchase cancels an active subscription (SaaS only).
@@ -82,7 +81,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // GetPaymentInfo returns payment details for the current subscription (SaaS only).
@@ -91,7 +90,7 @@ service SubscriptionService {
     option (bytebase.v1.permission) = "bb.subscription.manage";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // VerifyCheckoutSession verifies a Stripe Checkout Session status (SaaS only).
@@ -100,14 +99,14 @@ service SubscriptionService {
     option (bytebase.v1.permission) = "bb.subscription.manage";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // ListPurchasePlans returns available plans for self-service purchase.
   rpc ListPurchasePlans(ListPurchasePlansRequest) returns (ListPurchasePlansResponse) {
     option (google.api.http) = {get: "/v1/subscription/plans"};
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 }
 
@@ -300,8 +299,8 @@ message Subscription {
   // the plan default.
   int32 instances = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Licensed activation limit, not the number of instances currently activated.
-  // Zero means no activation slots; a negative value means unlimited.
+  // Licensed instance count written in the license. It limits nothing: the
+  // console shows it until a license that sold it separately is renewed.
   int32 active_instances = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // License expiration, retained on fallback to FREE. For Stripe-managed
@@ -323,22 +322,17 @@ message Subscription {
 // Product access for this workspace. It does not grant the caller IAM permissions.
 // Each maximum is a capacity, not current usage; -1 means unlimited.
 message SubscriptionEntitlements {
-  // Features included in the subscription, before any per-instance checks.
-  repeated PlanFeature features = 1;
+  reserved 2, 5, 8;
+  reserved "instance_features", "maximum_active_instance_count", "requires_instance_activation";
 
-  // Catalog-wide list of features subject to instance activation. Membership
-  // here does not grant access: the feature must also appear in features.
-  repeated PlanFeature instance_features = 2;
+  // Features included in the subscription, for every registered instance.
+  repeated PlanFeature features = 1;
 
   // Maximum number of seat-occupying users in the workspace.
   int32 maximum_seat_count = 3;
 
   // Maximum number of instances the workspace can register.
   int32 maximum_instance_count = 4;
-
-  // Maximum number of activated instances. This can be lower than the
-  // registration limit when licenses are assigned to individual instances.
-  int32 maximum_active_instance_count = 5;
 
   // How far back audit logs are visible: 0 for no access, -1 for all history.
   int32 audit_log_retention_days = 6;
@@ -347,9 +341,8 @@ message SubscriptionEntitlements {
   // entry means there is no upgrade to suggest, not that access was granted.
   repeated FeatureRequirement requirements = 7;
 
-  // When true, an included instance feature also requires an activated target.
-  // False means the plan skips this check or every registrable instance is covered.
-  bool requires_instance_activation = 8;
+  // Whether Bytebase syncs instances on a schedule.
+  bool scheduled_instance_sync = 9;
 }
 
 // A display hint, not an access check. Plans need not inherit each other's features.
@@ -451,11 +444,11 @@ enum PlanFeature {
 // Shared catalog loaded from plan.yaml. These are configuration inputs, not
 // the resolved entitlements returned for an individual workspace.
 message PlanConfig {
+  reserved 2;
+  reserved "instance_features";
+
   // Declaration order controls the order of purchase offers only.
   repeated PlanLimitConfig plans = 1;
-
-  // Features that can require activation of the target instance.
-  repeated PlanFeature instance_features = 2;
 
   // Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
   map<string, FeatureGroup> feature_groups = 3;
@@ -468,8 +461,8 @@ message FeatureGroup {
 
 // Defaults for one plan before license overrides.
 message PlanLimitConfig {
-  reserved 10;
-  reserved "legacy_cloud_upgrade_targets";
+  reserved 7, 10, 11;
+  reserved "requires_instance_activation", "legacy_cloud_upgrade_targets", "activate_all_instances";
 
   PlanType type = 1;
 
@@ -490,10 +483,6 @@ message PlanLimitConfig {
   // Audit log visibility in days. Zero means no access, -1 means unlimited.
   int32 audit_log_retention_days = 6;
 
-  // Whether instance features require assignment when activation capacity
-  // is lower than registration capacity.
-  bool requires_instance_activation = 7;
-
   // Omit to exclude the plan from the purchase catalog. An empty offer lists
   // the plan without enabling self-service purchase.
   PlanOffer offer = 8;
@@ -501,8 +490,8 @@ message PlanLimitConfig {
   // Eligible feature upgrades in preference order, independent of checkout.
   repeated PlanType upgrade_targets = 9;
 
-  // Every registration is active, regardless of the stored activation bit.
-  bool activate_all_instances = 11;
+  // Whether Bytebase syncs instances on a schedule.
+  bool scheduled_instance_sync = 12;
 }
 
 // Purchase terms, independent of the features and limits a workspace receives.

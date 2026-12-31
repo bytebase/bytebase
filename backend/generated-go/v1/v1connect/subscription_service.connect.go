@@ -5,361 +5,414 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// SubscriptionServiceName is the fully-qualified name of the SubscriptionService service.
 	SubscriptionServiceName = "bytebase.v1.SubscriptionService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// SubscriptionServiceGetSubscriptionProcedure is the fully-qualified name of the
-	// SubscriptionService's GetSubscription RPC.
+	// SubscriptionServiceGetSubscriptionProcedure is the procedure name of the SubscriptionService's
+	// GetSubscription RPC.
 	SubscriptionServiceGetSubscriptionProcedure = "/bytebase.v1.SubscriptionService/GetSubscription"
-	// SubscriptionServiceExportVCSProviderUsersProcedure is the fully-qualified name of the
+	// SubscriptionServiceExportVCSProviderUsersProcedure is the procedure name of the
 	// SubscriptionService's ExportVCSProviderUsers RPC.
 	SubscriptionServiceExportVCSProviderUsersProcedure = "/bytebase.v1.SubscriptionService/ExportVCSProviderUsers"
-	// SubscriptionServiceUploadLicenseProcedure is the fully-qualified name of the
-	// SubscriptionService's UploadLicense RPC.
+	// SubscriptionServiceUploadLicenseProcedure is the procedure name of the SubscriptionService's
+	// UploadLicense RPC.
 	SubscriptionServiceUploadLicenseProcedure = "/bytebase.v1.SubscriptionService/UploadLicense"
-	// SubscriptionServiceCreatePurchaseProcedure is the fully-qualified name of the
-	// SubscriptionService's CreatePurchase RPC.
+	// SubscriptionServiceCreatePurchaseProcedure is the procedure name of the SubscriptionService's
+	// CreatePurchase RPC.
 	SubscriptionServiceCreatePurchaseProcedure = "/bytebase.v1.SubscriptionService/CreatePurchase"
-	// SubscriptionServiceUpdatePurchaseProcedure is the fully-qualified name of the
-	// SubscriptionService's UpdatePurchase RPC.
+	// SubscriptionServiceUpdatePurchaseProcedure is the procedure name of the SubscriptionService's
+	// UpdatePurchase RPC.
 	SubscriptionServiceUpdatePurchaseProcedure = "/bytebase.v1.SubscriptionService/UpdatePurchase"
-	// SubscriptionServiceCancelPurchaseProcedure is the fully-qualified name of the
-	// SubscriptionService's CancelPurchase RPC.
+	// SubscriptionServiceCancelPurchaseProcedure is the procedure name of the SubscriptionService's
+	// CancelPurchase RPC.
 	SubscriptionServiceCancelPurchaseProcedure = "/bytebase.v1.SubscriptionService/CancelPurchase"
-	// SubscriptionServiceGetPaymentInfoProcedure is the fully-qualified name of the
-	// SubscriptionService's GetPaymentInfo RPC.
+	// SubscriptionServiceGetPaymentInfoProcedure is the procedure name of the SubscriptionService's
+	// GetPaymentInfo RPC.
 	SubscriptionServiceGetPaymentInfoProcedure = "/bytebase.v1.SubscriptionService/GetPaymentInfo"
-	// SubscriptionServiceVerifyCheckoutSessionProcedure is the fully-qualified name of the
+	// SubscriptionServiceVerifyCheckoutSessionProcedure is the procedure name of the
 	// SubscriptionService's VerifyCheckoutSession RPC.
 	SubscriptionServiceVerifyCheckoutSessionProcedure = "/bytebase.v1.SubscriptionService/VerifyCheckoutSession"
-	// SubscriptionServiceListPurchasePlansProcedure is the fully-qualified name of the
-	// SubscriptionService's ListPurchasePlans RPC.
+	// SubscriptionServiceListPurchasePlansProcedure is the procedure name of the SubscriptionService's
+	// ListPurchasePlans RPC.
 	SubscriptionServiceListPurchasePlansProcedure = "/bytebase.v1.SubscriptionService/ListPurchasePlans"
+)
+
+var (
+	subscriptionServiceGetSubscriptionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("GetSubscription"),
+			Procedure:  SubscriptionServiceGetSubscriptionProcedure,
+		}
+	})
+	subscriptionServiceExportVCSProviderUsersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("ExportVCSProviderUsers"),
+			Procedure:  SubscriptionServiceExportVCSProviderUsersProcedure,
+		}
+	})
+	subscriptionServiceUploadLicenseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("UploadLicense"),
+			Procedure:  SubscriptionServiceUploadLicenseProcedure,
+		}
+	})
+	subscriptionServiceCreatePurchaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("CreatePurchase"),
+			Procedure:  SubscriptionServiceCreatePurchaseProcedure,
+		}
+	})
+	subscriptionServiceUpdatePurchaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("UpdatePurchase"),
+			Procedure:  SubscriptionServiceUpdatePurchaseProcedure,
+		}
+	})
+	subscriptionServiceCancelPurchaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("CancelPurchase"),
+			Procedure:  SubscriptionServiceCancelPurchaseProcedure,
+		}
+	})
+	subscriptionServiceGetPaymentInfoSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("GetPaymentInfo"),
+			Procedure:  SubscriptionServiceGetPaymentInfoProcedure,
+		}
+	})
+	subscriptionServiceVerifyCheckoutSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("VerifyCheckoutSession"),
+			Procedure:  SubscriptionServiceVerifyCheckoutSessionProcedure,
+		}
+	})
+	subscriptionServiceListPurchasePlansSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("ListPurchasePlans"),
+			Procedure:  SubscriptionServiceListPurchasePlansProcedure,
+		}
+	})
 )
 
 // SubscriptionServiceClient is a client for the bytebase.v1.SubscriptionService service.
 type SubscriptionServiceClient interface {
 	// Returns the workspace policy. Without an active license, self-hosted
 	// workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
-	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error)
+	GetSubscription(context.Context, *v1.GetSubscriptionRequest) (*v1.Subscription, error)
 	// Exports active VCS users as CSV.
-	ExportVCSProviderUsers(context.Context, *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error)
+	ExportVCSProviderUsers(context.Context, *v1.ExportVCSProviderUsersRequest) (*v1.ExportVCSProviderUsersResponse, error)
 	// Uploads an enterprise license (self-hosted only).
-	UploadLicense(context.Context, *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error)
+	UploadLicense(context.Context, *v1.UploadLicenseRequest) (*v1.Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.
-	CreatePurchase(context.Context, *connect.Request[v1.CreatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error)
+	CreatePurchase(context.Context, *v1.CreatePurchaseRequest) (*v1.PurchaseResponse, error)
 	// UpdatePurchase updates an existing subscription (SaaS only).
 	// May return a Stripe Checkout URL if payment method change is needed.
-	UpdatePurchase(context.Context, *connect.Request[v1.UpdatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error)
+	UpdatePurchase(context.Context, *v1.UpdatePurchaseRequest) (*v1.PurchaseResponse, error)
 	// CancelPurchase cancels an active subscription (SaaS only).
-	CancelPurchase(context.Context, *connect.Request[v1.CancelPurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error)
+	CancelPurchase(context.Context, *v1.CancelPurchaseRequest) (*v1.PurchaseResponse, error)
 	// GetPaymentInfo returns payment details for the current subscription (SaaS only).
-	GetPaymentInfo(context.Context, *connect.Request[v1.GetPaymentInfoRequest]) (*connect.Response[v1.PaymentInfo], error)
+	GetPaymentInfo(context.Context, *v1.GetPaymentInfoRequest) (*v1.PaymentInfo, error)
 	// VerifyCheckoutSession verifies a Stripe Checkout Session status (SaaS only).
-	VerifyCheckoutSession(context.Context, *connect.Request[v1.VerifyCheckoutSessionRequest]) (*connect.Response[v1.VerifyCheckoutSessionResponse], error)
+	VerifyCheckoutSession(context.Context, *v1.VerifyCheckoutSessionRequest) (*v1.VerifyCheckoutSessionResponse, error)
 	// ListPurchasePlans returns available plans for self-service purchase.
-	ListPurchasePlans(context.Context, *connect.Request[v1.ListPurchasePlansRequest]) (*connect.Response[v1.ListPurchasePlansResponse], error)
+	ListPurchasePlans(context.Context, *v1.ListPurchasePlansRequest) (*v1.ListPurchasePlansResponse, error)
 }
 
 // NewSubscriptionServiceClient constructs a client for the bytebase.v1.SubscriptionService service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewSubscriptionServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SubscriptionServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	subscriptionServiceMethods := v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods()
-	return &subscriptionServiceClient{
-		getSubscription: connect.NewClient[v1.GetSubscriptionRequest, v1.Subscription](
-			httpClient,
-			baseURL+SubscriptionServiceGetSubscriptionProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("GetSubscription")),
-			connect.WithClientOptions(opts...),
-		),
-		exportVCSProviderUsers: connect.NewClient[v1.ExportVCSProviderUsersRequest, v1.ExportVCSProviderUsersResponse](
-			httpClient,
-			baseURL+SubscriptionServiceExportVCSProviderUsersProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("ExportVCSProviderUsers")),
-			connect.WithClientOptions(opts...),
-		),
-		uploadLicense: connect.NewClient[v1.UploadLicenseRequest, v1.Subscription](
-			httpClient,
-			baseURL+SubscriptionServiceUploadLicenseProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("UploadLicense")),
-			connect.WithClientOptions(opts...),
-		),
-		createPurchase: connect.NewClient[v1.CreatePurchaseRequest, v1.PurchaseResponse](
-			httpClient,
-			baseURL+SubscriptionServiceCreatePurchaseProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("CreatePurchase")),
-			connect.WithClientOptions(opts...),
-		),
-		updatePurchase: connect.NewClient[v1.UpdatePurchaseRequest, v1.PurchaseResponse](
-			httpClient,
-			baseURL+SubscriptionServiceUpdatePurchaseProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("UpdatePurchase")),
-			connect.WithClientOptions(opts...),
-		),
-		cancelPurchase: connect.NewClient[v1.CancelPurchaseRequest, v1.PurchaseResponse](
-			httpClient,
-			baseURL+SubscriptionServiceCancelPurchaseProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("CancelPurchase")),
-			connect.WithClientOptions(opts...),
-		),
-		getPaymentInfo: connect.NewClient[v1.GetPaymentInfoRequest, v1.PaymentInfo](
-			httpClient,
-			baseURL+SubscriptionServiceGetPaymentInfoProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("GetPaymentInfo")),
-			connect.WithClientOptions(opts...),
-		),
-		verifyCheckoutSession: connect.NewClient[v1.VerifyCheckoutSessionRequest, v1.VerifyCheckoutSessionResponse](
-			httpClient,
-			baseURL+SubscriptionServiceVerifyCheckoutSessionProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("VerifyCheckoutSession")),
-			connect.WithClientOptions(opts...),
-		),
-		listPurchasePlans: connect.NewClient[v1.ListPurchasePlansRequest, v1.ListPurchasePlansResponse](
-			httpClient,
-			baseURL+SubscriptionServiceListPurchasePlansProcedure,
-			connect.WithSchema(subscriptionServiceMethods.ByName("ListPurchasePlans")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// subscriptionServiceClient implements SubscriptionServiceClient.
-type subscriptionServiceClient struct {
-	getSubscription        *connect.Client[v1.GetSubscriptionRequest, v1.Subscription]
-	exportVCSProviderUsers *connect.Client[v1.ExportVCSProviderUsersRequest, v1.ExportVCSProviderUsersResponse]
-	uploadLicense          *connect.Client[v1.UploadLicenseRequest, v1.Subscription]
-	createPurchase         *connect.Client[v1.CreatePurchaseRequest, v1.PurchaseResponse]
-	updatePurchase         *connect.Client[v1.UpdatePurchaseRequest, v1.PurchaseResponse]
-	cancelPurchase         *connect.Client[v1.CancelPurchaseRequest, v1.PurchaseResponse]
-	getPaymentInfo         *connect.Client[v1.GetPaymentInfoRequest, v1.PaymentInfo]
-	verifyCheckoutSession  *connect.Client[v1.VerifyCheckoutSessionRequest, v1.VerifyCheckoutSessionResponse]
-	listPurchasePlans      *connect.Client[v1.ListPurchasePlansRequest, v1.ListPurchasePlansResponse]
-}
-
-// GetSubscription calls bytebase.v1.SubscriptionService.GetSubscription.
-func (c *subscriptionServiceClient) GetSubscription(ctx context.Context, req *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error) {
-	return c.getSubscription.CallUnary(ctx, req)
-}
-
-// ExportVCSProviderUsers calls bytebase.v1.SubscriptionService.ExportVCSProviderUsers.
-func (c *subscriptionServiceClient) ExportVCSProviderUsers(ctx context.Context, req *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error) {
-	return c.exportVCSProviderUsers.CallUnary(ctx, req)
-}
-
-// UploadLicense calls bytebase.v1.SubscriptionService.UploadLicense.
-func (c *subscriptionServiceClient) UploadLicense(ctx context.Context, req *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error) {
-	return c.uploadLicense.CallUnary(ctx, req)
-}
-
-// CreatePurchase calls bytebase.v1.SubscriptionService.CreatePurchase.
-func (c *subscriptionServiceClient) CreatePurchase(ctx context.Context, req *connect.Request[v1.CreatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error) {
-	return c.createPurchase.CallUnary(ctx, req)
-}
-
-// UpdatePurchase calls bytebase.v1.SubscriptionService.UpdatePurchase.
-func (c *subscriptionServiceClient) UpdatePurchase(ctx context.Context, req *connect.Request[v1.UpdatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error) {
-	return c.updatePurchase.CallUnary(ctx, req)
-}
-
-// CancelPurchase calls bytebase.v1.SubscriptionService.CancelPurchase.
-func (c *subscriptionServiceClient) CancelPurchase(ctx context.Context, req *connect.Request[v1.CancelPurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error) {
-	return c.cancelPurchase.CallUnary(ctx, req)
-}
-
-// GetPaymentInfo calls bytebase.v1.SubscriptionService.GetPaymentInfo.
-func (c *subscriptionServiceClient) GetPaymentInfo(ctx context.Context, req *connect.Request[v1.GetPaymentInfoRequest]) (*connect.Response[v1.PaymentInfo], error) {
-	return c.getPaymentInfo.CallUnary(ctx, req)
-}
-
-// VerifyCheckoutSession calls bytebase.v1.SubscriptionService.VerifyCheckoutSession.
-func (c *subscriptionServiceClient) VerifyCheckoutSession(ctx context.Context, req *connect.Request[v1.VerifyCheckoutSessionRequest]) (*connect.Response[v1.VerifyCheckoutSessionResponse], error) {
-	return c.verifyCheckoutSession.CallUnary(ctx, req)
-}
-
-// ListPurchasePlans calls bytebase.v1.SubscriptionService.ListPurchasePlans.
-func (c *subscriptionServiceClient) ListPurchasePlans(ctx context.Context, req *connect.Request[v1.ListPurchasePlansRequest]) (*connect.Response[v1.ListPurchasePlansResponse], error) {
-	return c.listPurchasePlans.CallUnary(ctx, req)
+// Multiple service clients may share a single connect.Client.
+func NewSubscriptionServiceClient(client *connect.Client) SubscriptionServiceClient {
+	return &subscriptionServiceClient{client: client}
 }
 
 // SubscriptionServiceHandler is an implementation of the bytebase.v1.SubscriptionService service.
 type SubscriptionServiceHandler interface {
 	// Returns the workspace policy. Without an active license, self-hosted
 	// workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
-	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error)
+	GetSubscription(context.Context, *v1.GetSubscriptionRequest) (*v1.Subscription, error)
 	// Exports active VCS users as CSV.
-	ExportVCSProviderUsers(context.Context, *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error)
+	ExportVCSProviderUsers(context.Context, *v1.ExportVCSProviderUsersRequest) (*v1.ExportVCSProviderUsersResponse, error)
 	// Uploads an enterprise license (self-hosted only).
-	UploadLicense(context.Context, *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error)
+	UploadLicense(context.Context, *v1.UploadLicenseRequest) (*v1.Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.
-	CreatePurchase(context.Context, *connect.Request[v1.CreatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error)
+	CreatePurchase(context.Context, *v1.CreatePurchaseRequest) (*v1.PurchaseResponse, error)
 	// UpdatePurchase updates an existing subscription (SaaS only).
 	// May return a Stripe Checkout URL if payment method change is needed.
-	UpdatePurchase(context.Context, *connect.Request[v1.UpdatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error)
+	UpdatePurchase(context.Context, *v1.UpdatePurchaseRequest) (*v1.PurchaseResponse, error)
 	// CancelPurchase cancels an active subscription (SaaS only).
-	CancelPurchase(context.Context, *connect.Request[v1.CancelPurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error)
+	CancelPurchase(context.Context, *v1.CancelPurchaseRequest) (*v1.PurchaseResponse, error)
 	// GetPaymentInfo returns payment details for the current subscription (SaaS only).
-	GetPaymentInfo(context.Context, *connect.Request[v1.GetPaymentInfoRequest]) (*connect.Response[v1.PaymentInfo], error)
+	GetPaymentInfo(context.Context, *v1.GetPaymentInfoRequest) (*v1.PaymentInfo, error)
 	// VerifyCheckoutSession verifies a Stripe Checkout Session status (SaaS only).
-	VerifyCheckoutSession(context.Context, *connect.Request[v1.VerifyCheckoutSessionRequest]) (*connect.Response[v1.VerifyCheckoutSessionResponse], error)
+	VerifyCheckoutSession(context.Context, *v1.VerifyCheckoutSessionRequest) (*v1.VerifyCheckoutSessionResponse, error)
 	// ListPurchasePlans returns available plans for self-service purchase.
-	ListPurchasePlans(context.Context, *connect.Request[v1.ListPurchasePlansRequest]) (*connect.Response[v1.ListPurchasePlansResponse], error)
+	ListPurchasePlans(context.Context, *v1.ListPurchasePlansRequest) (*v1.ListPurchasePlansResponse, error)
 }
 
-// NewSubscriptionServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewSubscriptionServiceHandler(svc SubscriptionServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	subscriptionServiceMethods := v1.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods()
-	subscriptionServiceGetSubscriptionHandler := connect.NewUnaryHandler(
-		SubscriptionServiceGetSubscriptionProcedure,
-		svc.GetSubscription,
-		connect.WithSchema(subscriptionServiceMethods.ByName("GetSubscription")),
-		connect.WithHandlerOptions(opts...),
+// RegisterSubscriptionServiceHandler registers svc as the bytebase.v1.SubscriptionService
+// implementation on server.
+func RegisterSubscriptionServiceHandler(server *connect.Server, svc SubscriptionServiceHandler) {
+	adapter := subscriptionServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: subscriptionServiceGetSubscriptionSpec(), Handler: adapter.getSubscription},
+		connect.Method{Spec: subscriptionServiceExportVCSProviderUsersSpec(), Handler: adapter.exportVCSProviderUsers},
+		connect.Method{Spec: subscriptionServiceUploadLicenseSpec(), Handler: adapter.uploadLicense},
+		connect.Method{Spec: subscriptionServiceCreatePurchaseSpec(), Handler: adapter.createPurchase},
+		connect.Method{Spec: subscriptionServiceUpdatePurchaseSpec(), Handler: adapter.updatePurchase},
+		connect.Method{Spec: subscriptionServiceCancelPurchaseSpec(), Handler: adapter.cancelPurchase},
+		connect.Method{Spec: subscriptionServiceGetPaymentInfoSpec(), Handler: adapter.getPaymentInfo},
+		connect.Method{Spec: subscriptionServiceVerifyCheckoutSessionSpec(), Handler: adapter.verifyCheckoutSession},
+		connect.Method{Spec: subscriptionServiceListPurchasePlansSpec(), Handler: adapter.listPurchasePlans},
 	)
-	subscriptionServiceExportVCSProviderUsersHandler := connect.NewUnaryHandler(
-		SubscriptionServiceExportVCSProviderUsersProcedure,
-		svc.ExportVCSProviderUsers,
-		connect.WithSchema(subscriptionServiceMethods.ByName("ExportVCSProviderUsers")),
-		connect.WithHandlerOptions(opts...),
-	)
-	subscriptionServiceUploadLicenseHandler := connect.NewUnaryHandler(
-		SubscriptionServiceUploadLicenseProcedure,
-		svc.UploadLicense,
-		connect.WithSchema(subscriptionServiceMethods.ByName("UploadLicense")),
-		connect.WithHandlerOptions(opts...),
-	)
-	subscriptionServiceCreatePurchaseHandler := connect.NewUnaryHandler(
-		SubscriptionServiceCreatePurchaseProcedure,
-		svc.CreatePurchase,
-		connect.WithSchema(subscriptionServiceMethods.ByName("CreatePurchase")),
-		connect.WithHandlerOptions(opts...),
-	)
-	subscriptionServiceUpdatePurchaseHandler := connect.NewUnaryHandler(
-		SubscriptionServiceUpdatePurchaseProcedure,
-		svc.UpdatePurchase,
-		connect.WithSchema(subscriptionServiceMethods.ByName("UpdatePurchase")),
-		connect.WithHandlerOptions(opts...),
-	)
-	subscriptionServiceCancelPurchaseHandler := connect.NewUnaryHandler(
-		SubscriptionServiceCancelPurchaseProcedure,
-		svc.CancelPurchase,
-		connect.WithSchema(subscriptionServiceMethods.ByName("CancelPurchase")),
-		connect.WithHandlerOptions(opts...),
-	)
-	subscriptionServiceGetPaymentInfoHandler := connect.NewUnaryHandler(
-		SubscriptionServiceGetPaymentInfoProcedure,
-		svc.GetPaymentInfo,
-		connect.WithSchema(subscriptionServiceMethods.ByName("GetPaymentInfo")),
-		connect.WithHandlerOptions(opts...),
-	)
-	subscriptionServiceVerifyCheckoutSessionHandler := connect.NewUnaryHandler(
-		SubscriptionServiceVerifyCheckoutSessionProcedure,
-		svc.VerifyCheckoutSession,
-		connect.WithSchema(subscriptionServiceMethods.ByName("VerifyCheckoutSession")),
-		connect.WithHandlerOptions(opts...),
-	)
-	subscriptionServiceListPurchasePlansHandler := connect.NewUnaryHandler(
-		SubscriptionServiceListPurchasePlansProcedure,
-		svc.ListPurchasePlans,
-		connect.WithSchema(subscriptionServiceMethods.ByName("ListPurchasePlans")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.SubscriptionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case SubscriptionServiceGetSubscriptionProcedure:
-			subscriptionServiceGetSubscriptionHandler.ServeHTTP(w, r)
-		case SubscriptionServiceExportVCSProviderUsersProcedure:
-			subscriptionServiceExportVCSProviderUsersHandler.ServeHTTP(w, r)
-		case SubscriptionServiceUploadLicenseProcedure:
-			subscriptionServiceUploadLicenseHandler.ServeHTTP(w, r)
-		case SubscriptionServiceCreatePurchaseProcedure:
-			subscriptionServiceCreatePurchaseHandler.ServeHTTP(w, r)
-		case SubscriptionServiceUpdatePurchaseProcedure:
-			subscriptionServiceUpdatePurchaseHandler.ServeHTTP(w, r)
-		case SubscriptionServiceCancelPurchaseProcedure:
-			subscriptionServiceCancelPurchaseHandler.ServeHTTP(w, r)
-		case SubscriptionServiceGetPaymentInfoProcedure:
-			subscriptionServiceGetPaymentInfoHandler.ServeHTTP(w, r)
-		case SubscriptionServiceVerifyCheckoutSessionProcedure:
-			subscriptionServiceVerifyCheckoutSessionHandler.ServeHTTP(w, r)
-		case SubscriptionServiceListPurchasePlansProcedure:
-			subscriptionServiceListPurchasePlansHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedSubscriptionServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSubscriptionServiceHandler struct{}
 
-func (UnimplementedSubscriptionServiceHandler) GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.GetSubscription is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) GetSubscription(context.Context, *v1.GetSubscriptionRequest) (*v1.Subscription, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.GetSubscription is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) ExportVCSProviderUsers(context.Context, *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.ExportVCSProviderUsers is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) ExportVCSProviderUsers(context.Context, *v1.ExportVCSProviderUsersRequest) (*v1.ExportVCSProviderUsersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.ExportVCSProviderUsers is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) UploadLicense(context.Context, *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.UploadLicense is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) UploadLicense(context.Context, *v1.UploadLicenseRequest) (*v1.Subscription, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.UploadLicense is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) CreatePurchase(context.Context, *connect.Request[v1.CreatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.CreatePurchase is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) CreatePurchase(context.Context, *v1.CreatePurchaseRequest) (*v1.PurchaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.CreatePurchase is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) UpdatePurchase(context.Context, *connect.Request[v1.UpdatePurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.UpdatePurchase is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) UpdatePurchase(context.Context, *v1.UpdatePurchaseRequest) (*v1.PurchaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.UpdatePurchase is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) CancelPurchase(context.Context, *connect.Request[v1.CancelPurchaseRequest]) (*connect.Response[v1.PurchaseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.CancelPurchase is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) CancelPurchase(context.Context, *v1.CancelPurchaseRequest) (*v1.PurchaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.CancelPurchase is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) GetPaymentInfo(context.Context, *connect.Request[v1.GetPaymentInfoRequest]) (*connect.Response[v1.PaymentInfo], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.GetPaymentInfo is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) GetPaymentInfo(context.Context, *v1.GetPaymentInfoRequest) (*v1.PaymentInfo, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.GetPaymentInfo is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) VerifyCheckoutSession(context.Context, *connect.Request[v1.VerifyCheckoutSessionRequest]) (*connect.Response[v1.VerifyCheckoutSessionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.VerifyCheckoutSession is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) VerifyCheckoutSession(context.Context, *v1.VerifyCheckoutSessionRequest) (*v1.VerifyCheckoutSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.VerifyCheckoutSession is not implemented")
 }
 
-func (UnimplementedSubscriptionServiceHandler) ListPurchasePlans(context.Context, *connect.Request[v1.ListPurchasePlansRequest]) (*connect.Response[v1.ListPurchasePlansResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SubscriptionService.ListPurchasePlans is not implemented"))
+func (UnimplementedSubscriptionServiceHandler) ListPurchasePlans(context.Context, *v1.ListPurchasePlansRequest) (*v1.ListPurchasePlansResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SubscriptionService.ListPurchasePlans is not implemented")
+}
+
+type subscriptionServiceClient struct {
+	client *connect.Client
+}
+
+func (c *subscriptionServiceClient) GetSubscription(ctx context.Context, req *v1.GetSubscriptionRequest) (*v1.Subscription, error) {
+	var res v1.Subscription
+	if err := c.client.CallUnary(ctx, subscriptionServiceGetSubscriptionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) ExportVCSProviderUsers(ctx context.Context, req *v1.ExportVCSProviderUsersRequest) (*v1.ExportVCSProviderUsersResponse, error) {
+	var res v1.ExportVCSProviderUsersResponse
+	if err := c.client.CallUnary(ctx, subscriptionServiceExportVCSProviderUsersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) UploadLicense(ctx context.Context, req *v1.UploadLicenseRequest) (*v1.Subscription, error) {
+	var res v1.Subscription
+	if err := c.client.CallUnary(ctx, subscriptionServiceUploadLicenseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) CreatePurchase(ctx context.Context, req *v1.CreatePurchaseRequest) (*v1.PurchaseResponse, error) {
+	var res v1.PurchaseResponse
+	if err := c.client.CallUnary(ctx, subscriptionServiceCreatePurchaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) UpdatePurchase(ctx context.Context, req *v1.UpdatePurchaseRequest) (*v1.PurchaseResponse, error) {
+	var res v1.PurchaseResponse
+	if err := c.client.CallUnary(ctx, subscriptionServiceUpdatePurchaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) CancelPurchase(ctx context.Context, req *v1.CancelPurchaseRequest) (*v1.PurchaseResponse, error) {
+	var res v1.PurchaseResponse
+	if err := c.client.CallUnary(ctx, subscriptionServiceCancelPurchaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) GetPaymentInfo(ctx context.Context, req *v1.GetPaymentInfoRequest) (*v1.PaymentInfo, error) {
+	var res v1.PaymentInfo
+	if err := c.client.CallUnary(ctx, subscriptionServiceGetPaymentInfoSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) VerifyCheckoutSession(ctx context.Context, req *v1.VerifyCheckoutSessionRequest) (*v1.VerifyCheckoutSessionResponse, error) {
+	var res v1.VerifyCheckoutSessionResponse
+	if err := c.client.CallUnary(ctx, subscriptionServiceVerifyCheckoutSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *subscriptionServiceClient) ListPurchasePlans(ctx context.Context, req *v1.ListPurchasePlansRequest) (*v1.ListPurchasePlansResponse, error) {
+	var res v1.ListPurchasePlansResponse
+	if err := c.client.CallUnary(ctx, subscriptionServiceListPurchasePlansSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type subscriptionServiceHandler struct{ svc SubscriptionServiceHandler }
+
+func (h subscriptionServiceHandler) getSubscription(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetSubscriptionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetSubscription(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) exportVCSProviderUsers(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ExportVCSProviderUsersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ExportVCSProviderUsers(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) uploadLicense(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UploadLicenseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UploadLicense(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) createPurchase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreatePurchaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreatePurchase(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) updatePurchase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdatePurchaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdatePurchase(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) cancelPurchase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CancelPurchaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CancelPurchase(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) getPaymentInfo(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetPaymentInfoRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPaymentInfo(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) verifyCheckoutSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.VerifyCheckoutSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.VerifyCheckoutSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h subscriptionServiceHandler) listPurchasePlans(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListPurchasePlansRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListPurchasePlans(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

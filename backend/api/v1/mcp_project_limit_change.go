@@ -6,8 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -37,14 +36,14 @@ func (in *mcpProjectLimitInterceptor) checkChangeTargets(ctx context.Context, li
 		}
 		if projectID, groupID, err := common.GetProjectIDDatabaseGroupID(target); err == nil {
 			if !limit.allows(projectID) {
-				return mcpProjectLimitRefusal(procedure)
+				return limit.refusal(procedure)
 			}
 			databases, err := in.databaseGroupDatabases(ctx, limit.workspace, projectID, groupID)
 			if err != nil {
 				return err
 			}
 			if databases == nil {
-				return mcpProjectLimitRefusal(procedure)
+				return limit.refusal(procedure)
 			}
 			for _, database := range databases {
 				instances = append(instances, database.InstanceID)
@@ -60,7 +59,7 @@ func (in *mcpProjectLimitInterceptor) checkChangeTargets(ctx context.Context, li
 			continue
 		}
 		// The handler refuses a target it cannot parse; this never lets one by.
-		return mcpProjectLimitRefusal(procedure)
+		return limit.refusal(procedure)
 	}
 	return in.refuseSharedInstances(ctx, limit, procedure, instances)
 }
@@ -70,10 +69,10 @@ func (in *mcpProjectLimitInterceptor) checkChangeTargets(ctx context.Context, li
 func (in *mcpProjectLimitInterceptor) refuseSharedInstances(ctx context.Context, limit *mcpProjectLimit, procedure string, instances []string) error {
 	shared, err := in.store.InstancesHoldingDatabaseOutside(ctx, limit.workspace, slices.Compact(slices.Sorted(slices.Values(instances))), limit.projects)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if len(shared) > 0 {
-		return mcpProjectLimitRefusalBecause(procedure, "it acts on an instance that also holds databases of a project this workspace keeps out of MCP")
+		return limit.refusalBecause(procedure, "it acts on an instance that also holds databases of a project", limit.cause.WayOut())
 	}
 	return nil
 }
@@ -81,7 +80,7 @@ func (in *mcpProjectLimitInterceptor) refuseSharedInstances(ctx context.Context,
 func (in *mcpProjectLimitInterceptor) databaseGroupDatabases(ctx context.Context, workspace, projectID, groupID string) ([]*store.DatabaseMessage, error) {
 	group, err := in.store.GetDatabaseGroup(ctx, &store.FindDatabaseGroupMessage{ProjectIDs: []string{projectID}, ResourceID: &groupID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if group == nil {
 		return nil, nil
@@ -89,11 +88,11 @@ func (in *mcpProjectLimitInterceptor) databaseGroupDatabases(ctx context.Context
 	matched := []*store.DatabaseMessage{}
 	databases, err := in.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, ProjectID: &projectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	found, err := utils.GetMatchedDatabasesInDatabaseGroup(ctx, group, databases)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return append(matched, found...), nil
 }
@@ -145,11 +144,11 @@ func storedPlanTargets(ctx context.Context, s *store.Store, name string) ([]stri
 func storedPlanTargetsIfFound(ctx context.Context, s *store.Store, name string) ([]string, bool, error) {
 	projectID, uid, ok := planOfName(name)
 	if !ok {
-		return nil, false, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid plan name %q", name))
+		return nil, false, connect.Errorf(connect.CodeInvalidArgument, "invalid plan name %q", name)
 	}
 	plan, err := s.GetPlan(ctx, &store.FindPlanMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, UID: &uid})
 	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, err)
+		return nil, false, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if plan == nil {
 		return nil, false, nil
@@ -166,11 +165,11 @@ func issuePlanTargets(ctx context.Context, s *store.Store, name string) ([]strin
 func issuePlanTargetsIfFound(ctx context.Context, s *store.Store, name string) ([]string, bool, error) {
 	projectID, uid, err := common.GetProjectIDIssueUID(name)
 	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, false, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	issue, err := s.GetIssue(ctx, &store.FindIssueMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectIDs: []string{projectID}, UID: &uid})
 	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, err)
+		return nil, false, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if issue == nil {
 		return nil, false, nil
@@ -191,7 +190,7 @@ func newIssuePlanTargets(ctx context.Context, s *store.Store, projectID, plan st
 	}
 	_, planID, err := common.GetProjectIDPlanID(plan)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return storedPlanTargets(ctx, s, common.FormatPlan(projectID, planID))
 }
@@ -199,7 +198,7 @@ func newIssuePlanTargets(ctx context.Context, s *store.Store, projectID, plan st
 func requestAs[T any](msg any) (T, error) {
 	r, ok := msg.(T)
 	if !ok {
-		return r, connect.NewError(connect.CodeInternal, errors.Errorf("unexpected request %T", msg))
+		return r, connect.Errorf(connect.CodeInternal, "unexpected request %T", msg)
 	}
 	return r, nil
 }
@@ -285,14 +284,14 @@ func batchRunTasksTargets(ctx context.Context, s *store.Store, msg any) ([]strin
 	}
 	projectID, planID, _, err := common.GetProjectIDPlanIDMaybeStageID(r.GetParent())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	names := map[int64]string{}
 	var ids []int64
 	for _, name := range r.GetTasks() {
 		_, _, _, taskID, err := common.GetProjectIDPlanIDStageIDTaskID(name)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		if _, ok := names[taskID]; !ok {
 			names[taskID] = name
@@ -304,7 +303,7 @@ func batchRunTasksTargets(ctx context.Context, s *store.Store, msg any) ([]strin
 	}
 	tasks, err := s.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID, IDs: &ids})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	var targets []string
 	for _, task := range tasks {
@@ -350,6 +349,44 @@ func approveIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string
 	return issuePlanTargets(ctx, s, r.GetName())
 }
 
+func retryIssueApprovalTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
+	r, err := requestAs[*v1pb.RetryIssueApprovalRequest](msg)
+	if err != nil {
+		return nil, err
+	}
+	return issuePlanTargets(ctx, s, r.GetName())
+}
+
+// waitingTaskRunTargets returns the targets of the task runs that start again
+// once the archived project is restored.
+func waitingTaskRunTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
+	r, err := requestAs[*v1pb.UndeleteProjectRequest](msg)
+	if err != nil {
+		return nil, err
+	}
+	projectID, err := common.GetProjectID(r.GetName())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ProjectID: projectID,
+		Status:    &[]storepb.TaskRun_Status{storepb.TaskRun_PENDING, storepb.TaskRun_AVAILABLE},
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	var targets []string
+	for _, taskRun := range taskRuns {
+		if taskRun.DatabaseName != nil {
+			targets = append(targets, common.FormatDatabase(taskRun.InstanceID, *taskRun.DatabaseName))
+		} else {
+			targets = append(targets, common.FormatInstance(taskRun.InstanceID))
+		}
+	}
+	return targets, nil
+}
+
 func createIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
 	r, err := requestAs[*v1pb.CreateIssueRequest](msg)
 	if err != nil {
@@ -357,7 +394,7 @@ func createIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string,
 	}
 	projectID, err := common.GetProjectID(r.GetParent())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return newIssuePlanTargets(ctx, s, projectID, r.GetIssue().GetPlan())
 }
@@ -375,7 +412,7 @@ func updateIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string,
 	}
 	projectID, _, err := common.GetProjectIDIssueUID(r.GetIssue().GetName())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return newIssuePlanTargets(ctx, s, projectID, r.GetIssue().GetPlan())
 }
@@ -387,7 +424,7 @@ func runReviewTargets(ctx context.Context, s *store.Store, msg any) ([]string, e
 	}
 	issueName, ok := strings.CutSuffix(r.GetName(), common.ReviewRunSuffix)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid review run name %q", r.GetName()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid review run name %q", r.GetName())
 	}
 	return issuePlanTargets(ctx, s, issueName)
 }

@@ -13,7 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -27,10 +28,11 @@ import (
 // consent, code exchange — and returns the resource-bound access token plus
 // the registered client ID. consentBearer is the token of the user granting
 // consent; the minted token is bound to that principal. The grant consents to
-// mcp:read-only.
+// mcp:read-write, so a call reaches the workspace's ceiling and the checks past
+// it; mintMCPOAuthTokenWithScope mints another mode.
 func mintMCPOAuthToken(t *testing.T, ctl *controller, consentBearer string) (string, string) {
 	t.Helper()
-	accessToken, _, clientID := mintMCPOAuthTokenWithScope(t, ctl, consentBearer, "mcp:read-only")
+	accessToken, _, clientID := mintMCPOAuthTokenWithScope(t, ctl, consentBearer, "mcp:read-write")
 	return accessToken, clientID
 }
 
@@ -76,7 +78,7 @@ func mintMCPOAuthTokenWithScope(t *testing.T, ctl *controller, consentBearer, sc
 	req, err := http.NewRequest(http.MethodPost, ctl.rootURL+"/api/oauth2/authorize", strings.NewReader(form.Encode()))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", "Bearer "+consentBearer)
+	req.Header.Set("Authorization", "Bearer "+browserToken(t, ctl, consentBearer))
 	consentResp, err := httpClient.Do(req)
 	require.NoError(t, err)
 	defer consentResp.Body.Close()
@@ -196,9 +198,8 @@ func TestMCPTokenIsRejectedOnGeneralAPI(t *testing.T) {
 	// The very same bearer on the public v1 API is refused before any identity
 	// resolution — the principal behind it is a workspace admin, so anything
 	// but Unauthenticated here would mean the token still works as an API key.
-	asMCPToken := v1connect.NewWorkspaceServiceClient(ctl.client, ctl.rootURL,
-		connect.WithInterceptors(&authInterceptor{token: mcpToken}))
-	_, err = asMCPToken.ListWorkspaces(ctx, connect.NewRequest(&v1pb.ListWorkspacesRequest{}))
+	asMCPToken := v1connect.NewWorkspaceServiceClient(connect.NewClient(connecthttp.NewTransport(ctl.client, ctl.rootURL), (&authInterceptor{token: mcpToken}).Intercept))
+	_, err = asMCPToken.ListWorkspaces(ctx, &v1pb.ListWorkspacesRequest{})
 	a.Error(err, "an MCP token must not be a general API bearer")
 	a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 	a.Contains(err.Error(), "only accepted at /mcp")

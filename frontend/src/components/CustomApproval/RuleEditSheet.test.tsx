@@ -6,8 +6,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+vi.mock("@/hooks/useUnsavedChangesGuard",()=>({useUnsavedChangesGuard:vi.fn()}));
 import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
 import { getApprovalRuleEditorContext } from "@/modules/agent/logic/approvalPageContext";
 import { APPROVAL_REVIEWER_PERMISSIONS } from "@/modules/agent/logic/approvalReviewerHelp";
@@ -52,7 +53,7 @@ const appState = () => ({
   workspace: { name: identity.workspaceName },
   workspaceResourceName: () => identity.workspaceName,
   hasWorkspacePermission: (permission: string) => permission !== availability.missingPermission,
-  hasInstanceFeature: () => availability.hasFeature,
+  hasFeature: () => availability.hasFeature,
   settingsByName: { "settings/AI": { value: { value: { case: "ai", value: { enabled: availability.aiConfigured } } } }, ...(saved.setting ? { "settings/WORKSPACE_APPROVAL": saved.setting } : {}) },
 });
 vi.mock("@/stores/app", () => ({
@@ -161,7 +162,7 @@ test.each(["blank", "populated"])("uses a compact Agent action in the %s form he
   render(<RuleEditSheet {...baseProps()} initialAgentDraft={state === "populated" ? { draft: draft(), origin } : undefined} />);
   const button = screen.getByRole("button", { name: state === "populated" ? "Refine with Agent" : "Draft with Agent" });
   expect(button).toHaveClass("h-7", "text-xs");
-  expect(button).not.toHaveClass("h-9");
+  expect(button).not.toHaveClass("h-8");
 });
 
 test.each(["title", "description", "condition", "roles", "noApprovalRequired"])("offers refinement after a local %s edit", (field) => {
@@ -721,22 +722,15 @@ test("a rejected manual save does not report an error in a reopened rule editor"
   const props = baseProps();
   let rejectSave!: (error: Error) => void;
   props.onSave.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
-  function Editor() {
-    const [open, setOpen] = useState(true);
-    return (
-      <>
-        <button type="button" onClick={() => setOpen(true)}>Reopen</button>
-        <RuleEditSheet {...props} open={open} onOpenChange={setOpen} mode="edit" rule={rule} />
-      </>
-    );
-  }
-  render(<Editor />);
+  const editor = (open: boolean) => <RuleEditSheet {...props} open={open} mode="edit" rule={rule} />;
+  const {rerender}=render(editor(true));
   const update = screen.getByRole("button", { name: "Update" });
   await waitFor(() => expect(update).toBeEnabled());
   fireEvent.click(update);
   await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  rerender(editor(false));
+  rerender(editor(true));
   const title = await screen.findByRole("textbox", { name: /Title/ });
   fireEvent.change(title, { target: { value: "New edit" } });
   await act(async () => {
@@ -1056,8 +1050,8 @@ test("offers Who can review beside Add node with aligned neutral form controls",
   const add = screen.getByRole("button", { name: "Add node" });
   expect(preview.parentElement).toBe(add.parentElement);
   expect(preview.parentElement).toHaveClass("items-center", "gap-2");
-  expect(add).toHaveClass("h-9", "border-control-border", "text-control");
-  expect(preview).toHaveClass("h-9", "border-control-border", "text-control");
+  expect(add).toHaveClass("h-8", "border-control-border", "text-control");
+  expect(preview).toHaveClass("h-8", "border-control-border", "text-control");
   expect(preview).not.toHaveClass("text-accent");
   expect(preview.querySelector(".lucide-bot")).not.toBeNull();
   expect(preview).toBeEnabled();
@@ -1069,6 +1063,15 @@ test("starts Who can review with the same guided request as the approval page", 
   fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
   expect(reviewer.start.mock.calls[0][1]).toBe("Show me who can review in these approval flows. Guide me one step at a time.");
   expect(reviewer.start.mock.calls[0][2]).toEqual({ source: Source.REQUEST_ACCESS, title: "Agent review", roles: ["roles/workspaceAdmin"] });
+});
+
+test("only guards navigation after a rule is edited", () => {
+  render(<RuleEditSheet {...baseProps()} />);
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+  fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+    target: { value: "Review changes" },
+  });
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
 });
 
 test.each([true, false])("previews a saved rule with allowAdmin=%s without settings-write permission", async (allowAdmin) => {
@@ -1087,7 +1090,12 @@ test.each([true, false])("previews a saved rule with allowAdmin=%s without setti
   expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
   if (!allowAdmin) {
     expect(screen.queryByRole("button", { name: "Add node" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: /Title/ })).toBeDisabled();
+    for (const name of ["Title", "Description"]) {
+      const field = screen.getByRole("textbox", { name });
+      expect(field).toHaveAttribute("readonly");
+      expect(field).not.toBeDisabled();
+      expect(field).not.toBeRequired();
+    }
   }
   expect(props.onSave).not.toHaveBeenCalled();
 });

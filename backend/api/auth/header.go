@@ -6,13 +6,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
 // token="" => unset
-func GetTokenCookie(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, workspaceID string, origin, token string) *http.Cookie {
+func GetTokenCookie(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, saas bool, workspaceID string, origin, token string) *http.Cookie {
 	if token == "" {
 		return &http.Cookie{
 			Name:    AccessTokenCookieName,
@@ -26,7 +27,7 @@ func GetTokenCookie(ctx context.Context, stores *store.Store, licenseService *en
 	// extract the workspace from the expired JWT, even after long idle periods.
 	// The auth middleware rejects expired JWTs for API calls, so a stale cookie is harmless.
 	// The cookie is only read by Refresh() which verifies the signature but skips expiry.
-	cookieDuration := GetRefreshTokenDuration(ctx, stores, licenseService, workspaceID)
+	cookieDuration := GetRefreshTokenDuration(ctx, stores, licenseService, saas, workspaceID)
 	return &http.Cookie{
 		Name:    AccessTokenCookieName,
 		Value:   token,
@@ -40,7 +41,7 @@ func GetTokenCookie(ctx context.Context, stores *store.Store, licenseService *en
 	}
 }
 
-func GetRefreshTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, workspaceID string) time.Duration {
+func GetRefreshTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, saas bool, workspaceID string) time.Duration {
 	refreshTokenDuration := DefaultRefreshTokenDuration
 
 	// If the sign-in frequency control feature is not enabled, return default duration
@@ -57,6 +58,10 @@ func GetRefreshTokenDuration(ctx context.Context, store *store.Store, licenseSer
 		refreshTokenDuration = workspaceProfile.GetRefreshTokenDuration().AsDuration()
 	}
 
+	// SaaS has no password sign-in, so a stored password rotation must not shorten sessions.
+	if saas {
+		return refreshTokenDuration
+	}
 	if err := licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS); err != nil {
 		return refreshTokenDuration
 	}
@@ -102,7 +107,7 @@ func GetRefreshTokenCookie(origin, token string, duration time.Duration) *http.C
 }
 
 // GetRefreshTokenFromCookie extracts the refresh token from request headers.
-func GetRefreshTokenFromCookie(header http.Header) string {
+func GetRefreshTokenFromCookie(header common.HeaderReader) string {
 	for _, cookie := range header.Values("Cookie") {
 		for _, part := range strings.Split(cookie, ";") {
 			part = strings.TrimSpace(part)

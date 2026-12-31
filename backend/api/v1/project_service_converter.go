@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/cel-go/cel"
-	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/anypb"
 
@@ -187,15 +186,15 @@ func convertToV1IamPolicy(iamPolicy *store.IamPolicyMessage) (*v1pb.IamPolicy, e
 		if v1pbBinding.Condition.Expression != "" {
 			e, err := cel.NewEnv(common.IAMPolicyConditionCELAttributes...)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create cel environment"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to create cel environment: %v", err).WithCause(err)
 			}
 			ast, issues := e.Parse(v1pbBinding.Condition.Expression)
 			if issues != nil && issues.Err() != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to parse expression with error: %v", issues.Err()))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to parse expression with error: %v", issues.Err())
 			}
 			expr, err := cel.AstToParsedExpr(ast)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert ast to parsed expression with error"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to convert ast to parsed expression with error: %v", err).WithCause(err)
 			}
 			v1pbBinding.ParsedExpr = expr.Expr
 		}
@@ -216,7 +215,7 @@ func convertToStoreIamPolicy(iamPolicy *v1pb.IamPolicy) (*storepb.IamPolicy, err
 		for _, member := range common.Uniq(binding.Members) {
 			storeMember, err := convertToStoreIamPolicyMember(member)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert iam member with error"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to convert iam member with error: %v", err).WithCause(err)
 			}
 			members = append(members, storeMember)
 		}
@@ -252,7 +251,7 @@ func convertToStoreIamPolicyMember(member string) (string, error) {
 	} else if member == common.AllUsers {
 		return member, nil
 	}
-	return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported member %s", member))
+	return "", connect.Errorf(connect.CodeInvalidArgument, "unsupported member %s", member)
 }
 
 func convertToProject(projectMessage *store.ProjectMessage, webhooks []*store.ProjectWebhookMessage) *v1pb.Project {

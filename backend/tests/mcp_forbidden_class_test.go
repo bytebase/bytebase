@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -41,25 +41,25 @@ func TestMCPCannotChangeOwnPasswordAndLogIn(t *testing.T) {
 	const agentEmail = "mcp-agent@example.com"
 	const oldPassword = "1024bytebase"
 	const hijackPassword = "2048bytebase"
-	created, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	created, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{
 			Title:    "mcp agent",
 			Email:    agentEmail,
 			Password: oldPassword,
 		},
-	}))
+	})
 	a.NoError(err)
-	workspace := created.Msg.Workspace
+	workspace := created.Workspace
 	a.NotEmpty(workspace)
 	_, err = ctl.addMemberToWorkspaceIAM(ctx, workspace, "user:"+agentEmail, "roles/workspaceMember")
 	a.NoError(err)
 
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    agentEmail,
 		Password: oldPassword,
-	}))
+	})
 	a.NoError(err)
-	agentToken := login.Msg.Token
+	agentToken := login.Token
 	a.NotEmpty(agentToken)
 
 	// One session for both steps, the way an agent would run the chain.
@@ -106,19 +106,19 @@ func TestMCPCannotChangeOwnPasswordAndLogIn(t *testing.T) {
 	// The account is untouched: the old password still works and the one the
 	// session tried to install does not. This is what discriminates a gate that
 	// refuses before dispatch from one that refuses after the store write.
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    agentEmail,
 		Password: hijackPassword,
-	}))
+	})
 	a.Error(err, "the password the MCP session tried to install must not work")
 	a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 
-	stillOld, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	stillOld, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    agentEmail,
 		Password: oldPassword,
-	}))
+	})
 	a.NoError(err, "the user's real password must still be their real password")
-	a.NotEmpty(stillOld.Msg.Token)
+	a.NotEmpty(stillOld.Token)
 
 	// Both refusals are streamed, never stored.
 	a.Empty(mcpAuditRows(ctx, t, ctl, workspace, "/bytebase.v1.UserService/UpdateUser"),
@@ -141,42 +141,42 @@ func TestWebUserStillChangesPasswordAndLogsIn(t *testing.T) {
 	const webEmail = "web-user@example.com"
 	const oldPassword = "1024bytebase"
 	const newPassword = "2048bytebase"
-	created, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	created, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{
 			Title:    "web user",
 			Email:    webEmail,
 			Password: oldPassword,
 		},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, created.Msg.Workspace, "user:"+webEmail, "roles/workspaceMember")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, created.Workspace, "user:"+webEmail, "roles/workspaceMember")
 	a.NoError(err)
 
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    webEmail,
 		Password: oldPassword,
-	}))
+	})
 	a.NoError(err)
 
 	// The user's own session changes their own password, exactly as the
 	// console does — proving the current one, per
 	// docs/design/reauthenticate-credential-changes.md.
 	admin := ctl.authInterceptor.token
-	ctl.authInterceptor.token = login.Msg.Token
-	_, err = ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+	ctl.authInterceptor.token = login.Token
+	_, err = ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 		Name:        "users/" + webEmail,
 		NewPassword: newPassword,
 		Credential: &v1pb.CredentialProof{
 			Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: oldPassword},
 		},
-	}))
+	})
 	ctl.authInterceptor.token = admin
 	a.NoError(err, "a normal session must still be able to change its own password")
 
-	relogin, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	relogin, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    webEmail,
 		Password: newPassword,
-	}))
+	})
 	a.NoError(err, "the new password must work on the public login path")
-	a.NotEmpty(relogin.Msg.Token)
+	a.NotEmpty(relogin.Token)
 }

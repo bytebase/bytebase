@@ -206,21 +206,18 @@ func TestSyncDatabaseSchemaNilDatabase(t *testing.T) {
 	require.Contains(t, err.Error(), "nil database")
 }
 
-func TestGetOrDefaultSyncIntervalUsesEffectiveActivation(t *testing.T) {
-	ctx := context.Background()
+func TestGetOrDefaultSyncIntervalFollowsThePlan(t *testing.T) {
 	customInterval := 10 * time.Minute
 	instance := &store.InstanceMessage{
-		Metadata: &storepb.Instance{
-			Activation:   false,
-			SyncInterval: durationpb.New(customInterval),
-		},
+		Workspace: "paid",
+		Metadata:  &storepb.Instance{SyncInterval: durationpb.New(customInterval)},
 	}
-	s := &Syncer{}
+	syncsOnSchedule := func(workspace string) bool { return workspace == "paid" }
 
-	require.Equal(t, defaultSyncInterval, s.getOrDefaultSyncInterval(ctx, instance))
+	require.Equal(t, customInterval, getOrDefaultSyncInterval(instance, syncsOnSchedule))
 
-	instance.Metadata.Activation = true
-	require.Equal(t, customInterval, s.getOrDefaultSyncInterval(ctx, instance))
+	instance.Workspace = "free"
+	require.Equal(t, defaultSyncInterval, getOrDefaultSyncInterval(instance, syncsOnSchedule))
 }
 
 func TestTrySyncAllSkipsDatabasesInArchivedProjects(t *testing.T) {
@@ -238,7 +235,6 @@ func TestTrySyncAllSkipsDatabasesInArchivedProjects(t *testing.T) {
 		ResourceID: "instance-a",
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
-			Activation:   true,
 			SyncInterval: durationpb.New(time.Minute),
 			LastSyncTime: lastSyncTime,
 			Engine:       storepb.Engine_POSTGRES,
@@ -303,13 +299,13 @@ func TestCanScheduleInstanceSyncRequiresActiveProject(t *testing.T) {
 func TestTrySyncAllProjectLookupFailureRecordsFailure(t *testing.T) {
 	ctx := context.Background()
 	stores := setupSyncerStore(ctx, t)
+	licenses := newEnterpriseLicenses(ctx, t, stores)
 	projectID := "project-a"
 	_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "instance-a",
 		Workspace:  "default",
 		ProjectID:  &projectID,
 		Metadata: &storepb.Instance{
-			Activation:   true,
 			SyncInterval: durationpb.New(time.Minute),
 			Engine:       storepb.Engine_POSTGRES,
 			DataSources:  []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
@@ -320,7 +316,7 @@ func TestTrySyncAllProjectLookupFailureRecordsFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	metrics := productmetrics.New(nil, nil)
-	syncer := NewSyncer(stores, nil, nil, metrics)
+	syncer := NewSyncer(stores, nil, licenses, metrics)
 	syncer.trySyncAll(ctx)
 
 	require.Equal(t, uint64(1), runnerRunCount(t, metrics, productmetrics.RunnerInstanceSync, productmetrics.ResultFailure))
@@ -334,7 +330,6 @@ func TestSyncQueuedDatabasesProjectLookupFailureRecordsFailure(t *testing.T) {
 		ResourceID: "instance-a",
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
-			Activation:  true,
 			Engine:      storepb.Engine_POSTGRES,
 			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
 		},
@@ -368,23 +363,25 @@ func TestSyncQueuedDatabasesProjectLookupFailureRecordsFailure(t *testing.T) {
 func TestSyncCyclesReadEachProjectOnce(t *testing.T) {
 	ctx := context.Background()
 	stores := setupSyncerStore(ctx, t)
+	licenses := newEnterpriseLicenses(ctx, t, stores)
 	projectID := "project-a"
-	_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
-		ResourceID: "instance-a",
-		Workspace:  "default",
-		ProjectID:  &projectID,
-		Metadata: &storepb.Instance{
-			Activation:   true,
-			SyncInterval: durationpb.New(time.Hour),
-			LastSyncTime: timestamppb.Now(),
-			Engine:       storepb.Engine_POSTGRES,
-			DataSources:  []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
-		},
-	})
-	require.NoError(t, err)
+	for _, id := range []string{"instance-a", "instance-b"} {
+		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+			ResourceID: id,
+			Workspace:  "default",
+			ProjectID:  &projectID,
+			Metadata: &storepb.Instance{
+				SyncInterval: durationpb.New(time.Hour),
+				LastSyncTime: timestamppb.Now(),
+				Engine:       storepb.Engine_POSTGRES,
+				DataSources:  []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+			},
+		})
+		require.NoError(t, err)
+	}
 	const databaseCount = 20
 	for i := range databaseCount {
-		_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+		_, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
 			ProjectID:    projectID,
 			InstanceID:   "instance-a",
 			DatabaseName: fmt.Sprintf("app%d", i),
@@ -401,12 +398,12 @@ func TestSyncCyclesReadEachProjectOnce(t *testing.T) {
 		Delete:     &archived,
 	}))
 	metrics := productmetrics.New(nil, nil)
-	syncer := NewSyncer(stores, nil, nil, metrics)
+	syncer := NewSyncer(stores, nil, licenses, metrics)
 
 	before := metadataSelectCount(t)
 	syncer.trySyncAll(ctx)
-	// The advisory lock, instances, databases, and the project.
-	require.Equal(t, uint64(4), metadataSelectCount(t)-before)
+	// The advisory lock, instances, the workspace's license, databases, and the project.
+	require.Equal(t, uint64(5), metadataSelectCount(t)-before)
 
 	syncer.SyncDatabasesAsync(databases)
 	before = metadataSelectCount(t)
@@ -479,7 +476,6 @@ func TestTrySyncAllSyncsEachDatabaseOnceAcrossReplicas(t *testing.T) {
 		ResourceID: "instance-a",
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
-			Activation:   true,
 			SyncInterval: durationpb.New(time.Hour),
 			LastSyncTime: timestamppb.Now(),
 			DataSources:  []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
@@ -532,7 +528,7 @@ func TestTrySyncAllStopsInstancesOfProjectArchivedMidRound(t *testing.T) {
 	const instanceCount = MaximumOutstanding + 50
 	_, err := stores.GetDB().ExecContext(ctx, `
 		INSERT INTO instance (resource_id, workspace, project, metadata)
-		SELECT 'instance-' || i, 'default', 'project-a', '{"activation":true,"syncInterval":"60s","dataSources":[{"id":"admin","type":"ADMIN"}]}'
+		SELECT 'instance-' || i, 'default', 'project-a', '{"syncInterval":"60s","dataSources":[{"id":"admin","type":"ADMIN"}]}'
 		FROM generate_series(1, $1::int) i
 	`, instanceCount)
 	require.NoError(t, err)
@@ -563,13 +559,26 @@ func TestTrySyncAllStopsInstancesOfProjectArchivedMidRound(t *testing.T) {
 
 func newSyncerWithDriver(t *testing.T, stores *store.Store, open func() (db.Driver, error)) *Syncer {
 	t.Helper()
-	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
-	require.NoError(t, err)
+	licenseService := newEnterpriseLicenses(t.Context(), t, stores)
 	factory := dbfactory.New(stores, licenseService)
 	factory.OpenDriver = func(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
 		return open()
 	}
-	return NewSyncer(stores, factory, nil, nil)
+	return NewSyncer(stores, factory, licenseService, nil)
+}
+
+// devEnterpriseLicense is the pre-signed dev-mode Enterprise license, under
+// which instances sync on a schedule.
+const devEnterpriseLicense = "eyJhbGciOiJSUzI1NiIsImtpZCI6InYxIiwidHlwIjoiSldUIn0.eyJpbnN0YW5jZUNvdW50Ijo5OTksInRyaWFsaW5nIjpmYWxzZSwicGxhbiI6IkVOVEVSUFJJU0UiLCJvcmdOYW1lIjoiYmIiLCJhdWQiOiJiYi5saWNlbnNlIiwiZXhwIjo3OTc0OTc5MjAwLCJpYXQiOjE2NjM2Njc1NjEsImlzcyI6ImJ5dGViYXNlIiwic3ViIjoiMDAwMDEwMDAuIn0.JjYCMeAAMB9FlVeDFLdN3jvFcqtPsbEzaIm1YEDhUrfekthCbIOeX_DB2Bg2OUji3HSX5uDvG9AkK4Gtrc4gLMPI3D5mk3L-6wUKZ0L4REztS47LT4oxVhpqPQayYa9lKJB1YoHaqeMV4Z5FXeOXwuACoELznlwpT6pXo9xXm_I6QwQiO7-zD83XOTO4PRjByc-q3GKQu_64zJMIKiCW0I8a3GvrdSnO7jUuYU1KPmCuk0ZRq3I91m29LTo478BMST59HqCLj1GGuCKtR3SL_376XsZfUUM0iSAur5scg99zNGWRj-sUo05wbAadYx6V6TKaWrBUi_8_0RnJyP5gbA"
+
+func newEnterpriseLicenses(ctx context.Context, t *testing.T, stores *store.Store) *enterprise.LicenseService {
+	t.Helper()
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
+	require.NoError(t, err)
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_SYSTEM, Workspace: "default", Value: &storepb.SystemSetting{}})
+	require.NoError(t, err)
+	require.NoError(t, licenses.StoreLicense(ctx, "default", devEnterpriseLicense))
+	return licenses
 }
 
 func queuedDatabaseCount(syncer *Syncer) int {

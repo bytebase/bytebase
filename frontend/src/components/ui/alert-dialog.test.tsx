@@ -41,7 +41,7 @@ describe("AlertDialog", () => {
       const dialog = await screen.findByRole("alertdialog", { name: "Existing SQL" });
       expect(dialog.closest("[data-bb-layer-family]")?.id).toBe(LAYER_ROOT_ID[layer ?? "overlay"]);
       expect(dialog).toHaveAccessibleDescription("Review before replacing SQL.");
-      expect(dialog).toHaveClass("p-6", "max-w-md", "rounded-sm");
+      expect(dialog).toHaveClass("p-6", "max-w-md", "rounded-lg");
       expect(dialog).not.toHaveAttribute("layer");
 
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

@@ -33,11 +33,14 @@ import {
   InstanceSyncButton,
   useInstanceFormContext,
 } from "@/components/instance";
+import { ListEmpty } from "@/components/ListFeedback";
+import { loadedSelection } from "@/components/loadedSelection";
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ResponsiveFormLayout } from "@/components/ui/form";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
+import { SectionTabs } from "@/components/ui/section-tabs";
+import { TabsPanel } from "@/components/ui/tabs";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import {
@@ -104,7 +107,6 @@ export function InstanceDetailView({
   const instanceId = extractInstanceResourceName(instanceName);
   const isProjectOwned = !!project;
   const cachedInstance = useAppStore((s) => s.instancesByName[instanceName]);
-  const staleActivation = useAppStore((s) => s.staleActivation);
   const instance = useMemo(
     () => cachedInstance ?? unknownInstance(),
     [cachedInstance, instanceName]
@@ -122,6 +124,7 @@ export function InstanceDetailView({
   // Selection / batch operations
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [visibleDatabases, setVisibleDatabases] = useState<Database[]>([]);
+  const pageSelection = loadedSelection(visibleDatabases, selectedNames);
   const [refreshToken, setRefreshToken] = useState(0);
   const autoRefreshCountRef = useRef(0);
   const [syncing, setSyncing] = useState(false);
@@ -156,9 +159,16 @@ export function InstanceDetailView({
     () => new URLSearchParams(location.search),
     [location.search]
   );
+  const [unavailable, setUnavailable] = useState(false);
+  const filtered =
+    !!searchParams.query.trim() ||
+    searchParams.scopes.some((scope) => !scope.readonly);
   const syncingInstanceId = useMemo(
-    () => locationQuery.get("syncingInstance") || undefined,
-    [locationQuery]
+    () =>
+      filtered || unavailable
+        ? undefined
+        : locationQuery.get("syncingInstance") || undefined,
+    [locationQuery, filtered, unavailable]
   );
   const showPrepareDatabaseTip =
     locationQuery.get(PRODUCT_INTRO_TIP_QUERY_KEY) ===
@@ -216,34 +226,27 @@ export function InstanceDetailView({
 
   const handleLabelsApply = useCallback(
     async (labelsList: { [key: string]: string }[]) => {
-      try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database, i) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  ...database,
-                  labels: labelsList[i],
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
-              })
-            ),
-          })
-        );
-        refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.updated"),
-        });
-      } catch {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: t("common.failed"),
-        });
-      }
+      await useAppStore.getState().batchUpdateDatabases(
+        create(BatchUpdateDatabasesRequestSchema, {
+          parent: "-",
+          requests: selectedDatabasesRef.current.map((database, i) =>
+            create(UpdateDatabaseRequestSchema, {
+              database: create(DatabaseSchema$, {
+                ...database,
+                labels: labelsList[i],
+              }),
+              updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
+            })
+          ),
+        }),
+        { skipErrorNotification: true }
+      );
+      refresh();
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("common.updated"),
+      });
     },
     [refresh, t]
   );
@@ -317,7 +320,7 @@ export function InstanceDetailView({
   );
   useEffect(() => {
     void useAppStore.getState().getOrFetchInstanceByName(instanceName);
-  }, [instanceName, staleActivation]);
+  }, [instanceName]);
 
   // Canonicalize legacy query state and invalid/missing hashes. The location
   // remains the tab source of truth, so Back/Forward updates the selected tab.
@@ -592,7 +595,11 @@ export function InstanceDetailView({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
-          <EngineIcon engine={instance.engine} className="size-6 shrink-0" />
+          <EngineIcon
+            alt=""
+            engine={instance.engine}
+            className="size-6 shrink-0"
+          />
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold break-words">
               {instanceV1Name(instance)}
@@ -626,13 +633,15 @@ export function InstanceDetailView({
       </div>
 
       {/* Tabs */}
-      <Tabs value={selectedTab} onValueChange={handleTabChange}>
-        <TabsList className="border-b-0">
-          <TabsTrigger value="overview">{t("common.overview")}</TabsTrigger>
-          <TabsTrigger value="databases">{t("common.databases")}</TabsTrigger>
-          <TabsTrigger value="users">{t("instance.users")}</TabsTrigger>
-        </TabsList>
-
+      <SectionTabs
+        value={selectedTab}
+        onValueChange={handleTabChange}
+        items={[
+          { value: "overview", label: t("common.overview") },
+          { value: "databases", label: t("common.databases") },
+          { value: "users", label: t("instance.users") },
+        ]}
+      >
         <TabsPanel value="overview">
           <InstanceFormProvider instance={instance} project={project}>
             <ResponsiveFormLayout>
@@ -645,72 +654,77 @@ export function InstanceDetailView({
 
         <TabsPanel value="databases" keepMounted={false}>
           <div className="flex flex-col gap-y-2">
-            {showSyncingInstanceHint && (
-              <Alert
-                variant="info"
-                title={
-                  <Trans
-                    t={t}
-                    i18nKey="db.project-instance-syncing-title"
-                    components={{
-                      instance: (
-                        <InstanceLabel
-                          instance={syncingInstance}
-                          instanceName={syncingInstanceName}
-                        />
-                      ),
-                    }}
-                  />
-                }
-                description={t("db.project-instance-syncing-description")}
-                actions={
-                  <AlertActions>
-                    <AlertRetryButton onClick={refresh}>
-                      {t("common.refresh")}
-                    </AlertRetryButton>
-                  </AlertActions>
-                }
-              />
-            )}
-            {showPostSyncTransferAction && (
-              <Alert
-                variant="info"
-                title={t("db.instance-databases-synced-title")}
-                description={t("db.instance-databases-synced-description")}
-                actions={
-                  <AlertActions>
-                    <Button
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                      onClick={handleTransferSyncedDatabases}
-                    >
-                      {t("db.instance-databases-synced-action")}
-                    </Button>
-                  </AlertActions>
-                }
-              />
-            )}
-            {showNoDatabasesAfterSync && (
-              <Alert
-                variant="info"
-                title={t("db.instance-no-databases-title")}
-                description={t("db.instance-no-databases-description")}
-                actions={
-                  !isProjectOwned ? (
+            <div
+              role={syncingInstanceId ? "status" : undefined}
+              className="empty:sr-only"
+            >
+              {showSyncingInstanceHint && (
+                <Alert
+                  variant="info"
+                  title={
+                    <Trans
+                      t={t}
+                      i18nKey="db.project-instance-syncing-title"
+                      components={{
+                        instance: (
+                          <InstanceLabel
+                            instance={syncingInstance}
+                            instanceName={syncingInstanceName}
+                          />
+                        ),
+                      }}
+                    />
+                  }
+                  description={t("db.project-instance-syncing-description")}
+                  actions={
+                    <AlertActions>
+                      <AlertRetryButton onClick={refresh}>
+                        {t("common.refresh")}
+                      </AlertRetryButton>
+                    </AlertActions>
+                  }
+                />
+              )}
+              {showPostSyncTransferAction && (
+                <Alert
+                  variant="info"
+                  title={t("db.instance-databases-synced-title")}
+                  description={t("db.instance-databases-synced-description")}
+                  actions={
                     <AlertActions>
                       <Button
                         size="sm"
-                        appearance="outline"
                         className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                        onClick={() => setShowCreateDrawer(true)}
+                        onClick={handleTransferSyncedDatabases}
                       >
-                        {t("db.instance-no-databases-action")}
+                        {t("db.instance-databases-synced-action")}
                       </Button>
                     </AlertActions>
-                  ) : undefined
-                }
-              />
-            )}
+                  }
+                />
+              )}
+              {showNoDatabasesAfterSync && (
+                <Alert
+                  variant="info"
+                  title={t("db.instance-no-databases-title")}
+                  description={t("db.instance-no-databases-description")}
+                  actions={
+                    !isProjectOwned ? (
+                      <AlertActions>
+                        <Button
+                          size="sm"
+                          appearance="outline"
+                          className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                          onClick={() => setShowCreateDrawer(true)}
+                        >
+                          {t("db.instance-no-databases-action")}
+                        </Button>
+                      </AlertActions>
+                    ) : undefined
+                  }
+                />
+              )}
+            </div>
             <AdvancedSearch
               params={searchParams}
               onParamsChange={setSearchParams}
@@ -746,6 +760,23 @@ export function InstanceDetailView({
             <DatabaseTable
               filter={filter}
               parent={instance.name}
+              onUnavailableChange={setUnavailable}
+              emptyPlaceholder={
+                <ListEmpty
+                  message={t("db.instance-no-databases-title")}
+                  onClear={
+                    filtered
+                      ? () =>
+                          setSearchParams({
+                            query: "",
+                            scopes: searchParams.scopes.filter(
+                              (scope) => scope.readonly
+                            ),
+                          })
+                      : undefined
+                  }
+                />
+              }
               mode="ALL"
               selectedNames={selectedNames}
               onSelectedNamesChange={setSelectedNames}
@@ -767,20 +798,8 @@ export function InstanceDetailView({
               onTransferProject={
                 isProjectOwned ? undefined : () => setShowTransferDrawer(true)
               }
-              allSelected={
-                visibleDatabases.length > 0 &&
-                visibleDatabases.every((d) => selectedNames.has(d.name))
-              }
-              onToggleSelectAll={() => {
-                const allOnPage =
-                  visibleDatabases.length > 0 &&
-                  visibleDatabases.every((d) => selectedNames.has(d.name));
-                if (allOnPage) setSelectedNames(new Set());
-                else
-                  setSelectedNames(
-                    new Set(visibleDatabases.map((d) => d.name))
-                  );
-              }}
+              pageSelection={pageSelection}
+              onToggleSelectAll={() => setSelectedNames(pageSelection.toggle())}
             />
           </div>
         </TabsPanel>
@@ -788,7 +807,7 @@ export function InstanceDetailView({
         <TabsPanel value="users">
           <InstanceRoleTable instanceRoleList={instance.roles ?? []} />
         </TabsPanel>
-      </Tabs>
+      </SectionTabs>
     </div>
   );
 }

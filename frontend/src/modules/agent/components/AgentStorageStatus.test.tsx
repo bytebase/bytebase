@@ -16,11 +16,11 @@ const fullPressure = { ...pressure, reason: "budget" as const };
 function expectRegularCommand(command: Element, compact = true) {
   if (compact) {
     expect(command).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
-    expect(command).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-1", "gap-2");
+    expect(command).not.toHaveClass("h-7", "h-8", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1", "gap-2");
     return;
   }
-  expect(command).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
-  expect(command).not.toHaveClass("h-7", "h-9", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-1.5");
+  expect(command).toHaveClass("h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+  expect(command).not.toHaveClass("h-7", "h-8", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-2");
 }
 
 describe("AgentStorageStatus", () => {
@@ -28,7 +28,7 @@ describe("AgentStorageStatus", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
     const retry = screen.getByRole("button", { name: "agent.storage.retry" });
     const icon = retry.querySelector("svg.lucide-refresh-cw");
-    expect(retry).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(retry).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expectRegularCommand(retry);
     expect(icon).not.toBeNull();
     expect(icon).toHaveAttribute("width", "14");
@@ -51,7 +51,7 @@ describe("AgentStorageStatus", () => {
     expect(retry.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "gap-2");
     expect(region.querySelectorAll(":scope > svg")).toHaveLength(1);
     expectRegularCommand(retry);
-    expect(retry).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(retry).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(retry.querySelector("svg")).toHaveAttribute("width", "14");
     expect(retry.querySelector("svg")).toHaveAttribute("height", "14");
     expect(retry.querySelector("svg")).toHaveClass("shrink-0");
@@ -175,7 +175,7 @@ describe("AgentStorageStatus", () => {
     expect(screen.queryByRole("button", { name: "agent.storage.retry" })).toBeNull();
     const recovery = screen.getByRole("button", { name: "agent.storage.free-and-retry" });
     expectRegularCommand(recovery);
-    expect(recovery).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(recovery).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(recovery.parentElement).toHaveClass("justify-start", "flex-wrap");
     expect(recovery.parentElement).toHaveAttribute("data-slot", "alert-actions");
     expect(recovery.querySelector("svg")).toHaveAttribute("width", "14");
@@ -191,7 +191,7 @@ describe("AgentStorageStatus", () => {
     const confirm = within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" });
     expectRegularCommand(cancel, false);
     expectRegularCommand(confirm, false);
-    expect(cancel).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(cancel).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(confirm).toHaveClass("bg-error", "text-error-text");
     expect(confirm.parentElement).toHaveClass("flex-wrap", "gap-2");
     expect(confirm.parentElement?.querySelectorAll(".bg-error")).toHaveLength(1);

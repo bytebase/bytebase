@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { createRef, type ReactNode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -33,7 +34,7 @@ vi.mock("@/utils", () => ({
 }));
 vi.mock("@/stores/app", () => {
   const state = {
-    settingsByName: {},
+    settingRequests: {} as Record<string, unknown>,
     getSettingByName: () =>
       mocks.aiSetting
         ? { value: { value: { case: "ai", value: mocks.aiSetting } } }
@@ -65,6 +66,7 @@ vi.mock("@/components/ui/alert", () => ({
   Alert: ({ description }: { description: ReactNode }) => <div>{description}</div>,
 }));
 vi.mock("@/components/ui/form", () => ({
+  FormError: (props: React.HTMLAttributes<HTMLDivElement>) => <div {...props} />,
   FormLabel: (props: React.LabelHTMLAttributes<HTMLLabelElement>) => <label {...props} />,
   FormField: ({ children, title }: { children?: ReactNode; title: ReactNode }) => (
     <div>{title}{children}</div>
@@ -158,6 +160,65 @@ describe("AIAugmentationSection", () => {
       window.history.replaceState(null, "", originalUrl);
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     }
+  });
+
+  test("keeps a new toggle and adopts the saved model after a delayed read", async () => {
+    const ref = createRef<SectionHandle>();
+    const section = () => <AIAugmentationSection ref={ref} title="AI" onDirtyChange={vi.fn()} />;
+    const view = render(section());
+    const toggle = screen.getByRole("checkbox", { name: "enable-ai" });
+    fireEvent.click(toggle);
+    mocks.aiSetting = create(AISettingSchema, {
+      enabled: false,
+      provider: AISetting_Provider.GEMINI,
+      endpoint: "https://api.example.com",
+      model: "custom-model",
+    });
+    view.rerender(section());
+    expect(toggle).toBeChecked();
+    expect(ref.current!.isDirty()).toBe(true);
+    await act(async () => ref.current!.update());
+    expect(mocks.upsertSetting.mock.calls[0][0].updateMask.paths).toEqual(["value.ai.enabled"]);
+  });
+
+  test.each(["model", "endpoint"] as const)("validates a custom %s on blur", (field) => {
+    mocks.aiSetting = create(AISettingSchema, {
+      enabled: true,
+      provider: AISetting_Provider.OPEN_AI,
+      endpoint: "https://api.example.com",
+      model: "example-model",
+    });
+    const ref = createRef<SectionHandle>();
+    render(<AIAugmentationSection ref={ref} title="AI" onDirtyChange={vi.fn()} />);
+    const input = screen.getByLabelText(
+      "settings.general.workspace.ai-assistant." + (field === "model" ? "model.name" : "endpoint.self")
+    );
+    fireEvent.change(input, { target: { value: "  " } });
+    expect(ref.current!.isInvalid?.()).toBe(true);
+    expect(input).not.toHaveAttribute("aria-describedby");
+    fireEvent.blur(input);
+    expect(input).toHaveAccessibleDescription("settings.general.workspace.ai-assistant." + field + ".required");
+    fireEvent.change(input, { target: { value: mocks.aiSetting[field] } });
+    expect(input).not.toHaveAttribute("aria-describedby");
+    expect(ref.current!.isInvalid?.()).toBe(false);
+    expect(ref.current!.isDirty()).toBe(false);
+  });
+
+  test("associates a missing key rejection with the input until corrected", async () => {
+    const ref = createRef<SectionHandle>();
+    render(<AIAugmentationSection ref={ref} title="AI" onDirtyChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "enable-ai" }));
+    mocks.upsertSetting.mockRejectedValueOnce(new ConnectError("API key is required", Code.InvalidArgument));
+    await act(async () => {
+      await expect(ref.current!.update()).rejects.toMatchObject({ inputId: "ai-api-key" });
+    });
+    const key = screen.getByLabelText("settings.general.workspace.ai-assistant.api-key.self");
+    expect(key).toHaveAccessibleDescription("settings.general.workspace.ai-assistant.api-key.required");
+    expect(ref.current!.isInvalid?.()).toBe(true);
+    fireEvent.change(key, { target: { value: "example-key" } });
+    expect(key).not.toHaveAttribute("aria-describedby");
+    expect(ref.current!.isInvalid?.()).toBe(false);
+    expect(mocks.upsertSetting).toHaveBeenCalledOnce();
   });
 
   test("saves AI without depending on a second actuator request", async () => {

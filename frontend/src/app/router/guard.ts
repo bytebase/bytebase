@@ -30,6 +30,9 @@ import {
   WORKSPACE_ROOT_MODULE,
   WORKSPACE_ROUTE_403,
   WORKSPACE_ROUTE_404,
+  WORKSPACE_ROUTE_CHOOSE_PROJECT,
+  WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
+  WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
   WORKSPACE_ROUTE_LANDING,
 } from "./handles";
 import { resolvePath } from "./navigation";
@@ -141,13 +144,13 @@ const ALLOWED_ROUTE_PATTERNS = [
 // has no page of its own:
 //   - EDITOR change-mode workspaces go to the SQL Editor home
 //   - otherwise the user's last meaningful visit, if any
-//   - falling back to the landing page
+//   - falling back to the project chooser
 // It reads `appFeatures`, so every caller that navigates here must have loaded
 // the workspace profile first:
 // `main.ts` awaits it before mounting when the boot already had a session, and
 // `login()`/`signup()` await it before navigating when it did not (a signed-out
 // boot cannot load it, the setting is authenticated-only). Miss that and an
-// EDITOR workspace silently falls through to the landing page. This loader
+// EDITOR workspace silently falls through to the project chooser. This loader
 // resolves synchronously (see AppRoot), so it does not fetch the profile
 function resolveRootRedirect(
   store: ReturnType<typeof useAppStore.getState>
@@ -158,11 +161,7 @@ function resolveRootRedirect(
   ) {
     return resolvePath(SQL_EDITOR_HOME_MODULE);
   }
-  const lastVisit = readLastVisit(store);
-  if (lastVisit && isMeaningfulVisit(lastVisit)) {
-    return lastVisit;
-  }
-  return resolvePath(WORKSPACE_ROUTE_LANDING);
+  return readLastVisit(store) ?? resolvePath(WORKSPACE_ROUTE_CHOOSE_PROJECT);
 }
 
 // Read the most-recent visited path from the per-user recent-visit list in
@@ -180,7 +179,16 @@ function readLastVisit(
     );
     const raw = localStorage.getItem(key);
     const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) && list.length > 0 ? list[0] : undefined;
+    return Array.isArray(list)
+      ? list.find(
+          (path) =>
+            typeof path === "string" &&
+            path.startsWith("/") &&
+            !path.startsWith("//") &&
+            !path.includes("\\") &&
+            isMeaningfulVisit(path)
+        )
+      : undefined;
   } catch {
     return undefined;
   }
@@ -198,6 +206,7 @@ function isMeaningfulVisit(path: string): boolean {
     path.startsWith("/#") ||
     path.startsWith("/403") ||
     path.startsWith("/404") ||
+    path.startsWith("/choose-project") ||
     path.startsWith("/sql-editor")
   );
 }
@@ -332,6 +341,14 @@ export function rootGuard({
   // The bare workspace root ("/") has no page, so always redirect.
   if (toName === WORKSPACE_ROOT_MODULE) {
     return redirect(resolveRootRedirect(store));
+  }
+
+  if (
+    store.isSaaSMode() &&
+    (toName === WORKSPACE_ROUTE_IDENTITY_PROVIDERS ||
+      toName === WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL)
+  ) {
+    return redirect(resolvePath(WORKSPACE_ROUTE_404));
   }
 
   // Allow access to main application routes.

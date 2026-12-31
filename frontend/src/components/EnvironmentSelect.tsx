@@ -20,11 +20,15 @@ interface MultiProps {
 }
 
 export type EnvironmentSelectProps = (SingleProps | MultiProps) & {
+  id?: string;
   triggerRef?: React.Ref<HTMLDivElement>;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
   clearable?: boolean;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+  "aria-describedby"?: string;
   /**
    * Extra content rendered next to the environment in every option row, and
    * in the single-select trigger beside the selected value.
@@ -65,6 +69,7 @@ export function EnvironmentSelect(props: EnvironmentSelectProps) {
   if (props.multiple) {
     return (
       <Combobox
+        id={props.id}
         triggerRef={props.triggerRef}
         multiple
         value={props.value}
@@ -74,6 +79,9 @@ export function EnvironmentSelect(props: EnvironmentSelectProps) {
         disabled={props.disabled}
         className={props.className}
         clearable={clearable}
+        aria-label={props["aria-label"]}
+        aria-labelledby={props["aria-labelledby"]}
+        aria-describedby={props["aria-describedby"]}
         options={options}
       />
     );
@@ -81,6 +89,7 @@ export function EnvironmentSelect(props: EnvironmentSelectProps) {
 
   return (
     <Combobox
+      id={props.id}
       triggerRef={props.triggerRef}
       value={props.value}
       onChange={props.onChange}
@@ -89,6 +98,9 @@ export function EnvironmentSelect(props: EnvironmentSelectProps) {
       disabled={props.disabled}
       className={props.className}
       clearable={clearable}
+      aria-label={props["aria-label"]}
+      aria-labelledby={props["aria-labelledby"]}
+      aria-describedby={props["aria-describedby"]}
       renderValue={(opt) => {
         const env = environments.find(
           (e) => formatEnvironmentName(e.id) === opt.value

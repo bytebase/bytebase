@@ -161,7 +161,12 @@ describe("Skip dialog", () => {
     await waitFor(() => expect(confirmButton()).toHaveProperty("disabled", true));
     // The reason's error sits with the field, not only on the disabled button.
     expect(within(screen.getByTestId("skip-reason-field")).getByText("Enter why the task is skipped.")).toBeDefined();
+    expect(reason).toBeRequired();
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(reason).toHaveAccessibleDescription(/Enter why the task is skipped/);
     fireEvent.change(reason, { target: { value: "fixed in git" } });
+    expect(reason).not.toHaveAttribute("aria-invalid");
+    expect(reason).toHaveAccessibleDescription(`12 / ${(1000).toLocaleString()}`);
     await waitFor(() => expect(confirmButton()).toHaveProperty("disabled", false));
     fireEvent.click(confirmButton());
     await waitFor(() => expect(mocks.batchSkipTasks).toHaveBeenCalled());
@@ -173,7 +178,7 @@ describe("Skip dialog", () => {
 
   test("a UIOps task without an issue shows the reason field but does not require it", async () => {
     renderPanel([sheetTask("db1", Task_Status.FAILED)]);
-    expect(await screen.findByRole("textbox")).toBeDefined();
+    expect(await screen.findByRole("textbox")).not.toBeRequired();
     await waitFor(() => expect(confirmButton()).toHaveProperty("disabled", false));
   });
 

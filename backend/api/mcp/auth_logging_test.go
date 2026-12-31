@@ -192,6 +192,24 @@ func TestMCPAuthMiddlewareLogging(t *testing.T) {
 		require.NotContains(t, raw, sessionID)
 	})
 
+	t.Run("a browser token stops working with its session", func(t *testing.T) {
+		st := newTestServerStore()
+		st.activeSessions = []string{"browser"}
+		s, err := newServerWithStore(st, profile, secret, nil)
+		require.NoError(t, err)
+		token, err := auth.GenerateAccessToken("member@example.com", "ws-test", "browser", secret, time.Hour)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, runAuthReq(t, s, "Bearer "+token, "").Code)
+
+		st.activeSessions = nil
+		rec := runAuthReq(t, s, "Bearer "+token, "")
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+		require.Contains(t, rec.Header().Get("WWW-Authenticate"), "session has ended")
+
+		st.sessionErr = errors.New("database unavailable")
+		require.Equal(t, http.StatusServiceUnavailable, runAuthReq(t, s, "Bearer "+token, "").Code)
+	})
+
 	t.Run("forged expired token with wrong signing secret logs invalid_token without spoofed claims", func(t *testing.T) {
 		s, err := newServerWithStore(newTestServerStore(), profile, secret, nil)
 		require.NoError(t, err)
@@ -242,7 +260,7 @@ func TestMCPAuthMiddlewareLogging(t *testing.T) {
 
 		// 2. token_revoked
 		logs.reset()
-		revokedToken, err := auth.GenerateOAuth2AccessToken("member@example.com", "bb_oauth_client_rev", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", secret, time.Hour)
+		revokedToken, err := auth.GenerateOAuth2AccessToken("member@example.com", "bb_oauth_client_rev", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", nil, secret, time.Hour)
 		require.NoError(t, err)
 		s.revokedAccessTokens.Store(revokedToken, struct{}{})
 		rec = runAuthReq(t, s, "Bearer "+revokedToken, sessionID)
@@ -256,7 +274,7 @@ func TestMCPAuthMiddlewareLogging(t *testing.T) {
 
 		// 3. audience_mismatch
 		logs.reset()
-		wrongAudToken, err := auth.GenerateOAuth2AccessToken("member@example.com", "bb_oauth_client_aud", "ws-test", "https://other.example.com/mcp", "mcp:read-only", secret, time.Hour)
+		wrongAudToken, err := auth.GenerateOAuth2AccessToken("member@example.com", "bb_oauth_client_aud", "ws-test", "https://other.example.com/mcp", "mcp:read-only", nil, secret, time.Hour)
 		require.NoError(t, err)
 		rec = runAuthReq(t, s, "Bearer "+wrongAudToken, sessionID)
 		require.Equal(t, http.StatusUnauthorized, rec.Code)
@@ -328,7 +346,7 @@ func TestMCPTransportErrorLogging(t *testing.T) {
 	ts := httptest.NewServer(e)
 	defer ts.Close()
 
-	bearer, err := auth.GenerateOAuth2AccessToken("member@example.com", "bb_oauth_client_tr", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", secret, time.Hour)
+	bearer, err := auth.GenerateOAuth2AccessToken("member@example.com", "bb_oauth_client_tr", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", nil, secret, time.Hour)
 	require.NoError(t, err)
 
 	t.Run("404 on unknown session logs Warn with hashed session ID and zero credential leakage", func(t *testing.T) {

@@ -21,6 +21,7 @@ import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FeatureModal } from "@/components/ui/feature-modal";
+import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   Table,
   TableBody,
@@ -29,7 +30,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useTimeReading } from "@/hooks/useTimeReading";
@@ -461,20 +461,11 @@ export function ProjectMaskingExemptionPage({
         </div>
 
         {/* Preset tabs */}
-        <Tabs
+        <SectionTabs
           value={activePreset}
-          onValueChange={(v) => {
-            if (typeof v === "string") selectPreset(v);
-          }}
-        >
-          <TabsList>
-            {presets.map((preset) => (
-              <TabsTrigger key={preset.id} value={preset.id}>
-                {preset.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+          onValueChange={selectPreset}
+          items={presets.map(({ id, label }) => ({ value: id, label }))}
+        />
       </div>
 
       {exemptionData.error && (
@@ -496,7 +487,8 @@ export function ProjectMaskingExemptionPage({
 
       {/* Wide view: side-by-side */}
       {exemptionData.error &&
-      exemptionData.members.length === 0 ? null : isWide ? (
+      exemptionData.members.length === 0 ? null : isWide &&
+        filteredMembers.length > 0 ? (
         <div className="flex" style={{ height: "calc(100vh - 11rem)" }}>
           <ExemptionMemberList
             className="w-[360px] shrink-0 border-r border-block-border overflow-y-auto"
@@ -948,7 +940,7 @@ function ExemptionMemberList({
     return (
       <div className={cn("overflow-y-auto", className)}>
         <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full size-5 border-2 border-accent border-t-transparent" />
+          <div className="animate-spin rounded-full size-5 border-2 border-control border-t-transparent" />
         </div>
       </div>
     );
@@ -1050,10 +1042,14 @@ function ExemptionMemberItem({
   const avatarLetter = displayName.charAt(0).toUpperCase();
 
   return (
-    <div
+    <Button
+      appearance="ghost"
+      type="button"
+      aria-pressed={expandable ? undefined : selected}
+      aria-expanded={expandable ? expanded : undefined}
       data-testid="exemption-member-item"
       className={cn(
-        "flex items-center gap-x-3 px-3 py-2.5 cursor-pointer rounded-xs transition-colors",
+        "flex h-auto w-full justify-start text-left text-main font-normal items-center gap-x-3 px-3 py-2.5 cursor-pointer rounded-xs transition-colors",
         selected ? "bg-accent/5" : "hover:bg-control-bg"
       )}
       onClick={handleClick}
@@ -1069,18 +1065,19 @@ function ExemptionMemberItem({
       )}
 
       {/* Avatar */}
-      <div
+      <span
+        aria-hidden="true"
         className="size-8 rounded-full flex items-center justify-center text-accent-text text-sm font-medium shrink-0"
         style={{
           backgroundColor: `hsl(${Math.abs(hashString(displayName)) % 360}, 55%, 55%)`,
         }}
       >
         {avatarLetter}
-      </div>
+      </span>
 
       {/* Content */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-x-1.5">
+      <span className="flex-1 min-w-0">
+        <span className="flex items-center gap-x-1.5">
           <span className="font-medium text-sm truncate">{displayName}</span>
           {member.type === "group" && (
             <span className="inline-flex items-center rounded-xs border border-control-border bg-background px-1.5 py-0.5 text-xs">
@@ -1097,12 +1094,12 @@ function ExemptionMemberItem({
               {t("settings.members.workload-identity")}
             </span>
           )}
-        </div>
-        <div className="text-xs text-control-light truncate mt-0.5">
+        </span>
+        <span className="block text-xs text-control-light truncate mt-0.5">
           {scopeSummary}
-        </div>
-      </div>
-    </div>
+        </span>
+      </span>
+    </Button>
   );
 }
 
@@ -1309,7 +1306,7 @@ function ExemptionGrantSection({
           {grant.databaseResources === undefined ? (
             <div className="flex flex-col gap-1 text-sm">
               <span className="font-medium">{t("cel.condition.self")}</span>
-              <pre className="whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-xs">
+              <pre className="whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-compact">
                 {grant.rawExpression}
               </pre>
             </div>
@@ -1341,7 +1338,7 @@ function ExemptionGrantSection({
                     : t("project.masking-exemption.show-raw-cel-condition")}
                 </Button>
                 {showRawCondition && (
-                  <pre className="mt-1 whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-xs">
+                  <pre className="mt-1 whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-compact">
                     {grant.conditionExpression}
                   </pre>
                 )}

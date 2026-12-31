@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -26,14 +25,14 @@ func TestProjectInstancePlanCheckSchedulingFollowsProjectLifecycle(t *testing.T)
 	createPgDatabase(t, pg, databaseID)
 
 	instance := createProjectInstanceTestInstance(ctx, t, ctl, &ctl.project.Name, "bot36-scheduler-instance", "scheduler instance", pg, databaseID)
-	_, err := ctl.instanceServiceClient.SyncInstance(ctx, connect.NewRequest(&v1pb.SyncInstanceRequest{Name: instance.Name}))
+	_, err := ctl.instanceServiceClient.SyncInstance(ctx, &v1pb.SyncInstanceRequest{Name: instance.Name})
 	a.NoError(err)
 	databaseName := fmt.Sprintf("%s/databases/%s", instance.Name, databaseID)
-	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{Name: databaseName}))
+	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{Name: databaseName})
 	a.NoError(err)
 
 	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
-	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	plan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{
 			Id: uuid.NewString(),
@@ -42,17 +41,17 @@ func TestProjectInstancePlanCheckSchedulingFollowsProjectLifecycle(t *testing.T)
 				Sheet:   sheet,
 			}},
 		}}},
-	}))
+	})
 	a.NoError(err)
-	projectID, planID, err := common.GetProjectIDPlanID(plan.Msg.Name)
+	projectID, planID, err := common.GetProjectIDPlanID(plan.Name)
 	a.NoError(err)
-	planCheckName := plan.Msg.Name + "/planCheckRun"
+	planCheckName := plan.Name + "/planCheckRun"
 	a.Eventually(func() bool {
-		response, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{Name: planCheckName}))
-		return err == nil && (response.Msg.Status == v1pb.PlanCheckRun_DONE || response.Msg.Status == v1pb.PlanCheckRun_FAILED)
+		response, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{Name: planCheckName})
+		return err == nil && (response.Status == v1pb.PlanCheckRun_DONE || response.Status == v1pb.PlanCheckRun_FAILED)
 	}, 30*time.Second, 100*time.Millisecond, "initial plan check should finish before testing the archive gate")
 
-	_, err = ctl.projectServiceClient.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: ctl.project.Name}))
+	_, err = ctl.projectServiceClient.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: ctl.project.Name})
 	a.NoError(err)
 
 	metadataDB, err := sql.Open("pgx", ctl.profile.PgURL)
@@ -77,12 +76,12 @@ func TestProjectInstancePlanCheckSchedulingFollowsProjectLifecycle(t *testing.T)
 	`, projectID, planID).Scan(&status))
 	a.Equal("AVAILABLE", status, "an archived project's plan check must not be claimed")
 
-	_, err = ctl.projectServiceClient.UndeleteProject(ctx, connect.NewRequest(&v1pb.UndeleteProjectRequest{Name: ctl.project.Name}))
+	_, err = ctl.projectServiceClient.UndeleteProject(ctx, &v1pb.UndeleteProjectRequest{Name: ctl.project.Name})
 	a.NoError(err)
-	_, err = ctl.planServiceClient.RunPlanChecks(ctx, connect.NewRequest(&v1pb.RunPlanChecksRequest{Name: plan.Msg.Name}))
+	_, err = ctl.planServiceClient.RunPlanChecks(ctx, &v1pb.RunPlanChecksRequest{Name: plan.Name})
 	a.NoError(err)
 	a.Eventually(func() bool {
-		response, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{Name: planCheckName}))
-		return err == nil && (response.Msg.Status == v1pb.PlanCheckRun_DONE || response.Msg.Status == v1pb.PlanCheckRun_FAILED)
+		response, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{Name: planCheckName})
+		return err == nil && (response.Status == v1pb.PlanCheckRun_DONE || response.Status == v1pb.PlanCheckRun_FAILED)
 	}, 30*time.Second, 100*time.Millisecond, "restoring the project should allow plan check scheduling to resume")
 }

@@ -269,7 +269,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	s.notifyListener = notifylistener.NewListener(stores.GetDB(), s.bus)
 
 	// Data cleaner
-	s.dataCleaner = cleaner.NewDataCleaner(stores, s.licenseService)
+	s.dataCleaner = cleaner.NewDataCleaner(stores, s.licenseService, s.profile.SaaS)
 
 	// Heartbeat runner
 	s.heartbeatRunner = heartbeat.NewRunner(stores, profile)
@@ -290,7 +290,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create MCP server")
 	}
-	configureEchoRouters(s.echoServer, s.lspServer, directorySyncServer, oauth2Service, mcpServer, stripeWebhookHandler, productMetrics, profile)
+	configureEchoRouters(s.echoServer, s.store, s.lspServer, directorySyncServer, oauth2Service, mcpServer, stripeWebhookHandler, productMetrics, profile)
 
 	serverStarted = true
 	return s, nil

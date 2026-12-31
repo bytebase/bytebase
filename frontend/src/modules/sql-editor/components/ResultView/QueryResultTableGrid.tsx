@@ -31,6 +31,7 @@ interface QueryResultTableGridProps {
   indexHeaderClassName?: string;
   headerClassName?: (columnIndex: number) => string | undefined;
   rowIndexClassName?: (rowIndex: number) => string | undefined;
+  isRowSelected?: (rowIndex: number) => boolean;
   cellClassName?: (rowIndex: number, columnIndex: number) => string | undefined;
   onHeaderClick?: (event: React.MouseEvent, columnIndex: number) => void;
   onRowClick?: (rowIndex: number) => void;
@@ -52,6 +53,7 @@ export const QueryResultTableGrid = forwardRef<
     indexHeaderClassName,
     headerClassName,
     rowIndexClassName,
+    isRowSelected,
     cellClassName,
     onHeaderClick,
     onRowClick,
@@ -140,7 +142,7 @@ export const QueryResultTableGrid = forwardRef<
       role="table"
     >
       <div
-        className="sticky top-0 z-1 bg-control-bg flex shadow-sm"
+        className="sticky top-0 z-1 bg-control-bg flex border-b border-block-border"
         style={{ minWidth: minRowWidth }}
         role="row"
       >
@@ -205,6 +207,7 @@ export const QueryResultTableGrid = forwardRef<
               key={virtualRow.key}
               data-row-index={rowIndex}
               role="row"
+              aria-selected={isRowSelected?.(rowIndex)}
               className={cn(
                 "flex absolute inset-x-0 group",
                 onRowClick && "cursor-pointer"

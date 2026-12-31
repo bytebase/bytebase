@@ -54,7 +54,7 @@ export function DeployStageList({
       }
     >
       {rollout.stages.map((stage, index) => (
-        <div key={stage.name} className="flex items-center">
+        <div key={stage.name} className="flex shrink-0 items-center">
           <PlanDetailTabItem
             onSelect={() => onSelectStage(stage)}
             selected={selectedStageId === stage.name}

@@ -5,142 +5,139 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// AuditLogServiceName is the fully-qualified name of the AuditLogService service.
 	AuditLogServiceName = "bytebase.v1.AuditLogService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// AuditLogServiceSearchAuditLogsProcedure is the fully-qualified name of the AuditLogService's
+	// AuditLogServiceSearchAuditLogsProcedure is the procedure name of the AuditLogService's
 	// SearchAuditLogs RPC.
 	AuditLogServiceSearchAuditLogsProcedure = "/bytebase.v1.AuditLogService/SearchAuditLogs"
-	// AuditLogServiceExportAuditLogsProcedure is the fully-qualified name of the AuditLogService's
+	// AuditLogServiceExportAuditLogsProcedure is the procedure name of the AuditLogService's
 	// ExportAuditLogs RPC.
 	AuditLogServiceExportAuditLogsProcedure = "/bytebase.v1.AuditLogService/ExportAuditLogs"
+)
+
+var (
+	auditLogServiceSearchAuditLogsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_audit_log_service_proto.Services().ByName("AuditLogService").Methods().ByName("SearchAuditLogs"),
+			Procedure:  AuditLogServiceSearchAuditLogsProcedure,
+		}
+	})
+	auditLogServiceExportAuditLogsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_audit_log_service_proto.Services().ByName("AuditLogService").Methods().ByName("ExportAuditLogs"),
+			Procedure:  AuditLogServiceExportAuditLogsProcedure,
+		}
+	})
 )
 
 // AuditLogServiceClient is a client for the bytebase.v1.AuditLogService service.
 type AuditLogServiceClient interface {
 	// Searches audit logs with optional filtering and pagination.
 	// Permissions required: bb.auditLogs.search
-	SearchAuditLogs(context.Context, *connect.Request[v1.SearchAuditLogsRequest]) (*connect.Response[v1.SearchAuditLogsResponse], error)
+	SearchAuditLogs(context.Context, *v1.SearchAuditLogsRequest) (*v1.SearchAuditLogsResponse, error)
 	// Exports audit logs in a specified format for external analysis.
 	// Permissions required: bb.auditLogs.export
-	ExportAuditLogs(context.Context, *connect.Request[v1.ExportAuditLogsRequest]) (*connect.Response[v1.ExportAuditLogsResponse], error)
+	ExportAuditLogs(context.Context, *v1.ExportAuditLogsRequest) (*v1.ExportAuditLogsResponse, error)
 }
 
-// NewAuditLogServiceClient constructs a client for the bytebase.v1.AuditLogService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewAuditLogServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) AuditLogServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	auditLogServiceMethods := v1.File_v1_audit_log_service_proto.Services().ByName("AuditLogService").Methods()
-	return &auditLogServiceClient{
-		searchAuditLogs: connect.NewClient[v1.SearchAuditLogsRequest, v1.SearchAuditLogsResponse](
-			httpClient,
-			baseURL+AuditLogServiceSearchAuditLogsProcedure,
-			connect.WithSchema(auditLogServiceMethods.ByName("SearchAuditLogs")),
-			connect.WithClientOptions(opts...),
-		),
-		exportAuditLogs: connect.NewClient[v1.ExportAuditLogsRequest, v1.ExportAuditLogsResponse](
-			httpClient,
-			baseURL+AuditLogServiceExportAuditLogsProcedure,
-			connect.WithSchema(auditLogServiceMethods.ByName("ExportAuditLogs")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// auditLogServiceClient implements AuditLogServiceClient.
-type auditLogServiceClient struct {
-	searchAuditLogs *connect.Client[v1.SearchAuditLogsRequest, v1.SearchAuditLogsResponse]
-	exportAuditLogs *connect.Client[v1.ExportAuditLogsRequest, v1.ExportAuditLogsResponse]
-}
-
-// SearchAuditLogs calls bytebase.v1.AuditLogService.SearchAuditLogs.
-func (c *auditLogServiceClient) SearchAuditLogs(ctx context.Context, req *connect.Request[v1.SearchAuditLogsRequest]) (*connect.Response[v1.SearchAuditLogsResponse], error) {
-	return c.searchAuditLogs.CallUnary(ctx, req)
-}
-
-// ExportAuditLogs calls bytebase.v1.AuditLogService.ExportAuditLogs.
-func (c *auditLogServiceClient) ExportAuditLogs(ctx context.Context, req *connect.Request[v1.ExportAuditLogsRequest]) (*connect.Response[v1.ExportAuditLogsResponse], error) {
-	return c.exportAuditLogs.CallUnary(ctx, req)
+// NewAuditLogServiceClient constructs a client for the bytebase.v1.AuditLogService service.
+// Multiple service clients may share a single connect.Client.
+func NewAuditLogServiceClient(client *connect.Client) AuditLogServiceClient {
+	return &auditLogServiceClient{client: client}
 }
 
 // AuditLogServiceHandler is an implementation of the bytebase.v1.AuditLogService service.
 type AuditLogServiceHandler interface {
 	// Searches audit logs with optional filtering and pagination.
 	// Permissions required: bb.auditLogs.search
-	SearchAuditLogs(context.Context, *connect.Request[v1.SearchAuditLogsRequest]) (*connect.Response[v1.SearchAuditLogsResponse], error)
+	SearchAuditLogs(context.Context, *v1.SearchAuditLogsRequest) (*v1.SearchAuditLogsResponse, error)
 	// Exports audit logs in a specified format for external analysis.
 	// Permissions required: bb.auditLogs.export
-	ExportAuditLogs(context.Context, *connect.Request[v1.ExportAuditLogsRequest]) (*connect.Response[v1.ExportAuditLogsResponse], error)
+	ExportAuditLogs(context.Context, *v1.ExportAuditLogsRequest) (*v1.ExportAuditLogsResponse, error)
 }
 
-// NewAuditLogServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewAuditLogServiceHandler(svc AuditLogServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	auditLogServiceMethods := v1.File_v1_audit_log_service_proto.Services().ByName("AuditLogService").Methods()
-	auditLogServiceSearchAuditLogsHandler := connect.NewUnaryHandler(
-		AuditLogServiceSearchAuditLogsProcedure,
-		svc.SearchAuditLogs,
-		connect.WithSchema(auditLogServiceMethods.ByName("SearchAuditLogs")),
-		connect.WithHandlerOptions(opts...),
+// RegisterAuditLogServiceHandler registers svc as the bytebase.v1.AuditLogService implementation on
+// server.
+func RegisterAuditLogServiceHandler(server *connect.Server, svc AuditLogServiceHandler) {
+	adapter := auditLogServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: auditLogServiceSearchAuditLogsSpec(), Handler: adapter.searchAuditLogs},
+		connect.Method{Spec: auditLogServiceExportAuditLogsSpec(), Handler: adapter.exportAuditLogs},
 	)
-	auditLogServiceExportAuditLogsHandler := connect.NewUnaryHandler(
-		AuditLogServiceExportAuditLogsProcedure,
-		svc.ExportAuditLogs,
-		connect.WithSchema(auditLogServiceMethods.ByName("ExportAuditLogs")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.AuditLogService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case AuditLogServiceSearchAuditLogsProcedure:
-			auditLogServiceSearchAuditLogsHandler.ServeHTTP(w, r)
-		case AuditLogServiceExportAuditLogsProcedure:
-			auditLogServiceExportAuditLogsHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedAuditLogServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAuditLogServiceHandler struct{}
 
-func (UnimplementedAuditLogServiceHandler) SearchAuditLogs(context.Context, *connect.Request[v1.SearchAuditLogsRequest]) (*connect.Response[v1.SearchAuditLogsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuditLogService.SearchAuditLogs is not implemented"))
+func (UnimplementedAuditLogServiceHandler) SearchAuditLogs(context.Context, *v1.SearchAuditLogsRequest) (*v1.SearchAuditLogsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuditLogService.SearchAuditLogs is not implemented")
 }
 
-func (UnimplementedAuditLogServiceHandler) ExportAuditLogs(context.Context, *connect.Request[v1.ExportAuditLogsRequest]) (*connect.Response[v1.ExportAuditLogsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuditLogService.ExportAuditLogs is not implemented"))
+func (UnimplementedAuditLogServiceHandler) ExportAuditLogs(context.Context, *v1.ExportAuditLogsRequest) (*v1.ExportAuditLogsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuditLogService.ExportAuditLogs is not implemented")
+}
+
+type auditLogServiceClient struct {
+	client *connect.Client
+}
+
+func (c *auditLogServiceClient) SearchAuditLogs(ctx context.Context, req *v1.SearchAuditLogsRequest) (*v1.SearchAuditLogsResponse, error) {
+	var res v1.SearchAuditLogsResponse
+	if err := c.client.CallUnary(ctx, auditLogServiceSearchAuditLogsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *auditLogServiceClient) ExportAuditLogs(ctx context.Context, req *v1.ExportAuditLogsRequest) (*v1.ExportAuditLogsResponse, error) {
+	var res v1.ExportAuditLogsResponse
+	if err := c.client.CallUnary(ctx, auditLogServiceExportAuditLogsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type auditLogServiceHandler struct{ svc AuditLogServiceHandler }
+
+func (h auditLogServiceHandler) searchAuditLogs(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchAuditLogsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchAuditLogs(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h auditLogServiceHandler) exportAuditLogs(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ExportAuditLogsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ExportAuditLogs(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

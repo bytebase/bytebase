@@ -8,7 +8,12 @@ import { ExprEditor } from "@/components/ExprEditor";
 import { usePermissionCheck } from "@/components/PermissionGuard";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
+import {
+  FormError,
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -20,6 +25,7 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { useAgentDiagnosticHelpAvailable } from "@/modules/agent/components/AgentDiagnosticHelpButton";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import {
@@ -170,6 +176,10 @@ export function RuleEditSheet({
   const { title, description, conditionExpr, flow, noApprovalRequired } =
     fields;
   const fieldsRef = useRef(fields);
+  const baseline = useRef(fields);
+  useUnsavedChangesGuard(
+    open && allowAdmin && !isEqual(fields, baseline.current)
+  );
   const revision = useRef(0);
   const mounted = useRef(false);
   useEffect(() => {
@@ -295,12 +305,17 @@ export function RuleEditSheet({
     [source]
   );
 
+  const [titleTouched, setTitleTouched] = useState(false);
+  const titleError = allowAdmin && titleTouched && !title.trim();
   const allowSave =
+    conditionReady &&
+    !conditionLoading &&
     title.trim() !== "" &&
     validateSimpleExpr(conditionExpr) === true &&
     isApprovalFlowValid(flow.roles, noApprovalRequired);
 
   useEffect(() => {
+    setTitleTouched(false);
     helpChat.current = undefined;
     setHelpChatId(undefined);
     savedRule.current = undefined;
@@ -319,6 +334,7 @@ export function RuleEditSheet({
         : undefined;
     appliedDraft.current = undefined;
     updateFields(emptyFields());
+    baseline.current = fieldsRef.current;
     if (mode === "create" && initialAgentDraft) {
       const { draft, origin } = initialAgentDraft;
       try {
@@ -349,8 +365,12 @@ export function RuleEditSheet({
         flow: cloneDeep({ roles: [...rule.flow.roles] }),
         noApprovalRequired: rule.flow.roles.length === 0,
       });
+      baseline.current = fieldsRef.current;
       const sessionId = editorScope.current?.sessionId;
-      if (rule.condition) {
+      if (!rule.condition) {
+        conditionReadyRef.current = true;
+        setConditionReady(true);
+      } else {
         conditionLoadingRef.current = true;
         setConditionLoading(true);
         batchConvertCELStringToParsedExpr([rule.condition])
@@ -373,6 +393,7 @@ export function RuleEditSheet({
               )
                 return;
               updateFields({ conditionExpr });
+              baseline.current = { ...baseline.current, conditionExpr };
               conditionReadyRef.current = true;
               setConditionReady(true);
             }
@@ -601,7 +622,7 @@ export function RuleEditSheet({
           !isCurrent() ||
           !state.hasWorkspacePermission("bb.settings.get") ||
           !state.hasWorkspacePermission("bb.settings.set") ||
-          !state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+          !state.hasFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
         )
           throw new Error("The approval rule editor changed.");
       };
@@ -681,7 +702,12 @@ export function RuleEditSheet({
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!savingRef.current) onOpenChange(next);
+      }}
+    >
       <SheetContent width="wide">
         <SheetHeader
           className="items-center"
@@ -715,7 +741,7 @@ export function RuleEditSheet({
           <SheetTitle>{t("custom-approval.rule.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="gap-4">
+        <SheetBody inert={saving} className="gap-4">
           {visibleSaveError && (
             <Alert
               ref={saveErrorRef}
@@ -760,32 +786,42 @@ export function RuleEditSheet({
 
             {/* Title field */}
             <FormField>
-              <FormTitle id="approval-rule-title-title">
-                {t("common.title")} <span className="text-error">*</span>
-              </FormTitle>
+              <FormLabel htmlFor="approval-rule-title">
+                {t("common.title")}
+                {allowAdmin && (
+                  <span aria-hidden="true" className="ml-0.5 text-error">
+                    *
+                  </span>
+                )}
+              </FormLabel>
               <Input
                 id="approval-rule-title"
-                aria-labelledby="approval-rule-title-title"
                 value={title}
-                placeholder={t("common.title")}
-                disabled={!allowAdmin}
+                readOnly={!allowAdmin}
+                required={allowAdmin}
+                aria-invalid={titleError || undefined}
+                aria-describedby={
+                  titleError ? "approval-rule-title-error" : undefined
+                }
+                onBlur={() => setTitleTouched(true)}
                 onChange={(e) => updateFields({ title: e.target.value })}
               />
+              {titleError && (
+                <FormError id="approval-rule-title-error">
+                  {t("custom-approval.title-required")}
+                </FormError>
+              )}
             </FormField>
 
             {/* Description field */}
             <FormField>
-              <FormTitle id="approval-rule-description-title">
+              <FormLabel htmlFor="approval-rule-description">
                 {t("common.description")}
-              </FormTitle>
+              </FormLabel>
               <Textarea
                 id="approval-rule-description"
-                aria-labelledby="approval-rule-description-title"
                 value={description}
-                placeholder={t("common.description")}
-                disabled={!allowAdmin}
-                rows={2}
-                className="min-h-0 resize-none"
+                readOnly={!allowAdmin}
                 onChange={(e) => updateFields({ description: e.target.value })}
               />
             </FormField>
@@ -824,15 +860,13 @@ export function RuleEditSheet({
                       <span className="text-error"> *</span>
                     )}
                   </span>
-                  <div className="flex items-center gap-x-2">
+                  <div className="flex text-sm font-normal text-control-placeholder">
                     <Switch
+                      label={t("custom-approval.approval-flow.skip")}
                       checked={noApprovalRequired}
                       onCheckedChange={handleNoApprovalRequiredChange}
                       disabled={!allowAdmin}
                     />
-                    <span className="text-sm font-normal text-control-placeholder">
-                      {t("custom-approval.approval-flow.skip")}
-                    </span>
                   </div>
                 </div>
               }
@@ -873,19 +907,22 @@ export function RuleEditSheet({
         </SheetBody>
 
         <SheetFooter data-slot="sheet-footer">
-          <Button appearance="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            appearance="outline"
+            disabled={saving}
+            onClick={() => onOpenChange(false)}
+          >
             {t("common.cancel")}
           </Button>
-          <Button
-            disabled={!allowSave || !allowAdmin || saving}
-            onClick={handleSave}
-          >
-            {saving
-              ? t("custom-approval.agent-draft.saving")
-              : mode === "create"
-                ? t("common.create")
-                : t("common.update")}
-          </Button>
+          {allowAdmin && (
+            <Button disabled={!allowSave || saving} onClick={handleSave}>
+              {saving
+                ? t("custom-approval.agent-draft.saving")
+                : mode === "create"
+                  ? t("common.create")
+                  : t("common.update")}
+            </Button>
+          )}
         </SheetFooter>
       </SheetContent>
     </Sheet>

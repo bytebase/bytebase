@@ -92,6 +92,10 @@ func TestRefusalsDistinguishTheStoredStates(t *testing.T) {
 	require.Contains(t, MCPCeilingUnserved.Refusal(), "not one this build serves")
 }
 
+// TestRefuseMCPMethodByCeiling includes the table of D15 in
+// docs/design/mcp-consent-layout.md: a connection does no more than the narrower
+// of the workspace's mode and the mode it was approved with, and a grant with no
+// stored mode follows the workspace.
 func TestRefuseMCPMethodByCeiling(t *testing.T) {
 	const procedure = "/bytebase.v1.IssueService/ApproveIssue"
 	ceiling := func(capability storepb.MCPSetting_Capability) *storepb.MCPSetting {
@@ -101,20 +105,31 @@ func TestRefuseMCPMethodByCeiling(t *testing.T) {
 		name     string
 		settings *storepb.MCPSetting
 		err      error
+		scope    string
 		class    v1pb.MCPMethodClass
 		// want is part of the reason, or empty when the ceiling serves the class.
-		want   string
-		policy bool
+		want    string
+		policy  bool
+		byGrant bool
 	}{
-		{"read-write serves a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, v1pb.MCPMethodClass_WRITE, "", false},
-		{"read-only serves a read", ceiling(storepb.MCPSetting_READ_ONLY), nil, v1pb.MCPMethodClass_READ, "", false},
-		{"read-only refuses a write", ceiling(storepb.MCPSetting_READ_ONLY), nil, v1pb.MCPMethodClass_WRITE, "is a WRITE method and this workspace's MCP capability ceiling is READ_ONLY, which serves READ methods", true},
-		{"disabled serves no method", ceiling(storepb.MCPSetting_DISABLED), nil, v1pb.MCPMethodClass_READ, "ceiling is DISABLED, which serves no method", true},
-		{"a value from a newer build", ceiling(99), nil, v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true},
-		{"the read failed", nil, errors.New("connection refused"), v1pb.MCPMethodClass_READ, MCPCeilingUnavailable.Refusal(), false},
+		{"read-write serves a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, "", v1pb.MCPMethodClass_WRITE, "", false, false},
+		{"read-only serves a read", ceiling(storepb.MCPSetting_READ_ONLY), nil, "", v1pb.MCPMethodClass_READ, "", false, false},
+		{"read-only refuses a write", ceiling(storepb.MCPSetting_READ_ONLY), nil, "", v1pb.MCPMethodClass_WRITE, "is a WRITE method and this workspace's MCP capability ceiling is READ_ONLY, which serves READ methods", true, false},
+		{"disabled serves no method", ceiling(storepb.MCPSetting_DISABLED), nil, "", v1pb.MCPMethodClass_READ, "ceiling is DISABLED, which serves no method", true, false},
+		{"a value from a newer build", ceiling(99), nil, "", v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true, false},
+		{"the read failed", nil, errors.New("connection refused"), "", v1pb.MCPMethodClass_READ, MCPCeilingUnavailable.Refusal(), false, false},
+		{"a read-write grant in a read-write workspace serves a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadWrite, v1pb.MCPMethodClass_WRITE, "", false, false},
+		{"a read-only grant serves a read", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, "", false, false},
+		{"a read-only grant in a read-write workspace refuses a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_WRITE, "is a WRITE method and this MCP connection was approved as Read only", true, true},
+		{"a grant mode from a newer build serves a read", ceiling(storepb.MCPSetting_READ_WRITE), nil, "mcp:from-a-newer-build", v1pb.MCPMethodClass_READ, "", false, false},
+		{"a grant mode from a newer build refuses a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, "mcp:from-a-newer-build", v1pb.MCPMethodClass_WRITE, "is a WRITE method and this MCP connection was approved as Read only", true, true},
+		{"a read-only workspace refuses a read-write grant's write", ceiling(storepb.MCPSetting_READ_ONLY), nil, MCPScopeReadWrite, v1pb.MCPMethodClass_WRITE, "this workspace's MCP capability ceiling is READ_ONLY", true, false},
+		{"a disabled workspace refuses a read-only grant's read", ceiling(storepb.MCPSetting_DISABLED), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, "ceiling is DISABLED, which serves no method", true, false},
+		{"a read-only grant does not make an unserved value served", ceiling(99), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true, false},
+		{"a read-only workspace is named before a read-only grant", ceiling(storepb.MCPSetting_READ_ONLY), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_WRITE, "this workspace's MCP capability ceiling is READ_ONLY", true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := RefuseMCPMethodByCeiling(tt.settings, tt.err, procedure, tt.class)
+			got := RefuseMCPMethodByCeiling(tt.settings, tt.err, tt.scope, procedure, tt.class)
 			if tt.want == "" {
 				require.Nil(t, got)
 				return
@@ -122,9 +137,16 @@ func TestRefuseMCPMethodByCeiling(t *testing.T) {
 			require.NotNil(t, got)
 			require.Contains(t, got.Reason, procedure)
 			require.Contains(t, got.Reason, tt.want)
-			require.Contains(t, got.Reason, MCPCeilingLocation)
 			require.NotContains(t, got.Reason, "connection refused")
 			require.Equal(t, tt.policy, got.IsPolicy())
+			require.Equal(t, tt.byGrant, got.ByGrant)
+			if tt.byGrant {
+				require.Contains(t, got.Reason, "connect again and choose Read and write")
+				require.Contains(t, got.Reason, "Bytebase console")
+				require.NotContains(t, got.Reason, "workspace admin")
+			} else {
+				require.Contains(t, got.Reason, MCPCeilingLocation)
+			}
 		})
 	}
 }

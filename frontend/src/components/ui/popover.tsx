@@ -1,5 +1,6 @@
 import { Popover as BasePopover } from "@base-ui/react/popover";
 import type { ComponentProps } from "react";
+import { popoverBoundsClassName } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
 
@@ -16,7 +17,9 @@ function PopoverContent({
   side = "bottom",
   align = "end",
   sideOffset = 4,
+  collisionAvoidance,
   anchor,
+  positionMethod,
   layer = "overlay",
   ref,
   ...props
@@ -24,7 +27,13 @@ function PopoverContent({
   side?: ComponentProps<typeof BasePopover.Positioner>["side"];
   align?: ComponentProps<typeof BasePopover.Positioner>["align"];
   sideOffset?: ComponentProps<typeof BasePopover.Positioner>["sideOffset"];
+  collisionAvoidance?: ComponentProps<
+    typeof BasePopover.Positioner
+  >["collisionAvoidance"];
   anchor?: ComponentProps<typeof BasePopover.Positioner>["anchor"];
+  positionMethod?: ComponentProps<
+    typeof BasePopover.Positioner
+  >["positionMethod"];
   layer?: "overlay" | "agent";
 }) {
   return (
@@ -33,12 +42,15 @@ function PopoverContent({
         side={side}
         align={align}
         sideOffset={sideOffset}
+        collisionAvoidance={collisionAvoidance}
         anchor={anchor}
+        positionMethod={positionMethod}
         className={LAYER_SURFACE_CLASS}
       >
         <BasePopover.Popup
           ref={ref}
           className={cn(
+            popoverBoundsClassName,
             "rounded-sm border border-control-border bg-background p-3 shadow-md text-sm text-control",
             "focus:outline-hidden",
             className

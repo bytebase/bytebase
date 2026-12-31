@@ -25,12 +25,10 @@ const mocks = vi.hoisted(() => ({
   instanceCountLimit: 10,
   subscriptionUnavailable: false,
   loadSubscription: vi.fn(),
-  activatedInstanceCount: 0,
-  instanceLicenseCount: undefined as number | undefined,
   providerProps: undefined as Record<string, unknown> | undefined,
   instanceFormContext: {
     basicInfo: { engine: 0, vendor: 0 },
-    state: { isRequesting: false },
+    state: { isRequesting: false, isTestingConnection: false },
     setState: vi.fn(),
     valueChanged: false,
   },
@@ -121,14 +119,11 @@ vi.mock("@/stores/app", () => ({
         subscriptionUnavailable: () => mocks.subscriptionUnavailable,
         loadSubscription: mocks.loadSubscription,
         instanceCountLimit: () => mocks.instanceCountLimit,
-        instanceLicenseCount: () => mocks.instanceLicenseCount ?? mocks.instanceCountLimit,
-        activatedInstanceCount: () => mocks.activatedInstanceCount,
         prepareSampleProjectInstance: mocks.prepareSampleProjectInstance,
       }),
     {
       getState: () => ({
         instanceCountLimit: () => mocks.instanceCountLimit,
-        activatedInstanceCount: () => mocks.activatedInstanceCount,
       }),
     }
   ),
@@ -189,15 +184,18 @@ vi.mock("@/components/instance", () => ({
   InstanceFormButtons: ({
     className,
     contentClassName,
+    inCard,
   }: {
     className?: string;
     contentClassName?: string;
+    inCard?: boolean;
   }) => (
     <div>
       <button
         type="button"
         data-testid="instance-form-buttons"
         data-content-class={contentClassName}
+        data-in-card={inCard ? "true" : undefined}
         className={className}
         disabled={mocks.instanceFormContext.state.isRequesting}
       >
@@ -237,19 +235,16 @@ beforeEach(async () => {
   mocks.totalInstanceCount = 0;
   mocks.instanceCountLimit = 10;
   mocks.subscriptionUnavailable = false;
-  mocks.activatedInstanceCount = 0;
-  mocks.instanceLicenseCount = undefined;
   mocks.prepareSampleProjectInstance.mockResolvedValue({
     name: "projects/demo/instances/sample",
   });
   mocks.providerProps = undefined;
   mocks.instanceFormContext.state.isRequesting = false;
+  mocks.instanceFormContext.state.isTestingConnection = false;
   mocks.instanceFormContext.basicInfo = { engine: 0, vendor: 0 };
   mocks.instanceFormContext.setState.mockImplementation(
     (
-      updater: (state: { isRequesting: boolean }) => {
-        isRequesting: boolean;
-      }
+      updater: (state: typeof mocks.instanceFormContext.state) => typeof mocks.instanceFormContext.state
     ) => {
       mocks.instanceFormContext.state = updater(
         mocks.instanceFormContext.state
@@ -315,21 +310,18 @@ describe("CreateInstanceView", () => {
     const scroller = container
       .querySelector("[data-testid='instance-form-body']")
       ?.closest(".overflow-auto");
-    expect(scroller).toHaveClass("scrollbar-gutter-stable");
+    expect(scroller).not.toHaveClass("scrollbar-gutter-stable");
     expect(scroller?.firstElementChild).toHaveClass("mx-auto");
     expect(scroller?.firstElementChild).toHaveClass("max-w-5xl");
-    expect(scroller?.firstElementChild).toHaveClass("px-4");
-    expect(scroller?.firstElementChild).toHaveClass("sm:px-6");
+    expect(scroller?.firstElementChild).toHaveClass("px-page");
+    expect(scroller?.firstElementChild).not.toHaveClass("sm:px-6");
 
     const buttons = container.querySelector(
       "[data-testid='instance-form-buttons']"
     );
     expect(buttons).not.toHaveClass("px-4");
     expect(buttons).not.toHaveClass("sm:px-6");
-    expect(buttons).toHaveAttribute(
-      "data-content-class",
-      "mx-auto w-full max-w-5xl"
-    );
+    expect(buttons).toHaveAttribute("data-in-card", "true");
 
     act(() => {
       root.unmount();
@@ -373,11 +365,28 @@ describe("CreateInstanceView", () => {
       );
     });
 
-    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
 
     act(() => {
       root.unmount();
     });
+  });
+
+  test("locks manual edits only during the submitted write", () => {
+    mocks.instanceFormContext.state.isTestingConnection = true;
+    const view = render(<CreateInstanceView {...props} />);
+    try {
+      const draft = view.getByLabelText("manual draft");
+      expect(draft.closest("[inert]")).toBeNull();
+      mocks.instanceFormContext.state = { isTestingConnection: false, isRequesting: true };
+      view.rerender(<CreateInstanceView {...props} />);
+      expect(draft.closest("[inert]")).not.toBeNull();
+      mocks.instanceFormContext.state.isRequesting = false;
+      view.rerender(<CreateInstanceView {...props} />);
+      expect(draft.closest("[inert]")).toBeNull();
+    } finally {
+      view.unmount();
+    }
   });
 
   test("uses the provided dismissal callback", () => {
@@ -533,10 +542,41 @@ describe("CreateInstanceView", () => {
       mocks.prepareSampleProjectInstance.mock.invocationCallOrder[0]
     );
     expect(mocks.onCreated).toHaveBeenCalledWith(instance);
+    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
 
     act(() => {
       root.unmount();
     });
+  });
+
+  test("sample creation releases the Neon guard before navigating", async () => {
+    neon();
+    mocks.instanceFormContext.valueChanged = true;
+    const result = Promise.withResolvers<{ name: string }>();
+    mocks.prepareSampleProjectInstance.mockReturnValueOnce(result.promise);
+    const view = render(<CreateInstanceView {...props} parent="projects/demo" />);
+    try {
+      const draft = view.getByLabelText("discovery draft");
+      fireEvent.click(view.getByRole("button", { name: /Use sample instance/ }));
+      expect(draft).toBeVisible();
+      await act(async () => result.resolve({ name: "projects/demo/instances/sample" }));
+      expect(draft).not.toBeVisible();
+      expect(mocks.onCreated).toHaveBeenCalledOnce();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("late sample creation cannot navigate after leaving the form", async () => {
+    mocks.isSaaSMode = true;
+    const result = Promise.withResolvers<{ name: string }>();
+    mocks.prepareSampleProjectInstance.mockReturnValueOnce(result.promise);
+    const view = render(<CreateInstanceView {...props} parent="projects/demo" />);
+    fireEvent.click(view.getByRole("button", { name: /Use sample instance/ }));
+    expect(mocks.prepareSampleProjectInstance).toHaveBeenCalledOnce();
+    view.unmount();
+    await act(async () => result.resolve({name: "projects/demo/instances/sample"}));
+    expect(mocks.onCreated).not.toHaveBeenCalled();
   });
 
   test("hides sample instance creation when the target is unavailable", () => {
@@ -651,31 +691,24 @@ describe("CreateInstanceView", () => {
     });
   });
 
-  test("disables the sample action while regular creation is running", () => {
-    mocks.isSaaSMode = true;
-    mocks.instanceFormContext.state.isRequesting = true;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-
-    act(() => {
-      root.render(
+  test.each(["isTestingConnection", "isRequesting"] as const)(
+    "disables the sample action during manual creation (%s)",
+    (pending) => {
+      mocks.isSaaSMode = true;
+      mocks.instanceFormContext.state[pending] = true;
+      const view = render(
         <CreateInstanceView
           parent="projects/demo"
           onDismiss={mocks.onDismiss}
           onCreated={mocks.onCreated}
         />
       );
-    });
-
-    const button = [...container.querySelectorAll("button")].find((element) =>
-      element.textContent?.includes("Use sample instance")
-    ) as HTMLButtonElement;
-    expect(button).toBeDisabled();
-
-    act(() => {
-      root.unmount();
-    });
-  });
+      expect(
+        view.getByRole("button", { name: /Use sample instance/ })
+      ).toBeDisabled();
+      cleanup();
+    }
+  );
 
   test("shows localized feedback when sample preparation fails", async () => {
     mocks.isSaaSMode = true;
@@ -876,19 +909,6 @@ test("opens each wizard step at its top", () => {
   scroller.scrollTop = 480;
   fireEvent.click(view.getByText("mock back to connect"));
   expect(scroller.scrollTop).toBe(0);
-  cleanup();
-});
-
-test("explains exhausted activation licenses separately from total Neon capacity", () => {
-  neon();
-  mocks.instanceCountLimit = 50;
-  mocks.totalInstanceCount = 20;
-  mocks.instanceLicenseCount = 10;
-  mocks.activatedInstanceCount = 10;
-  const view = render(<CreateInstanceView {...props} />);
-  expect(view.getByText("subscription.usage.activation-limit")).toBeVisible();
-  expect(view.getByText("subscription.usage.free-activations")).toBeVisible();
-  expect(view.queryByText("instance.neon.limit-reached.body")).toBeNull();
   cleanup();
 });
 

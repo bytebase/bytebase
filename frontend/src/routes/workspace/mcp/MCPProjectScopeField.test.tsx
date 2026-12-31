@@ -222,6 +222,16 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
+  test("names a project with a blank title by its ID", async () => {
+    mocks.getProjectByName.mockReturnValue(project("untitled", " "));
+    await renderField({ allProjects: false, projects: ["projects/untitled"] });
+    expect(
+      container.querySelector(
+        '[aria-label="settings.mcp.policy.projects.remove(untitled)"]'
+      )
+    ).not.toBeNull();
+  });
+
   test("adds and removes projects from the searchable list, the default project last", async () => {
     const onChange = await renderField({
       allProjects: false,
@@ -264,7 +274,7 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
-  test("the switch follows a label that stays the same in both states", async () => {
+  test("the switch precedes a stable label with state-specific help", async () => {
     const field = () => {
       const control = container.querySelector(
         '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
@@ -274,8 +284,8 @@ describe("MCPProjectScopeField", () => {
         control.getAttribute("aria-describedby") ?? ""
       );
       return {
-        label: label.textContent,
-        labelFirst: label.firstElementChild?.contains(control) === false,
+        label: label.lastElementChild?.firstElementChild?.textContent,
+        switchFirst: label.firstElementChild === control,
         help: help?.textContent,
       };
     };
@@ -283,14 +293,14 @@ describe("MCPProjectScopeField", () => {
     await renderField({ allProjects: true, projects: [] });
     expect(field()).toEqual({
       label: "settings.mcp.policy.projects.allow-all",
-      labelFirst: true,
+      switchFirst: true,
       help: "settings.mcp.policy.projects.allow-all-on",
     });
 
     await renderField({ allProjects: false, projects: ["projects/catalog"] });
     expect(field()).toEqual({
       label: "settings.mcp.policy.projects.allow-all",
-      labelFirst: true,
+      switchFirst: true,
       help: "settings.mcp.policy.projects.allow-all-off",
     });
   });

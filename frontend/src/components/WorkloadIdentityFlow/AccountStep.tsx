@@ -82,7 +82,7 @@ export function AccountStep(props: AccountStepProps) {
                 aria-invalid={!!errors.email}
                 className="rounded-b-none sm:rounded-r-none sm:rounded-bl-xs"
               />
-              <span className="flex items-center rounded-b-xs border border-t-0 border-control-border bg-control-bg px-3 py-1.5 text-xs break-all text-control-light sm:min-h-9 sm:rounded-l-none sm:rounded-tr-xs sm:border-t sm:border-l-0 sm:py-0 sm:whitespace-nowrap">
+              <span className="flex items-center rounded-b-xs border border-t-0 border-control-border bg-control-bg px-3 py-1.5 text-compact break-all text-control-light sm:min-h-8 sm:rounded-l-none sm:rounded-tr-xs sm:border-t sm:border-l-0 sm:py-0 sm:whitespace-nowrap">
                 @{props.emailSuffix}
               </span>
             </div>

@@ -191,7 +191,6 @@ const DatabaseTableMock = ({
     <div
       data-testid="database-table"
       data-instance-filter={filter?.instance ?? ""}
-      data-has-empty-placeholder={String(!!emptyPlaceholder)}
       data-selection-column-intro-target={selectionColumnIntroTarget ?? ""}
       data-refresh-token={refreshToken}
     >
@@ -420,6 +419,14 @@ describe("DatabasesPage", () => {
     });
   });
 
+  test("offers Clear filters for a search and returns to the default scope",async()=>{
+    render(<MemoryRouter initialEntries={["/?q=missing"]}><DatabasesPage/></MemoryRouter>);
+    expect(screen.getByRole("status")).toHaveTextContent("list.no-matches");
+    fireEvent.click(screen.getByRole("button",{name:"common.clear-filters"}));
+    expect(screen.getByRole("status")).toHaveTextContent("db.instance-no-databases-title");
+    expect(screen.queryByRole("button",{name:"common.clear-filters"})).toBeNull();
+  });
+
   test("does not pass an action as the empty table placeholder", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -433,11 +440,7 @@ describe("DatabasesPage", () => {
       await Promise.resolve();
     });
 
-    expect(
-      container
-        .querySelector("[data-testid='database-table']")
-        ?.getAttribute("data-has-empty-placeholder")
-    ).toBe("false");
+    expect(container.querySelector("[role=status]")?.textContent).toBe("db.instance-no-databases-title");
     expect(
       container.querySelector("[data-testid='database-table'] button")
     ).toBeNull();
@@ -518,8 +521,9 @@ describe("DatabasesPage", () => {
     expect(container.textContent).toContain(
       "workspace-setup-guide.prepare-database-tip"
     );
-    const alert = container.querySelector("[role='alert']");
-    expect(alert?.className).toContain("w-auto");
+    const alert = container.querySelector("[role='note']");
+    expect(alert).toHaveClass("w-full");
+    expect(alert).not.toHaveClass("mx-4");
     expect(alert?.hasAttribute("data-product-intro-target")).toBe(false);
     expect(
       container

@@ -18,20 +18,19 @@ export function SplashPanel({ children }: { readonly children: ReactNode }) {
 // Tailwind's `lg` breakpoint, from which the setup route's left column shows.
 const LEFT_COLUMN_QUERY = "(min-width: 1024px)";
 
-// Auth chrome: the routed auth page is centered in one column. The setup
-// route alone splits in two from lg, with the wizard's own panel on the left
-// and the page in the right half; below lg that column is hidden and the page
-// gets no slot, so the panel is not mounted unseen. The panel is one window
-// tall and sticky, so its picture stays in view while the form grows; the
-// pictures size themselves to fit the window (`SetupPanel.tsx`).
+// Auth chrome: the routed auth page is centered in one column on a soft
+// tinted canvas (`bg-control-bg`) so framed auth cards stand out without
+// falling back to a stark white page. The setup route alone splits in two
+// from lg, with the wizard's own panel on the left and the page in the right
+// half; below lg that column is hidden and the page gets no slot, so the
+// panel is not mounted unseen. The panel is one window tall and sticky, so
+// its picture stays in view while the form grows; the pictures size
+// themselves to fit the window (`SetupPanel.tsx`).
 //
 // The column owns the gutter and centers the page, which fills it up to its
 // own cap (`w-full max-w-*`) and adds no width fraction or side padding of its
-// own, which would compound with the column's. The column is also the
-// containing block for the page's absolutely positioned children: `pb-24`
-// keeps the sign-in and sign-up `AuthFooter` (`absolute bottom-0`) clear of
-// the form, which therefore sits 24px above true center. The setup page is
-// top-aligned instead, so its steps and heading hold still from step to step.
+// own, which would compound with the column's. The setup page is top-aligned
+// instead, so its steps and heading hold still from step to step.
 export function SplashLayout() {
   const matches = useMatches();
   const currentRouteName = (
@@ -51,10 +50,10 @@ export function SplashLayout() {
       )}
       <div
         className={cn(
-          "relative flex-1 flex flex-col items-center py-12 pb-24 px-4 sm:px-6",
+          "relative flex-1 flex flex-col items-center px-4 sm:px-6",
           pageOwnsPanel
-            ? "justify-start lg:pt-28 lg:flex-none lg:px-20 lg:w-1/2 xl:px-24"
-            : "justify-center"
+            ? "justify-start bg-background py-12 pb-24 lg:pt-28 lg:flex-none lg:px-20 lg:w-1/2 xl:px-24"
+            : "justify-center bg-control-bg py-8 sm:py-12"
         )}
       >
         <SplashPanelContext.Provider

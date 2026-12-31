@@ -20,6 +20,7 @@ import { EngineIcon } from "@/components/EngineIcon";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
@@ -768,11 +769,11 @@ function BatchModeHeader({
           <div className="w-full">
             <div className="text-control-light text-sm flex items-center gap-x-1">
               {t("sql-editor.batch-query.select-data-source.self")}
-              <Tooltip
+              <HelpPopover
+                label={t("sql-editor.batch-query.select-data-source.self")}
+                icon={Info}
                 content={t("sql-editor.batch-query.select-data-source.tooltip")}
-              >
-                <Info className="size-4" />
-              </Tooltip>
+              />
             </div>
             <RadioGroup
               disabled={switchingConnection}
@@ -817,7 +818,7 @@ function SelectedDatabaseTag({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-x-1 rounded-sm border border-control-border bg-control-bg/60 pl-2 pr-1 py-0.5 text-sm",
+        "inline-flex items-center gap-x-1 rounded-xs border border-control-border bg-control-bg/60 pl-2 pr-1 py-0.5 text-sm",
         disabled && "opacity-50"
       )}
     >
@@ -834,7 +835,7 @@ function SelectedDatabaseTag({
         size="xs"
         type="button"
         className={cn(
-          "inline-flex items-center justify-center rounded-sm",
+          "inline-flex items-center justify-center rounded-xs",
           "hover:bg-control-bg-hover disabled:opacity-50 disabled:cursor-not-allowed"
         )}
         aria-label={t("common.close")}
@@ -1126,7 +1127,7 @@ function TreeRow({
       ref={rowRef}
       style={style}
       className={cn(
-        "bb-conn-pane-row flex items-center gap-x-1 w-full pr-2 cursor-pointer rounded-sm",
+        "bb-conn-pane-row flex items-center gap-x-1 w-full pr-2 cursor-pointer rounded-xs",
         "hover:bg-control-bg/70",
         rowTinted && "bg-accent/10"
       )}

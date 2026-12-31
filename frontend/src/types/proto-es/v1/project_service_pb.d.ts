@@ -230,6 +230,14 @@ export declare type SearchProjectsRequest = Message<"bytebase.v1.SearchProjectsR
    * @generated from field: string order_by = 5;
    */
   orderBy: string;
+
+  /**
+   * Return only projects the workspace allows MCP to reach. The MCP mode does
+   * not change the result.
+   *
+   * @generated from field: bool mcp_only = 6;
+   */
+  mcpOnly: boolean;
 };
 
 /**
@@ -758,7 +766,8 @@ export declare const TestWebhookRequestSchema: GenMessage<TestWebhookRequest>;
  */
 export declare type TestWebhookResponse = Message<"bytebase.v1.TestWebhookResponse"> & {
   /**
-   * The result of the test, empty if the test is successful.
+   * The result of the test, empty if the test is successful. It can quote the
+   * webhook's URL, which is a credential.
    *
    * @generated from field: string error = 1;
    */

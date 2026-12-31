@@ -76,6 +76,8 @@ export function UserSelect({
     items: users,
     search: searchUsers,
     hasMore,
+    loading,
+    loadError,
     loadingMore,
     loadMore,
   } = usePaginatedSelect({ fetchPage });
@@ -97,14 +99,14 @@ export function UserSelect({
       });
       seen.add(`${userNamePrefix}${ALL_USERS_USER_EMAIL}`);
     }
-    if (selectedUser && !seen.has(selectedUser.name)) {
-      list.push(toOption(selectedUser));
-      seen.add(selectedUser.name);
-    }
     for (const user of users) {
       if (seen.has(user.name)) continue;
       list.push(toOption(user));
       seen.add(user.name);
+    }
+    if (selectedUser && !seen.has(selectedUser.name)) {
+      list.push({ ...toOption(selectedUser), selectedOnly: true });
+      seen.add(selectedUser.name);
     }
     // Allow selecting arbitrary emails typed in the search box — same pattern
     // as AccountMultiSelect. Supports SaaS flows where admins grant access to
@@ -126,6 +128,8 @@ export function UserSelect({
       options={options}
       onSearch={handleSearch}
       hasMore={hasMore}
+      loading={loading}
+      loadError={loadError}
       loadingMore={loadingMore}
       onLoadMore={loadMore}
       placeholder={placeholder}

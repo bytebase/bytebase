@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,7 +45,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 		require.ErrorAs(t, err, &rpcErr)
 		require.Equal(t, code, rpcErr.Code())
 		require.Len(t, rpcErr.Details(), 1)
-		detail, detailErr := rpcErr.Details()[0].Value()
+		detail, detailErr := connectproto.UnmarshalErrorDetail(rpcErr.Details()[0])
 		require.NoError(t, detailErr)
 		require.True(t, proto.Equal(&errdetails.ErrorInfo{Domain: "bytebase.com", Reason: reason}, detail))
 	}
@@ -179,26 +180,26 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 		URL: &server.URL, MaxNetworkRetries: stripego.Int64(0),
 	}))
 
-	purchase := func(seats int32) (*connect.Response[v1pb.PurchaseResponse], error) {
-		return s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{
+	purchase := func(seats int32) (*v1pb.PurchaseResponse, error) {
+		return s.CreatePurchase(ctx, &v1pb.CreatePurchaseRequest{
 			Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: seats,
-		}))
+		})
 	}
 	checkSeats := func(total, pending int32) *v1pb.PaymentInfo {
 		t.Helper()
-		current, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+		current, err := s.GetSubscription(ctx, &v1pb.GetSubscriptionRequest{})
 		require.NoError(t, err)
-		require.Equal(t, v1pb.PlanType_CLOUD, current.Msg.Plan)
-		require.Equal(t, total, current.Msg.Entitlements.MaximumSeatCount)
+		require.Equal(t, v1pb.PlanType_CLOUD, current.Plan)
+		require.Equal(t, total, current.Entitlements.MaximumSeatCount)
 		requireSeatGuardLimit(ctx, t, s, int(total))
-		require.Equal(t, int32(10), current.Msg.Entitlements.MaximumInstanceCount)
-		require.Contains(t, current.Msg.Entitlements.Features, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW)
-		billing, err := s.GetPaymentInfo(ctx, connect.NewRequest(&v1pb.GetPaymentInfoRequest{}))
+		require.Equal(t, int32(10), current.Entitlements.MaximumInstanceCount)
+		require.Contains(t, current.Entitlements.Features, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW)
+		billing, err := s.GetPaymentInfo(ctx, &v1pb.GetPaymentInfoRequest{})
 		require.NoError(t, err)
-		require.NotEmpty(t, billing.Msg.Etag)
-		require.Equal(t, total, billing.Msg.Seats)
-		require.Equal(t, pending, billing.Msg.PendingSeats)
-		return billing.Msg
+		require.NotEmpty(t, billing.Etag)
+		require.Equal(t, total, billing.Seats)
+		require.Equal(t, pending, billing.PendingSeats)
+		return billing
 	}
 	before, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 	require.NoError(t, err)
@@ -215,25 +216,25 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	requireRejection(err, connect.CodeInvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
 	first, err := purchase(12)
 	require.NoError(t, err)
-	require.Equal(t, "cs_1", first.Msg.SessionId)
+	require.Equal(t, "cs_1", first.SessionId)
 	retry, err := purchase(12)
 	require.NoError(t, err)
-	require.Equal(t, first.Msg.PaymentUrl, retry.Msg.PaymentUrl)
+	require.Equal(t, first.PaymentUrl, retry.PaymentUrl)
 	other := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "other@example.com"})
-	changedBuyer, err := s.CreatePurchase(other, connect.NewRequest(&v1pb.CreatePurchaseRequest{
+	changedBuyer, err := s.CreatePurchase(other, &v1pb.CreatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 12,
-	}))
+	})
 	require.NoError(t, err)
-	require.NotEqual(t, first.Msg.SessionId, changedBuyer.Msg.SessionId)
+	require.NotEqual(t, first.SessionId, changedBuyer.SessionId)
 	replacement, err := purchase(13)
 	require.NoError(t, err)
-	require.Equal(t, "cs_3", replacement.Msg.SessionId)
+	require.Equal(t, "cs_3", replacement.SessionId)
 	mu.Lock()
 	status = "complete"
 	mu.Unlock()
-	verified, err := s.VerifyCheckoutSession(ctx, connect.NewRequest(&v1pb.VerifyCheckoutSessionRequest{SessionId: replacement.Msg.SessionId}))
+	verified, err := s.VerifyCheckoutSession(ctx, &v1pb.VerifyCheckoutSessionRequest{SessionId: replacement.SessionId})
 	require.NoError(t, err)
-	require.Equal(t, "complete", verified.Msg.Status)
+	require.Equal(t, "complete", verified.Status)
 	_, err = purchase(14)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	require.Equal(t, v1pb.PaymentInfo_CHECKOUT_PENDING, checkSeats(10, 13).Status)
@@ -274,11 +275,11 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 			renewal.ExpiresAt = timestamppb.New(time.Now().Add(-tc.sinceExpiry))
 			_, err := s.store.UpsertSubscription(ctx, workspace, renewal)
 			require.NoError(t, err)
-			info, err := s.GetPaymentInfo(ctx, connect.NewRequest(&v1pb.GetPaymentInfoRequest{}))
+			info, err := s.GetPaymentInfo(ctx, &v1pb.GetPaymentInfoRequest{})
 			require.NoError(t, err)
-			assert.Equal(t, tc.wantStatus, info.Msg.Status, tc)
-			assert.Equal(t, tc.wantSeats, info.Msg.Seats, tc)
-			assert.Equal(t, tc.wantStatus == v1pb.PaymentInfo_ACTIVE, info.Msg.RenewalPending, tc)
+			assert.Equal(t, tc.wantStatus, info.Status, tc)
+			assert.Equal(t, tc.wantSeats, info.Seats, tc)
+			assert.Equal(t, tc.wantStatus == v1pb.PaymentInfo_ACTIVE, info.RenewalPending, tc)
 		}
 	})
 	t.Run("cancel during collection pause", func(t *testing.T) {
@@ -293,7 +294,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 		require.NoError(t, err)
 		current, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 		require.NoError(t, err)
-		req := connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: current.Etag})
+		req := &v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: current.Etag}
 		_, err = s.CancelPurchase(ctx, req)
 		require.Equal(t, connect.CodeAborted, connect.CodeOf(err), "collection has resumed")
 		mu.Lock()
@@ -322,9 +323,9 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	failPreflight = true
 	mu.Unlock()
 	for _, seats := range []int32{14, 12} {
-		_, err := s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+		_, err := s.UpdatePurchase(ctx, &v1pb.UpdatePurchaseRequest{
 			Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: seats, Etag: etag,
-		}))
+		})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		require.Equal(t, etag, checkSeats(13, 0).Etag, "a failed lookup cannot reserve an order")
 	}
@@ -334,9 +335,9 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	_, err = purchase(14)
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	edit := func(etag string) connect.Code {
-		_, err := s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+		_, err := s.UpdatePurchase(ctx, &v1pb.UpdatePurchaseRequest{
 			Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: etag,
-		}))
+		})
 		return connect.CodeOf(err)
 	}
 	require.Equal(t, connect.CodeAborted, edit("stale"))
@@ -358,13 +359,13 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	require.Equal(t, connect.CodeAborted, edit(etag))
 	// A different manager must be able to finish the same uncertain order
 	// without replacing its original buyer or charging a second time.
-	_, err = s.UpdatePurchase(other, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+	_, err = s.UpdatePurchase(other, &v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 15, Etag: uncertain.Etag,
-	}))
+	})
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(err))
-	_, err = s.UpdatePurchase(other, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+	_, err = s.UpdatePurchase(other, &v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: uncertain.Etag,
-	}))
+	})
 	requireRejection(err, connect.CodeFailedPrecondition, "CLOUD_PAYMENT_DECLINED")
 	refreshed := checkSeats(13, 0).Etag
 	require.NotEqual(t, etag, refreshed)
@@ -377,11 +378,11 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	require.NotEmpty(t, keys[0])
 	require.Equal(t, keys[0], keys[1], "uncertain retries must not charge twice")
 	require.NotEqual(t, keys[1], keys[2], "a confirmed decline must not be replayed after refresh")
-	payment, err := s.GetPaymentInfo(ctx, connect.NewRequest(&v1pb.GetPaymentInfoRequest{}))
+	payment, err := s.GetPaymentInfo(ctx, &v1pb.GetPaymentInfoRequest{})
 	require.NoError(t, err)
-	require.Equal(t, "https://example.com/invoices", payment.Msg.InvoiceUrl)
+	require.Equal(t, "https://example.com/invoices", payment.InvoiceUrl)
 	cancel := func(etag string) error {
-		_, err := s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: etag}))
+		_, err := s.CancelPurchase(ctx, &v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: etag})
 		return err
 	}
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(cancel("")))
@@ -389,13 +390,13 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	mu.Lock()
 	liveEnd = end.AddDate(0, 1, 0)
 	mu.Unlock()
-	require.Equal(t, connect.CodeAborted, connect.CodeOf(cancel(payment.Msg.Etag)))
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(cancel(payment.Etag)))
 	mu.Lock()
 	liveEnd = end
 	mu.Unlock()
-	_, err = s.UpdatePurchase(other, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
-		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 1000010, Etag: payment.Msg.Etag,
-	}))
+	_, err = s.UpdatePurchase(other, &v1pb.UpdatePurchaseRequest{
+		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 1000010, Etag: payment.Etag,
+	})
 	requireRejection(err, connect.CodeInvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
 	afterRejection := checkSeats(13, 0)
 	preserved, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
@@ -405,16 +406,16 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	reduction := &v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 12, Etag: afterRejection.Etag,
 	}
-	_, err = s.UpdatePurchase(ctx, connect.NewRequest(reduction))
+	_, err = s.UpdatePurchase(ctx, reduction)
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	pending := checkSeats(13, 12)
 	require.Nil(t, pending.EffectiveTime)
 	reduction.Etag = pending.Etag
-	_, err = s.UpdatePurchase(ctx, connect.NewRequest(reduction))
+	_, err = s.UpdatePurchase(ctx, reduction)
 	require.NoError(t, err)
 	reduced := checkSeats(13, 12)
 	require.Equal(t, end.Unix(), reduced.EffectiveTime.GetSeconds())
-	_, err = s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "invalid", Etag: reduced.Etag}))
+	_, err = s.CancelPurchase(ctx, &v1pb.CancelPurchaseRequest{Feedback: "invalid", Etag: reduced.Etag})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	reduced = checkSeats(13, 12)
 	require.False(t, reduced.CancelAtPeriodEnd)
@@ -438,7 +439,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	require.Equal(t, v1pb.PaymentInfo_CANCELED, checkSeats(10, 0).Status)
 	again, err := purchase(11)
 	require.NoError(t, err)
-	require.Equal(t, "cs_4", again.Msg.SessionId)
+	require.Equal(t, "cs_4", again.SessionId)
 	require.Equal(t, v1pb.PaymentInfo_CHECKOUT_PENDING, checkSeats(10, 11).Status)
 	mu.Lock()
 	status = "expired"
@@ -446,7 +447,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	require.Equal(t, v1pb.PaymentInfo_CANCELED, checkSeats(10, 0).Status)
 	reopened, err := purchase(11)
 	require.NoError(t, err)
-	require.Equal(t, "cs_5", reopened.Msg.SessionId)
+	require.Equal(t, "cs_5", reopened.SessionId)
 }
 
 func TestCloudSeatIncreaseRetry(t *testing.T) {
@@ -509,9 +510,9 @@ func TestCloudSeatIncreaseRetry(t *testing.T) {
 	defer stripego.SetBackend(stripego.APIBackend, backend)
 	stripego.SetBackend(stripego.APIBackend, stripego.GetBackendWithConfig(stripego.APIBackend, &stripego.BackendConfig{URL: &server.URL}))
 	retry := func() error {
-		_, err := s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+		_, err := s.UpdatePurchase(ctx, &v1pb.UpdatePurchaseRequest{
 			Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: row.Etag,
-		}))
+		})
 		return err
 	}
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(retry()))

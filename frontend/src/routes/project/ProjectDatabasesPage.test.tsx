@@ -10,12 +10,14 @@ import { Engine } from "@/types/proto-es/v1/common_pb";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  reportDatabases: vi.fn<(databases: { name: string; project?: string }[]) => void>(),
   visibleDatabases: [] as { name: string; project?: string; instanceResource?: { engine: number } }[],
   databasesByName: {} as Record<string, { name: string }>,
   instancesByName: {} as Record<string, { name: string; title: string }>,
   routerCurrentName: "workspace.project.database",
   routerCurrentQuery: {} as Record<string, unknown>,
   routerPush: vi.fn(),
+  resolve: vi.fn(({name}:{name?:string})=>({href:`/${name??""}`})),
   batchUpdateDatabases: vi.fn(),
   transferDatabasesToProject: vi.fn(),
   transferFailure: vi.fn(),
@@ -67,10 +69,15 @@ vi.mock("react-i18next", async (importOriginal) => {
   };
 });
 
+vi.mock("react-router",async(importOriginal)=>({
+  ...await importOriginal<typeof import("react-router")>(),
+  useSearchParams:()=>[new URLSearchParams(mocks.routerCurrentQuery as Record<string,string>),vi.fn()],
+}));
+
 vi.mock("@/app/router", () => ({
   router: {
     push: mocks.routerPush,
-    resolve: ({ name }: { name?: string }) => ({ href: `/${name ?? ""}` }),
+    resolve: mocks.resolve,
     currentRoute: {
       get value() {
         return {
@@ -183,6 +190,7 @@ vi.mock("@/components/database", async () => {
       onDatabasesChange: (databases: { name: string }[]) => void;
     }) => {
       React.useEffect(() => {
+        mocks.reportDatabases.mockImplementation(onDatabasesChange);
         onDatabasesChange(mocks.visibleDatabases);
         onSelectedNamesChange(
           new Set(mocks.visibleDatabases.map((d) => d.name))
@@ -376,6 +384,18 @@ describe("ProjectDatabasesPage", () => {
     act(() => root.unmount());
     container.remove();
   });
+  test("a filtered empty result is not a new project or a syncing instance",async()=>{
+    mocks.routerCurrentQuery={q:"missing", syncingInstance:"prod"};
+    const container=document.createElement("div");
+    const root=createRoot(container);
+    await act(async()=>root.render(<ProjectDatabasesPage projectId="demo"/>));
+    expect(container.textContent).toContain("list.no-matches");
+    expect(container.textContent).toContain("common.clear-filters");
+    expect(container.textContent).not.toContain("project.connect-instance");
+    expect(container.textContent).not.toContain("db.project-instance-syncing");
+    act(()=>root.unmount());
+  });
+
   test("shows a connect instance action when the project has no databases and no workspace instances", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -639,6 +659,9 @@ describe("ProjectDatabasesPage", () => {
 
   test("shows syncing guidance when redirected from project-aware instance creation", async () => {
     mocks.routerCurrentQuery = { syncingInstance: "prod" };
+    mocks.fetchInstanceList.mockResolvedValueOnce({
+      instances: [{ name: "instances/prod", title: "Prod" }],
+    });
     mocks.instancesByName = {
       "projects/demo/instances/prod": {
         name: "projects/demo/instances/prod",
@@ -652,7 +675,7 @@ describe("ProjectDatabasesPage", () => {
       root.render(<ProjectDatabasesPage projectId="demo" />);
     });
 
-    const alert = within(container).getByRole("alert");
+    const alert = within(container).getByRole("status");
     expect(alert).toHaveTextContent("Databases from Prod Instance are syncing.");
     expect(
       within(alert).getByRole("link", { name: "Prod Instance" })
@@ -674,7 +697,12 @@ describe("ProjectDatabasesPage", () => {
     expect(refreshButton).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "whitespace-normal", "wrap-anywhere");
     await act(async () => {
       refreshButton.click();
+      mocks.reportDatabases([
+        { name: "projects/demo/instances/prod/databases/app", project: "projects/demo" },
+      ]);
     });
+    expect(within(container).getByRole("status")).toBe(alert);
+    expect(alert).toHaveTextContent("db.project-instance-synced-title");
 
     act(() => {
       root.unmount();
@@ -789,11 +817,11 @@ describe("ProjectDatabasesPage", () => {
     );
     expect(
       container
-        .querySelector("[role='alert']")
+        .querySelector("[role='status'] [data-product-intro-target]")
         ?.getAttribute("data-product-intro-target")
     ).toBe("project-instance-synced");
     const actions = container.querySelector(
-      '[role="alert"] [data-slot="alert-actions"]'
+      '[role="status"] [data-slot="alert-actions"]'
     );
     expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
     expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
@@ -837,7 +865,11 @@ describe("ProjectDatabasesPage", () => {
       sqlEditorButton.click();
     });
 
-    expect(mocks.routerPush).toHaveBeenCalledWith({
+    expect(sqlEditorButton).toHaveAttribute("target","_blank");
+    expect(sqlEditorButton).toHaveAttribute("rel","noopener noreferrer");
+    expect(sqlEditorButton).toHaveAttribute("aria-description","sql-editor.open-in-new-tab");
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.resolve).toHaveBeenCalledWith({
       name: "sql-editor.database",
       params: {
         project: "demo",
@@ -1065,7 +1097,7 @@ describe("ProjectDatabasesPage", () => {
 
     expect(
       container
-        .querySelector("[role='alert']")
+        .querySelector("[role='note']")
         ?.getAttribute("data-product-intro-target")
     ).toBe("project-instance-synced");
     expect(mocks.useProductIntro).toHaveBeenCalledWith({
@@ -1094,14 +1126,14 @@ describe("ProjectDatabasesPage", () => {
     await act(async () => {
       root.render(<ProjectDatabasesPage projectId="demo" />);
     });
-    expect(container.querySelector("[role='alert']")).not.toBe(null);
+    expect(container.querySelector("[role='note']")).not.toBe(null);
 
     mocks.routerCurrentQuery = {};
     await act(async () => {
       root.render(<ProjectDatabasesPage projectId="demo" />);
     });
 
-    expect(container.querySelector("[role='alert']")).not.toBe(null);
+    expect(container.querySelector("[role='note']")).not.toBe(null);
 
     act(() => {
       root.unmount();

@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -29,7 +28,7 @@ func TestDatabaseGroupMatchedDatabases(t *testing.T) {
 		}
 	}
 
-	group, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
+	group, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 		Parent:          ctl.project.Name,
 		DatabaseGroupId: "employees",
 		DatabaseGroup: &v1pb.DatabaseGroup{
@@ -38,15 +37,15 @@ func TestDatabaseGroupMatchedDatabases(t *testing.T) {
 				Expression: `(resource.environment_id == "prod" && (resource.database_name.startsWith("employee_")))`,
 			},
 		},
-	}))
+	})
 	a.NoError(err)
-	group, err = ctl.databaseGroupServiceClient.GetDatabaseGroup(ctx, connect.NewRequest(&v1pb.GetDatabaseGroupRequest{
-		Name: group.Msg.Name,
+	group, err = ctl.databaseGroupServiceClient.GetDatabaseGroup(ctx, &v1pb.GetDatabaseGroupRequest{
+		Name: group.Name,
 		View: v1pb.DatabaseGroupView_DATABASE_GROUP_VIEW_FULL,
-	}))
+	})
 	a.NoError(err)
 	var got []string
-	for _, matched := range group.Msg.MatchedDatabases {
+	for _, matched := range group.MatchedDatabases {
 		got = append(got, matched.Name)
 	}
 	a.ElementsMatch(want, got)

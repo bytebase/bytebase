@@ -16,6 +16,7 @@ import {
 } from "@/types/proto-es/v1/workload_identity_service_pb";
 import { buildAccountListFilter } from "./serviceAccount";
 import type { AppSliceCreator, WorkloadIdentitySlice } from "./types";
+import { listCallOptions } from "./utils";
 
 const workloadIdentityNamePrefix = "workloadIdentities/";
 
@@ -56,7 +57,7 @@ export const createWorkloadIdentitySlice: AppSliceCreator<
           showDeleted: params.showDeleted,
           filter: buildAccountListFilter(params.filter ?? {}),
         }),
-        {
+        listCallOptions(params.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             params.silent ?? false

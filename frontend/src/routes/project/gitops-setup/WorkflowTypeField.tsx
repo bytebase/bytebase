@@ -63,12 +63,10 @@ export function WorkflowTypeField({
             <RadioGroupItem
               key={option.value}
               value={option.value}
-              className="items-start rounded-sm border border-control-border p-3 has-[>[data-checked]]:border-accent has-[>[data-checked]]:bg-accent/5"
-              radioClassName="mt-0.5"
-              contentClassName="flex min-w-0 flex-col gap-y-1"
+              card
+              description={option.description}
             >
-              <span className="font-medium text-main">{option.title}</span>
-              <span className="text-control-light">{option.description}</span>
+              {option.title}
             </RadioGroupItem>
           ))}
         </RadioGroup>

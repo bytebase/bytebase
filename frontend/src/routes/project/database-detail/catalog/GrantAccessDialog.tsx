@@ -1,6 +1,5 @@
 import { create } from "@bufbuild/protobuf";
 import dayjs from "dayjs";
-import { CircleHelp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountMultiSelect } from "@/components/AccountMultiSelect";
@@ -13,6 +12,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
 import { FeatureModal } from "@/components/ui/feature-modal";
 import { FormControlGroup, FormField } from "@/components/ui/form";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -79,7 +79,7 @@ export function GrantAccessDialog({
   );
 
   const hasRequiredFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING, instance)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
 
   const initialDatabaseResources = useMemo<DatabaseResource[]>(
@@ -414,10 +414,7 @@ export function GrantAccessDialog({
         <DialogContent className="p-6">
           <DialogTitle>{t("settings.sensitive-data.grant-access")}</DialogTitle>
           <div className="mt-4 empty:hidden">
-            <FeatureAttention
-              feature={PlanFeature.FEATURE_DATA_MASKING}
-              instance={instance}
-            />
+            <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
           </div>
           <div className="mt-4 flex flex-col gap-y-8">
             <div className="w-full">
@@ -445,7 +442,6 @@ export function GrantAccessDialog({
                     <div className="flex items-center gap-x-1">
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_DATA_MASKING}
-                        instance={instance}
                         clickable={false}
                       />
                       <span>{t("issue.role-grant.use-cel")}</span>
@@ -459,7 +455,6 @@ export function GrantAccessDialog({
                     <div className="flex items-center gap-x-1">
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_DATA_MASKING}
-                        instance={instance}
                         clickable={false}
                       />
                       <span>{t("issue.role-grant.manually-select")}</span>
@@ -518,9 +513,10 @@ export function GrantAccessDialog({
                 <span className="flex items-center gap-x-1">
                   {t("settings.members.select-account", { count: 2 })}
                   <span className="text-error">*</span>
-                  <Tooltip content={t("settings.members.select-account-hint")}>
-                    <CircleHelp className="size-4 textinfolabel" />
-                  </Tooltip>
+                  <HelpPopover
+                    label={t("settings.members.select-account", { count: 2 })}
+                    content={t("settings.members.select-account-hint")}
+                  />
                 </span>
               }
             >
@@ -549,7 +545,6 @@ export function GrantAccessDialog({
       <FeatureModal
         open={showFeatureModal}
         feature={PlanFeature.FEATURE_DATA_MASKING}
-        instance={instance}
         onOpenChange={setShowFeatureModal}
       />
     </>

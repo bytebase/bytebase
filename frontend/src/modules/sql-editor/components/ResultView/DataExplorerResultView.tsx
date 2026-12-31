@@ -104,8 +104,8 @@ export function DataExplorerResultView({
 
   return (
     <div className="h-full min-h-0 w-full flex flex-col">
-      <div className="result-toolbar relative mx-2 mt-2 mb-1 shrink-0 flex items-center justify-between gap-x-4">
-        <div className="flex min-w-0 flex-1 items-center gap-x-2">
+      <div className="result-toolbar relative mx-2 mt-2 mb-1 shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 basis-48 items-center gap-x-2">
           <AdvancedSearch
             params={search.params}
             scopeOptions={search.scopeOptions}
@@ -150,7 +150,7 @@ export function DataExplorerResultView({
                 activeRowHighlight="strong"
               />
               {search.candidateRowIndexes.length > 0 && (
-                <div className="absolute bottom-4 right-3 z-1 flex gap-x-2 border shadow rounded-sm bg-background py-1 px-2">
+                <div className="absolute bottom-4 right-3 z-1 flex gap-x-2 border rounded-sm bg-background py-1 px-2">
                   <Button
                     size="sm"
                     appearance="secondary"

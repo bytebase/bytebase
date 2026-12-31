@@ -22,10 +22,9 @@ import (
 // dropped wherever it appears, at any depth, on every request and response the
 // audit interceptor records.
 //
-// It runs from createAuditLog rather than from WrapUnary because the streaming
-// path builds its own auditEntry and calls createAuditLog directly, so a walk
-// in the unary interceptor would skip AdminExecute — the one streaming RPC, and
-// the one carrying every row of an admin-mode query.
+// It runs from createAuditLog, which unary calls and streams both go through, so
+// it covers AdminExecute — the one streaming RPC, and the one carrying every row
+// of an admin-mode query.
 //
 // It is a denylist, so an unannotated field is logged. The inventory lint in
 // audit_redact_inventory_test.go moves that failure to CI.

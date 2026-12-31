@@ -3,9 +3,13 @@ package export
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"strconv"
+	"strings"
 	"time"
+
+	"google.golang.org/protobuf/types/known/structpb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -45,10 +49,9 @@ func exportToBytes(result *v1pb.QueryResult, writer func(io.Writer, *v1pb.QueryR
 	return buf.Bytes(), nil
 }
 
-// scalarText returns the text of a number, a boolean, a string or a timestamp,
-// and whether it is one of the last two, which a format may quote. ok is false
-// for any other value.
-func scalarText(value *v1pb.RowValue) (text string, quoted bool, ok bool) {
+// valueText returns the text of a value and whether a format may quote it, as
+// it may anything but a number or a boolean. ok is false for bytes and NULL.
+func valueText(value *v1pb.RowValue) (text string, quoted bool, ok bool) {
 	switch kind := value.GetKind().(type) {
 	case *v1pb.RowValue_StringValue:
 		return kind.StringValue, true, true
@@ -72,7 +75,24 @@ func scalarText(value *v1pb.RowValue) (text string, quoted bool, ok bool) {
 		ts := kind.TimestampTzValue
 		zone := time.FixedZone(ts.GetZone(), int(ts.GetOffset()))
 		return ts.GoogleTimestamp.AsTime().In(zone).Format(timestampTzFormat), true, true
+	case *v1pb.RowValue_ValueValue:
+		return structuredText(kind.ValueValue), true, true
 	default:
 		return "", false, false
 	}
+}
+
+// structuredText returns a structured value as JSON, and a string on its own
+// without the JSON quotes. The caller escapes it for its format.
+func structuredText(value *structpb.Value) string {
+	if s, ok := value.GetKind().(*structpb.Value_StringValue); ok {
+		return s.StringValue
+	}
+	var sb strings.Builder
+	encoder := json.NewEncoder(&sb)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value.AsInterface()); err != nil {
+		return value.String()
+	}
+	return strings.TrimSuffix(sb.String(), "\n")
 }

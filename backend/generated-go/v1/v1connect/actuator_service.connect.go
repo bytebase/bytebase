@@ -5,37 +5,38 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ActuatorServiceName is the fully-qualified name of the ActuatorService service.
 	ActuatorServiceName = "bytebase.v1.ActuatorService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ActuatorServiceGetActuatorInfoProcedure is the fully-qualified name of the ActuatorService's
+	// ActuatorServiceGetActuatorInfoProcedure is the procedure name of the ActuatorService's
 	// GetActuatorInfo RPC.
 	ActuatorServiceGetActuatorInfoProcedure = "/bytebase.v1.ActuatorService/GetActuatorInfo"
+)
+
+var (
+	actuatorServiceGetActuatorInfoSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_actuator_service_proto.Services().ByName("ActuatorService").Methods().ByName("GetActuatorInfo"),
+			Procedure:  ActuatorServiceGetActuatorInfoProcedure,
+		}
+	})
 )
 
 // ActuatorServiceClient is a client for the bytebase.v1.ActuatorService service.
@@ -43,37 +44,13 @@ type ActuatorServiceClient interface {
 	// Gets system information and health status of the Bytebase instance.
 	// The workspace is resolved from the authenticated session.
 	// Permissions required: None (authentication required)
-	GetActuatorInfo(context.Context, *connect.Request[v1.GetActuatorInfoRequest]) (*connect.Response[v1.ActuatorInfo], error)
+	GetActuatorInfo(context.Context, *v1.GetActuatorInfoRequest) (*v1.ActuatorInfo, error)
 }
 
-// NewActuatorServiceClient constructs a client for the bytebase.v1.ActuatorService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewActuatorServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ActuatorServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	actuatorServiceMethods := v1.File_v1_actuator_service_proto.Services().ByName("ActuatorService").Methods()
-	return &actuatorServiceClient{
-		getActuatorInfo: connect.NewClient[v1.GetActuatorInfoRequest, v1.ActuatorInfo](
-			httpClient,
-			baseURL+ActuatorServiceGetActuatorInfoProcedure,
-			connect.WithSchema(actuatorServiceMethods.ByName("GetActuatorInfo")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// actuatorServiceClient implements ActuatorServiceClient.
-type actuatorServiceClient struct {
-	getActuatorInfo *connect.Client[v1.GetActuatorInfoRequest, v1.ActuatorInfo]
-}
-
-// GetActuatorInfo calls bytebase.v1.ActuatorService.GetActuatorInfo.
-func (c *actuatorServiceClient) GetActuatorInfo(ctx context.Context, req *connect.Request[v1.GetActuatorInfoRequest]) (*connect.Response[v1.ActuatorInfo], error) {
-	return c.getActuatorInfo.CallUnary(ctx, req)
+// NewActuatorServiceClient constructs a client for the bytebase.v1.ActuatorService service.
+// Multiple service clients may share a single connect.Client.
+func NewActuatorServiceClient(client *connect.Client) ActuatorServiceClient {
+	return &actuatorServiceClient{client: client}
 }
 
 // ActuatorServiceHandler is an implementation of the bytebase.v1.ActuatorService service.
@@ -81,35 +58,47 @@ type ActuatorServiceHandler interface {
 	// Gets system information and health status of the Bytebase instance.
 	// The workspace is resolved from the authenticated session.
 	// Permissions required: None (authentication required)
-	GetActuatorInfo(context.Context, *connect.Request[v1.GetActuatorInfoRequest]) (*connect.Response[v1.ActuatorInfo], error)
+	GetActuatorInfo(context.Context, *v1.GetActuatorInfoRequest) (*v1.ActuatorInfo, error)
 }
 
-// NewActuatorServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewActuatorServiceHandler(svc ActuatorServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	actuatorServiceMethods := v1.File_v1_actuator_service_proto.Services().ByName("ActuatorService").Methods()
-	actuatorServiceGetActuatorInfoHandler := connect.NewUnaryHandler(
-		ActuatorServiceGetActuatorInfoProcedure,
-		svc.GetActuatorInfo,
-		connect.WithSchema(actuatorServiceMethods.ByName("GetActuatorInfo")),
-		connect.WithHandlerOptions(opts...),
+// RegisterActuatorServiceHandler registers svc as the bytebase.v1.ActuatorService implementation on
+// server.
+func RegisterActuatorServiceHandler(server *connect.Server, svc ActuatorServiceHandler) {
+	adapter := actuatorServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: actuatorServiceGetActuatorInfoSpec(), Handler: adapter.getActuatorInfo},
 	)
-	return "/bytebase.v1.ActuatorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ActuatorServiceGetActuatorInfoProcedure:
-			actuatorServiceGetActuatorInfoHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedActuatorServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedActuatorServiceHandler struct{}
 
-func (UnimplementedActuatorServiceHandler) GetActuatorInfo(context.Context, *connect.Request[v1.GetActuatorInfoRequest]) (*connect.Response[v1.ActuatorInfo], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ActuatorService.GetActuatorInfo is not implemented"))
+func (UnimplementedActuatorServiceHandler) GetActuatorInfo(context.Context, *v1.GetActuatorInfoRequest) (*v1.ActuatorInfo, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ActuatorService.GetActuatorInfo is not implemented")
+}
+
+type actuatorServiceClient struct {
+	client *connect.Client
+}
+
+func (c *actuatorServiceClient) GetActuatorInfo(ctx context.Context, req *v1.GetActuatorInfoRequest) (*v1.ActuatorInfo, error) {
+	var res v1.ActuatorInfo
+	if err := c.client.CallUnary(ctx, actuatorServiceGetActuatorInfoSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type actuatorServiceHandler struct{ svc ActuatorServiceHandler }
+
+func (h actuatorServiceHandler) getActuatorInfo(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetActuatorInfoRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetActuatorInfo(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

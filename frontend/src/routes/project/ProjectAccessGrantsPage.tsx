@@ -10,6 +10,7 @@ import {
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { EngineIcon } from "@/components/EngineIcon";
 import { FeatureAttention } from "@/components/FeatureAttention";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import {
   ProjectPageContent,
   ProjectPageFooter,
@@ -37,6 +38,7 @@ import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   type AccessGrantDisplayStatus,
+  getAccessGrantDisplayStatus,
   getDefaultPagination,
   hasProjectPermissionV2,
 } from "@/utils";
@@ -90,7 +92,7 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
   const project = useProjectByName(projectName);
 
   const hasJITFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_JIT)
+    s.hasFeature(PlanFeature.FEATURE_JIT)
   );
   const canList = useMemo(
     () =>
@@ -356,6 +358,7 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
         }
       }
       const response = await listAccessGrants({
+        report: { byCaller: true },
         parent: projectName,
         filter,
         pageSize: params.pageSize,
@@ -370,7 +373,9 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
     [projectName, listAccessGrants, searchParams, orderBy]
   );
 
+  const label = t("sql-editor.access-grants");
   const paged = usePagedData<AccessGrant>({
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
     sessionKey: `project-${projectName}-access-grants`,
     cacheKey: JSON.stringify([
       "project-access-grants",
@@ -379,9 +384,20 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
       orderBy,
     ]),
     fetchList,
-    enabled: canList,
+    enabled: canList && hasJITFeature,
   });
-  const refreshRef = useLatestRef(paged.refresh);
+  const refreshRef = useLatestRef((updated: AccessGrant) => {
+    const statuses = getValuesFromScopes(searchParams, "status");
+    const matches =
+      !statuses.length ||
+      statuses.includes(getAccessGrantDisplayStatus(updated));
+    return paged.refresh({
+      reconcile: (rows) =>
+        matches
+          ? rows.map((row) => (row.name === updated.name ? updated : row))
+          : rows.filter((row) => row.name !== updated.name),
+    });
+  });
 
   useEffect(() => {
     const pendingWithMissingIssue = paged.dataList.filter(
@@ -421,18 +437,17 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
 
   const handleAction = useCallback(
     async (type: "activate" | "revoke", grant: AccessGrant) => {
-      if (type === "activate") {
-        await activateAccessGrant(grant.name);
-      } else {
-        await revokeAccessGrant(grant.name);
-      }
+      const updated =
+        type === "activate"
+          ? await activateAccessGrant(grant.name)
+          : await revokeAccessGrant(grant.name);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title:
           type === "activate" ? t("common.activated") : t("common.revoked"),
       });
-      refreshRef.current();
+      void refreshRef.current(updated);
     },
     [activateAccessGrant, revokeAccessGrant, t, refreshRef]
   );
@@ -448,6 +463,7 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
         <>
           <ProjectPageToolbar align="start">
             <AdvancedSearch
+              className="grow basis-64"
               params={searchParams}
               onParamsChange={setSearchParams}
               scopeOptions={scopeOptions}
@@ -461,44 +477,57 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
           </ProjectPageToolbar>
 
           <ProjectPageContent>
-            {!hasJITFeature ? (
-              <div className="py-12 border rounded-sm flex items-center justify-center text-control-light">
-                {t("common.no-data")}
-              </div>
-            ) : paged.isLoading && paged.dataList.length === 0 ? (
-              <div className="flex justify-center py-8 text-control-light">
-                {t("common.loading")}
-              </div>
-            ) : paged.dataList.length === 0 ? (
-              <div className="flex justify-center py-8 text-control-light">
-                {t("common.no-data")}
-              </div>
-            ) : null}
-            <AccessGrantsTable
-              rows={hasJITFeature ? paged.dataList : []}
-              issueByGrantName={issueByGrantName}
-              sortKey={sortKey}
-              sortDir={sortDir}
-              onSort={handleSort}
-              canActivate={canActivate}
-              canRevoke={canRevoke}
-              onActivate={(grant) => handleAction("activate", grant)}
-              onRevoke={(grant) => handleAction("revoke", grant)}
-              ariaBusy={paged.isLoading}
-            />
+            <ListResults
+              resource={{ label }}
+              failure={paged.failure}
+              onRetry={paged.retry}
+            >
+              {hasJITFeature &&
+                (paged.isLoading && paged.dataList.length === 0 ? (
+                  <div
+                    role="status"
+                    className="flex justify-center py-8 text-control-light"
+                  >
+                    {t("common.loading")}
+                  </div>
+                ) : paged.dataList.length === 0 ? (
+                  <div className="flex justify-center py-8 text-control-light">
+                    <ListEmpty
+                      message={t("sql-editor.no-access-grants")}
+                      onClear={
+                        searchParams.query.trim() || searchParams.scopes.length
+                          ? () => setSearchParams(emptySearchParams())
+                          : undefined
+                      }
+                    />
+                  </div>
+                ) : null)}
+              <AccessGrantsTable
+                rows={hasJITFeature ? paged.dataList : []}
+                issueByGrantName={issueByGrantName}
+                sortKey={sortKey}
+                sortDir={sortDir}
+                onSort={handleSort}
+                canActivate={canActivate}
+                canRevoke={canRevoke}
+                onActivate={(grant) => handleAction("activate", grant)}
+                onRevoke={(grant) => handleAction("revoke", grant)}
+                ariaBusy={paged.isLoading}
+              />
 
-            {hasJITFeature && paged.dataList.length > 0 && (
-              <ProjectPageFooter>
-                <PagedTableFooter
-                  pageSize={paged.pageSize}
-                  pageSizeOptions={paged.pageSizeOptions}
-                  onPageSizeChange={paged.onPageSizeChange}
-                  hasMore={paged.hasMore}
-                  isFetchingMore={paged.isFetchingMore}
-                  onLoadMore={paged.loadMore}
-                />
-              </ProjectPageFooter>
-            )}
+              {hasJITFeature && paged.dataList.length > 0 && (
+                <ProjectPageFooter>
+                  <PagedTableFooter
+                    pageSize={paged.pageSize}
+                    pageSizeOptions={paged.pageSizeOptions}
+                    onPageSizeChange={paged.onPageSizeChange}
+                    hasMore={paged.hasMore}
+                    isFetchingMore={paged.isFetchingMore}
+                    onLoadMore={paged.loadMore}
+                  />
+                </ProjectPageFooter>
+              )}
+            </ListResults>
           </ProjectPageContent>
         </>
       </ComponentPermissionGuard>

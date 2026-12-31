@@ -17,6 +17,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/hooks/useSessionPageSize",()=>({useSessionPageSize:()=>[50,vi.fn()],getPageSizeOptions:()=>[50]}));
 vi.mock("@/stores/app", () => {
   const state = {
     fetchDBGroupListByProjectName: mocks.fetchDBGroupListByProjectName,
@@ -41,9 +42,7 @@ describe("DatabaseGroupTable", () => {
 
   test("leaves the loading state when the fetch fails", async () => {
     const error = new Error("failed to load database groups");
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+
     mocks.fetchDBGroupListByProjectName.mockRejectedValueOnce(error);
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -60,8 +59,13 @@ describe("DatabaseGroupTable", () => {
       await Promise.resolve();
     });
 
-    expect(consoleError).toHaveBeenCalledWith(error);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("list.load-failed");
+    expect(container.querySelector("table")).toBeNull();
+    mocks.fetchDBGroupListByProjectName.mockResolvedValueOnce([]);
+    await act(async()=>{container?.querySelector<HTMLButtonElement>('[role="alert"] button')?.click()});
+    expect(mocks.fetchDBGroupListByProjectName).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.textContent).not.toContain("common.loading");
-    expect(container.textContent).toContain("common.no-data");
+    expect(container.textContent).toContain("list.no-groups");
   });
 });

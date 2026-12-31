@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	spb "google.golang.org/genproto/googleapis/rpc/status"
@@ -23,25 +23,25 @@ import (
 
 // GetReviewRun returns the issue's review run, and whether the plan's SQL
 // changed after it started.
-func (s *IssueService) GetReviewRun(ctx context.Context, req *connect.Request[v1pb.GetReviewRunRequest]) (*connect.Response[v1pb.ReviewRun], error) {
-	projectID, issueUID, err := common.GetProjectIDIssueUIDFromReviewRun(req.Msg.Name)
+func (s *IssueService) GetReviewRun(ctx context.Context, req *v1pb.GetReviewRunRequest) (*v1pb.ReviewRun, error) {
+	projectID, issueUID, err := common.GetProjectIDIssueUIDFromReviewRun(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	reviewRun, err := s.store.GetReviewRun(ctx, projectID, issueUID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get review run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get review run: %v", err).WithCause(err)
 	}
 	if reviewRun == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("review run %q not found", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "review run %q not found", req.Name)
 	}
 	converted := convertToReviewRun(reviewRun)
 	converted.Outdated, err = reviewRunOutdated(ctx, s.store, reviewRun)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(converted), nil
+	return converted, nil
 }
 
 // reviewRunOutdated reports whether the run's approval input version is no
@@ -70,10 +70,10 @@ func reviewRunOutdated(ctx context.Context, stores *store.Store, reviewRun *stor
 
 // RunReview starts the issue's review. The slot is reset unconditionally,
 // which supersedes an execution in flight, and the returned run is RUNNING.
-func (s *IssueService) RunReview(ctx context.Context, req *connect.Request[v1pb.RunReviewRequest]) (*connect.Response[v1pb.ReviewRun], error) {
-	projectID, issueUID, err := common.GetProjectIDIssueUIDFromReviewRun(req.Msg.Name)
+func (s *IssueService) RunReview(ctx context.Context, req *v1pb.RunReviewRequest) (*v1pb.ReviewRun, error) {
+	projectID, issueUID, err := common.GetProjectIDIssueUIDFromReviewRun(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
@@ -82,10 +82,10 @@ func (s *IssueService) RunReview(ctx context.Context, req *connect.Request[v1pb.
 		UID:        &issueUID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
 	}
 	if issue == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("issue %d not found in project %s", issueUID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "issue %d not found in project %s", issueUID, projectID)
 	}
 	if err := checkReviewable(ctx, s.store, issue); err != nil {
 		return nil, err
@@ -97,14 +97,14 @@ func (s *IssueService) RunReview(ctx context.Context, req *connect.Request[v1pb.
 	reviewRun, err := s.store.CreateReviewRun(ctx, projectID, issueUID)
 	if err != nil {
 		if common.ErrorCode(err) == common.NotFound {
-			return nil, connect.NewError(connect.CodeNotFound, err)
+			return nil, connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create review run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create review run: %v", err).WithCause(err)
 	}
 
 	s.bus.ReviewRunTickleChan <- 0
 
-	return connect.NewResponse(convertToReviewRun(reviewRun)), nil
+	return convertToReviewRun(reviewRun), nil
 }
 
 // checkAReviewerRuns refuses a review that no reviewer would run. A server
@@ -117,10 +117,10 @@ func (s *IssueService) checkAReviewerRuns(ctx context.Context) error {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	aiSetting, err := s.store.GetAISetting(ctx, workspaceID)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get AI setting"))
+		return connect.Errorf(connect.CodeInternal, "failed to get AI setting: %v", err).WithCause(err)
 	}
 	if err := aireview.CheckSetting(aiSetting); err != nil {
-		return connect.NewError(connect.CodeFailedPrecondition, err)
+		return connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 	}
 	return nil
 }
@@ -130,34 +130,34 @@ func (s *IssueService) checkAReviewerRuns(ctx context.Context) error {
 // one reviewable target.
 func checkReviewable(ctx context.Context, stores *store.Store, issue *store.IssueMessage) error {
 	if issue.Status != storepb.Issue_OPEN {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("review runs only on an open issue; issue is %s", issue.Status))
+		return connect.Errorf(connect.CodeFailedPrecondition, "review runs only on an open issue; issue is %s", issue.Status)
 	}
 	if issue.PlanUID == nil {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("issue %d has no SQL to review", issue.UID))
+		return connect.Errorf(connect.CodeFailedPrecondition, "issue %d has no SQL to review", issue.UID)
 	}
 	plan, err := stores.GetPlan(ctx, &store.FindPlanMessage{ProjectID: issue.ProjectID, UID: issue.PlanUID})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", *issue.PlanUID, issue.ProjectID))
+		return connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", *issue.PlanUID, issue.ProjectID)
 	}
 	if plan.Config.GetHasRollout() {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("the plan already has a rollout; its SQL is frozen"))
+		return connect.NewError(connect.CodeFailedPrecondition, "the plan already has a rollout; its SQL is frozen")
 	}
 	project, err := stores.GetProjectByResourceID(ctx, issue.ProjectID)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("project %s not found", issue.ProjectID))
+		return connect.Errorf(connect.CodeNotFound, "project %s not found", issue.ProjectID)
 	}
 	hasTargets, err := plancheck.HasReviewTargets(ctx, stores, project, plan)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if !hasTargets {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("the plan has no reviewable SQL"))
+		return connect.NewError(connect.CodeFailedPrecondition, "the plan has no reviewable SQL")
 	}
 	return nil
 }

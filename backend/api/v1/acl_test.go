@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -18,7 +18,7 @@ import (
 
 func TestResourceResolutionConnectError(t *testing.T) {
 	t.Run("preserves connect error", func(t *testing.T) {
-		want := connect.NewError(connect.CodeNotFound, errors.New("missing resource"))
+		want := connect.NewError(connect.CodeNotFound, "missing resource")
 		require.Same(t, want, resourceResolutionConnectError(want))
 	})
 
@@ -352,6 +352,32 @@ func TestPopulateRawResourcesResolvesDatabaseBatch(t *testing.T) {
 		transfer(prodApp, "projects/project-b"), transfer(prodMissing, "projects/project-other"),
 	}}, v1connect.DatabaseServiceBatchUpdateDatabasesProcedure)
 	require.EqualError(t, err, `not_found: project "project-other" not found`)
+}
+
+func TestPopulateRawResourcesResolvesProjectBatchInOneQuery(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	// Every query that reads project advances the sequence.
+	_, err := stores.GetDB().ExecContext(ctx, `
+		CREATE SEQUENCE loads MINVALUE 0 START 0;
+		SELECT nextval('loads');
+		ALTER TABLE project RENAME TO project_table;
+		CREATE VIEW project AS SELECT * FROM project_table WHERE (SELECT nextval('loads')) > 0;
+	`)
+	require.NoError(t, err)
+
+	resources, err := populateRawResources(ctx, stores, &v1pb.BatchGetProjectsRequest{
+		Names: []string{"projects/project-archived", "projects/project-b", "projects/project-a"},
+	}, v1connect.ProjectServiceBatchGetProjectsProcedure)
+	require.NoError(t, err)
+	require.Equal(t, []*common.Resource{
+		{Type: common.ResourceTypeProject, ID: "project-archived"},
+		{Type: common.ResourceTypeProject, ID: "project-b"},
+		{Type: common.ResourceTypeProject, ID: "project-a"},
+	}, resources)
+	var loads int
+	require.NoError(t, stores.GetDB().QueryRowContext(ctx, `SELECT last_value FROM loads`).Scan(&loads))
+	require.Equal(t, 1, loads)
 }
 
 func TestGetResourceFromRequest(t *testing.T) {

@@ -204,7 +204,7 @@ const getSchemaDescription = `Inspect a Bytebase database's schema.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| database  | Yes      | Database name or substring (e.g., "employee_db" or "employee") |
+| database  | Yes      | Database name or substring (e.g., "employee_db" or "employee"), or its full name (e.g., "instances/prod/databases/employee_db"), which matches only that database |
 | instance  | No       | Workspace instance ID/name, or the full canonical name for a project instance |
 | project   | No       | Project name or ID to narrow resolution |
 | schema    | No       | Schema name for multi-schema engines (PG/MSSQL/Oracle/Snowflake/Redshift/CockroachDB/Databricks/Trino/Spanner/Hive); ignored with a note on MySQL/TiDB/etc. |
@@ -301,14 +301,14 @@ func (s *Server) renderTableResult(ctx context.Context, resolved *resolvedDataba
 	case len(matches) == 0:
 		// Re-fetch without table filter to surface candidates.
 		candidates := s.lookupTableCandidates(ctx, resolved.resourceName, schemaHint, input.Table)
-		return formatTableNotFound(input.Database, input.Table, candidates), nil
+		return formatTableNotFound(resolved.resourceName, input.Table, candidates), nil
 	case len(matches) > 1:
 		// Same table name in multiple schemas. Don't silently pick one.
 		schemas := make([]string, 0, len(matches))
 		for _, m := range matches {
 			schemas = append(schemas, m.schema)
 		}
-		return formatAmbiguousTable(input.Database, input.Table, schemas), nil
+		return formatAmbiguousTable(resolved.resourceName, input.Table, schemas), nil
 	}
 	entry := buildTableEntry(matches[0].table, schemaIncludeDetails)
 	output := &SchemaOutput{

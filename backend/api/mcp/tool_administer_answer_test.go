@@ -1,0 +1,232 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bytebase/bytebase/backend/component/masker"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+)
+
+func TestAdministerWorkspaceRefusesARequestWithNoContents(t *testing.T) {
+	w := newAdministration(t)
+	named := map[string]any{"projectId": "empty"}
+	for name, tc := range map[string]struct {
+		operation string
+		body      map[string]any
+	}{
+		"no project":   {"ProjectService/CreateProject", named},
+		"null project": {"ProjectService/CreateProject", map[string]any{"projectId": "empty", "project": nil}},
+		"no webhook":   {"ProjectService/AddWebhook", map[string]any{"project": "projects/hr"}},
+		"no policy":    {"OrgPolicyService/CreatePolicy", map[string]any{"parent": "projects/hr", "type": "DATA_QUERY"}},
+		"no group":     {"GroupService/CreateGroup", map[string]any{"groupEmail": "new@example.com"}},
+		"no role":      {"RoleService/CreateRole", map[string]any{"roleId": "new"}},
+		"no provider":  {"IdentityProviderService/CreateIdentityProvider", map[string]any{"identityProviderId": "new"}},
+		"no config":    {"ReviewConfigService/CreateReviewConfig", map[string]any{}},
+		"no instance":  {"InstanceService/CreateInstance", map[string]any{"instanceId": "new"}},
+		"no source":    {"InstanceService/AddDataSource", map[string]any{"name": "instances/pg"}},
+		"no databases": {"DatabaseGroupService/CreateDatabaseGroup", map[string]any{"parent": "projects/hr", "databaseGroupId": "new"}},
+		"no account":   {"ServiceAccountService/CreateServiceAccount", map[string]any{"parent": "workspaces/ws-test", "serviceAccountId": "new"}},
+		"no identity":  {"WorkloadIdentityService/CreateWorkloadIdentity", map[string]any{"parent": "workspaces/ws-test", "workloadIdentityId": "new"}},
+		"no catalog":   {"DatabaseCatalogService/UpdateDatabaseCatalog", map[string]any{}},
+		"no members":   {"WorkspaceService/SetIamPolicy", map[string]any{"resource": "workspaces/ws-test"}},
+		"no setting":   {"SettingService/UpdateSetting", map[string]any{}},
+		"no value":     {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/ENVIRONMENT"}}},
+	} {
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		res := w.administer(t, user, tc.operation, tc.body)
+		assert.True(t, res.IsError, "%s: %s", name, resultText(t, res))
+		assert.Zero(t, user.asked.Load(), name)
+		assert.NotContains(t, resultText(t, res), "HTTP 500", name)
+	}
+	require.Equal(t, "0", w.one(t, `SELECT count(*)::text FROM project WHERE resource_id = 'empty'`))
+}
+
+func TestAdministerWorkspaceListsTheDatabasesOfASavedInstance(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES"}')`)
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := w.administer(t, user, "InstanceService/ListInstanceDatabase", map[string]any{"name": "instances/pg"})
+	require.Zero(t, user.asked.Load())
+	require.Contains(t, resultText(t, res), "admin data source not found", "the request reaches the connection")
+}
+
+func TestAdministerWorkspaceNeverRunsAnAnsweredRequestUnasked(t *testing.T) {
+	const theirs = `INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES", "title": "Theirs"}')`
+	upsert := map[string]any{
+		"instance": map[string]any{"name": "instances/pg", "title": "Mine", "engine": "POSTGRES", "dataSources": []any{
+			map[string]any{"id": "admin", "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb"},
+		}}, "updateMask": "title", "allowMissing": true,
+	}
+	w := newAdministration(t)
+	user := &asker{answer: confirmAnswer(confirmChoiceApply), whileAsked: func() { w.exec(t, theirs) }}
+	res := w.administer(t, user, "InstanceService/UpdateInstance", upsert)
+	require.Equal(t, int32(1), user.asked.Load(), resultText(t, res))
+	require.True(t, res.IsError, resultText(t, res))
+	require.Equal(t, "STALE_CONFIRMATION", resultToolError(t, res).Code)
+	require.Equal(t, "Theirs", w.one(t, `SELECT metadata->>'title' FROM instance WHERE resource_id = 'pg'`), "the user confirmed a create, not a new title")
+}
+
+func TestAdministerWorkspaceCreatesNothingUnaskedForAnUpdate(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES", "title": "Theirs"}')`)
+	w.beforeSave = func() { w.exec(t, `DELETE FROM instance WHERE resource_id = 'pg'`) }
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := w.administer(t, user, "InstanceService/UpdateInstance", map[string]any{
+		"instance": map[string]any{"name": "instances/pg", "title": "Mine", "engine": "POSTGRES", "dataSources": []any{
+			map[string]any{"id": "admin", "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb"},
+		}}, "updateMask": "title", "allowMissing": true,
+	})
+	require.Zero(t, user.asked.Load(), "a title alone does not ask")
+	require.True(t, res.IsError, resultText(t, res))
+	require.Contains(t, resultText(t, res), "send the request again to ask them")
+	require.Equal(t, "0", w.one(t, `SELECT count(*)::text FROM instance WHERE resource_id = 'pg'`))
+}
+
+// answeredLater sends a request as an MCP client that answers its own form does,
+// with a request state signed at askedAt.
+func answeredLater(t *testing.T, w *administration, change *administrationChange, body map[string]any, answer *mcp.ElicitResult, askedAt time.Time) *mcp.CallToolResult {
+	t.Helper()
+	s, err := newServerWithStore(newTestServerStore(), w.profile, revalidationSecret, nil)
+	require.NoError(t, err)
+	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
+	params := &mcp.CallToolParams{
+		Name:           "administer_workspace",
+		Arguments:      map[string]any{"operationId": "ProjectService/DeleteProject", "body": body},
+		InputResponses: mcp.InputResponseMap{confirmDecisionRequestID: answer},
+		RequestState:   s.signConfirmationState(alice, change, []byte("as shown"), askedAt),
+	}
+	options := &mcp.ClientOptions{ElicitationHandler: (&asker{answer: answer}).handle}
+	res, err := connectLegacy(t, w.endpoint, w.token, options).CallTool(context.Background(), params)
+	require.NoError(t, err)
+	return res
+}
+
+func TestAdministerWorkspaceSaysAnAnswerExpiredBeforeItSendsAgain(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `UPDATE project SET deleted = true WHERE resource_id = 'hr'`)
+	change := &administrationChange{procedure: v1connect.ProjectServiceDeleteProjectProcedure}
+	res := answeredLater(t, w, change, map[string]any{"name": "projects/hr"}, confirmAnswer(confirmChoiceApply), time.Now().Add(-confirmationLifetime-time.Minute))
+	require.True(t, res.IsError, resultText(t, res))
+	require.Contains(t, resultText(t, res), "the user was asked more than 10 minutes ago")
+}
+
+func TestAdministerWorkspaceKeepsTheAnswerWhenTheOtherFormWouldAskNow(t *testing.T) {
+	rules := func(values ...string) string {
+		stored := make([]map[string]any, len(values))
+		for i, condition := range values {
+			stored[i] = map[string]any{"source": "CHANGE_DATABASE", "condition": map[string]any{"expression": condition}, "template": map[string]any{
+				"title": condition, "flow": map[string]any{"roles": []any{"roles/projectOwner"}},
+			}}
+		}
+		encoded, err := json.Marshal(map[string]any{"rules": stored})
+		require.NoError(t, err)
+		return string(encoded)
+	}
+	const prod, all = `resource.environment_id == "prod"`, "true"
+	// A stored rule with a description is one the approval rules' own form cannot state.
+	own, general := rules(all), strings.Replace(rules(all), `"expression"`, `"description": "set through the API", "expression"`, 1)
+	require.NotEqual(t, own, general)
+	for name, tc := range map[string]struct{ before, since string }{
+		"their own form, then the general one": {own, general},
+		"the general form, then their own":     {general, own},
+	} {
+		for answer, want := range map[string]struct {
+			result *mcp.ElicitResult
+			says   string
+		}{
+			"declined": {&mcp.ElicitResult{Action: "decline"}, "Not changed: the user declined"},
+			"accepted": {confirmAnswer(confirmChoiceApply), "STALE_CONFIRMATION"},
+		} {
+			t.Run(name+", "+answer, func(t *testing.T) {
+				w := newAdministration(t)
+				store := func(value string) {
+					_, _ = w.db.ExecContext(context.Background(), `UPDATE setting SET value = $1 WHERE workspace = 'ws-test' AND name = 'WORKSPACE_APPROVAL'`, value)
+				}
+				store(tc.before)
+				var requested map[string]any
+				require.NoError(t, json.Unmarshal([]byte(rules(prod, all)), &requested))
+				user := &asker{answer: want.result, whileAsked: func() { store(tc.since) }}
+				res := w.administer(t, user, "SettingService/UpdateSetting", map[string]any{"setting": map[string]any{
+					"name": "settings/WORKSPACE_APPROVAL", "value": map[string]any{"workspaceApproval": requested},
+				}})
+				require.Equal(t, int32(1), user.asked.Load(), resultText(t, res))
+				require.Contains(t, resultText(t, res), want.says)
+				require.Equal(t, "1", w.one(t, `SELECT jsonb_array_length(value->'rules')::text FROM setting WHERE workspace = 'ws-test' AND name = 'WORKSPACE_APPROVAL'`))
+			})
+		}
+	}
+}
+
+func TestAdministerWorkspaceReadsTheAnswerAboutACatalogThatChangedMeanwhile(t *testing.T) {
+	for answer, want := range map[string]struct {
+		result *mcp.ElicitResult
+		says   string
+	}{
+		"declined": {&mcp.ElicitResult{Action: "decline"}, "Not changed: the user declined"},
+		"accepted": {confirmAnswer(confirmChoiceApply), "STALE_CONFIRMATION"},
+	} {
+		t.Run(answer, func(t *testing.T) {
+			ctx := context.Background()
+			w := newAdministration(t)
+			w.exec(t, `
+				INSERT INTO instance (resource_id, workspace, metadata) VALUES ('prod', 'ws-test', '{"engine": "POSTGRES"}');
+				INSERT INTO db (instance, project, name) VALUES ('prod', 'hr', 'app');`)
+			_, err := w.stores.UpsertDBSchema(ctx, "prod", "app", &metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}}}, nil, time.Now())
+			require.NoError(t, err)
+			classify := func(column string) map[string]any {
+				return map[string]any{"catalog": map[string]any{"name": "instances/prod/databases/app/catalog", "schemas": []any{
+					map[string]any{"name": "public", "tables": []any{map[string]any{"name": "people", "columns": map[string]any{"columns": []any{
+						map[string]any{"name": column, "semanticType": masker.EmailSemanticTypeID},
+					}}}}},
+				}}}
+			}
+			const operation = "DatabaseCatalogService/UpdateDatabaseCatalog"
+			user := &asker{answer: want.result, whileAsked: func() {
+				_ = w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, operation, classify("backup_email"))
+			}}
+			res := w.administer(t, user, operation, classify("email"))
+			require.Equal(t, int32(1), user.asked.Load(), resultText(t, res))
+			require.Contains(t, resultText(t, res), want.says)
+			stored := w.one(t, `SELECT config::text FROM db_schema WHERE instance = 'prod'`)
+			require.Contains(t, stored, `"backup_email"`)
+			require.NotContains(t, stored, `"email"`)
+		})
+	}
+}
+
+func TestAdministerWorkspaceReactivatesAnAccessGrant(t *testing.T) {
+	w := newAdministration(t)
+	person := strings.Repeat("a", 45) + "@example.com"
+	grant := func(id int, creator string, targets ...string) map[string]any {
+		payload, err := json.Marshal(map[string]any{"issueId": strconv.Itoa(id), "targets": targets, "query": "SELECT * FROM salary", "unmask": true})
+		require.NoError(t, err)
+		w.exec(t, fmt.Sprintf(`
+			INSERT INTO access_grant (id, project, creator, status, expire_time, payload) VALUES ('g%d', 'hr', '%s', 'REVOKED', '2099-01-02T03:04:00Z', '%s');
+			INSERT INTO issue (id, creator, project, name, status, type, payload) VALUES (%d, '%s', 'hr', 'Access', 'DONE', 'ACCESS_GRANT',
+				'{"accessGrantId": "g%d", "approval": {"approvalFindingDone": true}}');`, id, creator, payload, id, creator, id))
+		return map[string]any{"name": fmt.Sprintf("projects/hr/accessGrants/g%d", id)}
+	}
+	const holds = "\nUnmasked: yes. Export: no. Ends: 2099-01-02 03:04 UTC.\nQuery: \"SELECT * FROM salary\""
+	app, orders := "instances/prod/databases/app", "instances/prod/databases/orders"
+
+	message, _, _ := w.form(t, "AccessGrantService/ActivateAccessGrant", grant(101, "bob@example.com", app))
+	require.Equal(t, "Reactivate an access grant, as alice@example.com?\n"+
+		`For "bob@example.com", on "instances/prod/databases/app"`+holds, message)
+
+	message, rows, _ := w.form(t, "AccessGrantService/ActivateAccessGrant", grant(102, person, app, orders))
+	require.Equal(t, "Reactivate an access grant, as alice@example.com?\nFor 1 person, on 2 databases."+holds, message)
+	for _, name := range []string{person, app, orders} {
+		require.Contains(t, rows, name)
+	}
+}

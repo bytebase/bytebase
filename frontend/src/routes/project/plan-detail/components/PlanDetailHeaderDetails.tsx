@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { issueServiceClientConnect, planServiceClientConnect } from "@/api";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import { Button } from "@/components/ui/button";
+import { FormLabel } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
@@ -140,15 +141,15 @@ export function PlanDetailHeaderDetails() {
   };
 
   return (
-    <div className="shrink-0 border-b bg-background px-2 pb-2 sm:px-4">
+    <div className="shrink-0 border-b bg-background px-page pb-2">
       <PlanDetailMeta />
       <div className="min-w-0">
         {editingDescription ? (
           <div className="py-2">
             <div className="flex items-center justify-between">
-              <span className="text-base font-semibold">
+              <FormLabel htmlFor="plan-description">
                 {t("common.description")}
-              </span>
+              </FormLabel>
               <div className="flex items-center gap-2">
                 {!page.isCreating ? (
                   <Button
@@ -189,7 +190,8 @@ export function PlanDetailHeaderDetails() {
               </div>
             </div>
             <Textarea
-              className="mt-2 min-h-28"
+              id="plan-description"
+              className="mt-2"
               onChange={(e) => {
                 setDescription(e.target.value);
                 if (page.isCreating) {

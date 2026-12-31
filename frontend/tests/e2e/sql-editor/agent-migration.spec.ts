@@ -94,7 +94,7 @@ function agentWindow(page: Page) {
 }
 
 function launcher(page: Page) {
-  return page.getByRole("button", { name: "AI Assistant", exact: true });
+  return page.getByRole("button", { name: "Agent", exact: true });
 }
 
 async function openAgent(page: Page) {
@@ -799,9 +799,10 @@ test("switching Project captures the new Project without leaking the old databas
     expect(frozenContext(await first).connection?.database).toBe(env.database);
     await expect(agent.getByText("Original Project answer.")).toBeVisible();
     await page.getByRole("button", { name: "Select project" }).first().click();
-    await page.getByPlaceholder("Filter by name").fill(title);
-    await page.getByText(title, { exact: true }).first().click();
-    await expect(page.locator("header").getByText(title, { exact: true })).toBeVisible();
+    const picker = page.getByRole("dialog", { name: "Select project" });
+    await picker.getByRole("textbox", { name: "Search" }).fill(title);
+    await picker.getByRole("button", { name: title, exact: true }).click();
+    await expect(page.getByRole("banner").getByRole("button", { name: "Select project" })).toContainText(title);
     await expect(agent.getByText("Original Project answer.")).toHaveCount(0);
     provider.respond(answer(undefined, "New Project answer without a database."));
     const second = page.waitForRequest(agentTurn);
@@ -1066,7 +1067,7 @@ test("Admin mode retains Project help without native SQL response actions", asyn
   const env = loadTestEnv();
   provider.respond(proposal);
   await openSavedQuery(page, async editor => {
-    await editor.adminModeButton.click();
+    await editor.enterAdminMode();
     const agent = await openAgent(page);
     const outgoing = page.waitForRequest(agentTurn);
     await send(agent, "Explain this connection without executing any SQL.");

@@ -5,53 +5,89 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// WorkloadIdentityServiceName is the fully-qualified name of the WorkloadIdentityService service.
 	WorkloadIdentityServiceName = "bytebase.v1.WorkloadIdentityService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// WorkloadIdentityServiceCreateWorkloadIdentityProcedure is the fully-qualified name of the
+	// WorkloadIdentityServiceCreateWorkloadIdentityProcedure is the procedure name of the
 	// WorkloadIdentityService's CreateWorkloadIdentity RPC.
 	WorkloadIdentityServiceCreateWorkloadIdentityProcedure = "/bytebase.v1.WorkloadIdentityService/CreateWorkloadIdentity"
-	// WorkloadIdentityServiceGetWorkloadIdentityProcedure is the fully-qualified name of the
+	// WorkloadIdentityServiceGetWorkloadIdentityProcedure is the procedure name of the
 	// WorkloadIdentityService's GetWorkloadIdentity RPC.
 	WorkloadIdentityServiceGetWorkloadIdentityProcedure = "/bytebase.v1.WorkloadIdentityService/GetWorkloadIdentity"
-	// WorkloadIdentityServiceListWorkloadIdentitiesProcedure is the fully-qualified name of the
+	// WorkloadIdentityServiceListWorkloadIdentitiesProcedure is the procedure name of the
 	// WorkloadIdentityService's ListWorkloadIdentities RPC.
 	WorkloadIdentityServiceListWorkloadIdentitiesProcedure = "/bytebase.v1.WorkloadIdentityService/ListWorkloadIdentities"
-	// WorkloadIdentityServiceUpdateWorkloadIdentityProcedure is the fully-qualified name of the
+	// WorkloadIdentityServiceUpdateWorkloadIdentityProcedure is the procedure name of the
 	// WorkloadIdentityService's UpdateWorkloadIdentity RPC.
 	WorkloadIdentityServiceUpdateWorkloadIdentityProcedure = "/bytebase.v1.WorkloadIdentityService/UpdateWorkloadIdentity"
-	// WorkloadIdentityServiceDeleteWorkloadIdentityProcedure is the fully-qualified name of the
+	// WorkloadIdentityServiceDeleteWorkloadIdentityProcedure is the procedure name of the
 	// WorkloadIdentityService's DeleteWorkloadIdentity RPC.
 	WorkloadIdentityServiceDeleteWorkloadIdentityProcedure = "/bytebase.v1.WorkloadIdentityService/DeleteWorkloadIdentity"
-	// WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure is the fully-qualified name of the
+	// WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure is the procedure name of the
 	// WorkloadIdentityService's UndeleteWorkloadIdentity RPC.
 	WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure = "/bytebase.v1.WorkloadIdentityService/UndeleteWorkloadIdentity"
+)
+
+var (
+	workloadIdentityServiceCreateWorkloadIdentitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods().ByName("CreateWorkloadIdentity"),
+			Procedure:  WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
+		}
+	})
+	workloadIdentityServiceGetWorkloadIdentitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods().ByName("GetWorkloadIdentity"),
+			Procedure:  WorkloadIdentityServiceGetWorkloadIdentityProcedure,
+		}
+	})
+	workloadIdentityServiceListWorkloadIdentitiesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods().ByName("ListWorkloadIdentities"),
+			Procedure:  WorkloadIdentityServiceListWorkloadIdentitiesProcedure,
+		}
+	})
+	workloadIdentityServiceUpdateWorkloadIdentitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods().ByName("UpdateWorkloadIdentity"),
+			Procedure:  WorkloadIdentityServiceUpdateWorkloadIdentityProcedure,
+		}
+	})
+	workloadIdentityServiceDeleteWorkloadIdentitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods().ByName("DeleteWorkloadIdentity"),
+			Procedure:  WorkloadIdentityServiceDeleteWorkloadIdentityProcedure,
+		}
+	})
+	workloadIdentityServiceUndeleteWorkloadIdentitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods().ByName("UndeleteWorkloadIdentity"),
+			Procedure:  WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure,
+		}
+	})
 )
 
 // WorkloadIdentityServiceClient is a client for the bytebase.v1.WorkloadIdentityService service.
@@ -59,113 +95,29 @@ type WorkloadIdentityServiceClient interface {
 	// Creates a new workload identity.
 	// For workspace-level: parent is workspaces/{id}, permission bb.workloadIdentities.create on workspace.
 	// For project-level: parent is projects/{project}, permission bb.workloadIdentities.create on project.
-	CreateWorkloadIdentity(context.Context, *connect.Request[v1.CreateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	CreateWorkloadIdentity(context.Context, *v1.CreateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 	// Gets a workload identity by name.
 	// Permissions required: bb.workloadIdentities.get
-	GetWorkloadIdentity(context.Context, *connect.Request[v1.GetWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	GetWorkloadIdentity(context.Context, *v1.GetWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 	// Lists workload identities.
 	// For workspace-level: parent is workspaces/{id}, permission bb.workloadIdentities.list on workspace.
 	// For project-level: parent is projects/{project}, permission bb.workloadIdentities.list on project.
-	ListWorkloadIdentities(context.Context, *connect.Request[v1.ListWorkloadIdentitiesRequest]) (*connect.Response[v1.ListWorkloadIdentitiesResponse], error)
+	ListWorkloadIdentities(context.Context, *v1.ListWorkloadIdentitiesRequest) (*v1.ListWorkloadIdentitiesResponse, error)
 	// Updates a workload identity.
 	// Permissions required: bb.workloadIdentities.update
-	UpdateWorkloadIdentity(context.Context, *connect.Request[v1.UpdateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	UpdateWorkloadIdentity(context.Context, *v1.UpdateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 	// Deletes a workload identity.
 	// Permissions required: bb.workloadIdentities.delete
-	DeleteWorkloadIdentity(context.Context, *connect.Request[v1.DeleteWorkloadIdentityRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteWorkloadIdentity(context.Context, *v1.DeleteWorkloadIdentityRequest) (*emptypb.Empty, error)
 	// Restores a deleted workload identity.
 	// Permissions required: bb.workloadIdentities.undelete
-	UndeleteWorkloadIdentity(context.Context, *connect.Request[v1.UndeleteWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	UndeleteWorkloadIdentity(context.Context, *v1.UndeleteWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 }
 
 // NewWorkloadIdentityServiceClient constructs a client for the bytebase.v1.WorkloadIdentityService
-// service. By default, it uses the Connect protocol with the binary Protobuf Codec, asks for
-// gzipped responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply
-// the connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewWorkloadIdentityServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) WorkloadIdentityServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	workloadIdentityServiceMethods := v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods()
-	return &workloadIdentityServiceClient{
-		createWorkloadIdentity: connect.NewClient[v1.CreateWorkloadIdentityRequest, v1.WorkloadIdentity](
-			httpClient,
-			baseURL+WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
-			connect.WithSchema(workloadIdentityServiceMethods.ByName("CreateWorkloadIdentity")),
-			connect.WithClientOptions(opts...),
-		),
-		getWorkloadIdentity: connect.NewClient[v1.GetWorkloadIdentityRequest, v1.WorkloadIdentity](
-			httpClient,
-			baseURL+WorkloadIdentityServiceGetWorkloadIdentityProcedure,
-			connect.WithSchema(workloadIdentityServiceMethods.ByName("GetWorkloadIdentity")),
-			connect.WithClientOptions(opts...),
-		),
-		listWorkloadIdentities: connect.NewClient[v1.ListWorkloadIdentitiesRequest, v1.ListWorkloadIdentitiesResponse](
-			httpClient,
-			baseURL+WorkloadIdentityServiceListWorkloadIdentitiesProcedure,
-			connect.WithSchema(workloadIdentityServiceMethods.ByName("ListWorkloadIdentities")),
-			connect.WithClientOptions(opts...),
-		),
-		updateWorkloadIdentity: connect.NewClient[v1.UpdateWorkloadIdentityRequest, v1.WorkloadIdentity](
-			httpClient,
-			baseURL+WorkloadIdentityServiceUpdateWorkloadIdentityProcedure,
-			connect.WithSchema(workloadIdentityServiceMethods.ByName("UpdateWorkloadIdentity")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteWorkloadIdentity: connect.NewClient[v1.DeleteWorkloadIdentityRequest, emptypb.Empty](
-			httpClient,
-			baseURL+WorkloadIdentityServiceDeleteWorkloadIdentityProcedure,
-			connect.WithSchema(workloadIdentityServiceMethods.ByName("DeleteWorkloadIdentity")),
-			connect.WithClientOptions(opts...),
-		),
-		undeleteWorkloadIdentity: connect.NewClient[v1.UndeleteWorkloadIdentityRequest, v1.WorkloadIdentity](
-			httpClient,
-			baseURL+WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure,
-			connect.WithSchema(workloadIdentityServiceMethods.ByName("UndeleteWorkloadIdentity")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// workloadIdentityServiceClient implements WorkloadIdentityServiceClient.
-type workloadIdentityServiceClient struct {
-	createWorkloadIdentity   *connect.Client[v1.CreateWorkloadIdentityRequest, v1.WorkloadIdentity]
-	getWorkloadIdentity      *connect.Client[v1.GetWorkloadIdentityRequest, v1.WorkloadIdentity]
-	listWorkloadIdentities   *connect.Client[v1.ListWorkloadIdentitiesRequest, v1.ListWorkloadIdentitiesResponse]
-	updateWorkloadIdentity   *connect.Client[v1.UpdateWorkloadIdentityRequest, v1.WorkloadIdentity]
-	deleteWorkloadIdentity   *connect.Client[v1.DeleteWorkloadIdentityRequest, emptypb.Empty]
-	undeleteWorkloadIdentity *connect.Client[v1.UndeleteWorkloadIdentityRequest, v1.WorkloadIdentity]
-}
-
-// CreateWorkloadIdentity calls bytebase.v1.WorkloadIdentityService.CreateWorkloadIdentity.
-func (c *workloadIdentityServiceClient) CreateWorkloadIdentity(ctx context.Context, req *connect.Request[v1.CreateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return c.createWorkloadIdentity.CallUnary(ctx, req)
-}
-
-// GetWorkloadIdentity calls bytebase.v1.WorkloadIdentityService.GetWorkloadIdentity.
-func (c *workloadIdentityServiceClient) GetWorkloadIdentity(ctx context.Context, req *connect.Request[v1.GetWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return c.getWorkloadIdentity.CallUnary(ctx, req)
-}
-
-// ListWorkloadIdentities calls bytebase.v1.WorkloadIdentityService.ListWorkloadIdentities.
-func (c *workloadIdentityServiceClient) ListWorkloadIdentities(ctx context.Context, req *connect.Request[v1.ListWorkloadIdentitiesRequest]) (*connect.Response[v1.ListWorkloadIdentitiesResponse], error) {
-	return c.listWorkloadIdentities.CallUnary(ctx, req)
-}
-
-// UpdateWorkloadIdentity calls bytebase.v1.WorkloadIdentityService.UpdateWorkloadIdentity.
-func (c *workloadIdentityServiceClient) UpdateWorkloadIdentity(ctx context.Context, req *connect.Request[v1.UpdateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return c.updateWorkloadIdentity.CallUnary(ctx, req)
-}
-
-// DeleteWorkloadIdentity calls bytebase.v1.WorkloadIdentityService.DeleteWorkloadIdentity.
-func (c *workloadIdentityServiceClient) DeleteWorkloadIdentity(ctx context.Context, req *connect.Request[v1.DeleteWorkloadIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteWorkloadIdentity.CallUnary(ctx, req)
-}
-
-// UndeleteWorkloadIdentity calls bytebase.v1.WorkloadIdentityService.UndeleteWorkloadIdentity.
-func (c *workloadIdentityServiceClient) UndeleteWorkloadIdentity(ctx context.Context, req *connect.Request[v1.UndeleteWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return c.undeleteWorkloadIdentity.CallUnary(ctx, req)
+// service. Multiple service clients may share a single connect.Client.
+func NewWorkloadIdentityServiceClient(client *connect.Client) WorkloadIdentityServiceClient {
+	return &workloadIdentityServiceClient{client: client}
 }
 
 // WorkloadIdentityServiceHandler is an implementation of the bytebase.v1.WorkloadIdentityService
@@ -174,111 +126,190 @@ type WorkloadIdentityServiceHandler interface {
 	// Creates a new workload identity.
 	// For workspace-level: parent is workspaces/{id}, permission bb.workloadIdentities.create on workspace.
 	// For project-level: parent is projects/{project}, permission bb.workloadIdentities.create on project.
-	CreateWorkloadIdentity(context.Context, *connect.Request[v1.CreateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	CreateWorkloadIdentity(context.Context, *v1.CreateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 	// Gets a workload identity by name.
 	// Permissions required: bb.workloadIdentities.get
-	GetWorkloadIdentity(context.Context, *connect.Request[v1.GetWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	GetWorkloadIdentity(context.Context, *v1.GetWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 	// Lists workload identities.
 	// For workspace-level: parent is workspaces/{id}, permission bb.workloadIdentities.list on workspace.
 	// For project-level: parent is projects/{project}, permission bb.workloadIdentities.list on project.
-	ListWorkloadIdentities(context.Context, *connect.Request[v1.ListWorkloadIdentitiesRequest]) (*connect.Response[v1.ListWorkloadIdentitiesResponse], error)
+	ListWorkloadIdentities(context.Context, *v1.ListWorkloadIdentitiesRequest) (*v1.ListWorkloadIdentitiesResponse, error)
 	// Updates a workload identity.
 	// Permissions required: bb.workloadIdentities.update
-	UpdateWorkloadIdentity(context.Context, *connect.Request[v1.UpdateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	UpdateWorkloadIdentity(context.Context, *v1.UpdateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 	// Deletes a workload identity.
 	// Permissions required: bb.workloadIdentities.delete
-	DeleteWorkloadIdentity(context.Context, *connect.Request[v1.DeleteWorkloadIdentityRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteWorkloadIdentity(context.Context, *v1.DeleteWorkloadIdentityRequest) (*emptypb.Empty, error)
 	// Restores a deleted workload identity.
 	// Permissions required: bb.workloadIdentities.undelete
-	UndeleteWorkloadIdentity(context.Context, *connect.Request[v1.UndeleteWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error)
+	UndeleteWorkloadIdentity(context.Context, *v1.UndeleteWorkloadIdentityRequest) (*v1.WorkloadIdentity, error)
 }
 
-// NewWorkloadIdentityServiceHandler builds an HTTP handler from the service implementation. It
-// returns the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewWorkloadIdentityServiceHandler(svc WorkloadIdentityServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	workloadIdentityServiceMethods := v1.File_v1_workload_identity_service_proto.Services().ByName("WorkloadIdentityService").Methods()
-	workloadIdentityServiceCreateWorkloadIdentityHandler := connect.NewUnaryHandler(
-		WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
-		svc.CreateWorkloadIdentity,
-		connect.WithSchema(workloadIdentityServiceMethods.ByName("CreateWorkloadIdentity")),
-		connect.WithHandlerOptions(opts...),
+// RegisterWorkloadIdentityServiceHandler registers svc as the bytebase.v1.WorkloadIdentityService
+// implementation on server.
+func RegisterWorkloadIdentityServiceHandler(server *connect.Server, svc WorkloadIdentityServiceHandler) {
+	adapter := workloadIdentityServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: workloadIdentityServiceCreateWorkloadIdentitySpec(), Handler: adapter.createWorkloadIdentity},
+		connect.Method{Spec: workloadIdentityServiceGetWorkloadIdentitySpec(), Handler: adapter.getWorkloadIdentity},
+		connect.Method{Spec: workloadIdentityServiceListWorkloadIdentitiesSpec(), Handler: adapter.listWorkloadIdentities},
+		connect.Method{Spec: workloadIdentityServiceUpdateWorkloadIdentitySpec(), Handler: adapter.updateWorkloadIdentity},
+		connect.Method{Spec: workloadIdentityServiceDeleteWorkloadIdentitySpec(), Handler: adapter.deleteWorkloadIdentity},
+		connect.Method{Spec: workloadIdentityServiceUndeleteWorkloadIdentitySpec(), Handler: adapter.undeleteWorkloadIdentity},
 	)
-	workloadIdentityServiceGetWorkloadIdentityHandler := connect.NewUnaryHandler(
-		WorkloadIdentityServiceGetWorkloadIdentityProcedure,
-		svc.GetWorkloadIdentity,
-		connect.WithSchema(workloadIdentityServiceMethods.ByName("GetWorkloadIdentity")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workloadIdentityServiceListWorkloadIdentitiesHandler := connect.NewUnaryHandler(
-		WorkloadIdentityServiceListWorkloadIdentitiesProcedure,
-		svc.ListWorkloadIdentities,
-		connect.WithSchema(workloadIdentityServiceMethods.ByName("ListWorkloadIdentities")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workloadIdentityServiceUpdateWorkloadIdentityHandler := connect.NewUnaryHandler(
-		WorkloadIdentityServiceUpdateWorkloadIdentityProcedure,
-		svc.UpdateWorkloadIdentity,
-		connect.WithSchema(workloadIdentityServiceMethods.ByName("UpdateWorkloadIdentity")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workloadIdentityServiceDeleteWorkloadIdentityHandler := connect.NewUnaryHandler(
-		WorkloadIdentityServiceDeleteWorkloadIdentityProcedure,
-		svc.DeleteWorkloadIdentity,
-		connect.WithSchema(workloadIdentityServiceMethods.ByName("DeleteWorkloadIdentity")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workloadIdentityServiceUndeleteWorkloadIdentityHandler := connect.NewUnaryHandler(
-		WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure,
-		svc.UndeleteWorkloadIdentity,
-		connect.WithSchema(workloadIdentityServiceMethods.ByName("UndeleteWorkloadIdentity")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.WorkloadIdentityService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case WorkloadIdentityServiceCreateWorkloadIdentityProcedure:
-			workloadIdentityServiceCreateWorkloadIdentityHandler.ServeHTTP(w, r)
-		case WorkloadIdentityServiceGetWorkloadIdentityProcedure:
-			workloadIdentityServiceGetWorkloadIdentityHandler.ServeHTTP(w, r)
-		case WorkloadIdentityServiceListWorkloadIdentitiesProcedure:
-			workloadIdentityServiceListWorkloadIdentitiesHandler.ServeHTTP(w, r)
-		case WorkloadIdentityServiceUpdateWorkloadIdentityProcedure:
-			workloadIdentityServiceUpdateWorkloadIdentityHandler.ServeHTTP(w, r)
-		case WorkloadIdentityServiceDeleteWorkloadIdentityProcedure:
-			workloadIdentityServiceDeleteWorkloadIdentityHandler.ServeHTTP(w, r)
-		case WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure:
-			workloadIdentityServiceUndeleteWorkloadIdentityHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedWorkloadIdentityServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedWorkloadIdentityServiceHandler struct{}
 
-func (UnimplementedWorkloadIdentityServiceHandler) CreateWorkloadIdentity(context.Context, *connect.Request[v1.CreateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkloadIdentityService.CreateWorkloadIdentity is not implemented"))
+func (UnimplementedWorkloadIdentityServiceHandler) CreateWorkloadIdentity(context.Context, *v1.CreateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkloadIdentityService.CreateWorkloadIdentity is not implemented")
 }
 
-func (UnimplementedWorkloadIdentityServiceHandler) GetWorkloadIdentity(context.Context, *connect.Request[v1.GetWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkloadIdentityService.GetWorkloadIdentity is not implemented"))
+func (UnimplementedWorkloadIdentityServiceHandler) GetWorkloadIdentity(context.Context, *v1.GetWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkloadIdentityService.GetWorkloadIdentity is not implemented")
 }
 
-func (UnimplementedWorkloadIdentityServiceHandler) ListWorkloadIdentities(context.Context, *connect.Request[v1.ListWorkloadIdentitiesRequest]) (*connect.Response[v1.ListWorkloadIdentitiesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkloadIdentityService.ListWorkloadIdentities is not implemented"))
+func (UnimplementedWorkloadIdentityServiceHandler) ListWorkloadIdentities(context.Context, *v1.ListWorkloadIdentitiesRequest) (*v1.ListWorkloadIdentitiesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkloadIdentityService.ListWorkloadIdentities is not implemented")
 }
 
-func (UnimplementedWorkloadIdentityServiceHandler) UpdateWorkloadIdentity(context.Context, *connect.Request[v1.UpdateWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkloadIdentityService.UpdateWorkloadIdentity is not implemented"))
+func (UnimplementedWorkloadIdentityServiceHandler) UpdateWorkloadIdentity(context.Context, *v1.UpdateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkloadIdentityService.UpdateWorkloadIdentity is not implemented")
 }
 
-func (UnimplementedWorkloadIdentityServiceHandler) DeleteWorkloadIdentity(context.Context, *connect.Request[v1.DeleteWorkloadIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkloadIdentityService.DeleteWorkloadIdentity is not implemented"))
+func (UnimplementedWorkloadIdentityServiceHandler) DeleteWorkloadIdentity(context.Context, *v1.DeleteWorkloadIdentityRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkloadIdentityService.DeleteWorkloadIdentity is not implemented")
 }
 
-func (UnimplementedWorkloadIdentityServiceHandler) UndeleteWorkloadIdentity(context.Context, *connect.Request[v1.UndeleteWorkloadIdentityRequest]) (*connect.Response[v1.WorkloadIdentity], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkloadIdentityService.UndeleteWorkloadIdentity is not implemented"))
+func (UnimplementedWorkloadIdentityServiceHandler) UndeleteWorkloadIdentity(context.Context, *v1.UndeleteWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkloadIdentityService.UndeleteWorkloadIdentity is not implemented")
+}
+
+type workloadIdentityServiceClient struct {
+	client *connect.Client
+}
+
+func (c *workloadIdentityServiceClient) CreateWorkloadIdentity(ctx context.Context, req *v1.CreateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	var res v1.WorkloadIdentity
+	if err := c.client.CallUnary(ctx, workloadIdentityServiceCreateWorkloadIdentitySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workloadIdentityServiceClient) GetWorkloadIdentity(ctx context.Context, req *v1.GetWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	var res v1.WorkloadIdentity
+	if err := c.client.CallUnary(ctx, workloadIdentityServiceGetWorkloadIdentitySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workloadIdentityServiceClient) ListWorkloadIdentities(ctx context.Context, req *v1.ListWorkloadIdentitiesRequest) (*v1.ListWorkloadIdentitiesResponse, error) {
+	var res v1.ListWorkloadIdentitiesResponse
+	if err := c.client.CallUnary(ctx, workloadIdentityServiceListWorkloadIdentitiesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workloadIdentityServiceClient) UpdateWorkloadIdentity(ctx context.Context, req *v1.UpdateWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	var res v1.WorkloadIdentity
+	if err := c.client.CallUnary(ctx, workloadIdentityServiceUpdateWorkloadIdentitySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workloadIdentityServiceClient) DeleteWorkloadIdentity(ctx context.Context, req *v1.DeleteWorkloadIdentityRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, workloadIdentityServiceDeleteWorkloadIdentitySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workloadIdentityServiceClient) UndeleteWorkloadIdentity(ctx context.Context, req *v1.UndeleteWorkloadIdentityRequest) (*v1.WorkloadIdentity, error) {
+	var res v1.WorkloadIdentity
+	if err := c.client.CallUnary(ctx, workloadIdentityServiceUndeleteWorkloadIdentitySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type workloadIdentityServiceHandler struct {
+	svc WorkloadIdentityServiceHandler
+}
+
+func (h workloadIdentityServiceHandler) createWorkloadIdentity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateWorkloadIdentityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateWorkloadIdentity(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workloadIdentityServiceHandler) getWorkloadIdentity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetWorkloadIdentityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetWorkloadIdentity(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workloadIdentityServiceHandler) listWorkloadIdentities(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListWorkloadIdentitiesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListWorkloadIdentities(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workloadIdentityServiceHandler) updateWorkloadIdentity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateWorkloadIdentityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateWorkloadIdentity(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workloadIdentityServiceHandler) deleteWorkloadIdentity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteWorkloadIdentityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteWorkloadIdentity(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workloadIdentityServiceHandler) undeleteWorkloadIdentity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndeleteWorkloadIdentityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UndeleteWorkloadIdentity(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

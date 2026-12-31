@@ -280,6 +280,12 @@ describe("TimeRangePicker", () => {
       mocks.compact = true;
     });
 
+    test("retains a 44px hit area for the range and its clear action", () => {
+      renderPicker(`${local(2026, 11, 15)},${endOfDay(2026, 11, 20)}`);
+      expect(trigger()).toHaveClass("min-h-8", "before:h-11");
+      expect(screen.getByRole("button", { name: "time-range.clear" })).toHaveClass("w-11", "before:h-11");
+    });
+
     test("keeps time fields out of the way until asked for", () => {
       renderPicker();
       openPicker();

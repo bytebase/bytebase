@@ -34,9 +34,6 @@ func (x *Instance) Equal(y *Instance) bool {
 	if x.Engine != y.Engine {
 		return false
 	}
-	if x.Activation != y.Activation {
-		return false
-	}
 	if x.Version != y.Version {
 		return false
 	}

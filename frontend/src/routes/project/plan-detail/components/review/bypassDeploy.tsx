@@ -12,7 +12,7 @@ import { rolloutServiceClientConnect } from "@/api";
 import { PlanCheckSection } from "@/components/plan-check/PlanCheckSection";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxLabel } from "@/components/ui/checkbox";
 import {
   Sheet,
   SheetBody,
@@ -375,16 +375,15 @@ export function BypassAndDeploySheet({
             </div>
           )}
         </SheetBody>
-        <SheetFooter className="justify-between">
+        <SheetFooter className="flex-wrap justify-between gap-y-3">
           {!gatesBlocked && needAck ? (
-            <label className="flex items-center gap-x-2 text-sm text-control">
-              <Checkbox
-                checked={acknowledge}
-                disabled={creating}
-                onCheckedChange={setAcknowledge}
-              />
-              <span>{t("plan.review.footer.confirm-acknowledge")}</span>
-            </label>
+            <CheckboxLabel
+              checked={acknowledge}
+              disabled={creating}
+              onCheckedChange={setAcknowledge}
+            >
+              {t("plan.review.footer.confirm-acknowledge")}
+            </CheckboxLabel>
           ) : (
             <div />
           )}

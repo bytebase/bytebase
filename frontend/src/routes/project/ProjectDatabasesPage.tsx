@@ -28,6 +28,8 @@ import {
 import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { InstanceLabel } from "@/components/InstanceLabel";
+import { ListEmpty } from "@/components/ListFeedback";
+import { loadedSelection } from "@/components/loadedSelection";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageLayout,
@@ -43,6 +45,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useProjectByName } from "@/hooks/useProjectByName";
+import {
+  createAdvancedSearchParser,
+  serializeAdvancedSearch,
+  useURLSearchParam,
+} from "@/hooks/useURLSearchParam";
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import { preCreateIssue } from "@/lib/plan/issue";
 import {
@@ -109,6 +116,14 @@ const fetchAvailableInstanceCount = async (
   return new Set(instances.map((instance) => instance.name)).size;
 };
 
+const parseDatabaseSearch = createAdvancedSearchParser([
+  "environment",
+  "instance",
+  "engine",
+  "label",
+]);
+const defaultSearch: SearchParams = { query: "", scopes: [] };
+
 export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const currentRoute = useCurrentRoute();
@@ -155,16 +170,19 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
   const [syncingRefreshExhausted, setSyncingRefreshExhausted] = useState(false);
   const autoRefreshCountRef = useRef(0);
 
-  const [searchParams, setSearchParams] = useState<SearchParams>({
-    query: "",
-    scopes: [],
+  const [searchParams, setSearchParams] = useURLSearchParam({
+    param: "q",
+    parse: parseDatabaseSearch,
+    serialize: serializeAdvancedSearch,
+    defaultValue: defaultSearch,
   });
+  const filtered =
+    !!searchParams.query.trim() || searchParams.scopes.length > 0;
+  const [unavailable, setUnavailable] = useState(false);
+  const showSetup = !filtered && !unavailable;
 
-  // Reset state when navigating between projects
   useEffect(() => {
     setSelectedNames(new Set());
-    setSearchParams({ query: "", scopes: [] });
-    setRefreshToken((prev) => prev + 1);
   }, [projectId]);
 
   const environments = useAppStore((s) => s.environmentList);
@@ -293,6 +311,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
   // Selection state
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [visibleDatabases, setVisibleDatabases] = useState<Database[]>([]);
+  const pageSelection = loadedSelection(visibleDatabases, selectedNames);
   const syncingInstanceId = useMemo(() => {
     const { syncingInstance } = currentRoute.query;
     return typeof syncingInstance === "string" && syncingInstance
@@ -330,7 +349,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
   }, []);
 
   useEffect(() => {
-    if (!syncingInstanceId || visibleDatabases.length > 0) {
+    if (!showSetup || !syncingInstanceId || visibleDatabases.length > 0) {
       setSyncingRefreshExhausted(false);
       return;
     }
@@ -345,7 +364,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
       }
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [syncingInstanceId, visibleDatabases.length, refresh]);
+  }, [showSetup, syncingInstanceId, visibleDatabases.length, refresh]);
 
   useEffect(() => {
     let cancelled = false;
@@ -416,34 +435,27 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
 
   const handleLabelsApply = useCallback(
     async (labelsList: { [key: string]: string }[]) => {
-      try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database, i) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  ...database,
-                  labels: labelsList[i],
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
-              })
-            ),
-          })
-        );
-        refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.updated"),
-        });
-      } catch {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: t("common.failed"),
-        });
-      }
+      await useAppStore.getState().batchUpdateDatabases(
+        create(BatchUpdateDatabasesRequestSchema, {
+          parent: "-",
+          requests: selectedDatabasesRef.current.map((database, i) =>
+            create(UpdateDatabaseRequestSchema, {
+              database: create(DatabaseSchema$, {
+                ...database,
+                labels: labelsList[i],
+              }),
+              updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
+            })
+          ),
+        }),
+        { skipErrorNotification: true }
+      );
+      refresh();
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("common.updated"),
+      });
     },
     [refresh, t]
   );
@@ -552,7 +564,10 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
 
   const hasVisibleDatabase = visibleDatabases.length > 0;
   const showSyncingInstanceHint =
-    !!syncingInstanceId && !hasVisibleDatabase && !syncingRefreshExhausted;
+    showSetup &&
+    !!syncingInstanceId &&
+    !hasVisibleDatabase &&
+    !syncingRefreshExhausted;
   const databaseNextActionRequested =
     (availableInstanceCount === 1 && !!syncingInstanceId) ||
     currentRoute.query[PRODUCT_INTRO_QUERY_KEY] ===
@@ -566,7 +581,9 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
     }
   }, [databaseNextActionRequested, projectName]);
   const showDatabaseNextAction =
-    hasVisibleDatabase && databaseNextActionProject === projectName;
+    showSetup &&
+    hasVisibleDatabase &&
+    databaseNextActionProject === projectName;
   const selectedGuideScenarioId = readSelectedGuideScenarioId();
   const databaseNextAction =
     selectedGuideScenarioId === "create-database-change"
@@ -605,15 +622,18 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               showMarkSensitiveData: false,
             };
   const checkingAvailableInstance =
+    showSetup &&
     !hasVisibleDatabase &&
     !showSyncingInstanceHint &&
     !syncingRefreshExhausted &&
     hasAvailableInstance === undefined;
   const emptyProjectHasInstance =
+    showSetup &&
     !hasVisibleDatabase &&
     (hasAvailableInstance === true || syncingRefreshExhausted) &&
     !showSyncingInstanceHint;
   const emptyProjectShouldConnectInstance =
+    showSetup &&
     !hasVisibleDatabase &&
     hasAvailableInstance === false &&
     !syncingRefreshExhausted &&
@@ -661,6 +681,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
     title: t("project.connect-instance-intro-title"),
     description: t("project.connect-instance-intro-description"),
     disabled:
+      !showSetup ||
       showSyncingInstanceHint ||
       hasVisibleDatabase ||
       hasAvailableInstance !== false ||
@@ -673,6 +694,8 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
     disabled: !showDatabaseNextAction,
   });
 
+  const showCreateDatabase =
+    !showSetup || hasVisibleDatabase || emptyProjectHasInstance;
   const handleCreateDatabaseAction = useCallback(() => {
     if (checkingAvailableInstance) return;
     if (emptyProjectShouldConnectInstance) {
@@ -700,8 +723,9 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
 
   return (
     <ProjectPageLayout>
-      <ProjectPageToolbar className="flex-col items-start gap-2 sm:flex-row sm:items-end">
+      <ProjectPageToolbar align="end">
         <AdvancedSearch
+          className="grow basis-full sm:basis-64"
           params={searchParams}
           onParamsChange={setSearchParams}
           placeholder={t("database.filter-database")}
@@ -710,15 +734,11 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
         {!showSyncingInstanceHint && (
           <PermissionGuard
             permissions={
-              hasVisibleDatabase || emptyProjectHasInstance
+              showCreateDatabase
                 ? ["bb.instances.list", "bb.plans.create", "bb.sheets.create"]
                 : ["bb.instances.create"]
             }
-            project={
-              hasVisibleDatabase || emptyProjectHasInstance
-                ? project
-                : undefined
-            }
+            project={showCreateDatabase ? project : undefined}
           >
             <Button
               data-product-intro-target={
@@ -729,7 +749,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               disabled={
                 checkingAvailableInstance
                   ? true
-                  : hasVisibleDatabase || emptyProjectHasInstance
+                  : showCreateDatabase
                     ? !hasProjectPermission("bb.instances.list") ||
                       !PERMISSIONS_FOR_DATABASE_CREATE_ISSUE.every(
                         (permission) => hasProjectPermission(permission)
@@ -738,8 +758,8 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               }
               onClick={handleCreateDatabaseAction}
             >
-              <Plus className="size-4 mr-1" />
-              {hasVisibleDatabase
+              <Plus />
+              {!showSetup || hasVisibleDatabase
                 ? t("common.create")
                 : emptyProjectHasInstance
                   ? t("database.create-database")
@@ -749,86 +769,92 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
         )}
       </ProjectPageToolbar>
 
-      {showSyncingInstanceHint && (
-        <Alert
-          variant="info"
-          title={
-            <Trans
-              t={t}
-              i18nKey="db.project-instance-syncing-title"
-              components={{
-                instance: (
-                  <InstanceLabel
-                    instanceName={syncingInstanceName ?? ""}
-                    link
-                  />
-                ),
-              }}
-            />
-          }
-          description={t("db.project-instance-syncing-description")}
-          actions={
-            <AlertActions>
-              <AlertRetryButton onClick={refresh}>
-                {t("common.refresh")}
-              </AlertRetryButton>
-            </AlertActions>
-          }
-        />
-      )}
+      <div
+        role={syncingInstanceId ? "status" : undefined}
+        className="empty:sr-only"
+      >
+        {showSyncingInstanceHint && (
+          <Alert
+            variant="info"
+            title={
+              <Trans
+                t={t}
+                i18nKey="db.project-instance-syncing-title"
+                components={{
+                  instance: (
+                    <InstanceLabel
+                      instanceName={syncingInstanceName ?? ""}
+                      link
+                    />
+                  ),
+                }}
+              />
+            }
+            description={t("db.project-instance-syncing-description")}
+            actions={
+              <AlertActions>
+                <AlertRetryButton onClick={refresh}>
+                  {t("common.refresh")}
+                </AlertRetryButton>
+              </AlertActions>
+            }
+          />
+        )}
 
-      {showDatabaseNextAction && (
-        <Alert
-          variant="info"
-          data-product-intro-target={PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO}
-          title={databaseNextAction.title}
-          description={databaseNextAction.description}
-          actions={
-            <AlertActions>
-              {databaseNextAction.showCreateChange && (
-                <PermissionGuard
-                  permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
-                  project={project}
-                >
+        {showDatabaseNextAction && (
+          <Alert
+            variant="info"
+            data-product-intro-target={PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO}
+            title={databaseNextAction.title}
+            description={databaseNextAction.description}
+            actions={
+              <AlertActions>
+                {databaseNextAction.showCreateChange && (
+                  <PermissionGuard
+                    permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
+                    project={project}
+                  >
+                    <Button
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                      appearance={
+                        databaseNextAction.showSqlEditor ? "outline" : undefined
+                      }
+                      onClick={handleCreateFirstChange}
+                    >
+                      {t("db.project-instance-synced-action")}
+                    </Button>
+                  </PermissionGuard>
+                )}
+                {databaseNextAction.showSqlEditor && (
+                  <span
+                    className="inline-flex min-w-0 max-w-full"
+                    onClickCapture={handleOpenFirstDatabaseInSQLEditor}
+                  >
+                    <SQLEditorButton
+                      openInNewTab
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
+                      database={visibleDatabases[0]}
+                      label={t("db.project-instance-synced-sql-editor-action")}
+                    />
+                  </span>
+                )}
+                {databaseNextAction.showMarkSensitiveData && (
                   <Button
                     size="sm"
                     className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                    appearance={
-                      databaseNextAction.showSqlEditor ? "outline" : undefined
-                    }
-                    onClick={handleCreateFirstChange}
+                    disabled={!maskingDatabase}
+                    onClick={handleMarkSensitiveData}
                   >
-                    {t("db.project-instance-synced-action")}
+                    {t("db.project-instance-synced-mark-sensitive-data-action")}
                   </Button>
-                </PermissionGuard>
-              )}
-              {databaseNextAction.showSqlEditor && (
-                <span
-                  className="inline-flex min-w-0 max-w-full"
-                  onClickCapture={handleOpenFirstDatabaseInSQLEditor}
-                >
-                  <SQLEditorButton
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
-                    database={visibleDatabases[0]}
-                    label={t("db.project-instance-synced-sql-editor-action")}
-                  />
-                </span>
-              )}
-              {databaseNextAction.showMarkSensitiveData && (
-                <Button
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                  disabled={!maskingDatabase}
-                  onClick={handleMarkSensitiveData}
-                >
-                  {t("db.project-instance-synced-mark-sensitive-data-action")}
-                </Button>
-              )}
-            </AlertActions>
-          }
-        />
-      )}
+                )}
+              </AlertActions>
+            }
+          />
+        )}
+      </div>
 
       <DatabaseTable
         filter={filter}
@@ -839,14 +865,22 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
         onSelectedNamesChange={setSelectedNames}
         onDatabasesChange={setVisibleDatabases}
         refreshToken={refreshToken}
+        onUnavailableChange={setUnavailable}
         emptyPlaceholder={
-          <span className="text-sm text-control-light">
-            {showSyncingInstanceHint
-              ? t("db.project-instance-syncing-empty")
-              : emptyProjectHasInstance
-                ? t("project.add-database-empty-placeholder")
-                : t("project.connect-instance-empty-placeholder")}
-          </span>
+          filtered ? (
+            <ListEmpty
+              message={t("db.instance-no-databases-title")}
+              onClear={() => setSearchParams(defaultSearch)}
+            />
+          ) : (
+            <span className="text-sm text-control-light">
+              {showSyncingInstanceHint
+                ? t("db.project-instance-syncing-empty")
+                : emptyProjectHasInstance
+                  ? t("project.add-database-empty-placeholder")
+                  : t("project.connect-instance-empty-placeholder")}
+            </span>
+          )
         }
       />
 
@@ -886,17 +920,8 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               }
         }
         onChangeDatabase={isDefault ? undefined : handleChangeDatabase}
-        allSelected={
-          visibleDatabases.length > 0 &&
-          visibleDatabases.every((d) => selectedNames.has(d.name))
-        }
-        onToggleSelectAll={() => {
-          const allOnPage =
-            visibleDatabases.length > 0 &&
-            visibleDatabases.every((d) => selectedNames.has(d.name));
-          if (allOnPage) setSelectedNames(new Set());
-          else setSelectedNames(new Set(visibleDatabases.map((d) => d.name)));
-        }}
+        pageSelection={pageSelection}
+        onToggleSelectAll={() => setSelectedNames(pageSelection.toggle())}
       />
 
       {/* Modals (portaled, position-independent) */}

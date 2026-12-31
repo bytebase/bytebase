@@ -1,5 +1,5 @@
 import { Check, Code2, Loader2, MessageSquareMore, Rocket } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -15,6 +15,7 @@ import {
 import { useOnKeyChange } from "@/hooks/useOnKeyChange";
 import { getPlanCheckDisplayWithFallback } from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
+import { DetailLoadError } from "@/routes/project/DetailLoadError";
 import { useAppStore } from "@/stores/app";
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
 import { Task_Status } from "@/types/proto-es/v1/rollout_service_pb";
@@ -226,6 +227,10 @@ function ProjectPlanDetailPageInner({
     routeHash,
   ]);
 
+  if (page.retryInitialLoad) {
+    return <DetailLoadError resource="plan" onRetry={page.retryInitialLoad} />;
+  }
+
   return (
     <PlanDetailProvider value={page}>
       <CommentLinkProvider linkedCommentName={linkedCommentName}>
@@ -241,6 +246,11 @@ function ProjectPlanDetailPageInner({
                 className="relative min-h-full overflow-x-clip bg-control-bg/50"
               >
                 <div
+                  style={
+                    {
+                      "--plan-header-height": `${layoutSize.header}px`,
+                    } as CSSProperties
+                  }
                   className={cn(
                     "flex min-h-full flex-col",
                     page.ready ? "" : "invisible pointer-events-none"
@@ -269,7 +279,7 @@ function ProjectPlanDetailPageInner({
                       height: Math.max(layoutSize.pane - layoutSize.header, 0),
                     }}
                   >
-                    <main className="min-h-[calc(100vh-4rem)] min-w-0 flex-1">
+                    <main className="min-w-0 flex-1">
                       <PlanPhaseRail
                         onSelectedSpecIdChange={setSelectedSpecId}
                         selectedSpecId={effectiveSelectedSpecId}
@@ -511,7 +521,7 @@ function PlanPhaseRail({
   return (
     // No row gap here: each PhaseSection's pb-6 carries the spacing, which
     // the connector line fills so it stays continuous.
-    <div className="flex min-w-0 flex-col pb-6 pl-2 pr-4 pt-4 xl:pr-8 2xl:pr-12">
+    <div className="flex min-w-0 flex-col px-page pb-6 pt-4">
       <PhaseSection
         anchorId={planPhaseAnchorId("changes")}
         badge={phaseConfigs.changes.badge}
@@ -639,8 +649,8 @@ function PhaseSection({
           : "border-2 border-dashed border-control-border bg-control-bg text-control-light";
 
   return (
-    <div className={cn("flex scroll-mt-16", isLast && "mb-48")} id={anchorId}>
-      <div className="flex w-10 shrink-0 flex-col items-center md:w-16">
+    <div className="flex scroll-mt-(--plan-header-height)" id={anchorId}>
+      <div className="flex w-7 shrink-0 flex-col items-center md:w-10">
         <div
           className="relative z-10 mt-0.5 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center md:h-7 md:w-7"
           onClick={onSelect}

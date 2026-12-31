@@ -3,7 +3,6 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
-import { Button } from "@/components/ui/button";
 import {
   FormControlGroup,
   FormControlRow,
@@ -11,6 +10,7 @@ import {
   FormField,
   FormLabel,
 } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 
@@ -21,6 +21,7 @@ interface Props {
   // Clearing needs no license, so it stays available after a license lapses.
   canClear: boolean;
   error?: string;
+  announceError?: boolean;
 }
 
 // One row per destination provider, so another provider adds a row.
@@ -30,6 +31,7 @@ export function ProjectExportDestinationField({
   disabled,
   canClear,
   error,
+  announceError = true,
 }: Props) {
   const { t } = useTranslation();
 
@@ -62,7 +64,14 @@ export function ProjectExportDestinationField({
           invalid={!!error}
         />
       </FormControlGroup>
-      {error && <FormError>{error}</FormError>}
+      {error && (
+        <FormError
+          role={announceError ? "alert" : "note"}
+          id="project-export-destination-error"
+        >
+          {error}
+        </FormError>
+      )}
     </FormField>
   );
 }
@@ -100,28 +109,29 @@ function DestinationRow({
           ref={inputRef}
           id={id}
           type="url"
-          className={showClear ? "pr-10" : undefined}
+          className={showClear ? "pr-10!" : undefined}
           value={value}
           disabled={disabled}
           aria-invalid={invalid}
+          aria-describedby={
+            invalid ? "project-export-destination-error" : undefined
+          }
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
         />
         {showClear && (
-          <Button
+          <IconButton
+            icon={X}
             type="button"
-            appearance="secondary"
-            size="sm"
-            className="absolute right-1 top-1"
+            size="md"
+            className="absolute right-0 top-0"
             aria-label={t("common.clear")}
             title={t("common.clear")}
             onClick={() => {
               onChange("");
               inputRef.current?.focus();
             }}
-          >
-            <X size={16} />
-          </Button>
+          />
         )}
       </div>
     </FormControlRow>

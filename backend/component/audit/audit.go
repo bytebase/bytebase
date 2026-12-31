@@ -209,7 +209,7 @@ const (
 
 // CallerIPFromHeaders reads the caller IP out of the forwarding headers, or ""
 // when neither is set.
-func CallerIPFromHeaders(header http.Header) string {
+func CallerIPFromHeaders(header common.HeaderReader) string {
 	if ip := header.Get(HeaderRealIP); ip != "" {
 		return ip
 	}

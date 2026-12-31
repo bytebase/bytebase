@@ -2,15 +2,22 @@ import { create } from "@bufbuild/protobuf";
 import { Plus, Settings } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { router } from "@/app/router";
 import { WORKSPACE_ROUTE_GROUPS } from "@/app/router/handles";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { FeatureBadge } from "@/components/FeatureBadge";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
+import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { listRowStateClassName } from "@/components/ui/styles.stylex";
 import {
   Table,
@@ -21,6 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  WorkspacePageFooter,
   WorkspacePageLayout,
   WorkspacePageToolbar,
 } from "@/components/WorkspacePageLayout";
@@ -32,7 +40,6 @@ import { useAppStore } from "@/stores/app";
 import { getUserFullNameByType } from "@/stores/modules/v1/common";
 import { AccountType, getAccountTypeByEmail } from "@/types";
 import { State } from "@/types/proto-es/v1/common_pb";
-import type { Group } from "@/types/proto-es/v1/group_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
@@ -47,15 +54,17 @@ import { UserRowMenu } from "./users/UserRowMenu";
 // ============================================================
 
 function UserTable({
+  emptyMessage,
+  onClear,
   users,
   onUserUpdated,
   onUserEdit,
-  onGroupSelected,
 }: {
+  emptyMessage: string;
+  onClear?: () => void;
   users: User[];
   onUserUpdated: (user: User, replaces?: User) => void;
   onUserEdit?: (user: User) => void;
-  onGroupSelected?: (group: Group) => void;
 }) {
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
@@ -161,14 +170,6 @@ function UserTable({
     }
   };
 
-  if (users.length === 0) {
-    return (
-      <div className="py-8 text-center text-control-light text-sm">
-        {t("common.no-data")}
-      </div>
-    );
-  }
-
   return (
     <div className="border rounded-sm overflow-hidden">
       <Table>
@@ -186,87 +187,83 @@ function UserTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {users.map((user) => {
-            const accountType = getAccountTypeByEmail(user.email);
-            const isDeleted = user.state === State.DELETED;
-            const isSelf = currentUser.name === user.name;
-            const canView = hasWorkspacePermissionV2(
-              getViewPermission(accountType)
-            );
+          {users.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={3}
+                className="py-8 text-center text-control-light text-sm"
+              >
+                <ListEmpty message={emptyMessage} onClear={onClear} />
+              </TableCell>
+            </TableRow>
+          ) : (
+            users.map((user) => {
+              const accountType = getAccountTypeByEmail(user.email);
+              const isDeleted = user.state === State.DELETED;
+              const isSelf = currentUser.name === user.name;
+              const canView = hasWorkspacePermissionV2(
+                getViewPermission(accountType)
+              );
 
-            return (
-              <TableRow key={user.name} className={listRowStateClassName}>
-                {/* Account column */}
-                <TableCell className="py-2">
-                  <UserCell
-                    title={user.title}
-                    subtitle={user.email}
-                    hoverEmail={
-                      canView && accountType === AccountType.USER
-                        ? user.email
-                        : undefined
-                    }
-                    nameClassName={
-                      isDeleted ? "line-through !text-control-light" : undefined
-                    }
-                    badges={
-                      <>
-                        {isSelf && (
-                          <Badge
-                            variant="secondary"
-                            className="text-xs px-1.5 py-0"
-                          >
-                            {t("common.you")}
-                          </Badge>
-                        )}
-                        {accountType !== AccountType.USER && (
-                          <Badge className="text-xs px-1.5 py-0">
-                            {getAccountTypeLabel(accountType)}
-                          </Badge>
-                        )}
-                        {user.mfaEnabled && (
-                          <Badge
-                            variant="success"
-                            className="text-xs px-1.5 py-0"
-                          >
-                            {t("two-factor.enabled")}
-                          </Badge>
-                        )}
-                        {user.profile?.source && (
-                          <Badge className="text-xs px-1.5 py-0">
-                            {user.profile.source}
-                          </Badge>
-                        )}
-                      </>
-                    }
-                  />
-                </TableCell>
-
-                {/* Groups column */}
-                <TableCell className="py-2">
-                  <UserGroupsCell
-                    user={user}
-                    onGroupSelected={onGroupSelected}
-                  />
-                </TableCell>
-
-                {/* Operations column — the overflow menu is the row's only
-                    affordance, so a row has exactly one place to act from. */}
-                <TableCell className="py-2">
-                  <div className="flex justify-end">
-                    <UserRowMenu
-                      user={user}
-                      isSelf={isSelf}
-                      onUserUpdated={onUserUpdated}
-                      onEdit={(u) => onUserEdit?.(u)}
-                      onDeactivate={handleDeactivate}
-                      onReactivate={handleRestore}
+              return (
+                <TableRow key={user.name} className={listRowStateClassName}>
+                  {/* Account column */}
+                  <TableCell className="py-2">
+                    <UserCell
+                      title={user.title}
+                      subtitle={user.email}
+                      hoverEmail={
+                        canView && accountType === AccountType.USER
+                          ? user.email
+                          : undefined
+                      }
+                      nameClassName={
+                        isDeleted
+                          ? "line-through !text-control-light"
+                          : undefined
+                      }
+                      badges={
+                        <>
+                          {isSelf && <Badge>{t("common.you")}</Badge>}
+                          {accountType !== AccountType.USER && (
+                            <Badge>{getAccountTypeLabel(accountType)}</Badge>
+                          )}
+                          {user.mfaEnabled && (
+                            <Badge variant="success">
+                              {t("two-factor.enabled")}
+                            </Badge>
+                          )}
+                          {user.profile?.source && (
+                            <Badge>{user.profile.source}</Badge>
+                          )}
+                        </>
+                      }
                     />
-                  </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
+                  </TableCell>
+
+                  {/* Groups column */}
+                  <TableCell className="py-2">
+                    <UserGroupsCell user={user} />
+                  </TableCell>
+
+                  {/* Operations column — the overflow menu is the row's only
+                    affordance, so a row has exactly one place to act from. */}
+                  <TableCell className="py-2">
+                    <div className="flex justify-end">
+                      <UserRowMenu
+                        user={user}
+                        isSelf={isSelf}
+                        onUserUpdated={onUserUpdated}
+                        onEdit={(u) => onUserEdit?.(u)}
+                        onDeactivate={handleDeactivate}
+                        onReactivate={handleRestore}
+                      />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })
+          )}
         </TableBody>
       </Table>
     </div>
@@ -277,45 +274,27 @@ function UserTable({
 // UserGroupsCell
 // ============================================================
 
-function UserGroupsCell({
-  user,
-  onGroupSelected,
-}: {
-  user: User;
-  onGroupSelected?: (group: Group) => void;
-}) {
-  const getGroupByIdentifier = useAppStore(
-    (state) => state.getGroupByIdentifier
-  );
-
-  if (!user.groups || user.groups.length === 0) {
-    return <span className="text-control-light">-</span>;
-  }
-
+function UserGroupsCell({ user }: { user: User }) {
+  if (!user.groups.length) return <span className="text-control-light">-</span>;
   return (
-    <div className="flex flex-wrap gap-1">
-      {user.groups.map((groupName) => {
-        const group = getGroupByIdentifier(groupName);
-        return (
-          <Badge
-            key={groupName}
-            variant="secondary"
-            className="text-xs cursor-pointer"
-            // The parent TableRow is a row-click button — stop propagation so
-            // clicking a group badge navigates to the group without also
-            // opening the user detail sheet.
-            onClick={(e) => {
-              e.stopPropagation();
-              if (group && onGroupSelected) {
-                onGroupSelected(group);
-              }
-            }}
-          >
-            {group?.title || groupName}
-          </Badge>
-        );
-      })}
+    <div className="flex flex-wrap gap-x-3 gap-y-1 whitespace-normal wrap-anywhere">
+      {user.groups.map((name) => (
+        <UserGroupLink key={name} name={name} />
+      ))}
     </div>
+  );
+}
+
+function UserGroupLink({ name }: { name: string }) {
+  const group = useAppStore((state) => state.getGroupByIdentifier(name));
+  if (!group) return <span>{name}</span>;
+  return (
+    <RouterLink
+      to={{ name: WORKSPACE_ROUTE_GROUPS, query: { name: group.name } }}
+      className="text-accent underline underline-offset-2 hover:text-main focus-visible:ring-2 focus-visible:ring-indicator"
+    >
+      {group.title || name}
+    </RouterLink>
   );
 }
 
@@ -330,7 +309,7 @@ export function UsersPage() {
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
 
   const hasDirectorySyncFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
+    s.hasFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
   );
   const canAccessSettings = hasWorkspacePermissionV2("bb.settings.get");
   const canCreateUser = hasWorkspacePermissionV2("bb.users.create");
@@ -343,8 +322,14 @@ export function UsersPage() {
   });
 
   const [userSearchText, setUserSearchText] = useState("");
-  const [showInactiveUsers, setShowInactiveUsers] = useState(false);
-  const [inactiveUserSearchText, setInactiveUserSearchText] = useState("");
+  const [userStateFilter, setUserStateFilter] = useState<"active" | "inactive">(
+    "active"
+  );
+  const showInactiveUsers = userStateFilter === "inactive";
+  const stateFilterItems = [
+    { value: "active", label: t("common.active") },
+    { value: "inactive", label: t("common.inactive") },
+  ];
 
   // Drawer visibility
   const [showCreateUserDrawer, setShowCreateUserDrawer] = useState(false);
@@ -355,6 +340,7 @@ export function UsersPage() {
   const fetchActiveUsers = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const result = await listUsers({
+        report: { byCaller: true },
         pageSize: params.pageSize,
         pageToken: params.pageToken,
         filter: { query: userSearchText },
@@ -366,26 +352,33 @@ export function UsersPage() {
 
   const hasUserListPermission = hasWorkspacePermissionV2("bb.users.list");
   const activeUsers = usePagedData<User>({
+    loadMoreErrorMessage: t("list.append-failed", {
+      resource: t("common.users"),
+    }),
     sessionKey: "bb.users.active.page-size",
     fetchList: fetchActiveUsers,
-    enabled: !isSaaSMode && hasUserListPermission,
+    enabled: !isSaaSMode && hasUserListPermission && !showInactiveUsers,
   });
 
   // Inactive users paged data
   const fetchInactiveUsers = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const result = await listUsers({
+        report: { byCaller: true },
         pageSize: params.pageSize,
         pageToken: params.pageToken,
-        filter: { query: inactiveUserSearchText, state: State.DELETED },
+        filter: { query: userSearchText, state: State.DELETED },
         showDeleted: true,
       });
       return { list: result.users, nextPageToken: result.nextPageToken };
     },
-    [listUsers, inactiveUserSearchText]
+    [listUsers, userSearchText]
   );
 
   const inactiveUsers = usePagedData<User>({
+    loadMoreErrorMessage: t("list.append-failed", {
+      resource: t("settings.members.inactive-users"),
+    }),
     sessionKey: "bb.users.inactive.page-size",
     enabled: !isSaaSMode && hasUserListPermission && showInactiveUsers,
     fetchList: fetchInactiveUsers,
@@ -417,30 +410,57 @@ export function UsersPage() {
     }
   };
 
-  const handleGroupSelected = (group: Group) => {
-    router.push({ name: WORKSPACE_ROUTE_GROUPS, query: { name: group.name } });
-  };
+  const currentUsers = showInactiveUsers ? inactiveUsers : activeUsers;
 
   return (
     <WorkspacePageLayout>
       {/* Action bar */}
       <WorkspacePageToolbar>
-        <SearchInput
-          placeholder={t("common.filter-by-name")}
-          value={userSearchText}
-          onChange={(e) => setUserSearchText(e.target.value)}
-        />
-        <div className="flex items-center gap-x-2">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <SearchInput
+            wrapperClassName="min-w-0 flex-1 sm:w-64 sm:flex-none"
+            placeholder={t("common.filter-by-name")}
+            value={userSearchText}
+            onChange={(e) => setUserSearchText(e.target.value)}
+          />
+          {!isSaaSMode && hasUserListPermission && (
+            <Select
+              items={stateFilterItems}
+              value={userStateFilter}
+              onValueChange={(value) => {
+                if (value === "active" || value === "inactive") {
+                  setUserStateFilter(value);
+                }
+              }}
+            >
+              <SelectTrigger
+                className="w-28 shrink-0 sm:w-32"
+                aria-label={t("common.state")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {stateFilterItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-x-2">
           {!isSaaSMode && (
             <Button
               appearance="outline"
               disabled={!hasDirectorySyncFeature || !canAccessSettings}
               onClick={() => setShowAadSyncDrawer(true)}
             >
-              <Settings className="h-4 w-4 mr-1" />
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
+                className="inline-flex text-inherit"
                 clickable={false}
+                fallback={<Settings />}
               />
               {t("settings.members.entra-sync.self")}
             </Button>
@@ -456,90 +476,62 @@ export function UsersPage() {
         </div>
       </WorkspacePageToolbar>
 
-      <div className="flex flex-col gap-y-4">
-        <ComponentPermissionGuard permissions={["bb.users.list"]}>
-          {activeUsers.isLoading && activeUsers.dataList.length === 0 ? (
+      <ComponentPermissionGuard permissions={["bb.users.list"]}>
+        <ListResults
+          resource={{
+            label: showInactiveUsers
+              ? t("settings.members.inactive-users")
+              : t("common.users"),
+          }}
+          failure={currentUsers.failure}
+          onRetry={currentUsers.retry}
+        >
+          {currentUsers.isLoading && currentUsers.dataList.length === 0 ? (
             <div className="flex items-center justify-center h-32">
-              <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+              <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
             </div>
           ) : (
             <>
               <UserTable
-                users={activeUsers.dataList}
-                onUserUpdated={handleActiveUserUpdated}
+                users={currentUsers.dataList}
+                emptyMessage={
+                  showInactiveUsers
+                    ? t("list.no-inactive-users")
+                    : t("list.no-active-users")
+                }
+                onClear={
+                  userSearchText.trim()
+                    ? () => setUserSearchText("")
+                    : undefined
+                }
+                onUserUpdated={
+                  showInactiveUsers
+                    ? handleInactiveUserUpdated
+                    : handleActiveUserUpdated
+                }
                 onUserEdit={(user) => setEditingUser(user)}
-                onGroupSelected={handleGroupSelected}
               />
-              <PagedTableFooter
-                pageSize={activeUsers.pageSize}
-                pageSizeOptions={activeUsers.pageSizeOptions}
-                onPageSizeChange={activeUsers.onPageSizeChange}
-                hasMore={activeUsers.hasMore}
-                isFetchingMore={activeUsers.isFetchingMore}
-                onLoadMore={activeUsers.loadMore}
-              />
+              <WorkspacePageFooter>
+                <PagedTableFooter
+                  pageSize={currentUsers.pageSize}
+                  pageSizeOptions={currentUsers.pageSizeOptions}
+                  onPageSizeChange={currentUsers.onPageSizeChange}
+                  hasMore={currentUsers.hasMore}
+                  isFetchingMore={currentUsers.isFetchingMore}
+                  onLoadMore={currentUsers.loadMore}
+                />
+              </WorkspacePageFooter>
             </>
           )}
-        </ComponentPermissionGuard>
-
-        {/* Inactive users toggle (only shown with list permission) */}
-        {hasUserListPermission && (
-          <div className="flex items-center gap-x-2 text-sm">
-            <Checkbox
-              id="show-inactive-users"
-              checked={showInactiveUsers}
-              onCheckedChange={(checked) => setShowInactiveUsers(checked)}
-            />
-            <label className="cursor-pointer" htmlFor="show-inactive-users">
-              {t("settings.members.show-inactive")}
-            </label>
-          </div>
-        )}
-
-        {showInactiveUsers && (
-          <div className="flex flex-col gap-y-4">
-            <div className="flex items-center justify-between gap-x-4">
-              <h3 className="text-base font-semibold">
-                {t("settings.members.inactive-users")}
-              </h3>
-              <SearchInput
-                placeholder={t("common.filter-by-name")}
-                value={inactiveUserSearchText}
-                onChange={(e) => setInactiveUserSearchText(e.target.value)}
-              />
-            </div>
-
-            {inactiveUsers.isLoading && inactiveUsers.dataList.length === 0 ? (
-              <div className="flex items-center justify-center h-32">
-                <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
-              </div>
-            ) : (
-              <>
-                <UserTable
-                  users={inactiveUsers.dataList}
-                  onUserUpdated={handleInactiveUserUpdated}
-                  onUserEdit={(user) => setEditingUser(user)}
-                  onGroupSelected={handleGroupSelected}
-                />
-                <PagedTableFooter
-                  pageSize={inactiveUsers.pageSize}
-                  pageSizeOptions={inactiveUsers.pageSizeOptions}
-                  onPageSizeChange={inactiveUsers.onPageSizeChange}
-                  hasMore={inactiveUsers.hasMore}
-                  isFetchingMore={inactiveUsers.isFetchingMore}
-                  onLoadMore={inactiveUsers.loadMore}
-                />
-              </>
-            )}
-          </div>
-        )}
-      </div>
+        </ListResults>
+      </ComponentPermissionGuard>
 
       <UserFormSheet
         open={showCreateUserDrawer}
         onClose={() => setShowCreateUserDrawer(false)}
         onCreated={(user) => {
           activeUsers.updateCache([user]);
+          setUserStateFilter("active");
         }}
       />
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -20,19 +19,19 @@ func TestSchemaAndDataUpdate(t *testing.T) {
 	ctl.changeDatabase(ctx, t, ctl.project, database, migrationStatement1)
 
 	// Query schema.
-	schema, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: database.Name + "/schema"}))
+	schema, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, &v1pb.GetDatabaseSchemaRequest{Name: database.Name + "/schema"})
 	a.NoError(err)
-	a.Equal(wantBookSchema, schema.Msg.Schema)
+	a.Equal(wantBookSchema, schema.Schema)
 
 	// Create an issue that updates database data.
 	ctl.changeDatabase(ctx, t, ctl.project, database, dataUpdateStatement)
 
-	resp, err := ctl.changelogServiceClient.ListChangelogs(ctx, connect.NewRequest(&v1pb.ListChangelogsRequest{
+	resp, err := ctl.changelogServiceClient.ListChangelogs(ctx, &v1pb.ListChangelogsRequest{
 		Parent: database.Name,
 		View:   v1pb.ChangelogView_CHANGELOG_VIEW_FULL,
-	}))
+	})
 	a.NoError(err)
-	changelogs := resp.Msg.Changelogs
+	changelogs := resp.Changelogs
 	// Expect 3 changelogs: 2 migrations + baseline (auto-created on first migration)
 	a.Equal(3, len(changelogs))
 	// First changelog should be the data update migration (most recent).
@@ -46,19 +45,19 @@ func TestSchemaAndDataUpdate(t *testing.T) {
 	a.Equal(v1pb.Changelog_DONE, changelogs[2].Status)
 
 	// Roll the schema back to the baseline, which predates the book table.
-	diff, err := ctl.databaseServiceClient.DiffSchema(ctx, connect.NewRequest(&v1pb.DiffSchemaRequest{
+	diff, err := ctl.databaseServiceClient.DiffSchema(ctx, &v1pb.DiffSchemaRequest{
 		Name:   database.Name,
 		Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: changelogs[2].Name},
-	}))
+	})
 	a.NoError(err)
-	a.Contains(diff.Msg.Diff, "DROP")
-	a.Contains(diff.Msg.Diff, "book")
+	a.Contains(diff.Diff, "DROP")
+	a.Contains(diff.Diff, "book")
 
-	getResp, err := ctl.changelogServiceClient.GetChangelog(ctx, connect.NewRequest(&v1pb.GetChangelogRequest{
+	getResp, err := ctl.changelogServiceClient.GetChangelog(ctx, &v1pb.GetChangelogRequest{
 		Name: changelogs[0].Name,
 		View: v1pb.ChangelogView_CHANGELOG_VIEW_FULL,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(changelogs[0].Name, getResp.Msg.Name)
-	a.Equal(v1pb.Changelog_DONE, getResp.Msg.Status)
+	a.Equal(changelogs[0].Name, getResp.Name)
+	a.Equal(v1pb.Changelog_DONE, getResp.Status)
 }

@@ -3,15 +3,20 @@ package v1
 import (
 	"context"
 	"testing"
+	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	colorpb "google.golang.org/genproto/googleapis/type/color"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -369,16 +374,14 @@ func TestValidateEnvironmentsColor(t *testing.T) {
 	}
 }
 
-// TestPreflightWorkspaceProfileSaaSRestrictedPaths pins that the update-mask
-// paths controlling process-global runtime behavior (debug/pprof, audit-log
-// stdout) are rejected in SaaS mode: on a shared replica they would let one
-// workspace admin change process-wide behavior affecting other workspaces.
+// TestPreflightWorkspaceProfileSaaSRestrictedPaths pins the update-mask paths
+// that are rejected in SaaS mode and accepted when self-hosted.
 func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	t.Parallel()
-	newRequest := func(path string) *connect.Request[v1pb.UpdateSettingRequest] {
-		return connect.NewRequest(&v1pb.UpdateSettingRequest{
+	newRequest := func(path string) *v1pb.UpdateSettingRequest {
+		return &v1pb.UpdateSettingRequest{
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{path}},
-		})
+		}
 	}
 	saas := &SettingService{profile: &config.Profile{SaaS: true}}
 	selfHosted := &SettingService{profile: &config.Profile{}}
@@ -386,6 +389,9 @@ func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	for _, path := range []string{
 		"value.workspace_profile.enable_debug",
 		"value.workspace_profile.enable_audit_log_stdout",
+		"value.workspace_profile.task_run_log_retention_days",
+		"value.workspace_profile.sql_result_size",
+		"value.workspace_profile.enable_metric_collection",
 	} {
 		err := saas.preflightWorkspaceProfilePaths(context.Background(), "ws", newRequest(path), &storepb.WorkspaceProfileSetting{})
 		require.Error(t, err, path)
@@ -397,12 +403,80 @@ func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	}
 }
 
+func TestPasswordRestrictionRejectedInSaaS(t *testing.T) {
+	t.Parallel()
+	saas := &SettingService{profile: &config.Profile{SaaS: true}}
+	err := saas.preflightWorkspaceProfilePaths(t.Context(), "ws", &v1pb.UpdateSettingRequest{
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.password_restriction"}},
+	}, &storepb.WorkspaceProfileSetting{})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestWorkspaceProfileRejectsNegativeLimits(t *testing.T) {
+	t.Parallel()
+	negative := durationpb.New(-time.Second)
+	service := &SettingService{profile: &config.Profile{}}
+	for path, payload := range map[string]*storepb.WorkspaceProfileSetting{
+		"refresh_token_duration":     {RefreshTokenDuration: negative},
+		"inactive_session_timeout":   {InactiveSessionTimeout: negative},
+		"maximum_request_expiration": {MaximumRequestExpiration: negative},
+		"maximum_role_expiration":    {MaximumRoleExpiration: negative},
+		"query_timeout":              {QueryTimeout: negative},
+		"sql_result_size":            {SqlResultSize: -1},
+	} {
+		request := &v1pb.UpdateSettingRequest{
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile." + path}},
+		}
+		err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, payload)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), path)
+	}
+}
+
+// The service has no license service, so checking the plan would panic.
+func TestInactiveTimeoutLimits(t *testing.T) {
+	t.Parallel()
+	request := &v1pb.UpdateSettingRequest{
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.inactive_session_timeout"}},
+	}
+	service := &SettingService{profile: &config.Profile{}}
+	off := &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(0)}
+	require.NoError(t, service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, off))
+
+	tooShort := &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(14 * time.Minute)}
+	err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, tooShort)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestMaximumExpirationZeroMeansNoLimit(t *testing.T) {
+	t.Parallel()
+	request := &v1pb.UpdateSettingRequest{
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{
+			"value.workspace_profile.maximum_request_expiration",
+			"value.workspace_profile.maximum_role_expiration",
+		}},
+	}
+	service := &SettingService{profile: &config.Profile{}}
+	stored := &storepb.WorkspaceProfileSetting{}
+	for _, tc := range []struct {
+		limit, want *durationpb.Duration
+	}{
+		{limit: durationpb.New(24 * time.Hour), want: durationpb.New(24 * time.Hour)},
+		{limit: durationpb.New(0)},
+	} {
+		payload := &storepb.WorkspaceProfileSetting{MaximumRequestExpiration: tc.limit, MaximumRoleExpiration: tc.limit}
+		require.NoError(t, service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, payload))
+		require.NoError(t, mergeWorkspaceProfilePaths(request, payload, stored))
+		require.Equal(t, tc.want, stored.MaximumRequestExpiration)
+		require.Equal(t, tc.want, stored.MaximumRoleExpiration)
+	}
+}
+
 func TestTaskRunLogRetentionDays(t *testing.T) {
 	t.Parallel()
-	request := connect.NewRequest(&v1pb.UpdateSettingRequest{
+	request := &v1pb.UpdateSettingRequest{
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.task_run_log_retention_days"}},
-	})
-	service := &SettingService{profile: &config.Profile{SaaS: true}}
+	}
+	service := &SettingService{profile: &config.Profile{}}
 
 	err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, &storepb.WorkspaceProfileSetting{TaskRunLogRetentionDays: -1})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -578,11 +652,120 @@ func TestMergeExportSetting(t *testing.T) {
 func TestUpdateExportSettingRejectedInSaaS(t *testing.T) {
 	t.Parallel()
 	saas := &SettingService{profile: &config.Profile{SaaS: true}}
-	_, err := saas.updateExportSetting(context.Background(), connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := saas.updateExportSetting(context.Background(), &v1pb.UpdateSettingRequest{
 		Setting:    &v1pb.Setting{Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Export{Export: &v1pb.ExportSetting{Sharepoint: &v1pb.SharePointSetting{}}}}},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.export.sharepoint.tenant_id"}},
-	}), "ws")
+	}, "ws")
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestTestEmailSettingRejectedInSaaS(t *testing.T) {
+	t.Parallel()
+	saas := &SettingService{profile: &config.Profile{SaaS: true}}
+	_, err := saas.TestEmailSetting(t.Context(), &v1pb.TestEmailSettingRequest{
+		EmailSetting: &v1pb.EmailSetting{},
+		To:           "admin@example.com",
+	})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	require.ErrorContains(t, err, "SaaS mode")
+}
+
+func TestStoredSMTPPasswordStaysWithItsServer(t *testing.T) {
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "ws")
+	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "admin@example.com", Type: storepb.PrincipalType_END_USER})
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: "ws",
+		AdditionalSettings: []store.AdditionalSetting{{
+			Name: storepb.SettingName_EMAIL,
+			Payload: &storepb.EmailSetting{
+				From: "bytebase@example.com",
+				Type: storepb.EmailSetting_SMTP,
+				Config: &storepb.EmailSetting_Smtp{Smtp: &storepb.EmailSetting_SMTPConfig{
+					Host: "smtp.example.com", Port: 587, Username: "bytebase", Password: "stored-password",
+				}},
+			},
+		}},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	service := &SettingService{store: stores, profile: &config.Profile{}, iamManager: iam.NewManager(stores, false)}
+
+	emailSetting := func(host string, port int32) *v1pb.EmailSetting {
+		return &v1pb.EmailSetting{
+			From:   "bytebase@example.com",
+			Type:   v1pb.EmailSetting_SMTP,
+			Config: &v1pb.EmailSetting_Smtp{Smtp: &v1pb.EmailSetting_SMTPConfig{Host: host, Port: port, Username: "bytebase"}},
+		}
+	}
+	save := func(setting *v1pb.EmailSetting) error {
+		_, err := service.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
+			Setting: &v1pb.Setting{
+				Name:  "settings/" + v1pb.Setting_EMAIL.String(),
+				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Email{Email: setting}},
+			},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.email.smtp"}},
+		})
+		return err
+	}
+	requireStored := func() {
+		t.Helper()
+		setting, err := stores.GetSetting(ctx, "ws", storepb.SettingName_EMAIL)
+		require.NoError(t, err)
+		smtp := setting.Value.(*storepb.EmailSetting).GetSmtp()
+		require.Equal(t, "smtp.example.com", smtp.Host)
+		require.Equal(t, "stored-password", smtp.Password)
+	}
+
+	_, err = service.TestEmailSetting(ctx, &v1pb.TestEmailSettingRequest{EmailSetting: emailSetting("127.0.0.1", 1), To: "admin@example.com"})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(save(emailSetting("127.0.0.1", 1))))
+	requireStored()
+
+	require.NoError(t, save(emailSetting("smtp.example.com", 587)))
+	requireStored()
+}
+
+func TestFillStoredSMTPPassword(t *testing.T) {
+	t.Parallel()
+	stored := &storepb.EmailSetting_SMTPConfig{
+		Host:           "smtp.example.com",
+		Port:           587,
+		Username:       "bytebase",
+		Password:       "stored-password",
+		Encryption:     storepb.EmailSetting_SMTPConfig_STARTTLS,
+		Authentication: storepb.EmailSetting_SMTPConfig_PLAIN,
+	}
+	for _, tc := range []struct {
+		name    string
+		change  func(*storepb.EmailSetting_SMTPConfig)
+		stored  *storepb.EmailSetting_SMTPConfig
+		want    string
+		wantErr bool
+	}{
+		{name: "same server", change: func(*storepb.EmailSetting_SMTPConfig) {}, stored: stored, want: "stored-password"},
+		{name: "new password", change: func(c *storepb.EmailSetting_SMTPConfig) { c.Host, c.Password = "other.example.com", "typed" }, stored: stored, want: "typed"},
+		{name: "nothing stored", change: func(*storepb.EmailSetting_SMTPConfig) {}},
+		{name: "no authentication", change: func(c *storepb.EmailSetting_SMTPConfig) {
+			c.Host, c.Authentication = "other.example.com", storepb.EmailSetting_SMTPConfig_AUTHENTICATION_NONE
+		}, stored: stored},
+		{name: "other host", change: func(c *storepb.EmailSetting_SMTPConfig) { c.Host = "other.example.com" }, stored: stored, wantErr: true},
+		{name: "other port", change: func(c *storepb.EmailSetting_SMTPConfig) { c.Port = 2525 }, stored: stored, wantErr: true},
+		{name: "other username", change: func(c *storepb.EmailSetting_SMTPConfig) { c.Username = "other" }, stored: stored, wantErr: true},
+		{name: "weaker encryption", change: func(c *storepb.EmailSetting_SMTPConfig) {
+			c.Encryption = storepb.EmailSetting_SMTPConfig_ENCRYPTION_NONE
+		}, stored: stored, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requested := proto.CloneOf(stored)
+			requested.Password = ""
+			tc.change(requested)
+			err := fillStoredSMTPPassword(requested, tc.stored)
+			require.Equal(t, tc.wantErr, err != nil)
+			require.Equal(t, tc.want, requested.Password)
+		})
+	}
 }
 
 func TestCanUpdateAISettingInSaaS(t *testing.T) {

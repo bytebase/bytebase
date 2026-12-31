@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
   return {
     store,
     canSetRoles: true,
+    canUpdate: true,
     serverState: {
       externalUrl: "https://bytebase.example.com",
       needConfigureExternalUrl: false,
@@ -107,7 +108,7 @@ vi.mock("@/utils/role", () => ({
 }));
 
 vi.mock("@/hooks/useProjectByName", () => ({
-  useProjectByName: () => undefined,
+  useProjectByName: (name: string) => name ? { name } : undefined,
 }));
 
 vi.mock("@/stores/app", () => ({ useAppStore: mocks.useAppStore }));
@@ -118,15 +119,16 @@ vi.mock("@/utils", async () => ({
   ...(await vi.importActual<typeof import("@/utils/workloadIdentity")>(
     "@/utils/workloadIdentity"
   )),
-  hasProjectPermissionV2: () => true,
+  hasProjectPermissionV2: () => mocks.canUpdate,
   hasWorkspacePermissionV2: (permission: string) =>
-    permission === "bb.workspaces.setIamPolicy" ? mocks.canSetRoles : true,
+    permission === "bb.workspaces.setIamPolicy" ? mocks.canSetRoles : mocks.canUpdate,
 }));
 
 let root: Root;
 let container: HTMLElement;
 
 const render = async (props: {
+  project?: string;
   workloadIdentity?: WorkloadIdentity;
   onClose?: () => void;
   onCreated?: (wi: WorkloadIdentity) => void;
@@ -220,6 +222,7 @@ const storedIdentity = (config: {
 
 describe("WorkloadIdentitySheet", () => {
   beforeEach(() => {
+    mocks.canUpdate = true;
     mocks.canSetRoles = true;
     mocks.serverState = {
       externalUrl: "https://bytebase.example.com",
@@ -240,6 +243,23 @@ describe("WorkloadIdentitySheet", () => {
     act(() => root.unmount());
     document.body.innerHTML = "";
     vi.clearAllMocks();
+  });
+
+  test.each([undefined, "projects/readonly"])("shows stored trust details without editing in %s", async (project) => {
+    mocks.canUpdate = false;
+    const identity = storedIdentity({
+      allowedAudiences: ["jobs", "builds"],
+      jwksUrl: "https://example.com/keys",
+      subjectPattern: "repo:example/deploy:environment:prod",
+    });
+    await render({ project, workloadIdentity: identity });
+    expect(text()).toContain(identity.email);
+    expect(text()).toContain("jobs\nbuilds");
+    expect(text()).toContain("https://example.com/keys");
+    expect(text()).toContain("repo:example/deploy:environment:prod");
+    expect(text()).not.toContain("workload-identity.edit-title");
+    expect(container.querySelector("input, textarea, button")).toBeNull();
+    expect(mocks.store.updateWorkloadIdentity).not.toHaveBeenCalled();
   });
 
   test("creates a GitHub identity with the preset audience and the role", async () => {
@@ -334,15 +354,15 @@ describe("WorkloadIdentitySheet", () => {
     await render({});
     await click("workload-identity.continue");
 
-    const box = () =>
-      Array.from(container.querySelectorAll<HTMLElement>('[role="alert"]')).find(
+    const box = (role: "alert" | "note") =>
+      Array.from(container.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find(
         (alert) =>
           alert.textContent?.includes(
             "workload-identity.repositories.owner-id-note-title"
           )
       );
     const expectBox = (style: "warning" | "info") => {
-      const alert = box();
+      const alert = box(style === "warning" ? "alert" : "note");
       expect(alert).toBeTruthy();
       expect(alert?.className).toContain(`bg-${style}/10`);
       const link = Array.from(alert?.querySelectorAll("a") ?? []).find(
@@ -518,8 +538,8 @@ describe("WorkloadIdentitySheet", () => {
     });
     const radios = container.querySelectorAll('[role="radio"]');
     expect(radios).toHaveLength(3);
-    expect(container.querySelector('[role="alert"]')).toHaveClass("py-3");
-    expect(container.querySelector('[role="alert"]')).not.toHaveClass("py-1.5");
+    expect(container.querySelector('[role="note"]')).toHaveClass("py-3");
+    expect(container.querySelector('[role="note"]')).not.toHaveClass("py-1.5");
     expect(radios[2].getAttribute("aria-checked")).toBe("true");
   });
 

@@ -3,7 +3,9 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
+import { FormSection } from "@/components/ui/form";
+import { SectionTabs } from "@/components/ui/section-tabs";
+import { TabsPanel } from "@/components/ui/tabs";
 import { useServerState } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
 
@@ -186,34 +188,27 @@ export function MCPConnectSection() {
   const firstPrompt = t("settings.mcp.first-prompt.example");
 
   return (
-    <div className="flex flex-col gap-y-3">
-      <div className="flex items-center justify-between gap-x-2">
-        <h3 className="text-lg font-semibold">
-          {t("settings.mcp.connect.title")}
-        </h3>
+    <FormSection
+      title={t("settings.mcp.connect.title")}
+      action={
         <GuideLink href={MCP_SETUP_GUIDE_URL}>
           {t("settings.mcp.connect.setup-guide")}
         </GuideLink>
-      </div>
+      }
+    >
       <ol className="flex max-w-3xl flex-col">
         <Step index={1} title={t("settings.mcp.connect.step.add")}>
-          <Tabs
+          <SectionTabs
             value={toolId}
-            onValueChange={(value) => setToolId(String(value))}
+            onValueChange={setToolId}
+            items={tools.map((tool) => ({ value: tool.id, label: tool.title }))}
           >
-            <TabsList className="overflow-x-auto overflow-y-hidden">
-              {tools.map((tool) => (
-                <TabsTrigger key={tool.id} value={tool.id} className="shrink-0">
-                  {tool.title}
-                </TabsTrigger>
-              ))}
-            </TabsList>
             {tools.map((tool) => (
               <TabsPanel key={tool.id} value={tool.id}>
                 <ToolPanel tool={tool} urlReady={urlReady} />
               </TabsPanel>
             ))}
-          </Tabs>
+          </SectionTabs>
         </Step>
         <Step index={2} title={t("settings.mcp.connect.step.sign-in")}>
           <p className="max-w-prose text-sm text-pretty text-control">
@@ -229,7 +224,7 @@ export function MCPConnectSection() {
           />
         </Step>
       </ol>
-    </div>
+    </FormSection>
   );
 }
 
@@ -256,7 +251,7 @@ function Step({
         {!last && <span className="w-px flex-1 bg-block-border" />}
       </div>
       <div className={cn("min-w-0 flex-1", !last && "pb-6")}>
-        <h4 className="text-sm leading-6 font-medium text-main">{title}</h4>
+        <h3 className="text-sm leading-6 font-medium text-main">{title}</h3>
         <div className="mt-2">{children}</div>
       </div>
     </li>
@@ -520,7 +515,7 @@ function CodeBlock({
       </div>
       <pre
         className={cn(
-          "bg-control-bg p-3 font-mono text-sm leading-5 text-main",
+          "bg-control-bg p-3 font-mono text-compact text-main",
           wrap ? "wrap-anywhere whitespace-pre-wrap" : "overflow-x-auto"
         )}
       >

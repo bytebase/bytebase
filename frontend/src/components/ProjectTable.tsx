@@ -4,14 +4,16 @@ import { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { ProjectLabel } from "@/components/ProjectLabel";
+import { projectSelection } from "@/components/projectSelection";
+import { ResourceTableName } from "@/components/ResourceTableName";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
 import {
   Table,
   TableBody,
   TableCell,
+  TableEmptyView,
   TableHead,
   TableHeader,
   TableRow,
@@ -114,21 +116,11 @@ export function ProjectTable({
   const { t } = useTranslation();
   const showLeadingCheck = !!currentProject && !showSelection;
   const currentProjectName = currentProject?.name;
-  const allSelectableNames = useMemo(
-    () =>
-      projectList
-        .filter((p) => getProjectName(p.name) !== "default")
-        .map((p) => p.name),
-    [projectList]
-  );
   const selectedNameSet = useMemo(
     () => new Set(selectedProjectNames),
     [selectedProjectNames]
   );
-  const allSelected =
-    showSelection &&
-    allSelectableNames.length > 0 &&
-    allSelectableNames.every((name) => selectedNameSet.has(name));
+  const selection = projectSelection(projectList, selectedNameSet);
 
   const totalColumns =
     (showSelection || showLeadingCheck ? 1 : 0) +
@@ -150,14 +142,9 @@ export function ProjectTable({
   const renderActionsRef = useRef(renderActions);
   renderActionsRef.current = renderActions;
 
-  const handleSelectAll = useCallback(() => {
-    const cb = onSelectedChangeRef.current;
-    if (!cb) return;
-    const everyCurrentlySelected =
-      allSelectableNames.length > 0 &&
-      allSelectableNames.every((name) => selectedNameSetRef.current.has(name));
-    cb(everyCurrentlySelected ? [] : [...allSelectableNames]);
-  }, [allSelectableNames]);
+  const handleSelectAll = () => {
+    if (!selection.disabled) onSelectedChange?.([...selection.toggle()]);
+  };
 
   const handleToggleRow = useCallback((name: string) => {
     const cb = onSelectedChangeRef.current;
@@ -187,15 +174,19 @@ export function ProjectTable({
         <TableRow className="bg-control-bg">
           {showSelection ? (
             <TableHead
-              className="w-12 cursor-pointer"
+              className={cn("w-12", !selection.disabled && "cursor-pointer")}
               onClick={(e) => {
                 e.stopPropagation();
                 handleSelectAll();
               }}
             >
               <Checkbox
-                checked={allSelected}
-                aria-label={t("common.select-all")}
+                data-list-selection=""
+                checked={selection.checked}
+                disabled={selection.disabled}
+                aria-label={t("list.select-loaded", {
+                  n: selection.eligibleCount,
+                })}
                 onCheckedChange={handleSelectAll}
                 onClick={(e) => e.stopPropagation()}
               />
@@ -205,7 +196,7 @@ export function ProjectTable({
           ) : null}
           <TableHead
             className={cn(
-              pickerLayout ? "hidden w-2/5 sm:table-cell" : "min-w-[128px]"
+              pickerLayout ? "hidden w-2/5 md:table-cell" : "min-w-[128px]"
             )}
           >
             {t("common.id")}
@@ -231,27 +222,21 @@ export function ProjectTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {loading && projectList.length === 0 ? (
-          <TableRow>
-            <TableCell
-              colSpan={totalColumns}
-              className="px-4 py-8 text-center text-control-placeholder"
-            >
-              <div className="flex items-center justify-center gap-x-2">
-                <div className="animate-spin size-4 border-2 border-accent border-t-transparent rounded-full" />
+        {projectList.length === 0 ? (
+          <TableEmptyView
+            colSpan={totalColumns}
+            className="px-0 py-8"
+            contentClassName="sticky left-0 min-h-0 max-w-[100cqi] gap-2 px-4"
+          >
+            {loading ? (
+              <>
+                <div className="animate-spin size-4 border-2 border-control border-t-transparent rounded-full" />
                 {t("common.loading")}
-              </div>
-            </TableCell>
-          </TableRow>
-        ) : projectList.length === 0 ? (
-          <TableRow>
-            <TableCell
-              colSpan={totalColumns}
-              className="px-4 py-8 text-center text-control-placeholder"
-            >
-              {emptyContent ?? t("common.no-data")}
-            </TableCell>
-          </TableRow>
+              </>
+            ) : (
+              (emptyContent ?? t("common.no-data"))
+            )}
+          </TableEmptyView>
         ) : (
           projectList.map((project) => (
             <ProjectRowView
@@ -313,9 +298,12 @@ const ProjectRowView = memo(function ProjectRowView({
   const isDefault = resourceId === "default";
   const titleText = project.title || resourceId;
   const titleContent = (
-    <EllipsisText text={titleText} className="min-w-0">
+    <ResourceTableName
+      text={titleText}
+      onOpen={onRowClick ? (event) => onRowClick(project, event) : undefined}
+    >
       <HighlightLabelText text={titleText} keyword={keyword} />
-    </EllipsisText>
+    </ResourceTableName>
   );
   const resourceIdContent = (
     <EllipsisText text={resourceId}>
@@ -339,7 +327,7 @@ const ProjectRowView = memo(function ProjectRowView({
         >
           <Checkbox
             checked={isSelected}
-            aria-label={t("common.select")}
+            aria-label={`${project.title} (${getProjectName(project.name)})`}
             disabled={isDefault}
             onCheckedChange={() => onToggleRow(project.name)}
             onClick={(e) => e.stopPropagation()}
@@ -351,23 +339,13 @@ const ProjectRowView = memo(function ProjectRowView({
           {isCurrent ? <Check className="size-4 text-accent" /> : null}
         </TableCell>
       ) : null}
-      <TableCell className={cn(pickerLayout && "hidden sm:table-cell")}>
+      <TableCell className={cn(pickerLayout && "hidden md:table-cell")}>
         {resourceIdContent}
       </TableCell>
       <TableCell className={cn(pickerLayout && "min-w-0")}>
         <div className="flex items-center gap-x-2 min-w-0">
           {onRowClick ? (
-            <Button
-              type="button"
-              appearance="secondary"
-              className="h-auto min-w-0 max-w-full justify-start p-0 text-left font-normal hover:underline"
-              onClick={(event) => {
-                event.stopPropagation();
-                onRowClick(project, event);
-              }}
-            >
-              {titleContent}
-            </Button>
+            titleContent
           ) : (
             <ProjectLabel
               projectName={project.name}
@@ -384,7 +362,7 @@ const ProjectRowView = memo(function ProjectRowView({
           ) : null}
         </div>
         {pickerLayout ? (
-          <div className="min-w-0 text-xs text-control-light sm:hidden">
+          <div className="min-w-0 text-xs text-control-light md:hidden">
             {resourceIdContent}
           </div>
         ) : null}

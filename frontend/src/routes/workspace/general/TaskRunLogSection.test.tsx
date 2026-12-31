@@ -34,7 +34,7 @@ const renderSection = (allowEdit = true) => {
   );
   return {
     handle: () => ref.current as SectionHandle,
-    keepForever: () => screen.getByRole("switch"),
+    keepForever: () => screen.getByRole("switch", {name: "settings.general.workspace.task-run-log.keep-forever"}),
     days: () => screen.getByRole("textbox") as HTMLInputElement,
   };
 };

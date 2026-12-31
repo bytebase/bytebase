@@ -1,5 +1,7 @@
+import * as stylex from "@stylexjs/stylex";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
+import { controlSizeStyle, iconButtonSizeStyle } from "@/components/ui/styles.stylex";
 import { AdvancedSearch, emptySearchParams } from "./AdvancedSearch";
 
 vi.mock("react-i18next", () => ({
@@ -91,6 +93,32 @@ describe("AdvancedSearch", () => {
     });
 
     expect(screen.getByText("common.search-no-result")).toBeInTheDocument();
+  });
+
+  test("the scope and value lists shrink and scroll independently of the value heading", () => {
+    render(
+      <AdvancedSearch
+        params={emptySearchParams()}
+        scopeOptions={[{
+          id: "engine",
+          title: "Engine",
+          options: Array.from({ length: 20 }, (_, index) => ({
+            value: String(index), keywords: [String(index)],
+          })),
+        }]}
+        onParamsChange={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("textbox"));
+    const expectScrollable = (index: number) => {
+      const list = document.querySelector(`[data-search-menu-option-index="${index}"]`)?.parentElement;
+      expect(list?.classList.contains("overflow-y-auto")).toBe(true);
+      expect(list?.classList.contains("min-h-0")).toBe(true);
+      expect(list?.parentElement?.classList.contains("flex-col")).toBe(true);
+    };
+    expectScrollable(0);
+    fireEvent.click(screen.getByText("engine"));
+    expectScrollable(19);
   });
 
   test("renders the menu in the overlay layer and keeps it open while picking a value", () => {
@@ -240,6 +268,15 @@ describe("AdvancedSearch", () => {
     );
     expect(projectTag?.className).toContain("h-6");
     expect(engineTag?.className).toContain("h-6");
+    const input = screen.getByRole("textbox");
+    expect(input.parentElement).toHaveClass("field-group", "border-control-outline");
+    for (const token of stylex.props(controlSizeStyle("md")).className!.split(" ")) {
+      expect(input.classList.contains(token)).toBe(true);
+    }
+    for (const token of stylex.props(iconButtonSizeStyle("xs")).className!.split(" ")) {
+      expect(engineTag?.querySelector("button")?.classList.contains(token)).toBe(true);
+      expect(input.nextElementSibling?.classList.contains(token)).toBe(true);
+    }
 
     const projectValue = projectTag?.children.item(1);
     const engineValue = engineTag?.children.item(1);

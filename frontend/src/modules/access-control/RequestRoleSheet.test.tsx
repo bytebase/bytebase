@@ -408,6 +408,7 @@ describe("RequestRoleSheet — enforceIssueTitle (BYT-9310)", () => {
     await flush();
 
     expect(getReasonTextarea().value).toBe("");
+    expect(getReasonTextarea().required).toBe(false);
     expect(getSubmitButton().disabled).toBe(false);
   });
 
@@ -418,10 +419,31 @@ describe("RequestRoleSheet — enforceIssueTitle (BYT-9310)", () => {
 
     expect(getSubmitButton().disabled).toBe(true);
 
+    expect(getReasonTextarea().required).toBe(true);
     await typeReason("need access for oncall");
     await flush();
 
     expect(getSubmitButton().disabled).toBe(false);
+  });
+
+  it("locks the draft while creating an issue and restores it on failure", async () => {
+    const pending = Promise.withResolvers<void>();
+    mocks.createIssue.mockReturnValueOnce(pending.promise);
+    await renderSheet(true);
+    await selectRole("roles/projectOwner");
+    await typeReason("Investigate a slow query");
+    await flush();
+    await act(async () => {
+      getSubmitButton().click();
+    });
+    expect(getSubmitButton().disabled).toBe(true);
+    expect(getReasonTextarea().readOnly).toBe(true);
+    expect(getReasonTextarea().required).toBe(false);
+    await act(async () => pending.reject(new Error("Unavailable")));
+    expect(getSubmitButton().disabled).toBe(false);
+    expect(getReasonTextarea().readOnly).toBe(false);
+    expect(getReasonTextarea().required).toBe(true);
+    expect(getReasonTextarea().value).toBe("Investigate a slow query");
   });
 
   it("title is `[request-role] <reason>` when enforceIssueTitle is true", async () => {

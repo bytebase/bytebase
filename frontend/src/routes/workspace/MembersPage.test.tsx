@@ -3,7 +3,7 @@ import type {
   InputHTMLAttributes,
   ReactNode,
 } from "react";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, within } from "@testing-library/react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -208,8 +208,12 @@ vi.mock("@/components/ui/input", () => ({
 }));
 
 vi.mock("@/components/ui/search-input", () => ({
-  SearchInput: (props: InputHTMLAttributes<HTMLInputElement>) =>
-    createElement("input", props),
+  SearchInput: ({
+    wrapperClassName: _wrapperClassName,
+    ...props
+  }: InputHTMLAttributes<HTMLInputElement> & {
+    wrapperClassName?: string;
+  }) => createElement("input", props),
 }));
 
 vi.mock("@/components/ui/sheet", () => ({
@@ -228,8 +232,13 @@ vi.mock("@/components/ui/sheet", () => ({
 }));
 
 vi.mock("@/components/ui/table", () => ({
-  Table: ({ children }: { children: ReactNode }) =>
-    createElement("table", {}, children),
+  Table: ({
+    children,
+    className,
+  }: {
+    children: ReactNode;
+    className?: string;
+  }) => createElement("table", { className }, children),
   TableBody: ({ children }: { children: ReactNode }) =>
     createElement("tbody", {}, children),
   TableCell: ({ children }: { children: ReactNode }) =>
@@ -254,8 +263,8 @@ vi.mock("@/components/ui/tabs", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: ReactNode }) =>
-    createElement("span", {}, children),
+  Tooltip: ({ children, render }: { children: ReactNode; render?: ReactNode }) =>
+    render ?? createElement("span", {}, children),
   BlockTooltip: ({ children }: { children: ReactNode }) =>
     createElement("span", {}, children),
 }));
@@ -349,7 +358,12 @@ vi.mock("@bufbuild/protobuf", () => ({
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { count?: number }) =>
+      key === "settings.members.show-more-accounts"
+        ? `Show ${options?.count} more`
+        : key,
+  }),
 }));
 
 const projectIamPolicy = { bindings: [] as unknown[] };
@@ -539,6 +553,10 @@ describe("MembersPage bulk revocation confirmation", () => {
 
   async function openReview() {
     act(() => fireEvent.click(memberCheckbox(0)));
+    return reviewSelection();
+  }
+
+  async function reviewSelection() {
     const trigger = Array.from(
       container.querySelectorAll<HTMLButtonElement>("button")
     ).find((button) => button.textContent === "settings.members.revoke-access")!;
@@ -554,6 +572,63 @@ describe("MembersPage bulk revocation confirmation", () => {
       .find((button) => button.textContent === "settings.members.revoke-access")!
       .click();
   }
+
+  it("shows three accounts without an expansion action", async () => {
+    setMembers([a, b, "user:member-c@example.com"]);
+    await renderPage();
+    act(() => fireEvent.click(container.querySelector("thead input")!));
+    const popup = await reviewSelection();
+    expect(within(popup).getAllByRole("listitem")).toHaveLength(3);
+    expect(popup.querySelector("[aria-expanded]")).toBeNull();
+  });
+
+  it("previews three accounts but revokes the entire reviewed selection", async () => {
+    const members = Array.from({ length: 24 }, (_, i) => `user:person-${i}@example.com`);
+    setMembers(members);
+    await renderWorkspacePage();
+    act(() => fireEvent.click(container.querySelector("thead input")!));
+    const popup = await reviewSelection();
+    const review = within(popup);
+    const toggle = review.getByRole("button", { name: "Show 21 more" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(review.getAllByRole("listitem")).toHaveLength(3);
+    expect(popup).not.toHaveTextContent("person-23@example.com");
+    act(() => fireEvent.click(toggle));
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveTextContent("common.show-less");
+    expect(review.getAllByRole("listitem")).toHaveLength(24);
+    expect(popup).toHaveTextContent("person-23@example.com");
+    act(() => fireEvent.click(toggle));
+    expect(review.getAllByRole("listitem")).toHaveLength(3);
+    act(() => fireEvent.click(toggle));
+    act(() => fireEvent.click(review.getByRole("button", { name: "common.cancel" })));
+    await flush();
+    expect(mockPatchWorkspaceIamPolicy).not.toHaveBeenCalled();
+    const reopened = await reviewSelection();
+    expect(within(reopened).getAllByRole("listitem")).toHaveLength(3);
+    await act(async () => confirm(reopened));
+    expect(mockPatchWorkspaceIamPolicy).toHaveBeenCalledWith(
+      members.map((member) => ({ member, roles: [] }))
+    );
+  });
+
+  it("keeps the All users warning visible even when the target is outside the preview", async () => {
+    setMembers([a, b, "user:member-c@example.com", "allUsers"]);
+    await renderWorkspacePage();
+    act(() => fireEvent.click(container.querySelector("thead input")!));
+    const popup = await reviewSelection();
+    expect(popup).toHaveTextContent("Show 1 more");
+    expect(popup).toHaveTextContent("settings.members.revoke-allusers-alert");
+  });
+
+  it("does not offer workspace actions while the project policy is unavailable", async () => {
+    owner.projectPolicyLoaded = false;
+    owner.workspacePermission = true;
+    await renderPage();
+    const grant = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("settings.members.grant-access"));
+    expect(grant).toBeDisabled();
+    expect(container.querySelector("button[aria-label='common.edit-target']")).toBeNull();
+  });
 
   it("retries reviewed members against the current policy without revoking the changed selection", async () => {
     setMembers();
@@ -577,6 +652,9 @@ describe("MembersPage bulk revocation confirmation", () => {
     });
     expect(memberCheckbox(0)).not.toBeChecked();
     expect(memberCheckbox(1)).toBeChecked();
+    expect(popup).toHaveTextContent("account-list.project-scope");
+    expect(popup).toHaveTextContent("member-a@example.com");
+    expect(popup).not.toHaveTextContent("member-b@example.com");
     expect(popup).toHaveAttribute("aria-busy", "true");
     const c = "user:member-c@example.com";
     projectIamPolicy.bindings = [{ role: "roles/sqlEditorUser", members: [a, b, c] }];
@@ -596,6 +674,8 @@ describe("MembersPage bulk revocation confirmation", () => {
     );
     await renderWorkspacePage();
     const popup = await openReview();
+    expect(popup).toHaveTextContent("account-list.workspace-scope");
+    expect(popup).toHaveTextContent("member-a@example.com");
     await act(async () => confirm(popup));
     act(() => {
       for (const index of [0, 1]) fireEvent.click(memberCheckbox(index));
@@ -1063,26 +1143,64 @@ describe("MembersPage workspace role grant drawer", () => {
 describe("MembersPage member drawer", () => {
   const member = "user:dev1@example.com";
 
-  async function openMemberDrawer(): Promise<void> {
+  async function openMemberDrawer(binding = member): Promise<void> {
+    const email = binding.replace(/^user:/, "");
     memberBindingList.value = [
       {
         type: "users",
         title: "Dev One",
-        binding: member,
-        user: { email: "dev1@example.com", name: "users/dev1@example.com" },
+        binding,
+        user: { email, name: `users/${email}` },
         workspaceLevelRoles: new Set(),
         projectRoleBindings: projectIamPolicy.bindings,
       },
     ];
     await renderPage();
     const editButton = container.querySelector(
-      "button[aria-label='common.edit']"
+      "button[aria-label='common.edit-target']"
     ) as HTMLButtonElement;
     await act(async () => {
       editButton.click();
     });
     await flush();
   }
+
+  it.each(["allUsers", "user:allUsers", member])(
+    "warns about shared access only for an All users role removal: %s",
+    async (principal) => {
+      projectIamPolicy.bindings = [
+        { role: "roles/sqlEditorUser", members: [principal] },
+      ];
+      await openMemberDrawer(principal);
+      act(() => container.querySelector<HTMLButtonElement>(
+        "button[aria-label='common.delete-target']"
+      )!.click());
+      await flush();
+      const popup = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(popup).toHaveTextContent("project.members.revoke-role-from-member");
+      expect(popup).not.toHaveTextContent("settings.members.revoke-access-alert");
+      const warning = "settings.members.revoke-allusers-role-alert";
+      if (principal === member) {
+        expect(popup).not.toHaveTextContent(warning);
+      } else {
+        expect(popup).toHaveTextContent(warning);
+      }
+    }
+  );
+
+  it("does not revoke from an open member drawer after losing permission", async () => {
+    projectIamPolicy.bindings = [{ role: "roles/projectDeveloper", members: [member] }];
+    await openMemberDrawer();
+    const revoke = (parent: ParentNode) =>
+      Array.from(parent.querySelectorAll("button")).find(
+        (button) => button.textContent === "settings.members.revoke-access"
+      )!;
+    act(() => revoke(container.querySelector('[data-testid="sheet"]')!).click());
+    await flush();
+    owner.projectPermission = false;
+    await act(async () => revoke(document.querySelector('[role="dialog"]')!).click());
+    expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
+  });
 
   it("shows each binding's expiration once, in its card header, not as a column", async () => {
     projectIamPolicy.bindings = [
@@ -1142,10 +1260,10 @@ describe("MembersPage member drawer", () => {
     projectIamPolicy.bindings = [duplicate, { ...duplicate }, kept];
     await openMemberDrawer();
     const cardDeleteButtons = () =>
-      container.querySelectorAll("button[title='common.delete']");
+      container.querySelectorAll("button[aria-label='common.delete-target']");
     expect(cardDeleteButtons()).toHaveLength(3);
     for (const button of cardDeleteButtons()) {
-      expect(button.querySelector("svg")).toHaveClass("size-4");
+      expect(button.querySelector("svg")).toHaveAttribute("width", "16");
     }
 
     projectIamPolicy.bindings = [kept];
@@ -1153,5 +1271,38 @@ describe("MembersPage member drawer", () => {
     await flush();
 
     expect(cardDeleteButtons()).toHaveLength(1);
+  });
+
+  it("renders empty member results outside the horizontal scroll table without a forced minimum width", async () => {
+    memberBindingList.value = [
+      {
+        type: "users",
+        title: "Dev One",
+        binding: member,
+        user: { email: "dev1@example.com", name: "users/dev1@example.com" },
+        workspaceLevelRoles: new Set(),
+        projectRoleBindings: [
+          { role: "roles/projectDeveloper", members: [member] },
+        ],
+      },
+    ];
+    await renderPage();
+    await flush();
+
+    const populatedTable = container.querySelector("table");
+    expect(populatedTable?.className).toContain("min-w-150");
+
+    memberBindingList.value = [];
+    await renderPage();
+    await flush();
+
+    const emptyTable = container.querySelector("table");
+    expect(emptyTable?.className ?? "").not.toContain("min-w-150");
+    const emptyState = Array.from(container.querySelectorAll("div")).find(
+      (el) => el.textContent === "common.no-data"
+    );
+    expect(emptyState).toBeTruthy();
+    expect(emptyState?.closest("table")).toBeNull();
+    expect(emptyState?.closest(".overflow-x-auto")).toBeNull();
   });
 });

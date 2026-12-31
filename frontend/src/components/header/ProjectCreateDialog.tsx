@@ -42,7 +42,7 @@ export function ProjectCreateDialog({
 }: ProjectCreateDialogProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { createProject, setRecentProject } = useCreateProject();
+  const { createProject } = useCreateProject();
   const notify = useNotify();
   const hasCreatePermission = useWorkspacePermission("bb.projects.create");
   const defaultProjectTitle = t("quick-action.new-project");
@@ -109,13 +109,13 @@ export function ProjectCreateDialog({
       if (onCreated) {
         onCreated(createdProject);
       } else {
-        setRecentProject(createdProject.name);
-        void navigate.push({
+        const target = {
           name: PROJECT_V1_ROUTE_DETAIL,
           params: {
             projectId: extractProjectResourceName(createdProject.name),
           },
-        });
+        };
+        void navigate.push(target);
       }
 
       onClose();
@@ -140,7 +140,6 @@ export function ProjectCreateDialog({
     onClose,
     onCreated,
     resourceId,
-    setRecentProject,
     t,
     title,
   ]);
@@ -182,7 +181,7 @@ export function ProjectCreateDialog({
 
           {isCreating && (
             <div className="absolute inset-0 flex items-center justify-center bg-background/50">
-              <div className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+              <div className="size-6 animate-spin rounded-full border-2 border-control border-t-transparent" />
             </div>
           )}
         </SheetBody>

@@ -550,41 +550,10 @@ func (s *Store) CreateMissingTasksTx(ctx context.Context, tx *sql.Tx, projectID 
 		return nil, errors.Wrapf(err, "failed to list existing tasks")
 	}
 
-	type taskKey struct {
-		instance string
-		database string
-		sheet    string
-	}
-
-	createdTasks := map[taskKey]struct{}{}
-	for _, task := range existingTasks {
-		k := taskKey{
-			instance: task.InstanceID,
-			sheet:    task.Payload.GetSheetSha256(),
-		}
-		if task.DatabaseName != nil {
-			k.database = *task.DatabaseName
-		}
-		createdTasks[k] = struct{}{}
-	}
-
-	var taskCreateList []*TaskMessage
-
-	for _, taskCreate := range tasks {
-		k := taskKey{
-			instance: taskCreate.InstanceID,
-			sheet:    taskCreate.Payload.GetSheetSha256(),
-		}
-		if taskCreate.DatabaseName != nil {
-			k.database = *taskCreate.DatabaseName
-		}
-
-		if _, ok := createdTasks[k]; ok {
-			continue
-		}
+	taskCreateList := MissingTasks(existingTasks, tasks)
+	for _, taskCreate := range taskCreateList {
 		taskCreate.ProjectID = projectID
 		taskCreate.PlanID = planUID
-		taskCreateList = append(taskCreateList, taskCreate)
 	}
 
 	if len(taskCreateList) > 0 {
@@ -596,4 +565,28 @@ func (s *Store) CreateMissingTasksTx(ctx context.Context, tx *sql.Tx, projectID 
 	}
 
 	return []*TaskMessage{}, nil
+}
+
+// MissingTasks returns the tasks to create that no existing task of the same
+// plan already covers.
+func MissingTasks(existing, creates []*TaskMessage) []*TaskMessage {
+	type taskKey struct {
+		instance string
+		database string
+		sheet    string
+	}
+	keyOf := func(task *TaskMessage) taskKey {
+		return taskKey{instance: task.InstanceID, database: task.GetDatabaseName(), sheet: task.Payload.GetSheetSha256()}
+	}
+	covered := map[taskKey]bool{}
+	for _, task := range existing {
+		covered[keyOf(task)] = true
+	}
+	var missing []*TaskMessage
+	for _, task := range creates {
+		if !covered[keyOf(task)] {
+			missing = append(missing, task)
+		}
+	}
+	return missing
 }

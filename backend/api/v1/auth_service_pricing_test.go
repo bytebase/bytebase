@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -69,17 +69,17 @@ func TestCloudSignupPricing(t *testing.T) {
 					require.True(t, sent)
 					req.EmailCode = &code
 				}
-				resp, err := s.Login(ctx, connect.NewRequest(req))
+				resp, err := newAuthClient(s).Login(ctx, req)
 				require.NoError(t, err)
-				id, err := common.GetWorkspaceID(resp.Msg.GetUser().GetWorkspace())
+				id, err := common.GetWorkspaceID(resp.GetUser().GetWorkspace())
 				require.NoError(t, err)
 				subscriptions := NewSubscriptionService(profile, stores, licenses)
 				wsCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, id)
-				sub, err := subscriptions.GetSubscription(wsCtx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+				sub, err := subscriptions.GetSubscription(wsCtx, &v1pb.GetSubscriptionRequest{})
 				require.NoError(t, err)
-				require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumInstanceCount())
-				require.Equal(t, v1pb.PlanType_CLOUD, sub.Msg.Plan)
-				require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumSeatCount())
+				require.Equal(t, int32(10), sub.Entitlements.GetMaximumInstanceCount())
+				require.Equal(t, v1pb.PlanType_CLOUD, sub.Plan)
+				require.Equal(t, int32(10), sub.Entitlements.GetMaximumSeatCount())
 				return id
 			}
 			first := login(common.ReleaseModeProd)
@@ -181,11 +181,11 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 	}
 
 	t.Run("global sign-in without a workspace", func(t *testing.T) {
-		_, err := s.GetAuthenticationInfo(ctx, connect.NewRequest(&v1pb.GetAuthenticationInfoRequest{}))
+		_, err := s.GetAuthenticationInfo(ctx, &v1pb.GetAuthenticationInfoRequest{})
 		require.NoError(t, err)
 	})
 	t.Run("unknown policy cannot disable protections", func(t *testing.T) {
-		_, err := s.GetAuthenticationInfo(ctx, connect.NewRequest(&v1pb.GetAuthenticationInfoRequest{Workspace: common.FormatWorkspace("future")}))
+		_, err := s.GetAuthenticationInfo(ctx, &v1pb.GetAuthenticationInfoRequest{Workspace: common.FormatWorkspace("future")})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		err = validateEmailWithDomains(ctx, licenses, stores, "future", user.Email, false)
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
@@ -194,33 +194,38 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		temp := "second-step"
 		_, err = s.validateLoginPermissions(ctx, user, "future", &v1pb.LoginRequest{MfaTempToken: &temp})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		_, err = s.generateLoginToken(ctx, &store.UserMessage{Email: user.Email, Type: storepb.PrincipalType_END_USER}, "future")
+		_, err = s.generateLoginToken(ctx, &store.UserMessage{Email: user.Email, Type: storepb.PrincipalType_END_USER}, "future", "", time.Hour)
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
-	t.Run("a paused billing record cannot disable Cloud password and MFA policies", func(t *testing.T) {
+	t.Run("a paused billing record cannot disable the Cloud MFA policy", func(t *testing.T) {
 		_, err := stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
 			Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_PAUSED,
 		})
 		require.NoError(t, err)
 		restriction, err := getAccountRestriction(ctx, stores, licenses, true, "legacy")
 		require.NoError(t, err)
-		require.Equal(t, int32(16), restriction.GetPasswordRestriction().GetMinLength())
+		require.Equal(t, int32(8), restriction.GetPasswordRestriction().GetMinLength())
 		require.NoError(t, validateEmailWithDomains(ctx, licenses, stores, "legacy", user.Email, false))
 		challenge, err := s.checkMFARequired(ctx, user, "legacy", false, loginAuthMethodPassword)
 		require.NoError(t, err)
 		require.NotNil(t, challenge)
-		require.NotEmpty(t, challenge.Msg.GetMfaTempToken())
+		require.NotEmpty(t, challenge.GetMfaTempToken())
 	})
-	t.Run("Cloud retains password and MFA policies without domain restrictions", func(t *testing.T) {
+	t.Run("Cloud retains the MFA policy without password or domain restrictions", func(t *testing.T) {
 		restriction, err := getAccountRestriction(ctx, stores, licenses, true, "cloud")
 		require.NoError(t, err)
-		require.Equal(t, int32(16), restriction.GetPasswordRestriction().GetMinLength())
+		require.Equal(t, int32(8), restriction.GetPasswordRestriction().GetMinLength())
 		require.NoError(t, validateEmailWithDomains(ctx, licenses, stores, "cloud", user.Email, false))
 		require.NoError(t, validateEmailWithDomains(ctx, licenses, stores, "cloud", user.Email, true))
 		challenge, err := s.checkMFARequired(ctx, user, "cloud", false, loginAuthMethodPassword)
 		require.NoError(t, err)
 		require.NotNil(t, challenge)
-		require.NotEmpty(t, challenge.Msg.GetMfaTempToken())
+		require.NotEmpty(t, challenge.GetMfaTempToken())
+	})
+	t.Run("self-hosted retains the password policy", func(t *testing.T) {
+		restriction, err := getAccountRestriction(ctx, stores, licenses, false, "cloud")
+		require.NoError(t, err)
+		require.Equal(t, int32(16), restriction.GetPasswordRestriction().GetMinLength())
 	})
 	t.Run("only legacy Enterprise can enable and enforce domain restrictions on SaaS", func(t *testing.T) {
 		license, err := licenses.CreateLicense(&enterprise.LicenseParams{
@@ -230,9 +235,9 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		require.NoError(t, licenses.StoreLicense(ctx, "enterprise", license))
 
 		settings := &SettingService{licenseService: licenses, profile: s.profile}
-		req := connect.NewRequest(&v1pb.UpdateSettingRequest{
+		req := &v1pb.UpdateSettingRequest{
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.enforce_identity_domain"}},
-		})
+		}
 		payload := &storepb.WorkspaceProfileSetting{EnforceIdentityDomain: true}
 		require.NoError(t, settings.preflightWorkspaceProfilePaths(ctx, "enterprise", req, payload))
 		err = validateEmailWithDomains(ctx, licenses, stores, "enterprise", user.Email, false)
@@ -266,21 +271,23 @@ func TestRefresh(t *testing.T) {
 				ResourceID: tc.workspace, Payload: &storepb.WorkspacePayload{PricingVersion: tc.version},
 			}, user.Email)
 			require.NoError(t, err)
-			access, err := auth.GenerateAccessToken(user.Email, tc.workspace, s.secret, -time.Minute)
+			access, err := auth.GenerateAccessToken(user.Email, tc.workspace, "", s.secret, -time.Minute)
 			require.NoError(t, err)
 			refresh, err := auth.GenerateOpaqueToken()
 			require.NoError(t, err)
 			expiresAt := time.Now().Add(2 * time.Hour).Truncate(time.Second)
 			require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
-				TokenHash: auth.HashToken(refresh), UserEmail: user.Email, ExpiresAt: expiresAt,
+				SessionID: tc.workspace, TokenHash: auth.HashToken(refresh), UserEmail: user.Email, ExpiresAt: expiresAt,
 			}))
-			req := connect.NewRequest(&v1pb.RefreshRequest{})
-			req.Header().Set("Cookie", auth.RefreshTokenCookieName+"="+refresh+"; "+auth.AccessTokenCookieName+"="+access)
-			resp, err := s.Refresh(ctx, req)
+			req := &v1pb.RefreshRequest{}
+			client := newAuthClient(s)
+			ctx, info := connect.NewClientContext(ctx)
+			info.RequestHeader().Set("Cookie", auth.RefreshTokenCookieName+"="+refresh+"; "+auth.AccessTokenCookieName+"="+access)
+			_, err = client.Refresh(ctx, req)
 			require.NoError(t, err)
 			var cookies http.Request
 			cookies.Header = make(http.Header)
-			for _, cookie := range (&http.Response{Header: resp.Header()}).Cookies() {
+			for _, cookie := range responseCookies(info) {
 				cookies.AddCookie(cookie)
 			}
 			newAccess, err := cookies.Cookie(auth.AccessTokenCookieName)
@@ -295,17 +302,21 @@ func TestRefresh(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, session)
 			require.True(t, expiresAt.Equal(session.ExpiresAt))
-			_, err = s.Refresh(ctx, req)
+			_, err = client.Refresh(ctx, req)
 			require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-
-			req.Header().Set("Cookie", auth.RefreshTokenCookieName+"="+newRefresh.Value)
-			_, err = s.Refresh(ctx, req)
+			info.RequestHeader().Set("Cookie", auth.RefreshTokenCookieName+"="+newRefresh.Value)
+			_, err = client.Refresh(ctx, req)
 			require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 			session, err = stores.GetWebRefreshToken(ctx, auth.HashToken(newRefresh.Value))
 			require.NoError(t, err)
 			require.Nil(t, session, "invalid credentials still invalidate the session")
 		})
 	}
+}
+
+func responseCookies(info *connect.CallInfo) []*http.Cookie {
+	response := http.Response{Header: http.Header{"Set-Cookie": info.ResponseHeader().Values("Set-Cookie")}}
+	return response.Cookies()
 }
 
 func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
@@ -324,11 +335,16 @@ func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
 	require.NoError(t, err)
 	s := NewAuthService(stores, "test-secret", licenses, profile)
 	workspaces := NewWorkspaceService(stores, nil, profile, licenses, s)
-	req := connect.NewRequest(&v1pb.DeleteWorkspaceRequest{Name: "workspaces/current"})
-	resp, err := workspaces.DeleteWorkspace(ctx, req)
+	client := newWorkspaceClient(workspaces)
+	req := &v1pb.DeleteWorkspaceRequest{Name: "workspaces/current"}
+	token, err := auth.GenerateAccessToken(user.Email, "current", "", s.secret, time.Hour)
 	require.NoError(t, err)
-	require.Nil(t, resp.Msg.GetUser())
-	cookies := (&http.Response{Header: resp.Header()}).Cookies()
+	ctx, info := connect.NewClientContext(ctx)
+	info.RequestHeader().Set("Authorization", "Bearer "+token)
+	resp, err := client.DeleteWorkspace(ctx, req)
+	require.NoError(t, err)
+	require.Nil(t, resp.GetUser())
+	cookies := responseCookies(info)
 	require.Len(t, cookies, 2)
 	for _, cookie := range cookies {
 		require.Empty(t, cookie.Value)
@@ -340,7 +356,7 @@ func TestSSOSeatAdmission(t *testing.T) {
 	const workspace = "sso"
 	const email = "member@example.com"
 	ctx := t.Context()
-	subscriptions, _ := newTestSubscriptionService(t, true)
+	subscriptions, _ := newTestSubscriptionService(t, false)
 	stores, licenses := subscriptions.store, subscriptions.licenseService
 	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
 	require.NoError(t, err)
@@ -357,7 +373,7 @@ func TestSSOSeatAdmission(t *testing.T) {
 		require.NoError(t, err)
 	}
 	invite("pending@example.com", common.FormatRole(store.WorkspaceMemberRole))
-	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true, ExternalURL: "https://example.com"})
+	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{ExternalURL: "https://example.com"})
 	req := ssoLoginRequest(t, stores, workspace, email)
 	_, err = service.getOrCreateUserWithIDP(ctx, req)
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))

@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -57,11 +61,18 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 	}
 	instanceName := common.FormatProjectInstance(projectID, instanceID)
 
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: instanceName}))
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, manager.lifecycleCalls)
 
-	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: instanceName}))
+	expired := &sampleManagerStub{validate: func(context.Context, string, string) error { return errors.New("expired sample instance") }}
+	forms := newMCPForms(stores, service.licenseService, iam.NewManager(stores, false), &config.Profile{}, expired)
+	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	_, _, err = forms.describe(mcpCtx, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: instanceName})
+	require.ErrorContains(t, err, "expired sample instance", "refused before the user is asked")
+	require.Empty(t, expired.lifecycleCalls)
+
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, 1, manager.validateCalls)
 	require.Equal(t, []bool{true, false}, manager.lifecycleCalls)
@@ -89,20 +100,20 @@ func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
 	}
 	requireState := func(state v1pb.State) {
 		t.Helper()
-		got, err := service.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: name}))
+		got, err := service.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: name})
 		require.NoError(t, err)
-		require.Equal(t, state, got.Msg.State)
+		require.Equal(t, state, got.State)
 	}
 
 	for _, status := range []string{"PENDING", "AVAILABLE", "RUNNING"} {
 		setStatus(status)
-		_, err := service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+		_, err := service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
 		requireRejected(err)
 		requireState(v1pb.State_ACTIVE)
 	}
 
 	setStatus("CANCELED")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
 	require.NoError(t, err)
 	requireState(v1pb.State_DELETED)
 
@@ -110,16 +121,16 @@ func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
 	// instance. Restoration must not make that work runnable without an
 	// explicit cancel-and-retry decision from the user.
 	setStatus("PENDING")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
 	requireRejected(err)
-	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: name}))
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: name})
 	requireRejected(err)
 	requireState(v1pb.State_DELETED)
 
 	setStatus("CANCELED")
-	restored, err := service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: name}))
+	restored, err := service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: name})
 	require.NoError(t, err)
-	require.Equal(t, v1pb.State_ACTIVE, restored.Msg.State)
+	require.Equal(t, v1pb.State_ACTIVE, restored.State)
 }
 
 func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t *testing.T) {
@@ -159,13 +170,13 @@ func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t
 	request := &v1pb.DeleteInstanceRequest{Name: common.FormatInstance(instanceID), Force: true}
 
 	setStatus("RUNNING")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(request))
+	_, err = service.DeleteInstance(ctx, request)
 	require.Error(t, err)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	requireDatabaseProject(projectID)
 
 	setStatus("CANCELED")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(request))
+	_, err = service.DeleteInstance(ctx, request)
 	require.NoError(t, err)
 	requireDatabaseProject(defaultProjectID)
 }
@@ -403,8 +414,8 @@ func TestValidateProjectInstanceListFilter(t *testing.T) {
 
 func TestClassifyConnectionFailure(t *testing.T) {
 	t.Parallel()
-	connectErr := connect.NewError(connect.CodeInvalidArgument, errors.New("generic connect error"))
-	connectErr.Meta().Set(connectionCategoryHeader, connectionCategoryAuthFailed)
+	connectErr := connect.NewError(connect.CodeInvalidArgument, "generic connect error").
+		WithCause(&connectionFailure{category: connectionCategoryAuthFailed, err: errors.New("refused")})
 	var typedNilConnectErr *connect.Error
 
 	testCases := []struct {
@@ -528,6 +539,145 @@ func TestValidateExternalSecretForSaaS(t *testing.T) {
 	}
 }
 
+func TestHostFilesStayOffSaaS(t *testing.T) {
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "default")
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('default')`)
+	require.NoError(t, err)
+
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caPath, []byte(validCAPEM), 0o600))
+
+	var opened []*storepb.DataSource
+	newService := func(saas bool) *InstanceService {
+		licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, saas, "")
+		require.NoError(t, err)
+		factory := dbfactory.New(stores, licenses)
+		factory.OpenDriver = func(_ context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
+			opened = append(opened, config.DataSource)
+			return nil, errors.New("no server in this test")
+		}
+		return &InstanceService{
+			store:          stores,
+			profile:        &config.Profile{SaaS: saas},
+			licenseService: licenses,
+			dbFactory:      factory,
+			schemaSyncer:   schemasync.NewSyncer(stores, factory, licenses, nil),
+		}
+	}
+	dataSource := func(id string, dsType v1pb.DataSourceType, set func(*v1pb.DataSource)) *v1pb.DataSource {
+		ds := &v1pb.DataSource{Id: id, Type: dsType, Host: "db.example.com", UseSsl: true}
+		if set != nil {
+			set(ds)
+		}
+		return ds
+	}
+	instance := func(set func(*v1pb.DataSource)) *v1pb.Instance {
+		return &v1pb.Instance{Title: "db", Engine: v1pb.Engine_POSTGRES, DataSources: []*v1pb.DataSource{dataSource("admin", v1pb.DataSourceType_ADMIN, set)}}
+	}
+
+	cloud := newService(true)
+	_, err = cloud.createInstanceWithSync(ctx, &v1pb.CreateInstanceRequest{InstanceId: "stored", Instance: instance(nil)}, false)
+	require.NoError(t, err)
+
+	calls := map[string]func(s *InstanceService, set func(*v1pb.DataSource), paths []string) error{
+		"create": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			_, err := s.CreateInstance(ctx, &v1pb.CreateInstanceRequest{InstanceId: "new", Instance: instance(set), ValidateOnly: true})
+			return err
+		},
+		"update instance": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			updated := instance(set)
+			updated.Name = "instances/stored"
+			_, err := s.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{Instance: updated, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"data_sources"}}})
+			return err
+		},
+		"add data source": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			_, err := s.AddDataSource(ctx, &v1pb.AddDataSourceRequest{Name: "instances/stored", DataSource: dataSource("ro", v1pb.DataSourceType_READ_ONLY, set), ValidateOnly: true})
+			return err
+		},
+		"update data source": func(s *InstanceService, set func(*v1pb.DataSource), paths []string) error {
+			_, err := s.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{Name: "instances/stored", DataSource: dataSource("admin", v1pb.DataSourceType_ADMIN, set), UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}, ValidateOnly: true})
+			return err
+		},
+		"list databases": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			_, err := s.ListInstanceDatabase(ctx, &v1pb.ListInstanceDatabaseRequest{Name: "instances/new", Instance: instance(set)})
+			return err
+		},
+	}
+	material := []struct {
+		name  string
+		paths []string
+		set   func(*v1pb.DataSource)
+	}{
+		{"ca", []string{"ssl_ca_path"}, func(ds *v1pb.DataSource) { ds.SslCaPath = caPath }},
+		{"cert with inline key", []string{"ssl_cert_path", "ssl_key"}, func(ds *v1pb.DataSource) { ds.SslCertPath, ds.SslKey = caPath, validKeyPEM }},
+		{"key with inline cert", []string{"ssl_cert", "ssl_key_path"}, func(ds *v1pb.DataSource) { ds.SslCert, ds.SslKeyPath = validCAPEM, caPath }},
+		{"extra parameter", []string{"extra_connection_parameters"}, func(ds *v1pb.DataSource) {
+			ds.ExtraConnectionParameters = map[string]string{"sslrootcert": caPath}
+		}},
+	}
+	for name, call := range calls {
+		for _, m := range material {
+			t.Run(name+"/"+m.name, func(t *testing.T) {
+				opened = nil
+				err := call(cloud, m.set, m.paths)
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				require.ErrorContains(t, err, "not allowed in SaaS mode")
+				require.Empty(t, opened)
+			})
+		}
+	}
+
+	t.Run("list databases checks the other host credentials too", func(t *testing.T) {
+		opened = nil
+		err := calls["list databases"](cloud, func(ds *v1pb.DataSource) {
+			ds.AuthenticationType = v1pb.DataSource_AWS_RDS_IAM
+		}, nil)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		require.ErrorContains(t, err, "default credentials are not allowed in SaaS mode")
+		require.Empty(t, opened)
+	})
+
+	t.Run("inline material still connects on SaaS", func(t *testing.T) {
+		opened = nil
+		err := calls["list databases"](cloud, func(ds *v1pb.DataSource) { ds.SslCa = validCAPEM }, nil)
+		require.ErrorContains(t, err, "no server in this test")
+		require.Len(t, opened, 1)
+	})
+
+	t.Run("self-hosted reads the path", func(t *testing.T) {
+		for _, name := range []string{"create", "update data source", "list databases"} {
+			opened = nil
+			err := calls[name](newService(false), material[0].set, material[0].paths)
+			require.ErrorContains(t, err, "no server in this test", name)
+			require.Len(t, opened, 1, name)
+			require.Equal(t, validCAPEM, opened[0].GetSslCa(), name)
+		}
+	})
+
+	t.Run("self-hosted passes the extra parameter", func(t *testing.T) {
+		m := material[len(material)-1]
+		for _, name := range []string{"create", "update data source", "list databases"} {
+			opened = nil
+			err := calls[name](newService(false), m.set, m.paths)
+			require.ErrorContains(t, err, "no server in this test", name)
+			require.Len(t, opened, 1, name)
+			require.Equal(t, caPath, opened[0].GetExtraConnectionParameters()["sslrootcert"], name)
+		}
+	})
+
+	t.Run("a parameter the driver refuses fails without the external secret feature", func(t *testing.T) {
+		for _, saas := range []bool{true, false} {
+			s := newService(saas)
+			mysql := &store.InstanceMessage{Workspace: "default", ResourceID: "new", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}
+			require.Error(t, s.licenseService.IsFeatureEnabled(ctx, "default", v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER))
+			err := s.checkDataSource(ctx, mysql, &storepb.DataSource{Id: "admin", ExtraConnectionParameters: map[string]string{"allowAllFiles": "true"}})
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			require.ErrorContains(t, err, "allowAllFiles")
+		}
+	})
+}
+
 // TestApplyDataSourceUpdateMaskCredentials covers the T15 headline: the mask
 // path decides which IAM credential is written. The branch used to dispatch on
 // the request's authentication_type, which an AIP-134 client leaves unset when
@@ -625,7 +775,6 @@ func setupProjectInstanceLifecycleAPITest(t *testing.T) (context.Context, *store
 		Workspace:  "default",
 		ProjectID:  &projectID,
 		Metadata: &storepb.Instance{
-			Activation: true,
 			DataSources: []*storepb.DataSource{{
 				Id:   "admin",
 				Type: storepb.DataSourceType_ADMIN,
@@ -694,7 +843,7 @@ func TestBatchSyncInstancesContinuesAfterFailure(t *testing.T) {
 		schemaSyncer:   schemasync.NewSyncer(stores, factory, licenseService, nil),
 	}
 
-	_, err = service.BatchSyncInstances(ctx, connect.NewRequest(request))
+	_, err = service.BatchSyncInstances(ctx, request)
 
 	synced := map[string]bool{}
 	for _, instanceID := range instanceIDs {

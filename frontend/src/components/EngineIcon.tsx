@@ -2,6 +2,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { EngineIconPath } from "@/components/instance/constants";
 import { cn } from "@/lib/utils";
 import type { Engine } from "@/types/proto-es/v1/common_pb";
+import { engineNameV1 } from "@/utils/v1/engineName";
 
 type EngineIconProps = Omit<ComponentPropsWithoutRef<"img">, "src"> & {
   engine: Engine;
@@ -9,7 +10,7 @@ type EngineIconProps = Omit<ComponentPropsWithoutRef<"img">, "src"> & {
 
 export function EngineIcon({
   engine,
-  alt = "",
+  alt = engineNameV1(engine),
   className,
   ...props
 }: EngineIconProps) {

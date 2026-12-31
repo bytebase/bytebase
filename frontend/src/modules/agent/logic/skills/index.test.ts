@@ -632,7 +632,6 @@ describe("getSkill", () => {
       expect(guidance).toContain("minimumPlanTitle");
       expect(guidance).toContain("plan-does-not-include-feature");
       expect(guidance).toContain("subscription-expired");
-      expect(guidance).toContain("instance-license-required");
       expect(guidance).toContain("subscription-unverified");
       expect(guidance).toContain("scope-unverified needs scope, not upgrade");
       expect(guidance).toContain("do not ask dependent setup questions");

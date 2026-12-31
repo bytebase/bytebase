@@ -8,24 +8,37 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import type { NavigationHistoryAction } from "@/app/router";
+import type { BeforeEachGuardOptions } from "@/app/router";
 import { router } from "@/app/router";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { UserSelect } from "@/components/UserSelect";
-import { Alert } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, FormField, FormFieldGroup } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -52,7 +65,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tooltip } from "@/components/ui/tooltip";
 import {
   WorkspacePageFooter,
   WorkspacePageLayout,
@@ -115,11 +127,13 @@ function deduplicateMembers(members: GroupMember[]): GroupMember[] {
 // ============================================================
 
 function GroupTable({
+  onClear,
   groups,
   searchText,
   onGroupSelected,
   onGroupDeleted,
 }: {
+  onClear: () => void;
   groups: Group[];
   searchText: string;
   onGroupSelected: (group: Group) => void;
@@ -232,14 +246,6 @@ function GroupTable({
     [deleteGroup, onGroupDeleted, t]
   );
 
-  if (groups.length === 0) {
-    return (
-      <div className="py-8 text-center text-control-light text-sm">
-        {t("common.no-data")}
-      </div>
-    );
-  }
-
   return (
     <div className="border rounded-sm overflow-hidden">
       <Table>
@@ -252,32 +258,46 @@ function GroupTable({
           </TableRow>
         </TableHeader>
         <TableBody striped={false}>
-          {groups.map((group, i) => {
-            const isExpanded = expandedGroups.has(group.name);
-            const members = memberCache.get(group.name);
-            const canEdit =
-              isGroupOwner(group) ||
-              hasWorkspacePermissionV2("bb.groups.update");
-            const canDelete =
-              isGroupOwner(group) ||
-              hasWorkspacePermissionV2("bb.groups.delete");
+          {groups.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={2}
+                className="py-8 text-center text-control-light text-sm"
+              >
+                <ListEmpty
+                  message={t("list.no-groups")}
+                  onClear={searchText.trim() ? onClear : undefined}
+                />
+              </TableCell>
+            </TableRow>
+          ) : (
+            groups.map((group, i) => {
+              const isExpanded = expandedGroups.has(group.name);
+              const members = memberCache.get(group.name);
+              const canEdit =
+                isGroupOwner(group) ||
+                hasWorkspacePermissionV2("bb.groups.update");
+              const canDelete =
+                isGroupOwner(group) ||
+                hasWorkspacePermissionV2("bb.groups.delete");
 
-            return (
-              <GroupRow
-                key={group.name}
-                group={group}
-                index={i}
-                isExpanded={isExpanded}
-                members={members}
-                searchText={searchText}
-                canDelete={canDelete}
-                canOpen={canEdit || hasWorkspacePermissionV2("bb.groups.get")}
-                onToggle={() => toggleExpand(group)}
-                onEdit={() => onGroupSelected(group)}
-                onDelete={() => handleDelete(group)}
-              />
-            );
-          })}
+              return (
+                <GroupRow
+                  key={group.name}
+                  group={group}
+                  index={i}
+                  isExpanded={isExpanded}
+                  members={members}
+                  searchText={searchText}
+                  canDelete={canDelete}
+                  canOpen={canEdit || hasWorkspacePermissionV2("bb.groups.get")}
+                  onToggle={() => toggleExpand(group)}
+                  onEdit={() => onGroupSelected(group)}
+                  onDelete={() => handleDelete(group)}
+                />
+              );
+            })
+          )}
         </TableBody>
       </Table>
     </div>
@@ -366,9 +386,7 @@ function GroupRow({
                   })}
                   )
                 </span>
-                {group.source && (
-                  <Badge className="text-xs px-1.5 py-0">{group.source}</Badge>
-                )}
+                {group.source && <Badge>{group.source}</Badge>}
               </div>
               <div className="flex items-center gap-x-1 min-w-0">
                 <span className="textinfolabel text-xs truncate">
@@ -399,17 +417,17 @@ function GroupRow({
                 confirmLabel={t("common.delete")}
                 onConfirm={onDelete}
                 trigger={
-                  <Button
-                    appearance="secondary"
-                    size="sm"
-                    aria-label={t("common.delete")}
+                  <IconButton
+                    icon={Trash2}
+                    tooltip
+                    aria-label={t("common.delete-target", {
+                      name: group.title || group.name,
+                    })}
                     className="text-error hover:text-error"
                     onClick={(e) => {
                       e.stopPropagation();
                     }}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  />
                 }
               />
             )}
@@ -433,14 +451,11 @@ function GroupRow({
                   size="sm"
                   badges={
                     isOwner ? (
-                      <Badge
-                        variant="secondary"
-                        className="text-xs px-1.5 py-0"
-                      >
+                      <Badge>
                         {t("settings.members.groups.form.role.owner")}
                       </Badge>
                     ) : (
-                      <Badge variant="default" className="text-xs px-1.5 py-0">
+                      <Badge>
                         {t("settings.members.groups.form.role.member")}
                       </Badge>
                     )
@@ -455,7 +470,7 @@ function GroupRow({
         <TableRow className={stripeBg}>
           <TableCell colSpan={2} className="py-2 pl-14">
             <div className="flex items-center gap-x-2 text-control-light text-sm">
-              <div className="animate-spin h-4 w-4 border-2 border-accent border-t-transparent rounded-full" />
+              <div className="animate-spin h-4 w-4 border-2 border-control border-t-transparent rounded-full" />
               {t("common.loading")}
             </div>
           </TableCell>
@@ -478,11 +493,8 @@ interface CreateGroupSheetProps {
   onRemoved: (group: Group) => void;
 }
 
-type PendingLeaveTarget = {
+type PendingLeaveTarget = BeforeEachGuardOptions & {
   fullPath: string;
-  historyAction: NavigationHistoryAction;
-  reset?: () => void;
-  retry?: () => void;
 };
 
 function CreateGroupSheet(props: CreateGroupSheetProps) {
@@ -553,6 +565,11 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   const discardChanges = useCallback(() => {
     if (requestingRef.current) return;
     const target = pendingLeaveTarget;
+    if (target?.onWorkspaceLeave) {
+      clearPendingLeave();
+      target.onWorkspaceLeave();
+      return;
+    }
     closeWithoutConfirm();
     if (target) {
       if (target.historyAction === "POP" && target.retry) {
@@ -562,9 +579,9 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
       bypassLeaveGuardRef.current = true;
       const navigate =
         target.historyAction === "REPLACE" ? router.replace : router.push;
-      void navigate(target.fullPath);
+      void navigate(target.fullPath, { state: target.state });
     }
-  }, [closeWithoutConfirm, pendingLeaveTarget]);
+  }, [clearPendingLeave, closeWithoutConfirm, pendingLeaveTarget]);
 
   useEffect(() => {
     if (!open) {
@@ -598,12 +615,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
         next();
         return;
       }
-      setPendingLeaveTarget({
-        fullPath: to.fullPath,
-        historyAction: options?.historyAction ?? "PUSH",
-        reset: options?.reset,
-        retry: options?.retry,
-      });
+      setPendingLeaveTarget({ ...options, fullPath: to.fullPath });
       setPendingLeaveConfirm(true);
       next(false);
     });
@@ -986,7 +998,7 @@ function GroupForm({
                       }}
                       disabled={!allowEdit}
                     >
-                      <SelectTrigger className="rounded-sm px-2 text-sm">
+                      <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1076,15 +1088,17 @@ function GroupForm({
                       </SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button
-                    appearance="secondary"
-                    size="sm"
-                    className="shrink-0 text-error hover:text-error"
+                  <IconButton
+                    icon={Trash2}
+                    tooltip
+                    aria-label={
+                      member.member
+                        ? t("common.remove-target", { name: member.member })
+                        : t("common.remove")
+                    }
                     onClick={() => handleRemoveMember(index)}
                     disabled={!allowEdit}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  />
                 </div>
               ))}
               {allowEdit && (
@@ -1162,14 +1176,19 @@ export function GroupsPage() {
   const fetchGroup = useAppStore((state) => state.fetchGroup);
 
   const hasUserGroupFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_USER_GROUPS)
+    s.hasFeature(PlanFeature.FEATURE_USER_GROUPS)
   );
   const workspaceDomains = useAppStore((s) => s.getWorkspaceProfile().domains);
   const hasDirectorySyncFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
+    s.hasFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
   );
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const canAccessSettings = hasWorkspacePermissionV2("bb.settings.get");
+  const domainHintId = useId();
+  const missingDomain = !workspaceDomains.some((domain) => domain.trim());
+  const canConfigureDomain =
+    canAccessSettings &&
+    hasWorkspacePermissionV2("bb.settings.setWorkspaceProfile");
 
   const [groupSearchText, setGroupSearchText] = useState("");
   const [showCreateGroupDrawer, setShowCreateGroupDrawer] = useState(false);
@@ -1188,6 +1207,7 @@ export function GroupsPage() {
   const fetchGroups = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const { groups, nextPageToken } = await listGroups({
+        report: { byCaller: true },
         pageSize: params.pageSize,
         pageToken: params.pageToken,
         filter: { query: groupSearchText },
@@ -1201,6 +1221,9 @@ export function GroupsPage() {
   const groupPaged = usePagedData<Group>({
     sessionKey: "bb.paged-group-table",
     fetchList: fetchGroups,
+    loadMoreErrorMessage: t("list.append-failed", {
+      resource: t("common.groups"),
+    }),
     enabled: hasGroupListPermission,
   });
 
@@ -1244,102 +1267,110 @@ export function GroupsPage() {
       {/* Action bar */}
       <WorkspacePageToolbar>
         <SearchInput
+          wrapperClassName="w-full flex-none sm:w-64"
           placeholder={t("common.filter-by-name")}
           value={groupSearchText}
           onChange={(e) => setGroupSearchText(e.target.value)}
         />
-        <div className="flex items-center gap-x-2">
+        <div className="ml-auto flex shrink-0 items-center gap-x-2">
           {!isSaaSMode && (
             <Button
               appearance="outline"
               disabled={!hasDirectorySyncFeature || !canAccessSettings}
               onClick={() => setShowAadSyncDrawer(true)}
             >
-              <Settings className="h-4 w-4 mr-1" />
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
+                className="inline-flex text-inherit"
                 clickable={false}
+                fallback={<Settings />}
               />
               {t("settings.members.entra-sync.self")}
             </Button>
           )}
-          {workspaceDomains.length === 0 ? (
-            <Tooltip
-              content={
-                <span>
-                  {t("settings.members.groups.workspace-domain-required")}{" "}
-                  <RouterLink
-                    to={{
-                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                      hash: "#domain-restriction",
-                      query: {
-                        [PRODUCT_INTRO_QUERY_KEY]:
-                          DOMAIN_RESTRICTION_PRODUCT_INTRO,
-                      },
-                    }}
-                    className="underline text-accent"
-                  >
-                    {t("common.configure")}
-                  </RouterLink>
-                </span>
-              }
-            >
-              <Button disabled>
-                <FeatureBadge
-                  feature={PlanFeature.FEATURE_USER_GROUPS}
-                  className="inline-flex text-inherit"
-                  clickable={false}
-                  fallback={<Plus className="h-4 w-4 mr-1" />}
-                />
-                {t("common.create")}
-              </Button>
-            </Tooltip>
-          ) : (
-            <Button
-              disabled={
-                !hasUserGroupFeature ||
-                !hasWorkspacePermissionV2("bb.groups.create")
-              }
-              onClick={() => openGroupSheet()}
-            >
-              <FeatureBadge
-                feature={PlanFeature.FEATURE_USER_GROUPS}
-                className="inline-flex text-inherit"
-                clickable={false}
-                fallback={<Plus className="h-4 w-4 mr-1" />}
-              />
-              {t("common.create")}
-            </Button>
-          )}
+          <Button
+            aria-describedby={missingDomain ? domainHintId : undefined}
+            disabled={
+              missingDomain ||
+              !hasUserGroupFeature ||
+              !hasWorkspacePermissionV2("bb.groups.create")
+            }
+            onClick={() => openGroupSheet()}
+          >
+            <FeatureBadge
+              feature={PlanFeature.FEATURE_USER_GROUPS}
+              className="inline-flex text-inherit"
+              clickable={false}
+              fallback={<Plus />}
+            />
+            {t("common.create")}
+          </Button>
         </div>
       </WorkspacePageToolbar>
+      {missingDomain && (
+        <Alert
+          variant="info"
+          appearance="compact"
+          description={
+            <span id={domainHintId}>
+              {t("settings.members.groups.workspace-domain-required")}
+            </span>
+          }
+          actions={
+            canConfigureDomain ? (
+              <AlertActions>
+                <RouterLink
+                  to={{
+                    name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                    hash: "#domain-restriction",
+                    query: {
+                      [PRODUCT_INTRO_QUERY_KEY]:
+                        DOMAIN_RESTRICTION_PRODUCT_INTRO,
+                    },
+                  }}
+                  className={alertActionLinkClassName()}
+                >
+                  {t("common.configure")}
+                </RouterLink>
+              </AlertActions>
+            ) : undefined
+          }
+        />
+      )}
 
       {/* Groups table */}
       <ComponentPermissionGuard permissions={["bb.groups.list"]}>
-        {groupPaged.isLoading && groupPaged.dataList.length === 0 ? (
-          <div className="flex items-center justify-center h-32">
-            <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
-          </div>
-        ) : (
-          <>
-            <GroupTable
-              groups={groupPaged.dataList}
-              searchText={groupSearchText}
-              onGroupSelected={openGroupSheet}
-              onGroupDeleted={handleGroupDeleted}
-            />
-            <WorkspacePageFooter>
-              <PagedTableFooter
-                pageSize={groupPaged.pageSize}
-                pageSizeOptions={groupPaged.pageSizeOptions}
-                onPageSizeChange={groupPaged.onPageSizeChange}
-                hasMore={groupPaged.hasMore}
-                isFetchingMore={groupPaged.isFetchingMore}
-                onLoadMore={groupPaged.loadMore}
+        <ListResults
+          resource={{ label: t("common.groups") }}
+          failure={groupPaged.failure}
+          onRetry={groupPaged.retry}
+        >
+          {groupPaged.isLoading && groupPaged.dataList.length === 0 ? (
+            <div className="flex items-center justify-center h-32">
+              <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
+            </div>
+          ) : (
+            <>
+              <GroupTable
+                groups={groupPaged.dataList}
+                searchText={groupSearchText}
+                onClear={() => setGroupSearchText("")}
+                onGroupSelected={openGroupSheet}
+                onGroupDeleted={handleGroupDeleted}
               />
-            </WorkspacePageFooter>
-          </>
-        )}
+              <WorkspacePageFooter>
+                <PagedTableFooter
+                  pageSize={groupPaged.pageSize}
+                  pageSizeOptions={groupPaged.pageSizeOptions}
+                  onPageSizeChange={groupPaged.onPageSizeChange}
+                  hasMore={groupPaged.hasMore}
+                  isFetchingMore={groupPaged.isFetchingMore}
+                  onLoadMore={groupPaged.loadMore}
+                />
+              </WorkspacePageFooter>
+            </>
+          )}
+        </ListResults>
       </ComponentPermissionGuard>
 
       <CreateGroupSheet

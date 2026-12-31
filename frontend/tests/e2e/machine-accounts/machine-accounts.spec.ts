@@ -57,11 +57,18 @@ test("service account row shows its role and creation time", async ({ page }) =>
 
   await row.getByRole("button", { name: "More actions for E2E list bot" }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Reset Service Key", "Edit", "Deactivate"]);
+  await page.getByRole("menuitem", { name: "Reset Service Key" }).click();
+  const review = page.getByRole("dialog");
+  await expect(review).toContainText(created.serviceAccount!);
+  await expect(review).toContainText(`Project: ${projectId}`);
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await row.getByRole("button", { name: "More actions for E2E list bot" }).click();
   await page.getByRole("menuitem", { name: "Deactivate" }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("Deactivate E2E list bot?");
+  await expect(review).toContainText(`Project: ${projectId}`);
+  await expect(page.getByRole("dialog")).toContainText("Deactivate E2E list bot?");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/service-account-deactivate.png` });
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 });
 
 test("workload identity row says what it trusts in the form's words", async ({ page }) => {
@@ -80,6 +87,12 @@ test("workload identity row says what it trusts in the form's words", async ({ p
   ]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/workload-identities.png`, fullPage: true });
 
+  await row.getByRole("button", { name: "More actions for E2E list CI" }).click();
+  await page.getByRole("menuitem", { name: "Deactivate" }).click();
+  const review = page.getByRole("dialog");
+  await expect(review).toContainText(created.workloadIdentity!);
+  await expect(review).toContainText(`Project: ${projectId}`);
+  await review.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Create" }).first().click();
   const sheet = page.getByRole("dialog", { name: "Create workload identity" });
   await expect(sheet).toBeVisible();

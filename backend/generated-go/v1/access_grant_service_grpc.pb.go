@@ -39,7 +39,8 @@ type AccessGrantServiceClient interface {
 	ListAccessGrants(ctx context.Context, in *ListAccessGrantsRequest, opts ...grpc.CallOption) (*ListAccessGrantsResponse, error)
 	// Creates an access grant.
 	CreateAccessGrant(ctx context.Context, in *CreateAccessGrantRequest, opts ...grpc.CallOption) (*AccessGrant, error)
-	// Activates a pending access grant.
+	// Activates a revoked access grant again. Its request must have been approved,
+	// and it must not have expired. An active grant is returned unchanged.
 	ActivateAccessGrant(ctx context.Context, in *ActivateAccessGrantRequest, opts ...grpc.CallOption) (*AccessGrant, error)
 	// Revokes an active access grant.
 	RevokeAccessGrant(ctx context.Context, in *RevokeAccessGrantRequest, opts ...grpc.CallOption) (*AccessGrant, error)
@@ -127,7 +128,8 @@ type AccessGrantServiceServer interface {
 	ListAccessGrants(context.Context, *ListAccessGrantsRequest) (*ListAccessGrantsResponse, error)
 	// Creates an access grant.
 	CreateAccessGrant(context.Context, *CreateAccessGrantRequest) (*AccessGrant, error)
-	// Activates a pending access grant.
+	// Activates a revoked access grant again. Its request must have been approved,
+	// and it must not have expired. An active grant is returned unchanged.
 	ActivateAccessGrant(context.Context, *ActivateAccessGrantRequest) (*AccessGrant, error)
 	// Revokes an active access grant.
 	RevokeAccessGrant(context.Context, *RevokeAccessGrantRequest) (*AccessGrant, error)

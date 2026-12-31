@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -14,6 +14,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -48,8 +49,8 @@ func TestPreCheckAccessQueryHash(t *testing.T) {
 			t.Parallel()
 			ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 			ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "caller@example.com"})
-			db, stores, _ := testcontainer.NewMetadataDB(t)
-			_, err := db.ExecContext(ctx, `
+			metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+			_, err := metadataDB.ExecContext(ctx, `
     INSERT INTO workspace (resource_id) VALUES ('default');
     INSERT INTO project (resource_id, workspace, name, setting)
     VALUES ('grant-project', 'default', 'Grant Project', '{"allowJustInTimeAccess":true}');`)
@@ -65,7 +66,7 @@ func TestPreCheckAccessQueryHash(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEmpty(t, grant.Payload.QueryHash)
 			if tc.dropHash {
-				_, err = db.ExecContext(ctx, `UPDATE access_grant SET payload = payload - 'queryHash' WHERE id = $1`, grant.ID)
+				_, err = metadataDB.ExecContext(ctx, `UPDATE access_grant SET payload = payload - 'queryHash' WHERE id = $1`, grant.ID)
 				require.NoError(t, err)
 			}
 			service := &SQLService{store: stores}
@@ -90,8 +91,8 @@ func TestPreCheckAccessQueryHash(t *testing.T) {
 func TestAccessGrantDoesNotExemptExplain(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
-	db, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := db.ExecContext(ctx, `
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
     INSERT INTO workspace (resource_id) VALUES ('default');
     INSERT INTO principal (name, email, password_hash) VALUES ('selector', 'selector@example.com', 'unused'), ('explainer', 'explainer@example.com', 'unused');
     INSERT INTO project (resource_id, workspace, name) VALUES ('grant-project', 'default', 'Grant Project');`)
@@ -121,7 +122,7 @@ func TestAccessGrantDoesNotExemptExplain(t *testing.T) {
 	grant := &store.AccessGrantMessage{Payload: &storepb.AccessGrantPayload{Targets: []string{"instances/test/databases/db"}}}
 	check := func(email string, isExplain bool) error {
 		user := &store.UserMessage{Email: email}
-		return service.accessCheckWithGrant(grant, false)(ctx, instance, database, user, nil, isExplain, nil, "", false)
+		return service.accessCheckWithGrant(user, instance, database, db.QueryContext{Explain: isExplain}, grant, false)(ctx, nil, nil, false)
 	}
 
 	require.NoError(t, check("selector@example.com", false), "the grant covers select")

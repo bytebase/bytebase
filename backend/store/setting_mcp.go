@@ -205,3 +205,83 @@ func (s *Store) InstancesHoldingDatabaseOutside(ctx context.Context, workspace s
 	}
 	return shared, nil
 }
+
+// ProjectsWithHistoryOnInstance returns the projects whose tasks or query
+// history DeleteInstance deletes. A database that moved leaves both behind in
+// the project it left.
+func (s *Store) ProjectsWithHistoryOnInstance(ctx context.Context, workspace, instance string) ([]string, error) {
+	return s.listMCPReachedNames(ctx, qb.Q().Space(`
+		SELECT reached.project FROM (
+			SELECT project FROM task WHERE instance = ?
+			UNION
+			SELECT project FROM query_history
+			WHERE database LIKE 'instances/' || ? || '/databases/%'
+				OR database LIKE 'projects/%/instances/' || ? || '/databases/%'
+		) reached
+		JOIN project ON project.resource_id = reached.project AND project.workspace = ?`,
+		instance, instance, instance, workspace))
+}
+
+// ProjectsChangedByPurge returns the projects DeleteProjects changes besides
+// projects: the default project when databases or saved queries move to it, and
+// the owners of saved queries made by an account of projects.
+func (s *Store) ProjectsChangedByPurge(ctx context.Context, workspace string, projects []string) ([]string, error) {
+	defaultProject, err := s.GetDefaultProjectID(ctx, workspace)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get default project ID")
+	}
+	return s.listMCPReachedNames(ctx, qb.Q().Space(`
+		SELECT ?::text WHERE
+			EXISTS (SELECT 1 FROM saved_query WHERE project = ANY(?))
+			OR EXISTS (
+				SELECT 1 FROM db JOIN instance ON instance.resource_id = db.instance
+				WHERE db.project = ANY(?) AND instance.project IS NULL)
+		UNION
+		SELECT saved_query.project FROM saved_query
+		WHERE NOT (saved_query.project = ANY(?)) AND (
+			creator IN (SELECT email FROM service_account WHERE project = ANY(?) AND workspace = ?)
+			OR creator IN (SELECT email FROM workload_identity WHERE project = ANY(?) AND workspace = ?))`,
+		defaultProject, projects, projects, projects, projects, workspace, projects, workspace))
+}
+
+// ProjectsAndInstancesInEnvironments returns the projects of the databases, and
+// the names of the instances, that are themselves set to one of environments.
+func (s *Store) ProjectsAndInstancesInEnvironments(ctx context.Context, workspace string, environments []string) (projects, instances []string, err error) {
+	projects, err = s.listMCPReachedNames(ctx, qb.Q().Space(`
+		SELECT DISTINCT db.project FROM db JOIN instance ON instance.resource_id = db.instance
+		WHERE instance.workspace = ? AND db.environment = ANY(?)`, workspace, environments))
+	if err != nil {
+		return nil, nil, err
+	}
+	instances, err = s.listMCPReachedNames(ctx, qb.Q().Space(`
+		SELECT COALESCE('projects/' || project || '/', '') || 'instances/' || resource_id FROM instance
+		WHERE workspace = ? AND environment = ANY(?)`, workspace, environments))
+	if err != nil {
+		return nil, nil, err
+	}
+	return projects, instances, nil
+}
+
+func (s *Store) listMCPReachedNames(ctx context.Context, q *qb.Query) ([]string, error) {
+	query, args, err := q.ToSQL()
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to build sql")
+	}
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read what an MCP request reaches")
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, errors.Wrap(err, "failed to scan what an MCP request reaches")
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrap(err, "failed to read what an MCP request reaches")
+	}
+	return names, nil
+}

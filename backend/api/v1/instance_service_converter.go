@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
@@ -15,7 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func convertToV1Instance(instance *store.InstanceMessage, activation bool) *v1pb.Instance {
+func convertToV1Instance(instance *store.InstanceMessage) *v1pb.Instance {
 	engine := convertToEngine(instance.Metadata.GetEngine())
 	dataSources := convertDataSources(instance.Metadata.GetDataSources())
 
@@ -29,7 +29,6 @@ func convertToV1Instance(instance *store.InstanceMessage, activation bool) *v1pb
 		DataSources:   dataSources,
 		State:         convertDeletedToState(instance.Deleted),
 		Environment:   buildEnvironmentName(instance.EnvironmentID),
-		Activation:    activation,
 		SyncInterval:  instance.Metadata.GetSyncInterval(),
 		SyncDatabases: convertToV1SyncDatabases(instance.Metadata.SyncDatabases),
 		Roles:         convertInstanceRoles(instance, instance.Metadata.GetRoles()),
@@ -89,7 +88,6 @@ func convertToStoreInstance(instanceID string, instance *v1pb.Instance) (*store.
 			Engine:        convertEngine(instance.Engine),
 			Vendor:        storepb.Vendor(instance.Vendor),
 			ExternalLink:  instance.GetExternalLink(),
-			Activation:    instance.GetActivation(),
 			DataSources:   datasources,
 			SyncInterval:  instance.GetSyncInterval(),
 			SyncDatabases: convertToStoreSyncDatabases(instance.SyncDatabases),
@@ -116,14 +114,13 @@ func convertToStoreSyncDatabases(syncDatabases *v1pb.SyncDatabases) *storepb.Syn
 	}
 }
 
-func convertToV1InstanceResource(instanceMessage *store.InstanceMessage, activation bool) *v1pb.InstanceResource {
+func convertToV1InstanceResource(instanceMessage *store.InstanceMessage) *v1pb.InstanceResource {
 	return &v1pb.InstanceResource{
 		Name:          buildInstanceName(instanceMessage.ResourceID, instanceMessage.ProjectID),
 		Title:         instanceMessage.Metadata.GetTitle(),
 		Engine:        convertToEngine(instanceMessage.Metadata.GetEngine()),
 		EngineVersion: instanceMessage.Metadata.GetVersion(),
 		DataSources:   convertDataSources(instanceMessage.Metadata.GetDataSources()),
-		Activation:    activation,
 		Environment:   buildEnvironmentName(instanceMessage.EnvironmentID),
 	}
 }
@@ -344,28 +341,28 @@ func convertV1DataSourceExternalSecret(externalSecret *v1pb.DataSourceExternalSe
 	switch secret.SecretType {
 	case storepb.DataSourceExternalSecret_VAULT_KV_V2:
 		if secret.Url == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Vault URL"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Vault URL")
 		}
 		if secret.EngineName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Vault engine name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Vault engine name")
 		}
 		if secret.SecretName == "" || secret.PasswordKeyName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing secret name or key name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing secret name or key name")
 		}
 	case storepb.DataSourceExternalSecret_AWS_SECRETS_MANAGER:
 		if secret.SecretName == "" || secret.PasswordKeyName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing secret name or key name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing secret name or key name")
 		}
 	case storepb.DataSourceExternalSecret_GCP_SECRET_MANAGER:
 		if secret.SecretName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing GCP secret name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing GCP secret name")
 		}
 	case storepb.DataSourceExternalSecret_AZURE_KEY_VAULT:
 		if secret.Url == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Azure Key Vault URL"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Azure Key Vault URL")
 		}
 		if secret.SecretName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Azure Key Vault secret name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Azure Key Vault secret name")
 		}
 	default:
 	}
@@ -373,11 +370,11 @@ func convertV1DataSourceExternalSecret(externalSecret *v1pb.DataSourceExternalSe
 	switch secret.AuthType {
 	case storepb.DataSourceExternalSecret_TOKEN:
 		if secret.GetToken() == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing token"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing token")
 		}
 	case storepb.DataSourceExternalSecret_VAULT_APP_ROLE:
 		if secret.GetAppRole() == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Vault approle"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Vault approle")
 		}
 	default:
 	}

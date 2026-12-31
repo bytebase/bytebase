@@ -1,8 +1,12 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import * as alertModule from "./alert";
 import { Alert, AlertActions, AlertRetryButton } from "./alert";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -28,6 +32,27 @@ const renderIntoContainer = (element: ReactElement) => {
 describe("Alert", () => {
   afterEach(() => {
     document.body.innerHTML = "";
+  });
+
+  test.each([
+    ["info", "status"],
+    ["warning", "note"],
+    ["error", "region"],
+    ["warning", "none"],
+    ["info", "alert"],
+  ] as const)("preserves an explicit role on %s: %s", (variant, role) => {
+    const { container, unmount } = renderIntoContainer(
+      <Alert variant={variant} role={role} aria-label="Sync">Details</Alert>
+    );
+    try {
+      const message = container.firstElementChild;
+      expect(message).toHaveAttribute("role", role);
+      expect(message).toHaveAttribute("aria-label", "Sync");
+      expect(message).toHaveClass(`bg-${variant}/10`);
+      expect(message?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    } finally {
+      unmount();
+    }
   });
 
   test("renders title and description props as structured content", () => {
@@ -60,7 +85,7 @@ describe("Alert", () => {
       <Alert variant={variant} title="Review" description="See details" />
     );
     try {
-      const alert = container.querySelector('[role="alert"]')!;
+      const alert = container.querySelector(variant === "info" ? '[role="note"]' : '[role="alert"]')!;
       expect(alert).toHaveClass("text-main", `border-${variant}/40`, `bg-${variant}/10`);
       expect(alert.querySelector(":scope > svg")).toHaveClass(iconColor);
     } finally {
@@ -135,7 +160,7 @@ describe("Alert", () => {
         })
       );
       try {
-        const alert = container.querySelector('[role="alert"]')!;
+        const alert = container.querySelector(variant === "info" ? '[role="note"]' : '[role="alert"]')!;
         const title = alert.querySelector("h5")!;
         const description = title.nextElementSibling!;
         expect(alert).toHaveClass("text-xs", "leading-4", "text-main");
@@ -164,7 +189,7 @@ describe("Alert", () => {
       })
     );
     try {
-      expect(container.querySelector('[role="alert"]')).toHaveClass(
+      expect(container.querySelector('[role="note"]')).toHaveClass(
         "text-sm",
         "leading-5"
       );
@@ -252,7 +277,7 @@ describe("Alert", () => {
       }, "Additional context")
     );
     try {
-      const alert = container.querySelector('[role="alert"]')!;
+      const alert = container.querySelector('[role="note"]')!;
       const footer = alert.querySelector('[data-slot="alert-footer"]')!;
       const content = alert.querySelector("h5")!.parentElement!;
       expect(alert).not.toHaveClass("flex-wrap");
@@ -265,7 +290,11 @@ describe("Alert", () => {
       expect(footer).not.toHaveTextContent("Additional context");
       expect(alert.querySelector(":scope > svg") !== null).toBe(showIcon);
       act(() => footer.querySelector("button")?.click());
-      act(() => alert.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')?.click());
+      const dismiss = alert.querySelector<HTMLButtonElement>('[aria-label="common.dismiss"]')!;
+      expect(dismiss).toHaveAttribute("type", "button");
+      expect(dismiss).toHaveClass("focus-visible:ring-2");
+      expect(dismiss.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+      act(() => dismiss.click());
       expect(actions).toBe(1);
       expect(dismisses).toBe(1);
     } finally {
@@ -276,7 +305,7 @@ describe("Alert", () => {
   test("keeps the existing alert row unchanged when no actions are supplied", () => {
     const { container, unmount } = renderIntoContainer(createElement(Alert, {}, "Message"));
     try {
-      const alert = container.querySelector('[role="alert"]')!;
+      const alert = container.querySelector('[role="note"]')!;
       expect(alert).not.toHaveClass("flex-wrap");
       expect(alert.querySelector('[data-slot="alert-footer"]')).toBeNull();
     } finally {

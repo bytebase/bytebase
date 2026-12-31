@@ -84,12 +84,14 @@ describe("WelcomeAgentComposer", () => {
     render(<AgentEntryPoints><WelcomeAgentComposer workspaceLanding workspaceTitle="Current Workspace" /></AgentEntryPoints>);
     const composer = screen.getByRole("form", { name: "Landing handoff" });
     expect(composer).toHaveAttribute("data-context", mocks.workspace);
+    expect(screen.getByRole("heading", { name: "sql-editor.landing.task-heading" })).toBeVisible();
     expect(composer).toHaveTextContent("Current Workspace");
     expect(composer).not.toHaveTextContent("Application");
   });
   test("provides the compact SQL handoff with project context instead of the fallback icon", () => {
     render(view());
     const composer = screen.getByRole("form", { name: "Landing handoff" });
+    expect(screen.queryByText("sql-editor.landing.task-heading")).toBeNull();
     expect(composer).toHaveAttribute("data-context", project.name);
     expect(composer).toHaveAttribute("data-workspace", mocks.workspace);
     expect(composer).toHaveAttribute("data-compact", "true");

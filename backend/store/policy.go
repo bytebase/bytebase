@@ -47,6 +47,9 @@ type SetIamPolicyMessage struct {
 	// writing are two steps another request can land between. Returning an error
 	// aborts the write, and the error reaches the caller unwrapped.
 	ValidateReplaced func(previous *storepb.IamPolicy) error
+	// KeepAdmin refuses, with ErrNoAdminLeft, a workspace policy that leaves the
+	// workspace with no admin.
+	KeepAdmin bool
 }
 
 // SetIamPolicy replaces an IAM policy under compare-and-swap. The policy row is
@@ -83,14 +86,21 @@ func (s *Store) SetIamPolicy(ctx context.Context, set *SetIamPolicyMessage) (*Ia
 		}
 	}
 
+	checkAdmin, err := s.guardAdmin(ctx, tx, set.Workspace, set.KeepAdmin)
+	if err != nil {
+		return nil, nil, err
+	}
 	policy, err := writeIamPolicyImpl(ctx, tx, set.Workspace, set.ResourceType, set.Resource, set.Policy)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkAdmin(); err != nil {
 		return nil, nil, err
 	}
 	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
 		return nil, nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitUnlessChecking(ctx, tx); err != nil {
 		return nil, nil, errors.Wrap(err, "failed to commit transaction")
 	}
 
@@ -692,6 +702,9 @@ type UpdatePolicyMessage struct {
 	InheritFromParent *bool
 	Payload           *string
 	Enforce           *bool
+	// ValidateReplaced, when set, runs inside the write transaction against the
+	// locked policy. An error it returns fails the write.
+	ValidateReplaced func(previous *PolicyMessage) error
 }
 
 // GetPolicy gets a policy.
@@ -791,6 +804,15 @@ func (s *Store) ListPolicies(ctx context.Context, find *FindPolicyMessage) ([]*P
 
 // CreatePolicy creates a policy.
 func (s *Store) CreatePolicy(ctx context.Context, create *PolicyMessage) (*PolicyMessage, error) {
+	return s.savePolicy(ctx, create, upsertPolicyImpl)
+}
+
+// CreateMissingPolicy creates a policy, or returns nil when one is stored.
+func (s *Store) CreateMissingPolicy(ctx context.Context, create *PolicyMessage) (*PolicyMessage, error) {
+	return s.savePolicy(ctx, create, insertMissingPolicyImpl)
+}
+
+func (s *Store) savePolicy(ctx context.Context, create *PolicyMessage, write func(context.Context, *sql.Tx, *PolicyMessage) (*PolicyMessage, error)) (*PolicyMessage, error) {
 	if create.Workspace == "" {
 		return nil, errors.Errorf("workspace is required to create policy (resource_type=%s, resource=%s, type=%s)", create.ResourceType, create.Resource, create.Type)
 	}
@@ -800,7 +822,7 @@ func (s *Store) CreatePolicy(ctx context.Context, create *PolicyMessage) (*Polic
 	}
 	defer tx.Rollback()
 
-	policy, err := upsertPolicyImpl(ctx, tx, create)
+	policy, err := write(ctx, tx, create)
 	if err != nil {
 		return nil, err
 	}
@@ -838,7 +860,35 @@ func (s *Store) UpdatePolicy(ctx context.Context, patch *UpdatePolicyMessage) (*
 		Type:         patch.Type,
 	}
 
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	if patch.ValidateReplaced != nil {
+		previous := &PolicyMessage{
+			Workspace:    patch.Workspace,
+			Resource:     patch.Resource,
+			ResourceType: patch.ResourceType,
+			Type:         patch.Type,
+		}
+		query, args, err := qb.Q().Space("SELECT payload, inherit_from_parent, enforce, updated_at FROM policy WHERE resource_type = ? AND resource = ? AND type = ? AND workspace = ? FOR UPDATE", patch.ResourceType, patch.Resource, patch.Type.String(), patch.Workspace).ToSQL()
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to build sql")
+		}
+		if err := tx.QueryRowContext(ctx, query, args...).Scan(&previous.Payload, &previous.InheritFromParent, &previous.Enforce, &previous.UpdatedAt); err != nil {
+			if err == sql.ErrNoRows {
+				return nil, nil
+			}
+			return nil, err
+		}
+		if err := patch.ValidateReplaced(previous); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(
 		&policy.Payload,
 		&policy.InheritFromParent,
 		&policy.Enforce,
@@ -847,6 +897,9 @@ func (s *Store) UpdatePolicy(ctx context.Context, patch *UpdatePolicyMessage) (*
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 
@@ -875,6 +928,27 @@ func (s *Store) DeletePolicy(ctx context.Context, policy *PolicyMessage) error {
 }
 
 func upsertPolicyImpl(ctx context.Context, txn *sql.Tx, create *PolicyMessage) (*PolicyMessage, error) {
+	if _, err := insertPolicyImpl(ctx, txn, create, `DO UPDATE SET
+			inherit_from_parent = EXCLUDED.inherit_from_parent,
+			payload = EXCLUDED.payload,
+			enforce = EXCLUDED.enforce,
+			updated_at = EXCLUDED.updated_at`); err != nil {
+		return nil, err
+	}
+	return create, nil
+}
+
+func insertMissingPolicyImpl(ctx context.Context, txn *sql.Tx, create *PolicyMessage) (*PolicyMessage, error) {
+	inserted, err := insertPolicyImpl(ctx, txn, create, "DO NOTHING")
+	if err != nil || inserted == 0 {
+		return nil, err
+	}
+	return create, nil
+}
+
+// insertPolicyImpl inserts a policy, does onConflict when one is stored, and
+// returns how many rows it wrote.
+func insertPolicyImpl(ctx context.Context, txn *sql.Tx, create *PolicyMessage, onConflict string) (int64, error) {
 	create.UpdatedAt = time.Now()
 
 	q := qb.Q().Space(`
@@ -889,12 +963,7 @@ func upsertPolicyImpl(ctx context.Context, txn *sql.Tx, create *PolicyMessage) (
 			updated_at
 		)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(workspace, resource_type, resource, type) DO UPDATE SET
-			inherit_from_parent = EXCLUDED.inherit_from_parent,
-			payload = EXCLUDED.payload,
-			enforce = EXCLUDED.enforce,
-			updated_at = EXCLUDED.updated_at
-	`,
+		ON CONFLICT(workspace, resource_type, resource, type) `+onConflict,
 		create.Workspace,
 		create.ResourceType.String(),
 		create.Resource,
@@ -907,11 +976,12 @@ func upsertPolicyImpl(ctx context.Context, txn *sql.Tx, create *PolicyMessage) (
 
 	query, args, err := q.ToSQL()
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
+		return 0, errors.Wrapf(err, "failed to build sql")
 	}
 
-	if _, err := txn.ExecContext(ctx, query, args...); err != nil {
-		return nil, err
+	result, err := txn.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
 	}
-	return create, nil
+	return result.RowsAffected()
 }

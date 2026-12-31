@@ -425,6 +425,7 @@ func TestGetSchema_TableNotFound_RefetchesForCandidates(t *testing.T) {
 	// Error body has candidates.
 	text := result.Content[0].(*mcpsdk.TextContent).Text
 	require.Contains(t, text, "TABLE_NOT_FOUND")
+	require.Contains(t, text, " in instances/")
 	require.Contains(t, text, "orders")
 	require.Contains(t, text, "order_items")
 	require.NotContains(t, text, "invoices")
@@ -863,6 +864,7 @@ func TestGetSchema_AmbiguousTableAcrossSchemas(t *testing.T) {
 
 	text := result.Content[0].(*mcpsdk.TextContent).Text
 	require.Contains(t, text, "AMBIGUOUS_TABLE")
+	require.Contains(t, text, " of instances/")
 	require.Contains(t, text, "analytics")
 	require.Contains(t, text, "public")
 	require.Contains(t, text, "schema=")

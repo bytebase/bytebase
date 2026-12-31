@@ -136,6 +136,22 @@ describe("usePlanDetailPage", () => {
     vi.restoreAllMocks();
   });
 
+  test("a failed initial read never exposes a placeholder plan or starts polling", async () => {
+    mocks.fetchPlanSnapshot.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(
+      () => usePlanDetailPage({ projectId: "foo", planId: "1" }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.retryInitialLoad).toBeDefined());
+    expect(result.current.ready).toBe(false);
+    expect(mocks.fetchPlanSnapshot).toHaveBeenCalledTimes(1);
+    act(() => result.current.retryInitialLoad?.());
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.retryInitialLoad).toBeUndefined();
+    expect(result.current.plan.name).toBe("projects/foo/plans/1");
+    expect(mocks.fetchPlanSnapshot).toHaveBeenCalledTimes(2);
+  });
+
   test("defaults to every phase before review begins", async () => {
     const { result } = renderHook(
       () =>

@@ -23,7 +23,7 @@ describe("AgentPageHelpButton", () => {
     const helpButton = screen.getByRole("button", {
       name: "Ask Agent",
     });
-    expect(helpButton.className.split(" ")).toContain("h-9");
+    expect(helpButton.className.split(" ")).toContain("h-8");
     expect(helpButton).toHaveClass("text-control", "bg-transparent");
     expect(helpButton).not.toHaveClass("border");
     expect(helpButton.querySelector(".lucide-bot")).toBeTruthy();

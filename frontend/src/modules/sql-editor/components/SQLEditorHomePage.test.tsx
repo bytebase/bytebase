@@ -36,9 +36,9 @@ vi.mock("@/components/IAMRemindDialog", () => ({
 }));
 
 vi.mock("@/modules/workspace-setup-guide/WorkspaceSetupGuide", () => ({
-  WorkspaceSetupGuide: () => {
+  WorkspaceSetupGuide: ({ editorProjectName }: { editorProjectName?: string }) => {
     const { contextReady } = useSharedGuideContext();
-    return <div>{contextReady ? "unified-guide" : "loading-guide"}</div>;
+    return <div data-editor-project={editorProjectName}>{contextReady ? "unified-guide" : "loading-guide"}</div>;
   },
 }));
 
@@ -222,6 +222,7 @@ describe("SQLEditorHomePage guide", () => {
     expect(container.querySelector('[data-testid="panels"]')).toBeNull();
     expect(container.querySelector('[data-testid="tabs"]')).toBeNull();
     expect(mocks.currentTab?.id).toBe("retained-draft");
+    expect(container.querySelector("[data-editor-project]")).toHaveAttribute("data-editor-project", "projects/test");
     expect(mocks.projectName).toBe("projects/test");
   });
 

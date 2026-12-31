@@ -1,8 +1,8 @@
 import { Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import { useSQLEditorAllowAdmin } from "@/modules/sql-editor/hooks/useSQLEditorState";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import {
@@ -45,6 +45,23 @@ export function AdminModeButton({
     onEnter?.();
   };
 
+  const className =
+    "border-warning text-warning hover:bg-warning/5 hover:text-warning";
+  if (hideText) {
+    return (
+      <IconButton
+        tooltip
+        icon={Wrench}
+        aria-label={label}
+        appearance="outline"
+        size={size === "default" ? "md" : size}
+        disabled={isDisconnected}
+        onClick={handleClick}
+        className={className}
+      />
+    );
+  }
+
   return (
     <Tooltip content={label} side="bottom">
       <Button
@@ -52,13 +69,10 @@ export function AdminModeButton({
         size={size}
         disabled={isDisconnected}
         onClick={handleClick}
-        className={cn(
-          "gap-1",
-          "border-warning text-warning hover:bg-warning/5 hover:text-warning"
-        )}
+        className={className}
       >
         <Wrench className="size-4" />
-        {!hideText && <span>{label}</span>}
+        <span>{label}</span>
       </Button>
     </Tooltip>
   );

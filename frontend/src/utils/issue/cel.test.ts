@@ -390,4 +390,19 @@ describe("convertFromExpr preserves unsupported scopes as raw conditions", () =>
     expect(result.expiredTime).toBe("2026-10-01T00:00:00.000Z");
     expect(result.environments).toEqual(["environments/prod"]);
   });
+
+  test("shows the end the server adds after the requested scope", () => {
+    const B = "instances/prod/databases/b";
+    const scope = or(eq("database", A), eq("database", B));
+    const serverEnd = timeBefore("2026-10-01T00:00:00Z");
+    for (const requested of [
+      scope,
+      and(scope, timeBefore("2026-12-01T00:00:00Z")),
+    ]) {
+      expect(readableCondition(and(requested, serverEnd))).toMatchObject({
+        databaseResources: [{ databaseFullName: A }, { databaseFullName: B }],
+        expiredTime: "2026-10-01T00:00:00.000Z",
+      });
+    }
+  });
 });

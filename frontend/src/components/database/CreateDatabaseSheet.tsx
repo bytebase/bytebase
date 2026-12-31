@@ -701,7 +701,7 @@ function CreateDatabaseForm({
 
       {creating && (
         <div className="absolute inset-0 bg-background/60 flex items-center justify-center z-10">
-          <div className="animate-spin size-6 border-2 border-accent border-t-transparent rounded-full" />
+          <div className="animate-spin size-6 border-2 border-control border-t-transparent rounded-full" />
         </div>
       )}
     </>

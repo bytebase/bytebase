@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { ArrowUpDown, Check, Loader2 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/react/shallow";
 import { issueServiceClientConnect } from "@/api";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
@@ -13,7 +14,13 @@ import {
   type ValueOption,
 } from "@/components/AdvancedSearch";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
+import { IssueRisk } from "@/components/IssueRisk";
 import { IssueSummary } from "@/components/IssueSummary";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
+import {
+  type LoadedSelection,
+  loadedSelection,
+} from "@/components/loadedSelection";
 import { RouterLink } from "@/components/RouterLink";
 import { SelectionActionBar } from "@/components/SelectionActionBar";
 import { TimeRangePicker } from "@/components/TimeRangePicker";
@@ -28,6 +35,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
+import { FormField, FormLabel } from "@/components/ui/form";
+import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   Sheet,
   SheetBody,
@@ -36,12 +45,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import type { ListFailure } from "@/hooks/usePagedData";
 import { invalidateProjectPlansPagedDataCacheForIssues } from "@/lib/projectPagedDataCache";
+import { projectNamePrefix } from "@/lib/resourceName";
 import { displayRoleTitleFromList } from "@/lib/role";
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
@@ -143,6 +152,12 @@ function IssueSortDropdown({
     [t]
   );
 
+  const activeGroup = sortOptions.find((group) =>
+    group.children.some((option) => option.key === orderBy)
+  );
+  const activeSort = activeGroup?.children.find(
+    (option) => option.key === orderBy
+  );
   const handleSelect = (key: string) => {
     onOrderByChange(key === orderBy ? "" : key);
   };
@@ -154,6 +169,13 @@ function IssueSortDropdown({
           <Button
             appearance="secondary"
             size="sm"
+            aria-label={[
+              t("issue.sort.sort"),
+              activeGroup?.label,
+              activeSort?.label,
+            ]
+              .filter(Boolean)
+              .join(", ")}
             className={cn(
               orderBy
                 ? "text-accent hover:text-main"
@@ -176,6 +198,7 @@ function IssueSortDropdown({
             {group.children.map((opt) => (
               <DropdownMenuItem
                 key={opt.key}
+                aria-label={`${group.label}, ${opt.label}`}
                 className="gap-x-2"
                 onClick={() => handleSelect(opt.key)}
               >
@@ -302,25 +325,12 @@ export function PresetButtons({
   );
 
   return (
-    <Tabs
-      // `null` keeps the Tabs controlled with no active tab when the current
-      // filter matches no preset; `undefined` would flip it to uncontrolled,
-      // which auto-selects (and dead-locks) the first tab.
+    <SectionTabs
+      // Custom filters may match no preset. Keep that state controlled.
       value={activePreset || null}
       onValueChange={(value) => selectPreset(value as PresetValue)}
-    >
-      <TabsList className="relative overflow-x-auto border-b-0 pt-2 gap-x-0 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-control-border hide-scrollbar">
-        {presets.map((preset) => (
-          <TabsTrigger
-            key={preset.value}
-            value={preset.value}
-            className="z-10 border-b-2 border-transparent px-3 aria-selected:border-accent aria-selected:after:hidden focus-visible:ring-inset focus-visible:ring-offset-0"
-          >
-            {preset.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
+      items={presets}
+    />
   );
 }
 
@@ -328,51 +338,202 @@ export function PresetButtons({
 // IssueListPanel
 // ===========================================================================
 
-/** Bordered list surface shared by the issue dashboards: presets + rows. */
+const issueProjectName = (issue: Issue) =>
+  projectNamePrefix + extractProjectResourceName(issue.name);
+
+function useEligibleIssues(issues: Issue[]) {
+  const candidates = useMemo(
+    () =>
+      issues.filter(
+        ({ status }) =>
+          status === IssueStatus.OPEN || status === IssueStatus.CANCELED
+      ),
+    [issues]
+  );
+  const projects = useMemo(
+    () => new Set(candidates.map(issueProjectName)),
+    [candidates]
+  );
+  const workspaceAccess = useAppStore((s) =>
+    s.hasWorkspacePermission("bb.issues.update")
+  );
+  // My Issues can include projects that haven't passed through ProjectRouteGate.
+  useEffect(() => {
+    if (workspaceAccess) return;
+    const store = useAppStore.getState();
+    for (const name of projects) {
+      void store.loadProjectIamPolicy(name, true);
+    }
+  }, [projects, workspaceAccess]);
+  const allowed = useAppStore(
+    useShallow((s) => {
+      const names = new Set<string>();
+      if (!workspaceAccess) {
+        for (const name of projects) {
+          const project = s.projectsByName[name];
+          if (project && s.hasProjectPermission(project, "bb.issues.update")) {
+            names.add(name);
+          }
+        }
+      }
+      return names;
+    })
+  );
+  return useMemo(
+    () =>
+      workspaceAccess
+        ? candidates
+        : candidates.filter((issue) => allowed.has(issueProjectName(issue))),
+    [workspaceAccess, candidates, allowed]
+  );
+}
+
+type BatchAction = "CLOSE" | "REOPEN";
+
+function canTransition(issues: Issue[], action: BatchAction) {
+  const status = action === "CLOSE" ? IssueStatus.OPEN : IssueStatus.CANCELED;
+  return (
+    issues.length > 0 &&
+    issues.every(
+      (issue) =>
+        issue.status === status &&
+        issueProjectName(issue) === issueProjectName(issues[0])
+    )
+  );
+}
+
 export function IssueListPanel({
   params,
   onParamsChange,
+  onClear,
+  failure,
+  onRetry,
   isLoading,
   issues,
-  selectedNames,
-  onToggleSelection,
+  onBatchUpdated,
   onOpenIssue,
   showProject,
 }: {
   params: SearchParams;
   onParamsChange: (params: SearchParams) => void;
+  onClear?: () => void;
+  failure?: ListFailure;
+  onRetry: () => void;
   isLoading: boolean;
   issues: Issue[];
-  selectedNames: Set<string>;
-  onToggleSelection: (name: string) => void;
+  onBatchUpdated: () => void;
   onOpenIssue?: () => void;
   showProject?: boolean;
 }) {
   const { t } = useTranslation();
+  const eligible = useEligibleIssues(issues);
+  const eligibleNames = useMemo(
+    () => new Set(eligible.map((i) => i.name)),
+    [eligible]
+  );
+  const [selectedNames, setSelectedNames] = useState(new Set<string>());
+  const selected = eligible.filter((issue) => selectedNames.has(issue.name));
+  const selection = loadedSelection(eligible, selectedNames, {
+    loadedCount: issues.length,
+  });
+  const [batch, setBatch] = useState<{
+    action: BatchAction;
+    targets: Issue[];
+  }>();
+  useEffect(() => {
+    setSelectedNames((prev) => {
+      const next = new Set([...prev].filter((name) => eligibleNames.has(name)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [eligibleNames]);
+  const toggleSelection = useCallback((name: string) => {
+    setSelectedNames((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  }, []);
+  const validBatch =
+    batch &&
+    batch.targets.length === selected.length &&
+    batch.targets.every(
+      (issue) => eligibleNames.has(issue.name) && selectedNames.has(issue.name)
+    ) &&
+    canTransition(selected, batch.action);
+  useEffect(() => {
+    if (batch && !validBatch) setBatch(undefined);
+  }, [batch, validBatch]);
+  const presets = (
+    <PresetButtons params={params} onParamsChange={onParamsChange} />
+  );
 
   return (
-    <div className="overflow-hidden rounded-sm border border-block-border">
-      <PresetButtons params={params} onParamsChange={onParamsChange} />
-      {isLoading ? (
-        <div className="flex justify-center py-8 text-control-light">
-          <Loader2 className="size-5 animate-spin" />
+    <div className="flex flex-col gap-4">
+      <ListResults
+        resource="issues"
+        failure={failure}
+        onRetry={onRetry}
+        fallback={presets}
+      >
+        <div className="overflow-hidden rounded-sm border border-block-border">
+          {presets}
+          {isLoading && !issues.length ? (
+            <div className="flex justify-center py-8 text-control-light">
+              <Loader2
+                aria-label={t("common.loading")}
+                className="size-5 animate-spin"
+              />
+            </div>
+          ) : issues.length === 0 ? (
+            <div className="px-4 py-8">
+              <ListEmpty
+                message={
+                  params.scopes.some((s) => s.id === "approval")
+                    ? t("list.no-approvals")
+                    : t("list.no-issues")
+                }
+                onClear={onClear}
+              />
+            </div>
+          ) : (
+            issues.map((issue) => (
+              <IssueListItem
+                key={issue.name}
+                issue={issue}
+                selected={
+                  eligibleNames.has(issue.name) && selectedNames.has(issue.name)
+                }
+                onToggleSelection={
+                  eligibleNames.has(issue.name) ? toggleSelection : undefined
+                }
+                onOpenIssue={onOpenIssue}
+                highlightText={params.query}
+                showProject={showProject}
+              />
+            ))
+          )}
         </div>
-      ) : issues.length === 0 ? (
-        <div className="flex justify-center py-8 text-control-light">
-          {t("common.no-data")}
-        </div>
-      ) : (
-        issues.map((issue) => (
-          <IssueListItem
-            key={issue.name}
-            issue={issue}
-            selected={selectedNames.has(issue.name)}
-            onToggleSelection={onToggleSelection}
-            onOpenIssue={onOpenIssue}
-            highlightText={params.query}
-            showProject={showProject}
-          />
-        ))
+      </ListResults>
+      {selected.length > 0 && (
+        <BatchActionBar
+          issues={selected}
+          pageSelection={selection}
+          onToggleSelectAll={() => setSelectedNames(selection.toggle())}
+          onStartAction={(action) => setBatch({ action, targets: selected })}
+        />
+      )}
+      {batch && validBatch && (
+        <BatchIssueStatusActionDrawer
+          issues={batch.targets}
+          action={batch.action}
+          onClose={() => setBatch(undefined)}
+          onUpdated={() => {
+            setBatch(undefined);
+            setSelectedNames(new Set());
+            onBatchUpdated();
+          }}
+        />
       )}
     </div>
   );
@@ -571,7 +732,7 @@ export function useIssueSearchScopeOptions(
           render: () => (
             <div className="flex items-center gap-x-2">
               <div
-                className="size-4 rounded-sm"
+                className="size-4 rounded-xs"
                 style={{
                   backgroundColor: label.color
                     ? colorToHex(label.color)
@@ -625,8 +786,7 @@ export const IssueListItem = memo(function IssueListItem({
 }: {
   issue: Issue;
   selected: boolean;
-  /** Called with the issue's name; pass a stable callback from the parent. */
-  onToggleSelection: (name: string) => void;
+  onToggleSelection?: (name: string) => void;
   onOpenIssue?: () => void;
   highlightText?: string;
   showProject?: boolean;
@@ -701,15 +861,21 @@ export const IssueListItem = memo(function IssueListItem({
       onClick={onRowClick}
     >
       <div
-        className="shrink-0 self-stretch cursor-pointer"
+        className={cn(
+          "shrink-0 self-stretch",
+          !onToggleSelection && "cursor-not-allowed"
+        )}
         onClick={(e) => {
           e.stopPropagation();
-          onToggleSelection(issue.name);
+          onToggleSelection?.(issue.name);
         }}
       >
         <Checkbox
+          aria-label={`${issue.title} (${issue.name})`}
+          data-list-selection=""
+          disabled={!onToggleSelection}
           checked={selected}
-          onCheckedChange={() => onToggleSelection(issue.name)}
+          onCheckedChange={() => onToggleSelection?.(issue.name)}
           onClick={(e) => e.stopPropagation()}
         />
       </div>
@@ -744,14 +910,14 @@ export const IssueListItem = memo(function IssueListItem({
             }
             titleTrailing={
               <>
-                <RiskLevelIcon riskLevel={issue.riskLevel} />
+                <IssueRisk presentation="list" riskLevel={issue.riskLevel} />
                 {labels.map((label: Label) => (
                   <span
                     key={label.value}
                     className="inline-flex items-center gap-x-1 px-1.5 py-0.5 rounded-xs text-xs whitespace-nowrap border shrink-0"
                   >
                     <span
-                      className="size-2.5 rounded-sm shrink-0"
+                      className="size-2.5 rounded-xs shrink-0"
                       style={{
                         backgroundColor: label.color
                           ? colorToHex(label.color)
@@ -823,43 +989,6 @@ export const IssueListItem = memo(function IssueListItem({
     </div>
   );
 });
-
-// ===========================================================================
-// RiskLevelIcon
-// ===========================================================================
-
-function RiskLevelIcon({ riskLevel }: { riskLevel: RiskLevel }) {
-  const { t } = useTranslation();
-  if (
-    riskLevel === RiskLevel.RISK_LEVEL_UNSPECIFIED ||
-    riskLevel === RiskLevel.LOW
-  ) {
-    return null;
-  }
-  const color =
-    riskLevel === RiskLevel.MODERATE ? "text-warning" : "text-error";
-  const label =
-    riskLevel === RiskLevel.MODERATE
-      ? t("issue.risk-level.moderate")
-      : t("issue.risk-level.high");
-  return (
-    <Tooltip content={`${label} (${t("issue.risk-level.self")})`}>
-      <svg
-        className={`size-4 shrink-0 ${color}`}
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={2}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"
-        />
-      </svg>
-    </Tooltip>
-  );
-}
 
 // ===========================================================================
 // IssueApprovalStatusTag
@@ -939,35 +1068,35 @@ function IssueApprovalStatusTag({ issue }: { issue: Issue }) {
 // BatchActionBar
 // ===========================================================================
 
-export function BatchActionBar({
+function BatchActionBar({
   issues,
-  allSelected,
+  pageSelection,
   onToggleSelectAll,
   onStartAction,
 }: {
   issues: Issue[];
-  allSelected: boolean;
+  pageSelection: LoadedSelection;
   onToggleSelectAll: () => void;
-  onStartAction: (action: "CLOSE" | "REOPEN") => void;
+  onStartAction: (action: BatchAction) => void;
 }) {
   const { t } = useTranslation();
 
-  const statuses = useMemo(() => {
-    const s = new Set<IssueStatus>();
-    for (const issue of issues) s.add(issue.status);
-    return s;
-  }, [issues]);
-
-  const canClose =
-    !statuses.has(IssueStatus.DONE) && !statuses.has(IssueStatus.CANCELED);
-  const canReopen =
-    !statuses.has(IssueStatus.OPEN) && !statuses.has(IssueStatus.DONE);
+  const project = issueProjectName(issues[0]);
+  const canClose = canTransition(issues, "CLOSE");
+  const canReopen = canTransition(issues, "REOPEN");
+  const blockedReason =
+    canClose || canReopen
+      ? undefined
+      : issues.some((issue) => issueProjectName(issue) !== project)
+        ? t("issue.batch-transition.single-project")
+        : t("issue.batch-transition.mixed-status");
 
   return (
     <SelectionActionBar
       count={issues.length}
       label={t("common.n-selected", { n: issues.length })}
-      allSelected={allSelected}
+      blockedReason={blockedReason}
+      pageSelection={pageSelection}
       onToggleSelectAll={onToggleSelectAll}
       actions={[
         {
@@ -975,22 +1104,24 @@ export function BatchActionBar({
           label: t("issue.batch-transition.close"),
           onClick: () => onStartAction("CLOSE"),
           disabled: !canClose,
-          disabledReason: canClose
-            ? undefined
-            : t("issue.batch-transition.not-allowed-tips", {
-                operation: t("issue.batch-transition.closed"),
-              }),
+          disabledReason:
+            canClose || blockedReason
+              ? undefined
+              : t("issue.batch-transition.not-allowed-tips", {
+                  operation: t("issue.batch-transition.closed"),
+                }),
         },
         {
           key: "reopen",
           label: t("issue.batch-transition.reopen"),
           onClick: () => onStartAction("REOPEN"),
           disabled: !canReopen,
-          disabledReason: canReopen
-            ? undefined
-            : t("issue.batch-transition.not-allowed-tips", {
-                operation: t("issue.batch-transition.reopened"),
-              }),
+          disabledReason:
+            canReopen || blockedReason
+              ? undefined
+              : t("issue.batch-transition.not-allowed-tips", {
+                  operation: t("issue.batch-transition.reopened"),
+                }),
         },
       ]}
     />
@@ -1001,14 +1132,14 @@ export function BatchActionBar({
 // BatchIssueStatusActionDrawer
 // ===========================================================================
 
-export function BatchIssueStatusActionDrawer({
+function BatchIssueStatusActionDrawer({
   issues,
   action,
   onClose,
   onUpdated,
 }: {
   issues: Issue[];
-  action: "CLOSE" | "REOPEN" | undefined;
+  action: BatchAction;
   onClose: () => void;
   onUpdated: () => void;
 }) {
@@ -1016,14 +1147,17 @@ export function BatchIssueStatusActionDrawer({
   const [comment, setComment] = useState("");
   const [loading, setLoading] = useState(false);
 
-  useEscapeKey(!!action, onClose);
-
-  useEffect(() => {
-    if (action) setComment("");
-  }, [action]);
+  useEscapeKey(true, onClose);
 
   const handleConfirm = async () => {
-    if (!action || loading) return;
+    if (loading || !canTransition(issues, action)) return;
+    const store = useAppStore.getState();
+    if (
+      !store.hasProjectPermission(projectOfIssue(issues[0]), "bb.issues.update")
+    ) {
+      onClose();
+      return;
+    }
     setLoading(true);
     try {
       const statusMap: Record<string, IssueStatus> = {
@@ -1031,7 +1165,7 @@ export function BatchIssueStatusActionDrawer({
         REOPEN: IssueStatus.OPEN,
       };
       const request = create(BatchUpdateIssuesStatusRequestSchema, {
-        parent: "projects/-",
+        parent: issueProjectName(issues[0]),
         issues: issues.map((i) => i.name),
         status: statusMap[action],
         reason: comment,
@@ -1049,18 +1183,18 @@ export function BatchIssueStatusActionDrawer({
     }
   };
 
-  if (!action) return null;
-
   const title =
     action === "CLOSE"
       ? t("issue.batch-transition.close")
       : t("issue.batch-transition.reopen");
 
   return (
-    <Sheet open={!!action} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Sheet open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <SheetContent width="medium">
         <SheetHeader>
-          <SheetTitle>{title}</SheetTitle>
+          <SheetTitle>
+            {title} ({issues.length})
+          </SheetTitle>
         </SheetHeader>
 
         <SheetBody className="p-6 gap-y-4">
@@ -1078,25 +1212,26 @@ export function BatchIssueStatusActionDrawer({
             </ul>
           </div>
 
-          <div className="flex flex-col gap-y-1">
-            <div className="font-medium text-control">
+          <FormField>
+            <FormLabel htmlFor="issue-batch-comment">
               {t("common.comment")}
-            </div>
+            </FormLabel>
             <Textarea
-              size="md"
-              className="w-full border border-control-border rounded-sm px-3 py-2 text-sm focus:outline-none focus:border-accent min-h-[6rem] resize-y"
+              id="issue-batch-comment"
               value={comment}
-              placeholder={t("issue.leave-a-comment")}
               onChange={(e) => setComment(e.target.value)}
             />
-          </div>
+          </FormField>
         </SheetBody>
 
         <SheetFooter>
           <Button appearance="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button disabled={loading} onClick={handleConfirm}>
+          <Button
+            disabled={loading || issues.length === 0}
+            onClick={handleConfirm}
+          >
             {loading && <Loader2 className="size-4 mr-1 animate-spin" />}
             {t("common.confirm")}
           </Button>

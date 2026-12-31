@@ -11,11 +11,14 @@ option go_package = "github.com/bytebase/bytebase/backend/generated-go/v1";
 service AIService {
   // Chat sends a conversation with tool definitions to the configured AI provider
   // and returns the AI response.
+  // Permissions required: None (caller must be an end user, not a service
+  // account or workload identity)
   rpc Chat(AIChatRequest) returns (AIChatResponse) {
     option (google.api.http) = {
       post: "/v1/ai/chat"
       body: "*"
     };
+    option (bytebase.v1.credential_type) = END_USER_CREDENTIAL;
     option (bytebase.v1.auth_method) = CUSTOM;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
     option (bytebase.v1.mcp_denial_reason) = SENDS_DATA_TO_A_THIRD_PARTY;

@@ -30,11 +30,7 @@ export interface Message {
 }
 
 export type AgentChatStatus =
-  | "idle"
-  | "running"
-  | "awaiting_user"
-  | "paused"
-  | "error";
+  "idle" | "running" | "awaiting_user" | "paused" | "error";
 
 export type AgentInterruptionReason = "user" | "unexpected";
 

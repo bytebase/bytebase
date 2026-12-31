@@ -3,6 +3,11 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { silentContextKey } from "@/api/context-key";
+import {
+  clearPagedDataCache,
+  readPagedDataCache,
+  writePagedDataCache,
+} from "@/hooks/pagedDataCache";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   ProjectSchema,
@@ -19,10 +24,20 @@ describe("getListProjectFilter", () => {
     expect(filter).not.toContain(QUOTED.toLowerCase());
     expect(filter).toContain(ESCAPED.toLowerCase());
   });
+
+  test("filters by resource name", () => {
+    expect(getListProjectFilter({ names: ["projects/a"] })).toBe(
+      'resource_id in ["a"]'
+    );
+  });
 });
 
 const mocks = vi.hoisted(() => ({
   getProject: vi.fn(),
+  updateProject: vi.fn(),
+  deleteProject: vi.fn(),
+  undeleteProject: vi.fn(),
+  batchDeleteProjects: vi.fn(),
   listProjects: vi.fn(),
   searchProjects: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(() => false),
@@ -31,6 +46,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api", () => ({
   projectServiceClientConnect: {
     getProject: mocks.getProject,
+    updateProject: mocks.updateProject,
+    deleteProject: mocks.deleteProject,
+    undeleteProject: mocks.undeleteProject,
+    batchDeleteProjects: mocks.batchDeleteProjects,
     listProjects: mocks.listProjects,
     searchProjects: mocks.searchProjects,
   },
@@ -58,6 +77,87 @@ const createStore = () => {
 
 const project = (id: string) =>
   create(ProjectSchema, { name: `projects/${id}` });
+
+describe("settings write verification", () => {
+  beforeEach(() => vi.resetAllMocks());
+  test("reads through a cached project after a lost response and compares only submitted fields", async () => {
+    const store = createStore();
+    const draft = project("app");
+    draft.allowSelfApproval = true;
+    store.updateProjectCache(project("app"));
+    const saved = { ...draft, title: "New title" };
+    mocks.updateProject.mockRejectedValueOnce(
+      new ConnectError("timeout", Code.DeadlineExceeded)
+    );
+    mocks.getProject.mockResolvedValueOnce(saved);
+    await expect(
+      store.updateProject(draft, ["allow_self_approval"], {
+        byCaller: true,
+        verify: true,
+      })
+    ).resolves.toEqual(saved);
+    expect(mocks.updateProject).toHaveBeenCalledOnce();
+    expect(mocks.getProject).toHaveBeenCalledOnce();
+    expect(store.getProjectByName(draft.name)).toEqual(saved);
+  });
+  test.each(["different", "unavailable", "rejected"])(
+    "does not repeat or confirm a %s write",
+    async (scenario) => {
+      const store = createStore();
+      const draft = project("app");
+      draft.title = "New";
+      const error = new ConnectError(
+        "failure",
+        scenario === "rejected" ? Code.InvalidArgument : Code.Unavailable
+      );
+      mocks.updateProject.mockRejectedValueOnce(error);
+      if (scenario === "unavailable")
+        mocks.getProject.mockRejectedValueOnce(new Error("read failed"));
+      else mocks.getProject.mockResolvedValueOnce(project("app"));
+      await expect(
+        store.updateProject(draft, ["title"], { byCaller: true, verify: true })
+      ).rejects.toBe(error);
+      expect(mocks.updateProject).toHaveBeenCalledOnce();
+      expect(mocks.getProject).toHaveBeenCalledTimes(
+        scenario === "rejected" ? 0 : 1
+      );
+    }
+  );
+});
+
+describe("project lifecycle", () => {
+  const parent = project("app");
+  const mutate = {
+    archive: () => createStore().archiveProject(parent),
+    restore: () => createStore().restoreProject(parent),
+    purge: () => createStore().deleteProject(parent.name),
+    batchArchive: () => createStore().batchDeleteProjects([parent.name]),
+    batchPurge: () => createStore().batchPurgeProjects([parent.name]),
+  };
+
+  test.each(Object.entries(mutate))(
+    "%s invalidates project and instance snapshots after success",
+    async (_, change) => {
+      mocks.undeleteProject.mockResolvedValue(parent);
+      const snapshot = {
+        dataList: [parent],
+        hasMore: false,
+        nextPageToken: "",
+      };
+      try {
+        for (const scope of ["projects", "instances", "plans"]) {
+          writePagedDataCache(scope, snapshot, scope);
+        }
+        await change();
+        expect(readPagedDataCache("projects")).toBeUndefined();
+        expect(readPagedDataCache("instances")).toBeUndefined();
+        expect(readPagedDataCache("plans")).toEqual(snapshot);
+      } finally {
+        clearPagedDataCache();
+      }
+    }
+  );
+});
 
 describe("fetchProjectList", () => {
   beforeEach(() => {
@@ -166,6 +266,23 @@ describe("fetchProjectList", () => {
     expect(mocks.searchProjects).not.toHaveBeenCalled();
     expect(store.projectsByName).toEqual({});
   });
+
+  test.each([true, false])(
+    "searches for the projects MCP may reach, when listing is %s",
+    async (canList) => {
+      mocks.hasWorkspacePermissionV2.mockReturnValue(canList);
+      mocks.searchProjects.mockResolvedValue({
+        projects: [project("a")],
+        nextPageToken: "",
+      });
+      expect(await createStore().fetchProjectList({ mcpOnly: true })).toEqual({
+        projects: [project("a")],
+        nextPageToken: "",
+      });
+      expect(mocks.searchProjects.mock.calls[0][0].mcpOnly).toBe(true);
+      expect(mocks.listProjects).not.toHaveBeenCalled();
+    }
+  );
 
   test("does not start an already canceled fetch", async () => {
     const controller = new AbortController();

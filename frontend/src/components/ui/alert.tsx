@@ -13,11 +13,13 @@ import {
   type ReactNode,
   useContext,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { Button, type ButtonProps, buttonVariants } from "./button";
+import { IconButton } from "./icon-button";
 
 const alertVariants = cva(
-  "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 text-main shadow-xs",
+  "relative flex w-full items-start gap-x-3 rounded-sm border px-4 py-3 text-sm leading-5 text-main",
   {
     variants: {
       variant: {
@@ -27,6 +29,7 @@ const alertVariants = cva(
       },
       appearance: {
         default: "",
+        compact: "items-center px-3 py-2.5",
         caption:
           "gap-x-1 rounded-none border-0 bg-transparent p-0 text-xs leading-4 shadow-none",
       },
@@ -47,6 +50,7 @@ const alertIconVariants = cva("shrink-0", {
     },
     appearance: {
       default: "mt-0.5 size-5",
+      compact: "size-5",
       caption: "size-3.5",
     },
   },
@@ -91,10 +95,26 @@ type AlertProps = Omit<ComponentProps<"div">, "title"> &
     onDismiss?: () => void;
   };
 
+function AlertDismissButton({ onDismiss }: { onDismiss: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <IconButton
+      type="button"
+      icon={X}
+      size="xs"
+      className="shrink-0"
+      aria-label={t("common.dismiss")}
+      tooltip
+      onClick={onDismiss}
+    />
+  );
+}
+
 function Alert({
   appearance = "default",
   className,
   variant = "info",
+  role = variant === "warning" || variant === "error" ? "alert" : "note",
   showIcon = true,
   title,
   description,
@@ -104,40 +124,56 @@ function Alert({
   ...props
 }: AlertProps) {
   const Icon = iconMap[variant ?? "info"];
+  const compact = appearance === "compact";
+  const message = (
+    <>
+      {title !== undefined && <h5 className="font-semibold">{title}</h5>}
+      {description !== undefined && (
+        <div className={title !== undefined ? "mt-1" : undefined}>
+          {description}
+        </div>
+      )}
+      {children}
+    </>
+  );
 
   return (
     <div
-      role="alert"
+      role={role}
       className={cn(alertVariants({ appearance, variant }), className)}
       {...props}
     >
       {showIcon && (
-        <Icon className={alertIconVariants({ appearance, variant })} />
+        <Icon
+          aria-hidden="true"
+          className={alertIconVariants({ appearance, variant })}
+        />
       )}
-      <div className="min-w-0 flex-1 wrap-anywhere">
-        {title !== undefined && <h5 className="font-semibold">{title}</h5>}
-        {description !== undefined && (
-          <div className={title !== undefined ? "mt-1" : undefined}>
-            {description}
-          </div>
+      <div
+        className={cn(
+          "min-w-0 flex-1 wrap-anywhere",
+          compact && "flex flex-wrap items-center gap-2"
         )}
-        {children}
+      >
+        {compact ? (
+          <div className="min-w-0 grow basis-48">{message}</div>
+        ) : (
+          message
+        )}
         {actions ? (
-          <div className="w-full min-w-0" data-slot="alert-footer">
+          <div
+            className={
+              compact
+                ? "min-w-0 max-w-full [&>[data-slot=alert-actions]]:mt-0"
+                : "w-full min-w-0"
+            }
+            data-slot="alert-footer"
+          >
             {actions}
           </div>
         ) : null}
       </div>
-      {onDismiss && (
-        <button
-          type="button"
-          aria-label="Dismiss"
-          className="shrink-0 rounded-xs p-0.5 text-control-light hover:bg-overlay/5 hover:text-control"
-          onClick={onDismiss}
-        >
-          <X className="size-4" />
-        </button>
-      )}
+      {onDismiss && <AlertDismissButton onDismiss={onDismiss} />}
     </div>
   );
 }

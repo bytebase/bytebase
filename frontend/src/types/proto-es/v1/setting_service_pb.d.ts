@@ -611,7 +611,7 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   announcement?: Announcement | undefined;
 
   /**
-   * The max expiration duration for data access requests.
+   * The max expiration duration for data access requests. 0 means no limit. Negative values are rejected.
    *
    * @generated from field: google.protobuf.Duration maximum_request_expiration = 6;
    */
@@ -653,7 +653,7 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   enableMetricCollection: boolean;
 
   /**
-   * The session expiration time if not activity detected for the user. Value <= 0 means no limit.
+   * The session expiration time if not activity detected for the user. 0 means no limit. Otherwise at least 15 minutes.
    *
    * @generated from field: google.protobuf.Duration inactive_session_timeout = 12;
    */
@@ -699,7 +699,8 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
 
   /**
    * The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-   * The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+   * The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected.
+   * It cannot be changed on Bytebase Cloud, which ignores it and always uses the default.
    *
    * @generated from field: int64 sql_result_size = 20;
    */
@@ -737,7 +738,7 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   sqlEditorCustomTheme?: SQLEditorThemeSetting | undefined;
 
   /**
-   * The max expiration duration for request role.
+   * The max expiration duration for request role. 0 means no limit. Negative values are rejected.
    * Deprecated: use just-in-time access request flows instead.
    *
    * @generated from field: google.protobuf.Duration maximum_role_expiration = 25;
@@ -756,7 +757,8 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   /**
    * The number of days to keep the executed statements in the logs of
    * finished task runs. Older ones are deleted permanently, including those
-   * logged before this was set. 0 keeps them forever.
+   * logged before this was set. 0 keeps them forever. It cannot be changed on
+   * Bytebase Cloud, which ignores it and keeps them for 90 days.
    *
    * @generated from field: int32 task_run_log_retention_days = 28;
    */

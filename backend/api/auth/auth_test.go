@@ -1,12 +1,20 @@
 package auth
 
 import (
+	"context"
 	"testing"
+	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // TestCheckTokenAudience pins the general-API audience policy for P1a PR 5:
@@ -61,6 +69,78 @@ func TestCheckTokenAudience(t *testing.T) {
 	})
 }
 
+func TestEndUserCredential(t *testing.T) {
+	const (
+		workspaceID = "default"
+		person      = "member@example.com"
+		chat        = "/bytebase.v1.AIService/Chat"
+		getProject  = "/bytebase.v1.ProjectService/GetProject"
+	)
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := stores.CreateUser(ctx, &store.UserMessage{
+		Name: "Member", Email: person, PasswordHash: "unused", Profile: &storepb.UserProfile{},
+	})
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspaceID, Payload: &storepb.WorkspacePayload{},
+	}, person)
+	require.NoError(t, err)
+	serviceAccount, err := stores.CreateServiceAccount(ctx, &store.CreateServiceAccountMessage{
+		Email: common.BuildServiceAccountEmail("ci", ""), Name: "CI", Workspace: workspaceID, ServiceKeyHash: "unused",
+	})
+	require.NoError(t, err)
+	workloadIdentity, err := stores.CreateWorkloadIdentity(ctx, &store.CreateWorkloadIdentityMessage{
+		Email: common.BuildWorkloadIdentityEmail("deploy", ""), Name: "Deploy", Workspace: workspaceID, Config: &storepb.WorkloadIdentityConfig{},
+	})
+	require.NoError(t, err)
+	personToken, err := GenerateAccessToken(person, workspaceID, "", testSecret, time.Hour)
+	require.NoError(t, err)
+	serviceAccountToken, err := GenerateAccessToken(serviceAccount.Email, workspaceID, "", testSecret, time.Hour)
+	require.NoError(t, err)
+	workloadIdentityToken, err := GenerateWorkloadIdentityToken(workloadIdentity.Email, workspaceID, common.FederatedIdentity{}, testSecret)
+	require.NoError(t, err)
+
+	var handlerReached bool
+	server := connect.NewServer(New(stores, testSecret, nil, nil, &config.Profile{}).Intercept)
+	for _, procedure := range []string{chat, getProject} {
+		server.Register(connect.Method{
+			Spec: connect.Spec{Procedure: procedure, StreamType: connect.StreamTypeUnary},
+			Handler: func(context.Context, connect.Spec, connect.ServerStream) error {
+				handlerReached = true
+				return nil
+			},
+		})
+	}
+	for _, test := range []struct {
+		name      string
+		procedure string
+		token     string
+		refused   bool
+	}{
+		{name: "a person calls Chat", procedure: chat, token: personToken},
+		{name: "a service account calls Chat", procedure: chat, token: serviceAccountToken, refused: true},
+		{name: "a workload identity calls Chat", procedure: chat, token: workloadIdentityToken, refused: true},
+		{name: "a service account calls GetProject", procedure: getProject, token: serviceAccountToken},
+		{name: "a workload identity calls GetProject", procedure: getProject, token: workloadIdentityToken},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			handlerReached = false
+			info := &connect.CallInfo{}
+			info.RequestHeader().Set("Authorization", "Bearer "+test.token)
+
+			err := server.Call(ctx, test.procedure, info, nil)
+			require.Equal(t, !test.refused, handlerReached)
+			if !test.refused {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, "only end users can call method")
+		})
+	}
+}
+
 // TestMCPAnnotationsOfProcedure pins that the classification the gate enforces
 // is read from the annotation on the RPC, and that an unresolvable procedure
 // is an error rather than a quiet "unclassified".
@@ -78,7 +158,7 @@ func TestMCPAnnotationsOfProcedure(t *testing.T) {
 		// RPC carries a class, which is why none of these is UNSPECIFIED.
 		{"/bytebase.v1.DatabaseService/GetDatabase", v1pb.MCPMethodClass_READ},
 		{"/bytebase.v1.IssueService/CreateIssue", v1pb.MCPMethodClass_WRITE},
-		{"/bytebase.v1.UserService/GetUser", v1pb.MCPMethodClass_EXCLUDED},
+		{"/bytebase.v1.SQLService/AdminExecute", v1pb.MCPMethodClass_EXCLUDED},
 		// ListProjects was EXCLUDED for returning webhook URLs verbatim. The
 		// URL is write-only now, so it is an ordinary read again, and an agent
 		// that cannot list projects cannot reach a database at all.

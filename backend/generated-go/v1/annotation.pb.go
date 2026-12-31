@@ -80,6 +80,55 @@ func (AuditBehavior) EnumDescriptor() ([]byte, []int) {
 	return file_v1_annotation_proto_rawDescGZIP(), []int{0}
 }
 
+// Type of credential an RPC accepts.
+type CredentialType int32
+
+const (
+	// Any type of credential.
+	CredentialType_CREDENTIAL_TYPE_UNSPECIFIED CredentialType = 0
+	// The credential of an end user. Service accounts and workload identities are refused.
+	CredentialType_END_USER_CREDENTIAL CredentialType = 1
+)
+
+// Enum value maps for CredentialType.
+var (
+	CredentialType_name = map[int32]string{
+		0: "CREDENTIAL_TYPE_UNSPECIFIED",
+		1: "END_USER_CREDENTIAL",
+	}
+	CredentialType_value = map[string]int32{
+		"CREDENTIAL_TYPE_UNSPECIFIED": 0,
+		"END_USER_CREDENTIAL":         1,
+	}
+)
+
+func (x CredentialType) Enum() *CredentialType {
+	p := new(CredentialType)
+	*p = x
+	return p
+}
+
+func (x CredentialType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CredentialType) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_annotation_proto_enumTypes[1].Descriptor()
+}
+
+func (CredentialType) Type() protoreflect.EnumType {
+	return &file_v1_annotation_proto_enumTypes[1]
+}
+
+func (x CredentialType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CredentialType.Descriptor instead.
+func (CredentialType) EnumDescriptor() ([]byte, []int) {
+	return file_v1_annotation_proto_rawDescGZIP(), []int{1}
+}
+
 // Authorization method for RPC calls.
 type AuthMethod int32
 
@@ -117,11 +166,11 @@ func (x AuthMethod) String() string {
 }
 
 func (AuthMethod) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_annotation_proto_enumTypes[1].Descriptor()
+	return file_v1_annotation_proto_enumTypes[2].Descriptor()
 }
 
 func (AuthMethod) Type() protoreflect.EnumType {
-	return &file_v1_annotation_proto_enumTypes[1]
+	return &file_v1_annotation_proto_enumTypes[2]
 }
 
 func (x AuthMethod) Number() protoreflect.EnumNumber {
@@ -130,7 +179,7 @@ func (x AuthMethod) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AuthMethod.Descriptor instead.
 func (AuthMethod) EnumDescriptor() ([]byte, []int) {
-	return file_v1_annotation_proto_rawDescGZIP(), []int{1}
+	return file_v1_annotation_proto_rawDescGZIP(), []int{2}
 }
 
 // Classification of an RPC for MCP (AI agent) sessions. The effective
@@ -165,17 +214,9 @@ const (
 	// merely exercising a permission: a human with the permission uses the
 	// console; an agent acting for them does not get to.
 	MCPMethodClass_FORBIDDEN MCPMethodClass = 3
-	// Served by no MCP capability ceiling this phase ships, and not a durable
-	// never. These are workspace administration, the writes that change which
-	// rules govern a database, and the handful of methods that do something
-	// materially worse than the plain read permission they share suggests.
-	//
-	// The line against FORBIDDEN is reversibility. An admin-capable ceiling, if
-	// one is ever built, could legitimately serve an EXCLUDED method — that is a
-	// product decision nobody has made. It could never serve a FORBIDDEN one,
-	// because FORBIDDEN names a mechanism that breaks the MCP boundary itself.
-	// Keeping them apart is what stops a future widening from having to
-	// re-litigate the credential-minting set alongside the ordinary admin API.
+	// Served by no MCP capability ceiling, which is a product decision and not a
+	// durable never: billing, a chat with the AI service, an admin connection to
+	// a database, and lists of other people's SQL.
 	MCPMethodClass_EXCLUDED MCPMethodClass = 4
 )
 
@@ -208,11 +249,11 @@ func (x MCPMethodClass) String() string {
 }
 
 func (MCPMethodClass) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_annotation_proto_enumTypes[2].Descriptor()
+	return file_v1_annotation_proto_enumTypes[3].Descriptor()
 }
 
 func (MCPMethodClass) Type() protoreflect.EnumType {
-	return &file_v1_annotation_proto_enumTypes[2]
+	return &file_v1_annotation_proto_enumTypes[3]
 }
 
 func (x MCPMethodClass) Number() protoreflect.EnumNumber {
@@ -221,7 +262,7 @@ func (x MCPMethodClass) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MCPMethodClass.Descriptor instead.
 func (MCPMethodClass) EnumDescriptor() ([]byte, []int) {
-	return file_v1_annotation_proto_rawDescGZIP(), []int{2}
+	return file_v1_annotation_proto_rawDescGZIP(), []int{3}
 }
 
 // Why an MCP session may not call an RPC. The mechanism, not the wording: each
@@ -231,16 +272,9 @@ func (MCPMethodClass) EnumDescriptor() ([]byte, []int) {
 // — so a method changing what it does changes its reason here.
 //
 // One enum covers both refused classes, and every value belongs to exactly one
-// of them: values 1-8 name a mechanism that breaks the MCP boundary, which is
-// what FORBIDDEN means, and values 9-14 name a scope decision this phase took,
-// which is what EXCLUDED means. The distinction is real and lives on the class
-// annotation — a FORBIDDEN mechanism is a durable never, an EXCLUDED scope
-// decision is what a future admin-capable ceiling would argue with, one
-// population at a time. Splitting it across two enums as well only made the
-// nonsense states representable: a method could carry both, or carry the kind
-// that contradicts its class. Neither is expressible now, and the one check
-// left — the reason belongs to the class it is used on — is a table the gate
-// already keeps for the wording.
+// of them: values 1-6 name a mechanism that breaks the MCP boundary, which is
+// what FORBIDDEN means, and the others name a scope decision, which is what
+// EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 type MCPDenialReason int32
 
 const (
@@ -256,7 +290,7 @@ const (
 	// Rewrites an account's own credentials, which would let the session log in
 	// as that account.
 	MCPDenialReason_TAKES_OVER_ACCOUNT MCPDenialReason = 3
-	// Destroys the human's own login session.
+	// Destroys the human's own login session, or keeps it from timing out.
 	MCPDenialReason_ENDS_SESSION MCPDenialReason = 4
 	// Destroys the caller's own workspace membership and mints a plain
 	// workspace token on the way out.
@@ -265,63 +299,18 @@ const (
 	// credential, carrying an existing one out to a host the caller named,
 	// choosing what will later be trusted to mint one, or redirecting where one
 	// gets delivered.
-	MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS MCPDenialReason = 6
-	// Rewrites the workspace configuration that governs the session making the
-	// call — the MCP switch itself, the sign-in and SSO settings, the mail
-	// relay that carries credential resets, and the AI endpoint the stored API
-	// key is sent to. A session that can widen its own ceiling is not bounded
-	// by it.
-	//
-	// No method carries it. UpdateSetting, which writes all of these, is WRITE,
-	// and the gate serves it only for a setting the user confirmed, which the
-	// MCP server offers for the approval rules alone.
-	MCPDenialReason_REWRITES_SESSION_BOUNDARY MCPDenialReason = 7
-	// Can let a change or an access request pass its approval without an
-	// approver deciding it: re-running the finding that sets the approval, which
-	// can clear the issue outright, or activating an access grant directly.
-	MCPDenialReason_DRIVES_THE_APPROVAL_DECISION MCPDenialReason = 8
-	// Administers the workspace rather than doing database work: identity,
-	// credentials, access control, governance policy, billing, workspace and
-	// instance configuration, project lifecycle, and the operator's own audit
-	// trail.
-	MCPDenialReason_ADMINISTERS_THE_WORKSPACE MCPDenialReason = 9
-	// Returns SQL that other people wrote. The permission gating it reads as an
-	// ordinary list permission, so the exclusion is per method rather than per
-	// permission: these methods span the workspace or ignore the per-object
-	// sharing that keeps a saved query private.
+	MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS MCPDenialReason = 6 // The others: EXCLUDED.
+	// Lists saved queries that other people did not share, which no console page
+	// does.
 	MCPDenialReason_READS_OTHER_USERS_SQL MCPDenialReason = 10
-	// Opens an admin-credentialed connection to the customer's database and
-	// returns live session state from it — including other sessions' in-flight,
-	// unmasked SQL. It shares a plain read permission with sibling methods that
-	// only read Bytebase's own store.
+	// Runs any SQL on the instance's admin connection, without checking the
+	// statement or masking the result.
 	MCPDenialReason_OPENS_AN_ADMIN_CONNECTION MCPDenialReason = 11
 	// Spends a stored workspace credential on an outbound call to a third
 	// party, which puts whatever the caller passes outside the product.
 	MCPDenialReason_SENDS_DATA_TO_A_THIRD_PARTY MCPDenialReason = 12
-	// Returns a stored secret in its response body today. These are ordinary
-	// reads that belong in a serving class on their merits, and each is here
-	// because of a leak that a redaction on the read path would close — the
-	// product already redacts the same values elsewhere. This reason is
-	// therefore the one that is meant to go away: fixing the leak moves the
-	// method to READ, as a reviewed widening, rather than leaving a quiet
-	// exposure the moment the ceiling starts serving.
-	//
-	// No method carries it. The three leaks it was written for — project
-	// webhook URLs, the MySQL-family grant text, and the MFA enrollment
-	// secrets — are redacted on the read path, and their eight methods are
-	// READ. The value stays because the category is real and the next read
-	// found leaking should carry it rather than an invented one, and because
-	// retiring an enum value costs a reserved number for nothing.
-	MCPDenialReason_RETURNS_A_STORED_SECRET MCPDenialReason = 13
-	// Changes which rules govern a database, or which databases a change that
-	// targets a database group runs on. Approval, SQL review and access rules
-	// key on a database's project and environment, and so do the masking rules
-	// that decide what a query returns. A database group selects databases by
-	// an expression that can read their environment and labels, and a change
-	// that targets a group runs on whichever databases the group selects when
-	// its rollout tasks are created. An agent that could redraw these would
-	// choose the checks on its own changes.
-	MCPDenialReason_REDRAWS_GOVERNANCE_BOUNDARY MCPDenialReason = 14
+	// Buys, changes or reads the workspace's subscription and payment details.
+	MCPDenialReason_MANAGES_BILLING MCPDenialReason = 15
 )
 
 // Enum value maps for MCPDenialReason.
@@ -334,14 +323,10 @@ var (
 		4:  "ENDS_SESSION",
 		5:  "ENDS_MEMBERSHIP",
 		6:  "MINTS_CREDENTIAL_FOR_OTHERS",
-		7:  "REWRITES_SESSION_BOUNDARY",
-		8:  "DRIVES_THE_APPROVAL_DECISION",
-		9:  "ADMINISTERS_THE_WORKSPACE",
 		10: "READS_OTHER_USERS_SQL",
 		11: "OPENS_AN_ADMIN_CONNECTION",
 		12: "SENDS_DATA_TO_A_THIRD_PARTY",
-		13: "RETURNS_A_STORED_SECRET",
-		14: "REDRAWS_GOVERNANCE_BOUNDARY",
+		15: "MANAGES_BILLING",
 	}
 	MCPDenialReason_value = map[string]int32{
 		"MCP_DENIAL_REASON_UNSPECIFIED": 0,
@@ -351,14 +336,10 @@ var (
 		"ENDS_SESSION":                  4,
 		"ENDS_MEMBERSHIP":               5,
 		"MINTS_CREDENTIAL_FOR_OTHERS":   6,
-		"REWRITES_SESSION_BOUNDARY":     7,
-		"DRIVES_THE_APPROVAL_DECISION":  8,
-		"ADMINISTERS_THE_WORKSPACE":     9,
 		"READS_OTHER_USERS_SQL":         10,
 		"OPENS_AN_ADMIN_CONNECTION":     11,
 		"SENDS_DATA_TO_A_THIRD_PARTY":   12,
-		"RETURNS_A_STORED_SECRET":       13,
-		"REDRAWS_GOVERNANCE_BOUNDARY":   14,
+		"MANAGES_BILLING":               15,
 	}
 )
 
@@ -373,11 +354,11 @@ func (x MCPDenialReason) String() string {
 }
 
 func (MCPDenialReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_annotation_proto_enumTypes[3].Descriptor()
+	return file_v1_annotation_proto_enumTypes[4].Descriptor()
 }
 
 func (MCPDenialReason) Type() protoreflect.EnumType {
-	return &file_v1_annotation_proto_enumTypes[3]
+	return &file_v1_annotation_proto_enumTypes[4]
 }
 
 func (x MCPDenialReason) Number() protoreflect.EnumNumber {
@@ -386,7 +367,7 @@ func (x MCPDenialReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MCPDenialReason.Descriptor instead.
 func (MCPDenialReason) EnumDescriptor() ([]byte, []int) {
-	return file_v1_annotation_proto_rawDescGZIP(), []int{3}
+	return file_v1_annotation_proto_rawDescGZIP(), []int{4}
 }
 
 var file_v1_annotation_proto_extTypes = []protoimpl.ExtensionInfo{
@@ -396,6 +377,14 @@ var file_v1_annotation_proto_extTypes = []protoimpl.ExtensionInfo{
 		Field:         100000,
 		Name:          "bytebase.v1.allow_without_credential",
 		Tag:           "varint,100000,opt,name=allow_without_credential",
+		Filename:      "v1/annotation.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*CredentialType)(nil),
+		Field:         100007,
+		Name:          "bytebase.v1.credential_type",
+		Tag:           "varint,100007,opt,name=credential_type,enum=bytebase.v1.CredentialType",
 		Filename:      "v1/annotation.proto",
 	},
 	{
@@ -454,22 +443,26 @@ var (
 	//
 	// optional bool allow_without_credential = 100000;
 	E_AllowWithoutCredential = &file_v1_annotation_proto_extTypes[0]
+	// Which type of credential the method accepts.
+	//
+	// optional bytebase.v1.CredentialType credential_type = 100007;
+	E_CredentialType = &file_v1_annotation_proto_extTypes[1]
 	// The permission required to call this method.
 	//
 	// optional string permission = 100001;
-	E_Permission = &file_v1_annotation_proto_extTypes[1]
+	E_Permission = &file_v1_annotation_proto_extTypes[2]
 	// The authorization method to use for this RPC.
 	//
 	// optional bytebase.v1.AuthMethod auth_method = 100002;
-	E_AuthMethod = &file_v1_annotation_proto_extTypes[2]
+	E_AuthMethod = &file_v1_annotation_proto_extTypes[3]
 	// Whether to audit calls to this method.
 	//
 	// optional bool audit = 100003;
-	E_Audit = &file_v1_annotation_proto_extTypes[3]
+	E_Audit = &file_v1_annotation_proto_extTypes[4]
 	// How the method is classified for MCP (AI agent) sessions.
 	//
 	// optional bytebase.v1.MCPMethodClass mcp_method_class = 100004;
-	E_McpMethodClass = &file_v1_annotation_proto_extTypes[4]
+	E_McpMethodClass = &file_v1_annotation_proto_extTypes[5]
 	// Why an MCP session may not call the method. Meaningful only alongside
 	// mcp_method_class = FORBIDDEN or EXCLUDED, and required on both: the denial
 	// names it so the agent, and the operator reading the audit row, learn why
@@ -477,7 +470,7 @@ var (
 	// wrote down is one nobody can revisit.
 	//
 	// optional bytebase.v1.MCPDenialReason mcp_denial_reason = 100005;
-	E_McpDenialReason = &file_v1_annotation_proto_extTypes[5]
+	E_McpDenialReason = &file_v1_annotation_proto_extTypes[6]
 )
 
 // Extension fields to descriptorpb.FieldOptions.
@@ -485,7 +478,7 @@ var (
 	// How the audit log treats this field.
 	//
 	// optional bytebase.v1.AuditBehavior audit_behavior = 100010;
-	E_AuditBehavior = &file_v1_annotation_proto_extTypes[6]
+	E_AuditBehavior = &file_v1_annotation_proto_extTypes[7]
 )
 
 var File_v1_annotation_proto protoreflect.FileDescriptor
@@ -496,7 +489,10 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\rAuditBehavior\x12\x1e\n" +
 	"\x1aAUDIT_BEHAVIOR_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSENSITIVE\x10\x01\x12\b\n" +
-	"\x04OMIT\x10\x02*>\n" +
+	"\x04OMIT\x10\x02*J\n" +
+	"\x0eCredentialType\x12\x1f\n" +
+	"\x1bCREDENTIAL_TYPE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13END_USER_CREDENTIAL\x10\x01*>\n" +
 	"\n" +
 	"AuthMethod\x12\x1b\n" +
 	"\x17AUTH_METHOD_UNSPECIFIED\x10\x00\x12\a\n" +
@@ -508,7 +504,7 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\x04READ\x10\x01\x12\t\n" +
 	"\x05WRITE\x10\x02\x12\r\n" +
 	"\tFORBIDDEN\x10\x03\x12\f\n" +
-	"\bEXCLUDED\x10\x04*\xba\x03\n" +
+	"\bEXCLUDED\x10\x04*\xcd\x03\n" +
 	"\x0fMCPDenialReason\x12!\n" +
 	"\x1dMCP_DENIAL_REASON_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10MINTS_CREDENTIAL\x10\x01\x12\x15\n" +
@@ -516,17 +512,14 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\x12TAKES_OVER_ACCOUNT\x10\x03\x12\x10\n" +
 	"\fENDS_SESSION\x10\x04\x12\x13\n" +
 	"\x0fENDS_MEMBERSHIP\x10\x05\x12\x1f\n" +
-	"\x1bMINTS_CREDENTIAL_FOR_OTHERS\x10\x06\x12\x1d\n" +
-	"\x19REWRITES_SESSION_BOUNDARY\x10\a\x12 \n" +
-	"\x1cDRIVES_THE_APPROVAL_DECISION\x10\b\x12\x1d\n" +
-	"\x19ADMINISTERS_THE_WORKSPACE\x10\t\x12\x19\n" +
+	"\x1bMINTS_CREDENTIAL_FOR_OTHERS\x10\x06\x12\x19\n" +
 	"\x15READS_OTHER_USERS_SQL\x10\n" +
 	"\x12\x1d\n" +
 	"\x19OPENS_AN_ADMIN_CONNECTION\x10\v\x12\x1f\n" +
-	"\x1bSENDS_DATA_TO_A_THIRD_PARTY\x10\f\x12\x1b\n" +
-	"\x17RETURNS_A_STORED_SECRET\x10\r\x12\x1f\n" +
-	"\x1bREDRAWS_GOVERNANCE_BOUNDARY\x10\x0e:Z\n" +
-	"\x18allow_without_credential\x12\x1e.google.protobuf.MethodOptions\x18\xa0\x8d\x06 \x01(\bR\x16allowWithoutCredential:@\n" +
+	"\x1bSENDS_DATA_TO_A_THIRD_PARTY\x10\f\x12\x13\n" +
+	"\x0fMANAGES_BILLING\x10\x0f\"\x04\b\a\x10\t\"\x04\b\r\x10\r\"\x04\b\x0e\x10\x0e*\x19REWRITES_SESSION_BOUNDARY*\x1cDRIVES_THE_APPROVAL_DECISION*\x19ADMINISTERS_THE_WORKSPACE*\x17RETURNS_A_STORED_SECRET*\x1bREDRAWS_GOVERNANCE_BOUNDARY:Z\n" +
+	"\x18allow_without_credential\x12\x1e.google.protobuf.MethodOptions\x18\xa0\x8d\x06 \x01(\bR\x16allowWithoutCredential:f\n" +
+	"\x0fcredential_type\x12\x1e.google.protobuf.MethodOptions\x18\xa7\x8d\x06 \x01(\x0e2\x1b.bytebase.v1.CredentialTypeR\x0ecredentialType:@\n" +
 	"\n" +
 	"permission\x12\x1e.google.protobuf.MethodOptions\x18\xa1\x8d\x06 \x01(\tR\n" +
 	"permission:Z\n" +
@@ -550,31 +543,34 @@ func file_v1_annotation_proto_rawDescGZIP() []byte {
 	return file_v1_annotation_proto_rawDescData
 }
 
-var file_v1_annotation_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_v1_annotation_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_v1_annotation_proto_goTypes = []any{
 	(AuditBehavior)(0),                 // 0: bytebase.v1.AuditBehavior
-	(AuthMethod)(0),                    // 1: bytebase.v1.AuthMethod
-	(MCPMethodClass)(0),                // 2: bytebase.v1.MCPMethodClass
-	(MCPDenialReason)(0),               // 3: bytebase.v1.MCPDenialReason
-	(*descriptorpb.MethodOptions)(nil), // 4: google.protobuf.MethodOptions
-	(*descriptorpb.FieldOptions)(nil),  // 5: google.protobuf.FieldOptions
+	(CredentialType)(0),                // 1: bytebase.v1.CredentialType
+	(AuthMethod)(0),                    // 2: bytebase.v1.AuthMethod
+	(MCPMethodClass)(0),                // 3: bytebase.v1.MCPMethodClass
+	(MCPDenialReason)(0),               // 4: bytebase.v1.MCPDenialReason
+	(*descriptorpb.MethodOptions)(nil), // 5: google.protobuf.MethodOptions
+	(*descriptorpb.FieldOptions)(nil),  // 6: google.protobuf.FieldOptions
 }
 var file_v1_annotation_proto_depIdxs = []int32{
-	4,  // 0: bytebase.v1.allow_without_credential:extendee -> google.protobuf.MethodOptions
-	4,  // 1: bytebase.v1.permission:extendee -> google.protobuf.MethodOptions
-	4,  // 2: bytebase.v1.auth_method:extendee -> google.protobuf.MethodOptions
-	4,  // 3: bytebase.v1.audit:extendee -> google.protobuf.MethodOptions
-	4,  // 4: bytebase.v1.mcp_method_class:extendee -> google.protobuf.MethodOptions
-	4,  // 5: bytebase.v1.mcp_denial_reason:extendee -> google.protobuf.MethodOptions
-	5,  // 6: bytebase.v1.audit_behavior:extendee -> google.protobuf.FieldOptions
-	1,  // 7: bytebase.v1.auth_method:type_name -> bytebase.v1.AuthMethod
-	2,  // 8: bytebase.v1.mcp_method_class:type_name -> bytebase.v1.MCPMethodClass
-	3,  // 9: bytebase.v1.mcp_denial_reason:type_name -> bytebase.v1.MCPDenialReason
-	0,  // 10: bytebase.v1.audit_behavior:type_name -> bytebase.v1.AuditBehavior
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	7,  // [7:11] is the sub-list for extension type_name
-	0,  // [0:7] is the sub-list for extension extendee
+	5,  // 0: bytebase.v1.allow_without_credential:extendee -> google.protobuf.MethodOptions
+	5,  // 1: bytebase.v1.credential_type:extendee -> google.protobuf.MethodOptions
+	5,  // 2: bytebase.v1.permission:extendee -> google.protobuf.MethodOptions
+	5,  // 3: bytebase.v1.auth_method:extendee -> google.protobuf.MethodOptions
+	5,  // 4: bytebase.v1.audit:extendee -> google.protobuf.MethodOptions
+	5,  // 5: bytebase.v1.mcp_method_class:extendee -> google.protobuf.MethodOptions
+	5,  // 6: bytebase.v1.mcp_denial_reason:extendee -> google.protobuf.MethodOptions
+	6,  // 7: bytebase.v1.audit_behavior:extendee -> google.protobuf.FieldOptions
+	1,  // 8: bytebase.v1.credential_type:type_name -> bytebase.v1.CredentialType
+	2,  // 9: bytebase.v1.auth_method:type_name -> bytebase.v1.AuthMethod
+	3,  // 10: bytebase.v1.mcp_method_class:type_name -> bytebase.v1.MCPMethodClass
+	4,  // 11: bytebase.v1.mcp_denial_reason:type_name -> bytebase.v1.MCPDenialReason
+	0,  // 12: bytebase.v1.audit_behavior:type_name -> bytebase.v1.AuditBehavior
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	8,  // [8:13] is the sub-list for extension type_name
+	0,  // [0:8] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name
 }
 
@@ -588,9 +584,9 @@ func file_v1_annotation_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_annotation_proto_rawDesc), len(file_v1_annotation_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      5,
 			NumMessages:   0,
-			NumExtensions: 7,
+			NumExtensions: 8,
 			NumServices:   0,
 		},
 		GoTypes:           file_v1_annotation_proto_goTypes,

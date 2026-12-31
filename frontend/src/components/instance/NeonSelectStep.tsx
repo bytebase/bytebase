@@ -66,15 +66,11 @@ export const CHECKBOX_HIT_AREA =
 export const CHECKBOX_HIT_AREA_DENSE =
   "relative after:absolute after:-inset-x-3.5 after:-inset-y-2 after:content-['']";
 
-export const NEON_CHILD_ROW_CLASS =
-  "data-[state=selected]:!bg-accent/5 data-[state=selected]:hover:!bg-accent/10";
-
 export function NeonSelectStep({
   drafts,
   status,
   failures,
   capacity,
-  activationLimited = false,
   onSelect,
   onLoadMore,
   onLoadAll,
@@ -86,7 +82,6 @@ export function NeonSelectStep({
   failures: readonly NeonProjectFailure[];
   // The number of instances the workspace can still add; undefined is no limit.
   capacity?: number;
-  activationLimited?: boolean;
   onSelect: (keys: readonly string[], selected: boolean) => void;
   onLoadMore: () => void;
   onLoadAll: () => void;
@@ -287,7 +282,7 @@ export function NeonSelectStep({
       </div>
 
       {capacity === 0 ? (
-        <Alert variant="error" {...neonLimitWarning(t, activationLimited)} />
+        <Alert variant="error" {...neonLimitWarning(t)} />
       ) : (
         overLimit > 0 &&
         capacity !== undefined && (
@@ -299,14 +294,9 @@ export function NeonSelectStep({
                 count: capacity,
               }),
             })}
-            description={[
-              t("instance.neon.select.over-limit-body", {
-                projects: neonProjects(overLimit),
-              }),
-              activationLimited && t("subscription.usage.free-activations"),
-            ]
-              .filter(Boolean)
-              .join(" ")}
+            description={t("instance.neon.select.over-limit-body", {
+              projects: neonProjects(overLimit),
+            })}
           />
         )
       )}
@@ -438,7 +428,6 @@ export function NeonSelectStep({
                 return (
                   <TableRow
                     key={branchKey(branch)}
-                    className={NEON_CHILD_ROW_CLASS}
                     data-state={row.selected ? "selected" : undefined}
                   >
                     <TableCell className="align-top">

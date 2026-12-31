@@ -4,9 +4,9 @@
 .json-container {
   font-family: var(--font-mono);
   font-style: normal;
-  font-weight: bold;
-  line-height: 1.4em;
-  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: var(--text-compact--line-height);
+  font-size: var(--text-compact);
   transition: background-color 400ms;
 }
 a.json-link {
@@ -26,7 +26,7 @@ ol.json-lines {
 ol.json-lines > li {
   white-space: pre;
   text-indent: 0.7em;
-  line-height: 1.5em;
+  line-height: inherit;
   padding: 0px;
 }
 ol.json-lines > li::marker {

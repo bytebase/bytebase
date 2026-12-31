@@ -634,7 +634,6 @@ function InlineLabels({
         side="bottom"
         align="start"
         initialFocus={false}
-        finalFocus={false}
         className="w-56 overflow-hidden bg-background p-0"
       >
         <div className="max-h-60 overflow-y-auto">
@@ -652,12 +651,19 @@ function InlineLabels({
                   key={option.value}
                   className="flex w-full min-w-0 justify-start gap-x-2 px-3 py-2 text-left text-sm transition-colors hover:bg-control-bg"
                   disabled={isUpdating}
+                  aria-pressed={isSelected}
                   onClick={() => void toggleLabel(option.value)}
                   type="button"
                 >
-                  <Checkbox checked={isSelected} />
+                  <Checkbox
+                    checked={isSelected}
+                    tabIndex={-1}
+                    aria-hidden
+                    readOnly
+                    className="pointer-events-none"
+                  />
                   <span
-                    className="size-4 shrink-0 rounded-sm"
+                    className="size-4 shrink-0 rounded-xs"
                     style={{
                       backgroundColor: option.color
                         ? colorToHex(option.color)

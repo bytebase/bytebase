@@ -509,6 +509,18 @@ export declare type RefreshRequest = Message<"bytebase.v1.RefreshRequest"> & {
 export declare const RefreshRequestSchema: GenMessage<RefreshRequest>;
 
 /**
+ * @generated from message bytebase.v1.ReportActivityRequest
+ */
+export declare type ReportActivityRequest = Message<"bytebase.v1.ReportActivityRequest"> & {
+};
+
+/**
+ * Describes the message bytebase.v1.ReportActivityRequest.
+ * Use `create(ReportActivityRequestSchema)` to create a new message.
+ */
+export declare const ReportActivityRequestSchema: GenMessage<ReportActivityRequest>;
+
+/**
  * Response from refreshing the access token.
  *
  * @generated from message bytebase.v1.RefreshResponse
@@ -738,6 +750,19 @@ export declare const AuthService: GenService<{
     methodKind: "unary";
     input: typeof RefreshRequestSchema;
     output: typeof RefreshResponseSchema;
+  },
+  /**
+   * Reports that a person is using the browser session, which restarts its
+   * inactivity timeout. No other request does. It does nothing for a token
+   * without a browser session.
+   * Permissions required: None
+   *
+   * @generated from rpc bytebase.v1.AuthService.ReportActivity
+   */
+  reportActivity: {
+    methodKind: "unary";
+    input: typeof ReportActivityRequestSchema;
+    output: typeof EmptySchema;
   },
   /**
    * Switches the current user's active workspace and issues new tokens.

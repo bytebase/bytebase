@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -17,7 +18,12 @@ import {
 } from "@/components/PermissionGuard";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
+import {
+  FormError,
+  FormField,
+  FormFieldGroup,
+  FormSection,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { usePlanFeature, useWorkspace } from "@/hooks/useAppState";
 import { pushNotification } from "@/stores";
@@ -52,6 +58,8 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
     const [canEdit] = usePermissionCheck(["bb.workspaces.update"]);
 
     const [localTitle, setLocalTitle] = useState(workspace?.title ?? "");
+    const [touched, setTouched] = useState(false);
+    const invalid = canEdit && !!workspace && !localTitle.trim();
     const [logoUrl, setLogoUrl] = useState(workspace?.logo ?? "");
     const [loading, setLoading] = useState(false);
     const [dropActive, setDropActive] = useState(false);
@@ -62,30 +70,26 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
 
     const isDirty = useCallback(() => {
       if (!workspace) return false;
-      const titleChanged =
-        localTitle !== (workspace.title ?? "") && localTitle.trim() !== "";
+      const titleChanged = localTitle.trim() !== workspace.title.trim();
       const logoChanged = logoUrl !== (workspace.logo ?? "");
       return titleChanged || logoChanged;
     }, [localTitle, logoUrl, workspace]);
 
     const revert = useCallback(() => {
+      setTouched(false);
       setLocalTitle(workspace?.title ?? "");
       setLogoUrl(workspace?.logo ?? "");
     }, [workspace]);
 
     const update = useCallback(async () => {
-      if (loading || !workspace) return;
+      if (loading || !workspace || invalid) return;
       setLoading(true);
       try {
         const updateMasks: string[] = [];
         const ws = create(WorkspaceSchema, workspace);
 
-        if (
-          localTitle &&
-          localTitle !== workspace.title &&
-          localTitle.trim() !== ""
-        ) {
-          ws.title = localTitle;
+        if (localTitle.trim() !== workspace.title.trim()) {
+          ws.title = localTitle.trim();
           updateMasks.push("title");
         }
         if (logoUrl !== (workspace.logo ?? "")) {
@@ -93,23 +97,31 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
           updateMasks.push("logo");
         }
 
-        await updateWorkspace(ws, updateMasks);
+        await updateWorkspace(ws, updateMasks, {
+          byCaller: true,
+          verify: true,
+        });
       } finally {
         setLoading(false);
       }
-    }, [loading, workspace, localTitle, logoUrl, updateWorkspace]);
+    }, [loading, invalid, workspace, localTitle, logoUrl, updateWorkspace]);
 
-    // Re-sync state when workspace loads asynchronously, only if not dirty
+    const loaded = useRef(workspace?.name);
     useEffect(() => {
-      if (!workspace || isDirty()) return;
-      setLocalTitle(workspace.title ?? "");
-      setLogoUrl(workspace.logo ?? "");
-    }, [workspace, isDirty]);
-
-    useImperativeHandle(ref, () => ({ isDirty, revert, update }));
+      if (!workspace || loaded.current === workspace.name) return;
+      loaded.current = workspace.name;
+      revert();
+    }, [workspace, revert]);
+    useImperativeHandle(ref, () => ({
+      isDirty,
+      revert,
+      update,
+      isInvalid: () => invalid,
+      revealErrors: () => setTouched(true),
+    }));
 
     // Notify parent of dirty changes
-    useEffect(() => {
+    useLayoutEffect(() => {
       onDirtyChange();
     }, [localTitle, logoUrl, onDirtyChange]);
 
@@ -182,7 +194,8 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
                 <Input
                   className="min-w-0 flex-1"
                   value={workspaceID}
-                  disabled
+                  aria-label={t("settings.general.workspace.id")}
+                  readOnly
                 />
                 <CopyButton
                   content={workspaceID}
@@ -194,12 +207,39 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
             </FormField>
 
             {/* Workspace Title */}
-            <FormField title={t("settings.general.workspace.title")}>
+            <FormField
+              title={
+                <label htmlFor="workspace-title">
+                  {t("settings.general.workspace.title")}
+                  {canEdit && (
+                    <span aria-hidden="true" className="text-error">
+                      {" "}
+                      *
+                    </span>
+                  )}
+                </label>
+              }
+            >
               <Input
+                id="workspace-title"
+                required={canEdit}
+                aria-invalid={invalid && touched}
+                aria-describedby={
+                  invalid && touched ? "workspace-title-error" : undefined
+                }
+                onBlur={() => setTouched(true)}
                 value={localTitle}
-                onChange={(e) => setLocalTitle(e.target.value)}
+                onChange={(e) => {
+                  setLocalTitle(e.target.value);
+                  if (e.target.value.trim()) setTouched(false);
+                }}
                 disabled={!canEdit}
               />
+              {invalid && touched && (
+                <FormError id="workspace-title-error">
+                  {t("workspace-setup.workspace.workspace-name-required")}
+                </FormError>
+              )}
             </FormField>
 
             {/* Logo */}

@@ -3,6 +3,7 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { Check, Copy, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ListResults } from "@/components/ListFeedback";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageLayout,
@@ -53,6 +54,7 @@ import {
   ServiceAccountSchema,
 } from "@/types/proto-es/v1/service_account_service_pb";
 import { hasProjectPermissionV2, hasWorkspacePermissionV2 } from "@/utils";
+import { AccountScope } from "./AccountScope";
 import {
   AccountCreatedCell,
   AccountEmptyRow,
@@ -108,8 +110,10 @@ function ServiceAccountTable({
   const rolesOf = useAccountRoles(projectName);
 
   const can = (permission: Parameters<typeof hasWorkspacePermissionV2>[0]) =>
-    project
-      ? hasProjectPermissionV2(project, permission)
+    projectName
+      ? !!project &&
+        project.name === projectName &&
+        hasProjectPermissionV2(project, permission)
       : hasWorkspacePermissionV2(permission);
   const canOpenDetail = can("bb.serviceAccounts.get");
   const canDelete = can("bb.serviceAccounts.delete");
@@ -119,7 +123,7 @@ function ServiceAccountTable({
   const [deactivating, setDeactivating] = useState<ServiceAccount>();
   const [isDeactivating, setIsDeactivating] = useState(false);
   const handleDeactivate = async () => {
-    if (!deactivating) return false;
+    if (!deactivating || !can("bb.serviceAccounts.delete")) return false;
     setIsDeactivating(true);
     try {
       await deleteServiceAccount(deactivating.name);
@@ -192,6 +196,7 @@ function ServiceAccountTable({
     create(ServiceAccountSchema, { ...sa, serviceKey: "" });
 
   const handleResetKey = async (sa: ServiceAccount) => {
+    if (!can("bb.serviceAccounts.update")) return false;
     setIsResetting(true);
     try {
       const updated = await updateServiceAccount(
@@ -321,7 +326,7 @@ function ServiceAccountTable({
         },
       });
     }
-    if (canOpenDetail) {
+    if (canOpenDetail && canUpdate) {
       items.push({
         key: "edit",
         label: t("common.edit"),
@@ -400,7 +405,9 @@ function ServiceAccountTable({
                     <div className="flex items-center justify-end gap-x-2">
                       {!isDeleted && renderKeyAction(sa)}
                       <AccountRowMenu
-                        label={sa.title || sa.email}
+                        label={
+                          sa.title ? `${sa.title} (${sa.email})` : sa.email
+                        }
                         items={menuItems(sa)}
                       />
                     </div>
@@ -420,7 +427,17 @@ function ServiceAccountTable({
         anchor={actionAnchor}
         finalFocus={actionAnchor ? { current: actionAnchor } : undefined}
         title={t("settings.members.reset-service-key")}
-        description={t("settings.members.reset-service-key-alert")}
+        description={
+          <>
+            <span className="block text-compact font-medium text-main">
+              {resetConfirmSa?.email}
+            </span>
+            <AccountScope projectName={projectName} />
+            <span className="mt-2 block">
+              {t("settings.members.reset-service-key-alert")}
+            </span>
+          </>
+        }
         confirmLabel={t("common.reset")}
         disabled={isResetting}
         onConfirm={() =>
@@ -429,6 +446,7 @@ function ServiceAccountTable({
       />
 
       <DeactivateAccountDialog
+        projectName={projectName}
         account={deactivating}
         pending={isDeactivating}
         onCancel={() => setDeactivating(undefined)}
@@ -541,8 +559,9 @@ function ServiceAccountForm({
   const requiredPermission = isEditMode
     ? "bb.serviceAccounts.update"
     : "bb.serviceAccounts.create";
-  const hasPermission = projectEntity
-    ? hasProjectPermissionV2(projectEntity, requiredPermission)
+  const hasPermission = project
+    ? projectEntity?.name === project &&
+      hasProjectPermissionV2(projectEntity, requiredPermission)
     : hasWorkspacePermissionV2(requiredPermission);
 
   const handleSubmit = async () => {
@@ -649,6 +668,7 @@ function ServiceAccountForm({
     <>
       <SheetHeader>
         <SheetTitle>{t("settings.members.service-account")}</SheetTitle>
+        <AccountScope projectName={project} />
       </SheetHeader>
 
       <SheetBody>
@@ -657,6 +677,7 @@ function ServiceAccountForm({
           <FormField title={<>{t("common.name")}</>}>
             <Input
               autoComplete="off"
+              readOnly={!hasPermission}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Foo"
@@ -676,17 +697,19 @@ function ServiceAccountForm({
             {isEditMode ? (
               <Input value={serviceAccount?.email ?? ""} disabled />
             ) : (
-              <div className="px-1 flex items-center border border-control-border rounded-xs overflow-hidden focus-within:border-accent">
+              <div className="flex min-w-0 items-center">
                 <Input
                   size="md"
                   type="text"
                   autoComplete="off"
                   value={emailPrefix}
                   onChange={(e) => setEmailPrefix(e.target.value)}
-                  className="flex-1 h-9 px-3 py-1 text-sm bg-transparent border-none outline-none ring-0 shadow-none focus:border-none focus:outline-none focus:ring-0 focus:shadow-none"
+                  className="min-w-0 flex-1 rounded-r-none focus:relative"
                 />
-                <span className="px-2 py-1 text-sm text-control-light bg-control-bg whitespace-nowrap">
-                  @{emailSuffix}
+                <span className="flex h-8 max-w-1/2 items-center rounded-r-xs border border-l-0 border-control-border bg-control-bg px-2 text-compact text-control-light">
+                  <span className="truncate" title={emailSuffix}>
+                    @{emailSuffix}
+                  </span>
                 </span>
               </div>
             )}
@@ -694,8 +717,9 @@ function ServiceAccountForm({
 
           {/* Roles (create mode only) */}
           {!isEditMode &&
-            (projectEntity
-              ? hasProjectPermissionV2(
+            (project
+              ? projectEntity?.name === project &&
+                hasProjectPermissionV2(
                   projectEntity,
                   "bb.projects.setIamPolicy"
                 )
@@ -760,6 +784,7 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
         parent,
         pageSize: params.pageSize,
         pageToken: params.pageToken,
+        report: { byCaller: true },
         ...accountListRequest(stateFilter, query),
       });
       return {
@@ -770,9 +795,11 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
     [listServiceAccounts, parent, stateFilter, query]
   );
 
+  const label = t("settings.members.service-accounts");
   const data = usePagedData<ServiceAccount>({
     sessionKey: `bb.service-accounts${projectName ? `.${projectName}` : ""}.page-size`,
     fetchList,
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
   });
 
   // Keeps a row only while it matches the filters. Removing the last loaded
@@ -793,8 +820,9 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
     setShowDrawer(true);
   };
 
-  const canCreate = project
-    ? project.state === State.ACTIVE &&
+  const canCreate = projectName
+    ? project?.name === projectName &&
+      project.state === State.ACTIVE &&
       hasProjectPermissionV2(project, "bb.serviceAccounts.create")
     : hasWorkspacePermissionV2("bb.serviceAccounts.create");
   const openCreate = () => {
@@ -834,29 +862,36 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
       </PageToolbar>
 
       <div className="flex flex-col gap-y-4">
-        <ServiceAccountTable
-          serviceAccounts={data.dataList}
-          loading={data.isLoading && data.dataList.length === 0}
-          project={project}
-          projectName={projectName}
-          filtered={filtered}
-          onClearFilters={() => {
-            setQuery("");
-            setStateFilter("active");
-          }}
-          onUpdated={handleUpdated}
-          onSelected={handleOpenEdit}
-        />
-        {(data.dataList.length > 0 || data.hasMore) && (
-          <PagedTableFooter
-            pageSize={data.pageSize}
-            pageSizeOptions={data.pageSizeOptions}
-            onPageSizeChange={data.onPageSizeChange}
-            hasMore={data.hasMore}
-            isFetchingMore={data.isFetchingMore}
-            onLoadMore={data.loadMore}
+        <ListResults
+          resource={{ label }}
+          failure={data.failure}
+          onRetry={data.retry}
+        >
+          <ServiceAccountTable
+            key={parent}
+            serviceAccounts={data.dataList}
+            loading={data.isLoading && data.dataList.length === 0}
+            project={project}
+            projectName={projectName}
+            filtered={filtered}
+            onClearFilters={() => {
+              setQuery("");
+              setStateFilter("active");
+            }}
+            onUpdated={handleUpdated}
+            onSelected={handleOpenEdit}
           />
-        )}
+          {(data.dataList.length > 0 || data.hasMore) && (
+            <PagedTableFooter
+              pageSize={data.pageSize}
+              pageSizeOptions={data.pageSizeOptions}
+              onPageSizeChange={data.onPageSizeChange}
+              hasMore={data.hasMore}
+              isFetchingMore={data.isFetchingMore}
+              onLoadMore={data.loadMore}
+            />
+          )}
+        </ListResults>
       </div>
 
       <CreateServiceAccountSheet

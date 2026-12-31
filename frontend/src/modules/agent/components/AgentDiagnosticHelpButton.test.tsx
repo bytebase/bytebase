@@ -64,7 +64,7 @@ describe("AgentDiagnosticHelpButton", () => {
     render(<AlertActions><AgentDiagnosticHelpButton context={context} /></AlertActions>);
     const help = screen.getByRole("button", { name: "Ask Agent" });
     expect(help).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
-    expect(help).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
+    expect(help).not.toHaveClass("h-7", "min-h-8", "text-compact", "whitespace-nowrap");
     expect(help.querySelector("span")).not.toHaveClass("truncate");
     fireEvent.click(help);
     const store = useAgentStore.getState();

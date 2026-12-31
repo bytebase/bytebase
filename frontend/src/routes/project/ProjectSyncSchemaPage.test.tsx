@@ -55,11 +55,17 @@ vi.mock("@/components/EngineIcon", () => ({
 
 vi.mock("@/components/DatabaseSelect", () => ({
   DatabaseSelect: ({
+    id,
+    "aria-labelledby": ariaLabelledBy,
     onChange,
   }: {
+    id?: string;
+    "aria-labelledby"?: string;
     onChange: (name: string, database: typeof mocks.sourceDatabase) => void;
   }) => (
     <button
+      id={id}
+      aria-labelledby={ariaLabelledBy}
       data-testid="select-source-database"
       type="button"
       onClick={() => onChange(mocks.sourceDatabase.name, mocks.sourceDatabase)}
@@ -68,7 +74,13 @@ vi.mock("@/components/DatabaseSelect", () => ({
 }));
 
 vi.mock("@/components/EnvironmentSelect", () => ({
-  EnvironmentSelect: () => null,
+  EnvironmentSelect: ({ "aria-label": ariaLabel }: { "aria-label"?: string }) => (
+    <button
+      data-testid="select-source-environment"
+      aria-label={ariaLabel}
+      type="button"
+    />
+  ),
 }));
 
 vi.mock("@/components/LearnMoreLink", () => ({
@@ -111,6 +123,7 @@ vi.mock("@/components/monaco/core", () => ({
   setMonacoModelLanguage: vi.fn(),
 }));
 
+vi.mock("@/hooks/useSessionPageSize",()=>({useSessionPageSize:()=>[50,vi.fn()],getPageSizeOptions:()=>[50]}));
 vi.mock("@/stores/app", () => {
   const state = {
     environmentList: [],
@@ -209,6 +222,26 @@ describe("ProjectSyncSchemaPage target database search", () => {
     vi.useRealTimers();
   });
 
+  test("retries a failed target read and names the mixed selection",async()=>{
+    const first = {...mocks.sourceDatabase,name:"instances/one/databases/orders"};
+    const second = {...mocks.sourceDatabase,name:"instances/two/databases/orders"};
+    mocks.fetchDatabases.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({databases:[first,second],nextPageToken:""});
+    act(()=>root.render(<ProjectSyncSchemaPage projectId="project"/>));
+    await flush();
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="database.sync-schema.select-target-databases"]')!);
+    expect(container.querySelector('[role=alert]')?.textContent).toContain("list.load-failed");
+    expect(container.querySelector("table")).toBeNull();
+    await click(container.querySelector<HTMLButtonElement>('[role=alert] button')!);
+    const header=container.querySelector<HTMLElement>('[aria-label="list.select-loaded"]')!;
+    const row=(name:string)=>container.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
+    await click(row(first.name));
+    expect(header.getAttribute("aria-checked")).toBe("mixed");
+    expect(row(second.name).getAttribute("aria-checked")).toBe("false");
+    await click(header);
+    expect(row(second.name).getAttribute("aria-checked")).toBe("true");
+    expect(header.getAttribute("aria-checked")).toBe("true");
+  });
+
   test("debounces the database name query and reuses it for load more", async () => {
     act(() => {
       root.render(<ProjectSyncSchemaPage projectId="project" />);
@@ -243,8 +276,10 @@ describe("ProjectSyncSchemaPage target database search", () => {
     });
 
     expect(mocks.fetchDatabases).toHaveBeenCalledWith({
+      report:{byCaller:true},
       parent: "projects/project",
       pageSize: 50,
+      pageToken:"",
       filter: { engines: [1], query: "Payroll" },
     });
     vi.useRealTimers();
@@ -256,6 +291,7 @@ describe("ProjectSyncSchemaPage target database search", () => {
     await click(loadMoreButton!);
 
     expect(mocks.fetchDatabases).toHaveBeenCalledWith({
+      report:{byCaller:true},
       parent: "projects/project",
       pageSize: 50,
       pageToken: "filtered-page-2",
@@ -328,5 +364,46 @@ describe("ProjectSyncSchemaPage target database search", () => {
     await vi.waitFor(() => expect(mocks.diffSchema).toHaveBeenCalled());
 
     expect(mocks.diffSchema.mock.calls[0][0]).toMatchObject({ target });
+  });
+
+  test("associates source-schema labels with their database and changelog controls", async () => {
+    mocks.routeQuery = {};
+    act(() => {
+      root.render(<ProjectSyncSchemaPage projectId="project" />);
+    });
+    await flush();
+
+    const labels = Array.from(container.querySelectorAll("label"));
+    const databaseLabel = labels.find(
+      (label) => label.textContent === "common.database"
+    );
+    const changelogLabel = labels.find(
+      (label) => label.textContent === "common.changelog"
+    );
+
+    const envControl = container.querySelector<HTMLElement>(
+      '[data-testid="select-source-environment"]'
+    );
+    const dbControl = container.querySelector<HTMLElement>(
+      '[data-testid="select-source-database"]'
+    );
+    expect(envControl?.getAttribute("aria-label")).toBe("common.environment");
+    expect(databaseLabel?.htmlFor).toBeTruthy();
+    expect(dbControl?.id).toBe(databaseLabel?.htmlFor);
+    expect(dbControl?.getAttribute("aria-labelledby")).toBe(databaseLabel?.id);
+
+    expect(changelogLabel?.htmlFor).toBeTruthy();
+    const changelogControl = container.querySelector<HTMLElement>(
+      `[id="${CSS.escape(changelogLabel!.htmlFor)}"]`
+    );
+    expect(changelogControl).toBeTruthy();
+    expect(changelogControl?.getAttribute("aria-labelledby")).toContain(
+      changelogLabel!.id
+    );
+    const describedBy = changelogControl?.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(
+      container.querySelector(`[id="${CSS.escape(describedBy!)}"]`)?.textContent
+    ).toBe("changelog.select");
   });
 });

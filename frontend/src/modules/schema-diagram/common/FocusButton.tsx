@@ -66,7 +66,7 @@ export function FocusButton({
       type="button"
       onClick={toggleFocus}
       className={cn(
-        "p-0.5 rounded-sm hover:bg-control-bg",
+        "p-0.5 rounded-xs hover:bg-control-bg",
         isFocused ? "visible" : "invisible",
         isFocused && focusedClass,
         className

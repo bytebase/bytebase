@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -20,7 +20,7 @@ func (ctl *controller) setMCPCapability(ctx context.Context, capability v1pb.MCP
 }
 
 func (ctl *controller) updateMCPCapability(ctx context.Context, capability v1pb.MCPSetting_Capability, validateOnly bool) error {
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		ValidateOnly: validateOnly,
 		Setting: &v1pb.Setting{
@@ -34,18 +34,18 @@ func (ctl *controller) updateMCPCapability(ctx context.Context, capability v1pb.
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"value.mcp.capability"},
 		},
-	}))
+	})
 	return err
 }
 
 func (ctl *controller) getMCPSetting(ctx context.Context) (*v1pb.MCPSetting, error) {
-	resp, err := ctl.settingServiceClient.GetSetting(ctx, connect.NewRequest(&v1pb.GetSettingRequest{
+	resp, err := ctl.settingServiceClient.GetSetting(ctx, &v1pb.GetSettingRequest{
 		Name: "settings/" + v1pb.Setting_MCP.String(),
-	}))
+	})
 	if err != nil {
 		return nil, err
 	}
-	return resp.Msg.Value.GetMcp(), nil
+	return resp.Value.GetMcp(), nil
 }
 
 func (ctl *controller) getMCPCapability(ctx context.Context) (v1pb.MCPSetting_Capability, error) {
@@ -61,11 +61,11 @@ func (ctl *controller) getMCPCapability(ctx context.Context) (v1pb.MCPSetting_Ca
 // every workspace in the metadata database, not this test's own.
 func currentWorkspaceID(ctx context.Context, t *testing.T, ctl *controller) string {
 	t.Helper()
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	require.NoError(t, err)
-	return strings.TrimPrefix(workspace.Msg.Name, "workspaces/")
+	return strings.TrimPrefix(workspace.Name, "workspaces/")
 }
 
 // TestMCPCapabilitySettingRoundTrip verifies the workspace MCP capability
@@ -126,16 +126,16 @@ func TestMCPSettingExistsWithTheWorkspace(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	got, err := ctl.settingServiceClient.GetSetting(ctx, connect.NewRequest(&v1pb.GetSettingRequest{
+	got, err := ctl.settingServiceClient.GetSetting(ctx, &v1pb.GetSettingRequest{
 		Name: "settings/" + v1pb.Setting_MCP.String(),
-	}))
+	})
 	a.NoError(err)
-	a.Equal(v1pb.MCPSetting_READ_ONLY, got.Msg.Value.GetMcp().GetCapability())
+	a.Equal(v1pb.MCPSetting_READ_ONLY, got.Value.GetMcp().GetCapability())
 
-	list, err := ctl.settingServiceClient.ListSettings(ctx, connect.NewRequest(&v1pb.ListSettingsRequest{}))
+	list, err := ctl.settingServiceClient.ListSettings(ctx, &v1pb.ListSettingsRequest{})
 	a.NoError(err)
 	var listed bool
-	for _, setting := range list.Msg.Settings {
+	for _, setting := range list.Settings {
 		if setting.Name == "settings/"+v1pb.Setting_MCP.String() {
 			listed = true
 		}
@@ -144,7 +144,7 @@ func TestMCPSettingExistsWithTheWorkspace(t *testing.T) {
 
 	// No allow_missing: the default update semantics have to work on a resource
 	// the API just said exists.
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_MCP.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{
@@ -152,7 +152,7 @@ func TestMCPSettingExistsWithTheWorkspace(t *testing.T) {
 			}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability"}},
-	}))
+	})
 	a.NoError(err, "reading the resource then failing to patch it is two answers to one question")
 
 	stored, err := ctl.getMCPCapability(ctx)
@@ -179,7 +179,7 @@ func TestMCPMissingRowUsesGenericUpdateSemantics(t *testing.T) {
 	a.Error(err)
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_MCP.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{
@@ -187,18 +187,18 @@ func TestMCPMissingRowUsesGenericUpdateSemantics(t *testing.T) {
 			}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability"}},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name:  "settings/" + v1pb.Setting_MCP.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{}}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{},
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err),
 		"an update that names no capability must not create a row")
 	_, err = ctl.getMCPSetting(ctx)
@@ -269,13 +269,13 @@ func TestMCPMissingCapabilityRefusesPartialUpdate(t *testing.T) {
 	`, workspaceID)
 	a.NoError(err)
 
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name:  "settings/" + v1pb.Setting_MCP.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_ALL_PROJECTS}}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.project_scope"}},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 	a.ErrorContains(err, "capability must be specified")
@@ -357,9 +357,9 @@ func TestMCPSessionCannotTurnMCPOff(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
 
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
@@ -389,6 +389,6 @@ func TestMCPSessionCannotTurnMCPOff(t *testing.T) {
 	a.NoError(err)
 	a.Equal(v1pb.MCPSetting_READ_WRITE, stored, "the refusal must land before the write")
 
-	a.Empty(mcpAuditRows(ctx, t, ctl, workspace.Msg.Name, "/bytebase.v1.SettingService/UpdateSetting"),
+	a.Empty(mcpAuditRows(ctx, t, ctl, workspace.Name, "/bytebase.v1.SettingService/UpdateSetting"),
 		"a gate refusal is never stored")
 }

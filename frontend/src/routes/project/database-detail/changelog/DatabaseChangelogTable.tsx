@@ -3,10 +3,12 @@ import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { RouterLink } from "@/components/RouterLink";
 import {
   TIMESTAMP_COLUMN_MIN_WIDTH,
   TIMESTAMP_COLUMN_WIDTH,
 } from "@/components/timestampColumn";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
 import {
   Table,
   TableBody,
@@ -154,8 +156,19 @@ export function DatabaseChangelogTable({
                   "-"
                 )}
               </TableCell>
-              <TableCell className="truncate text-main">
-                {changelog.planTitle || "-"}
+              <TableCell className="text-main">
+                <RouterLink
+                  to={changelogLink(changelog)}
+                  className="block w-fit max-w-full rounded-xs hover:underline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <EllipsisText
+                    text={
+                      changelog.planTitle ||
+                      `${t("common.changelog")} #${changelog.name.split("/").at(-1)}`
+                    }
+                  />
+                </RouterLink>
               </TableCell>
             </TableRow>
           ))}
@@ -165,7 +178,7 @@ export function DatabaseChangelogTable({
                 className="py-6 text-center text-control-light"
                 colSpan={3}
               >
-                {t("common.no-data")}
+                <span role="status">{t("list.no-changelogs")}</span>
               </TableCell>
             </TableRow>
           )}

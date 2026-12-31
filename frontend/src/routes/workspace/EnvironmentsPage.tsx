@@ -23,6 +23,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -60,7 +61,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FormField } from "@/components/ui/form";
+import {
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+  FormSection,
+} from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -72,6 +79,7 @@ import {
 } from "@/components/ui/sheet";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
+import { TabScroller } from "@/components/ui/tab-scroller";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { useEnvironmentList } from "@/hooks/useAppState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
@@ -147,7 +155,7 @@ function RolloutPolicyConfig({
   const { t } = useTranslation();
   const roleList = useAppStore((state) => state.roleList);
   const hasCustomRoleFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
+    s.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
   );
   const canUpdatePolicy = hasWorkspacePermissionV2("bb.policies.update");
 
@@ -259,15 +267,16 @@ function RolloutPolicyConfig({
               >
                 {displayPolicyRoleTitle(role)}
                 {canUpdatePolicy && (
-                  <Button
-                    appearance="secondary"
+                  <IconButton
+                    icon={X}
+                    tooltip
+                    aria-label={t("common.remove-target", {
+                      name: displayPolicyRoleTitle(role),
+                    })}
                     size="xs"
                     type="button"
-                    className="text-control-placeholder hover:text-control-light-hover"
                     onClick={() => removeRole(role)}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </Button>
+                  />
                 )}
               </span>
             ))}
@@ -276,7 +285,7 @@ function RolloutPolicyConfig({
                 <DropdownMenuTrigger
                   render={
                     <Button appearance="outline" size="sm">
-                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      <Plus />
                       {t("common.add")}
                     </Button>
                   }
@@ -457,18 +466,19 @@ function SQLReviewSectionInner(
                 {pendingPolicy.name}
               </RouterLink>
               {canUpdatePolicy && (
-                <Button
-                  appearance="secondary"
+                <IconButton
+                  icon={X}
+                  tooltip
+                  aria-label={t("common.remove-target", {
+                    name: pendingPolicy.name,
+                  })}
                   size="xs"
                   type="button"
-                  className="p-0.5 text-control-placeholder hover:text-control-light-hover"
                   onClick={() => {
                     setPendingPolicy(undefined);
                     setEnforce(false);
                   }}
-                >
-                  <X className="w-4 h-4" />
-                </Button>
+                />
               )}
             </div>
           </div>
@@ -702,6 +712,7 @@ function EnvironmentDetail({
   const canEdit =
     hasWorkspacePermissionV2("bb.settings.setEnvironment") && !writesBlocked;
   const canGetPolicy = hasWorkspacePermissionV2("bb.policies.get");
+  const nameInputId = useId();
 
   const sqlReviewRef = useRef<SQLReviewSectionRef>(null);
 
@@ -719,7 +730,7 @@ function EnvironmentDetail({
   const [sqlReviewDirty, setSqlReviewDirty] = useState(false);
 
   const hasEnvironmentTiers = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
+    s.hasFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
   );
 
   const environmentList = useEnvironmentList();
@@ -853,39 +864,40 @@ function EnvironmentDetail({
 
   return (
     <div className="flex flex-col h-full w-full">
-      <div className="flex-1 px-4">
-        <div className="flex flex-col gap-y-6">
-          {/* Name section */}
-          <FormField
-            title={
-              <span className="flex items-center gap-x-2">
-                <ColorSwatchInput
-                  value={editColor}
-                  disabled={!canEdit}
-                  onChange={onColorChange}
-                  className={cn("size-6", "cursor-pointer")}
-                />
-                <span>
+      <div className="flex-1 px-4 pb-6 lg:px-6">
+        <div className="divide-y divide-block-border">
+          {/* General section */}
+          <FormSection title={t("common.general")}>
+            <FormFieldGroup className="max-w-xl">
+              <FormField>
+                <FormLabel htmlFor={nameInputId}>
                   {t("common.environment-name")}
-                  <span className="ml-0.5 text-error">*</span>
-                </span>
-              </span>
-            }
-          >
-            <Input
-              value={editTitle}
-              disabled={!canEdit}
-              onChange={(e) => setEditTitle(e.target.value)}
-            />
-            <ResourceIdField
-              value={environment.id}
-              resourceName={t("common.environment")}
-              readonly
-            />
-          </FormField>
+                  <span className="text-error">*</span>
+                </FormLabel>
+                <div className="flex items-center gap-x-2">
+                  <ColorSwatchInput
+                    value={editColor}
+                    disabled={!canEdit}
+                    onChange={onColorChange}
+                  />
+                  <Input
+                    id={nameInputId}
+                    value={editTitle}
+                    disabled={!canEdit}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                  />
+                </div>
+                <ResourceIdField
+                  value={environment.id}
+                  resourceName={t("common.environment")}
+                  readonly
+                />
+              </FormField>
+            </FormFieldGroup>
+          </FormSection>
 
           {/* Tier section */}
-          <FormField
+          <FormSection
             title={
               <span className="inline-flex items-center gap-x-1">
                 {t("policy.environment-tier.name")}
@@ -899,26 +911,33 @@ function EnvironmentDetail({
               </>
             }
           >
-            <label className="inline-flex items-center gap-x-2 cursor-pointer">
-              <Switch
-                checked={editProtected}
-                disabled={!canEdit}
-                onCheckedChange={(checked) => setEditProtected(checked)}
-              />
-              <span className="text-sm">
-                {t("policy.environment-tier.mark-env-as-production")}
-              </span>
-            </label>
-            {editProtected && !hasEnvironmentTiers && (
-              <FeatureAttention
-                feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS}
-              />
-            )}
-          </FormField>
+            <FormFieldGroup className="max-w-xl">
+              <label
+                className={cn(
+                  "inline-flex items-center gap-x-2",
+                  canEdit && "cursor-pointer"
+                )}
+              >
+                <Switch
+                  checked={editProtected}
+                  disabled={!canEdit}
+                  onCheckedChange={(checked) => setEditProtected(checked)}
+                />
+                <span className="text-sm">
+                  {t("policy.environment-tier.mark-env-as-production")}
+                </span>
+              </label>
+              {editProtected && !hasEnvironmentTiers && (
+                <FeatureAttention
+                  feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS}
+                />
+              )}
+            </FormFieldGroup>
+          </FormSection>
 
           {/* Rollout policy section */}
           {canGetPolicy && rolloutPolicy && (
-            <FormField
+            <FormSection
               title={
                 <span className="flex items-baseline gap-x-2">
                   {t("policy.rollout.name")}
@@ -938,33 +957,44 @@ function EnvironmentDetail({
                 </>
               }
             >
-              <RolloutPolicyConfig
-                policy={rolloutPolicy}
-                onChange={setRolloutPolicy}
-              />
-            </FormField>
+              <div className="max-w-xl">
+                <RolloutPolicyConfig
+                  policy={rolloutPolicy}
+                  onChange={setRolloutPolicy}
+                />
+              </div>
+            </FormSection>
           )}
 
           {/* The v1 review policy goes away with SQL Review V2. */}
           {!sqlReviewV2Enabled() && (
-            <SQLReviewSection
-              ref={sqlReviewRef}
-              environmentId={environment.id}
-              onDirtyChange={setSqlReviewDirty}
-            />
+            <div className="py-6">
+              <SQLReviewSection
+                ref={sqlReviewRef}
+                environmentId={environment.id}
+                onDirtyChange={setSqlReviewDirty}
+              />
+            </div>
           )}
 
-          {/* Delete section */}
+          {/* Danger zone */}
           {allowDelete && (
-            <div className="mt-6 border-t border-block-border flex justify-between items-center pt-4 pb-2">
-              <Button
-                variant="destructive"
-                appearance="outline"
-                onClick={(event) => onDelete(environment, event.currentTarget)}
-              >
-                {t("common.delete")}
-              </Button>
-            </div>
+            <FormSection
+              title={t("common.danger-zone")}
+              description={t("environment.delete-description")}
+            >
+              <div className="max-w-xl">
+                <Button
+                  variant="destructive"
+                  appearance="outline"
+                  onClick={(event) =>
+                    onDelete(environment, event.currentTarget)
+                  }
+                >
+                  {t("common.delete")}
+                </Button>
+              </div>
+            </FormSection>
           )}
         </div>
       </div>
@@ -1002,7 +1032,7 @@ function CreateSheet({
   const { t } = useTranslation();
 
   const hasEnvironmentTiers = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
+    s.hasFeature(PlanFeature.FEATURE_ENVIRONMENT_TIERS)
   );
 
   const [title, setTitle] = useState("");
@@ -1197,6 +1227,7 @@ function SortableEnvironmentRow({
   env: Environment;
   index: number;
 }) {
+  const { t } = useTranslation();
   const {
     attributes,
     listeners,
@@ -1225,17 +1256,15 @@ function SortableEnvironmentRow({
         <span className="textinfo">{index + 1}.</span>
         <EnvironmentLabel environment={env} />
       </div>
-      <Button
-        appearance="secondary"
-        size="xs"
+      <IconButton
+        icon={GripVertical}
+        tooltip
         type="button"
-        className="cursor-grab active:cursor-grabbing touch-none p-1 text-control-light hover:text-control"
-        aria-label="Drag to reorder"
+        className="cursor-grab active:cursor-grabbing touch-none"
+        aria-label={t("common.reorder-target", { name: env.title })}
         {...attributes}
         {...listeners}
-      >
-        <GripVertical className="size-5" />
-      </Button>
+      />
     </div>
   );
 }
@@ -1581,25 +1610,27 @@ export function EnvironmentsPage() {
         onValueChange={(v) => selectTab(v as string)}
         className="flex-1 flex flex-col overflow-hidden"
       >
-        <TabsList className="flex-wrap">
-          {environmentList.map((env, index) => (
-            <TabsTrigger
-              key={env.id}
-              value={env.id}
-              className="px-4"
-              ref={(node) => {
-                if (node) tabRefs.current.set(env.id, node);
-                else tabRefs.current.delete(env.id);
-              }}
-            >
-              <span className="opacity-60 mr-1">{index + 1}.</span>
-              <EnvironmentLabel environment={env} />
-            </TabsTrigger>
-          ))}
-          <div className="flex-1" />
-          {/* Toolbar */}
+        <div className="flex min-w-0 shrink-0 flex-col-reverse gap-1 border-b border-control-border px-4 sm:flex-row sm:items-center sm:gap-4 lg:px-6">
+          <TabScroller className="sm:flex-1">
+            <TabsList className="w-max min-w-full gap-x-3 border-b-0">
+              {environmentList.map((env, index) => (
+                <TabsTrigger
+                  key={env.id}
+                  value={env.id}
+                  className="shrink-0 min-h-9 px-1.5 py-1.5 whitespace-nowrap aria-selected:after:bottom-0"
+                  ref={(node) => {
+                    if (node) tabRefs.current.set(env.id, node);
+                    else tabRefs.current.delete(env.id);
+                  }}
+                >
+                  <span className="opacity-60 mr-1">{index + 1}.</span>
+                  <EnvironmentLabel environment={env} />
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </TabScroller>
           <PermissionGuard permissions={["bb.settings.setEnvironment"]}>
-            <div className="flex items-center gap-x-2 pb-2 mr-2 shrink-0">
+            <div className="flex shrink-0 items-center justify-end gap-2 sm:pb-1">
               <Button
                 appearance="outline"
                 disabled={
@@ -1610,19 +1641,19 @@ export function EnvironmentsPage() {
                 }
                 onClick={() => setShowReorder(true)}
               >
-                <ListOrdered className="h-4 w-4 mr-1" />
+                <ListOrdered />
                 {t("common.reorder")}
               </Button>
               <Button
                 disabled={!canEdit || deleteBusy || reloadRequired}
                 onClick={() => setShowCreate(true)}
               >
-                <Plus className="h-4 w-4 mr-1" />
+                <Plus />
                 {t("common.create")}
               </Button>
             </div>
           </PermissionGuard>
-        </TabsList>
+        </div>
 
         {/* Tab content */}
         {environmentList.map((env) => (

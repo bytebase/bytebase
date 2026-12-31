@@ -85,7 +85,7 @@ vi.mock("@/stores/app", () => {
   const getState = () => ({
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getProjectClassification: mocks.getProjectClassification,
-    hasInstanceFeature: () => mocks.featureToRef().value,
+    hasFeature: () => mocks.featureToRef().value,
     ...((mocks.dbSchemaStore() ?? {}) as Record<string, unknown>),
   });
   return {

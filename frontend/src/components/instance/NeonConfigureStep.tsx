@@ -35,11 +35,7 @@ import {
   useEnvironmentTitle,
   useRowEnvironmentOptions,
 } from "./NeonRowSheet";
-import {
-  CHECKBOX_HIT_AREA,
-  CHECKBOX_HIT_AREA_DENSE,
-  NEON_CHILD_ROW_CLASS,
-} from "./NeonSelectStep";
+import { CHECKBOX_HIT_AREA, CHECKBOX_HIT_AREA_DENSE } from "./NeonSelectStep";
 import {
   branchKey,
   countOverrides,
@@ -70,7 +66,6 @@ export function NeonConfigureStep({
   drafts,
   shared,
   capacity,
-  activationLimited = false,
   schedule,
   actionBarContainer,
   onSharedChange,
@@ -83,7 +78,6 @@ export function NeonConfigureStep({
   drafts: readonly NeonImportDraft[];
   shared: NeonSharedSettings;
   capacity?: number;
-  activationLimited?: boolean;
   schedule: NeonScheduleMode;
   // Where the selection action bar is mounted so it clears the page footer.
   actionBarContainer?: HTMLElement | null;
@@ -222,7 +216,7 @@ export function NeonConfigureStep({
             layout="vertical"
             title={t("instance.sync-databases.sync-all")}
           >
-            <div className="flex h-9 items-center">
+            <div className="flex h-8 items-center">
               <Switch
                 aria-label={t("instance.sync-databases.sync-all")}
                 checked={shared.syncAll}
@@ -255,7 +249,7 @@ export function NeonConfigureStep({
               layout="vertical"
               title={t("instance.neon.configure.schedule")}
             >
-              <p className="flex min-h-9 items-center text-xs leading-4 text-pretty text-control">
+              <p className="flex min-h-8 items-center text-xs leading-4 text-pretty text-control">
                 {schedule === "off"
                   ? t("instance.neon.sync.unscheduled-help")
                   : t("instance.neon.sync.default-help")}
@@ -264,19 +258,15 @@ export function NeonConfigureStep({
           )}
           <FormField
             layout="vertical"
-            title={
-              activationLimited
-                ? t("subscription.usage.activation-limit")
-                : t("instance.neon.configure.limit.title")
-            }
+            title={t("instance.neon.configure.limit.title")}
           >
             {capacity === undefined ? (
-              <p className="flex min-h-9 items-center text-sm text-main">
+              <p className="flex min-h-8 items-center text-sm text-main">
                 {t("instance.neon.configure.limit.unlimited")}
               </p>
             ) : (
               <Progress
-                className="min-h-9 justify-center"
+                className="min-h-8 justify-center"
                 value={Math.min(drafts.length, capacity)}
                 max={Math.max(capacity, 1)}
                 label={
@@ -296,8 +286,6 @@ export function NeonConfigureStep({
                     count: over,
                   }),
                 })}
-                {activationLimited &&
-                  ` ${t("subscription.usage.free-activations")}`}
               </p>
             )}
           </FormField>
@@ -390,7 +378,7 @@ export function NeonConfigureStep({
                   const key = branchKey(draft.branch);
                   const need = needs.get(key);
                   const resolved = resolveDraft(draft, shared);
-                  // Without activation the schedule is stated once, above.
+                  // Without scheduled sync the schedule is stated once, above.
                   const scheduleText =
                     schedule === "off"
                       ? ""
@@ -398,7 +386,6 @@ export function NeonConfigureStep({
                   return (
                     <TableRow
                       key={key}
-                      className={NEON_CHILD_ROW_CLASS}
                       data-state={checked.has(key) ? "selected" : undefined}
                     >
                       <TableCell className="align-top">

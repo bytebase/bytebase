@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -95,51 +95,16 @@ func New(
 	}
 }
 
-// WrapUnary implements the ConnectRPC interceptor interface for unary RPCs.
-func (in *APIAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		accessTokenStr, err := GetTokenFromHeaders(req.Header())
+// Intercept is the [connect.ServerInterceptor] that authenticates every call
+// from its headers, before the request message is decoded.
+func (in *APIAuthInterceptor) Intercept(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		accessTokenStr, err := GetTokenFromHeaders(requestHeader(ctx))
 		if err != nil {
-			return nil, connect.NewError(connect.CodeUnauthenticated, err)
+			return connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 		}
 
-		authContext, err := getAuthContext(req.Spec().Procedure)
-		if err != nil {
-			return nil, err
-		}
-		ctx = context.WithValue(ctx, common.AuthContextKey, authContext)
-
-		user, claims, err := in.getUserConnect(ctx, accessTokenStr)
-		if err != nil {
-			if IsAuthenticationSkipped(req.Spec().Procedure, authContext) {
-				return next(ctx, req)
-			}
-			return nil, err
-		}
-
-		authContext.FederatedIdentity = claims.federatedIdentity()
-		ctx = context.WithValue(ctx, common.UserContextKey, user)
-		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, claims.WorkspaceID)
-		return next(ctx, req)
-	}
-}
-
-// WrapStreamingClient implements the ConnectRPC interceptor interface for streaming clients.
-func (*APIAuthInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		return next(ctx, spec)
-	}
-}
-
-// WrapStreamingHandler implements the ConnectRPC interceptor interface for streaming handlers.
-func (in *APIAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		accessTokenStr, err := GetTokenFromHeaders(conn.RequestHeader())
-		if err != nil {
-			return connect.NewError(connect.CodeUnauthenticated, err)
-		}
-
-		authContext, err := getAuthContext(conn.Spec().Procedure)
+		authContext, err := getAuthContext(spec.Procedure)
 		if err != nil {
 			return err
 		}
@@ -147,51 +112,57 @@ func (in *APIAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandler
 
 		user, claims, err := in.authenticate(ctx, accessTokenStr)
 		if err != nil {
-			if IsAuthenticationSkipped(conn.Spec().Procedure, authContext) {
-				return next(ctx, conn)
+			if IsAuthenticationSkipped(spec.Procedure, authContext) {
+				return next(ctx, spec, stream)
 			}
-			return connect.NewError(connect.CodeUnauthenticated, err)
+			return connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 		}
 
+		if authContext.CredentialType == v1pb.CredentialType_END_USER_CREDENTIAL && user.Type != storepb.PrincipalType_END_USER {
+			return connect.Errorf(connect.CodePermissionDenied, "only end users can call method %q", spec.Procedure)
+		}
+
+		// Only update for authorized request.
 		in.profile.LastActiveTS.Store(time.Now().Unix())
 		authContext.FederatedIdentity = claims.federatedIdentity()
 		ctx = context.WithValue(ctx, common.UserContextKey, user)
 		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, claims.WorkspaceID)
+		if spec.StreamType == connect.StreamTypeUnary {
+			return next(ctx, spec, stream)
+		}
 
 		var tokenExpiry time.Time
 		if claims.ExpiresAt != nil {
 			tokenExpiry = claims.ExpiresAt.Time
 		}
-
-		return next(ctx, &authStreamingConn{
-			StreamingHandlerConn: conn,
-			tokenExpiry:          tokenExpiry,
-			checkUser: func() error {
-				return in.CheckUser(ctx, claims.Subject, claims.WorkspaceID)
-			},
-		})
+		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(any) error {
+			return checkStreamAccess(tokenExpiry, func() error {
+				_, err := in.resolveClaims(ctx, claims)
+				return err
+			})
+		}})
 	}
 }
 
-// authStreamingConn wraps a streaming connection to check the token expiry and
-// the user on every received message.
-type authStreamingConn struct {
-	connect.StreamingHandlerConn
-	tokenExpiry time.Time
-	checkUser   func() error
+// requestHeader returns the headers of the call being served. It is nil, which
+// reads as empty, when ctx did not come through [connect.Server].
+func requestHeader(ctx context.Context) *connect.Header {
+	info, ok := connect.CallInfoForServerContext(ctx)
+	if !ok {
+		return nil
+	}
+	return info.RequestHeader()
 }
 
-func (c *authStreamingConn) Receive(msg any) error {
-	if err := c.StreamingHandlerConn.Receive(msg); err != nil {
-		return err
+// checkStreamAccess checks the token expiry, the user and the session for one
+// received message. Receive can wait for hours, so only a check made after it
+// returns covers the message.
+func checkStreamAccess(tokenExpiry time.Time, checkUser func() error) error {
+	if !tokenExpiry.IsZero() && time.Now().After(tokenExpiry) {
+		return connect.NewError(connect.CodeUnauthenticated, "access token expired, please retry")
 	}
-	// Receive can wait for hours, so only a check made after it returns covers
-	// the message.
-	if !c.tokenExpiry.IsZero() && time.Now().After(c.tokenExpiry) {
-		return connect.NewError(connect.CodeUnauthenticated, errs.New("access token expired, please retry"))
-	}
-	if err := c.checkUser(); err != nil {
-		return connect.NewError(connect.CodeUnauthenticated, err)
+	if err := checkUser(); err != nil {
+		return connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 	}
 	return nil
 }
@@ -275,18 +246,32 @@ func (in *APIAuthInterceptor) authenticate(ctx context.Context, accessTokenStr s
 	// Open streams end at claims.ExpiresAt.
 	claims.ExpiresAt = jwt.NewNumericDate(expiry)
 
-	user, err := resolvePrincipal(ctx, in.store, in.profile, claims.Subject, claims.WorkspaceID)
+	user, err := in.resolveClaims(ctx, claims)
 	if err != nil {
 		return nil, nil, err
 	}
 	return user, claims, nil
 }
 
-// CheckUser reports an error when the user behind an open connection has been
-// deactivated or is no longer a member of the workspace.
-func (in *APIAuthInterceptor) CheckUser(ctx context.Context, email, workspaceID string) error {
-	_, err := resolvePrincipal(ctx, in.store, in.profile, email, workspaceID)
-	return err
+// resolveClaims returns the user of a verified access token. It reports an error when
+// the user has been deactivated or has left the workspace, or when the browser session
+// the token belongs to has ended or is idle. It reads the database every time: another
+// replica may have ended the session.
+func (in *APIAuthInterceptor) resolveClaims(ctx context.Context, claims *claimsMessage) (*store.UserMessage, error) {
+	user, err := resolvePrincipal(ctx, in.store, in.profile, claims.Subject, claims.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if claims.SessionID != "" {
+		active, err := in.store.WebSessionActive(ctx, claims.SessionID, claims.WorkspaceID)
+		if err != nil {
+			return nil, err
+		}
+		if !active {
+			return nil, errs.New("session has ended")
+		}
+	}
+	return user, nil
 }
 
 // resolvePrincipal turns a verified token's identity claims into a live user:
@@ -361,28 +346,6 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 	}
 }
 
-// authenticateConnect is a ConnectRPC-specific version that returns ConnectRPC errors.
-func (in *APIAuthInterceptor) authenticateConnect(ctx context.Context, accessTokenStr string) (*store.UserMessage, *claimsMessage, error) {
-	user, claims, err := in.authenticate(ctx, accessTokenStr)
-	if err != nil {
-		return nil, nil, connect.NewError(connect.CodeUnauthenticated, err)
-	}
-	return user, claims, nil
-}
-
-// getUserConnect is a ConnectRPC-specific version that returns ConnectRPC errors.
-// Returns the user and the token claims.
-func (in *APIAuthInterceptor) getUserConnect(ctx context.Context, accessTokenStr string) (*store.UserMessage, *claimsMessage, error) {
-	user, claims, err := in.authenticateConnect(ctx, accessTokenStr)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Only update for authorized request.
-	in.profile.LastActiveTS.Store(time.Now().Unix())
-	return user, claims, nil
-}
-
 // GetUserEmailFromMFATempToken returns the user email from the MFA temp token.
 func GetUserEmailFromMFATempToken(token string, secret string) (string, error) {
 	userEmail, _, err := GetUserEmailAndLoginMethodFromMFATempToken(token, secret)
@@ -394,43 +357,55 @@ func GetUserEmailAndLoginMethodFromMFATempToken(token, secret string) (string, s
 	claims := &claimsMessage{}
 	_, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
 		if t.Method.Alg() != jwt.SigningMethodHS256.Name {
-			return nil, connect.NewError(connect.CodeUnauthenticated, errs.Errorf("unexpected MFA temp token signing method=%v, expect %v", t.Header["alg"], jwt.SigningMethodHS256))
+			return nil, connect.Errorf(connect.CodeUnauthenticated, "unexpected MFA temp token signing method=%v, expect %v", t.Header["alg"], jwt.SigningMethodHS256)
 		}
 		if kid, ok := t.Header["kid"].(string); ok {
 			if kid == "v1" {
 				return []byte(secret), nil
 			}
 		}
-		return nil, connect.NewError(connect.CodeUnauthenticated, errs.Errorf("unexpected MFA temp token kid=%v", t.Header["kid"]))
+		return nil, connect.Errorf(connect.CodeUnauthenticated, "unexpected MFA temp token kid=%v", t.Header["kid"])
 	})
 	if err != nil {
-		return "", "", connect.NewError(connect.CodeUnauthenticated, errs.New("failed to parse claim"))
+		return "", "", connect.NewError(connect.CodeUnauthenticated, "failed to parse claim")
 	}
 	if !audienceContains(claims.Audience, MFATempTokenAudience) {
-		return "", "", connect.NewError(connect.CodeUnauthenticated, errs.New("invalid MFA temp token, audience mismatch"))
+		return "", "", connect.NewError(connect.CodeUnauthenticated, "invalid MFA temp token, audience mismatch")
 	}
 	return claims.Subject, claims.LoginMethod, nil
 }
 
-// AuthenticateToken validates a JWT access token and returns the user and token expiry.
-// This is a non-ConnectRPC version that returns regular errors instead of ConnectRPC errors.
-// Its only caller is the LSP websocket handshake.
-func (in *APIAuthInterceptor) AuthenticateToken(ctx context.Context, accessTokenStr string) (*store.UserMessage, string, time.Time, error) {
-	user, claims, err := in.authenticate(ctx, accessTokenStr)
-	if err != nil {
-		return nil, "", time.Time{}, err
-	}
-
-	var tokenExpiry time.Time
-	if claims.ExpiresAt != nil {
-		tokenExpiry = claims.ExpiresAt.Time
-	}
-
-	return user, claims.WorkspaceID, tokenExpiry, nil
+// AuthenticatedToken is a verified access token behind a long-lived connection.
+type AuthenticatedToken struct {
+	User        *store.UserMessage
+	WorkspaceID string
+	Expiry      time.Time
+	// CheckUser reports an error once the user has lost access or the browser session
+	// has ended.
+	CheckUser func(context.Context) error
 }
 
-// GetTokenFromHeaders extracts the access token from HTTP headers for ConnectRPC.
-func GetTokenFromHeaders(headers http.Header) (string, error) {
+// AuthenticateToken validates a JWT access token.
+// This is a non-ConnectRPC version that returns regular errors instead of ConnectRPC errors.
+// Its only caller is the LSP websocket handshake.
+func (in *APIAuthInterceptor) AuthenticateToken(ctx context.Context, accessTokenStr string) (*AuthenticatedToken, error) {
+	user, claims, err := in.authenticate(ctx, accessTokenStr)
+	if err != nil {
+		return nil, err
+	}
+	return &AuthenticatedToken{
+		User:        user,
+		WorkspaceID: claims.WorkspaceID,
+		Expiry:      claims.ExpiresAt.Time,
+		CheckUser: func(ctx context.Context) error {
+			_, err := in.resolveClaims(ctx, claims)
+			return err
+		},
+	}, nil
+}
+
+// GetTokenFromHeaders extracts the access token from the request headers.
+func GetTokenFromHeaders(headers common.HeaderReader) (string, error) {
 	// Check Authorization header first
 	authHeader := headers.Get("Authorization")
 	if authHeader != "" {
@@ -481,6 +456,11 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 	if !ok {
 		return nil, errs.Errorf("invalid allow without credential extension, full method name %q", fullMethod)
 	}
+	credentialTypeAny := proto.GetExtension(md, v1pb.E_CredentialType)
+	credentialType, ok := credentialTypeAny.(v1pb.CredentialType)
+	if !ok {
+		return nil, errs.Errorf("invalid credential type extension, full method name %q", fullMethod)
+	}
 	permissionAny := proto.GetExtension(md, v1pb.E_Permission)
 	permission, ok := permissionAny.(string)
 	if !ok {
@@ -520,6 +500,7 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 
 	return &common.AuthContext{
 		AllowWithoutCredential: allowWithoutCredential,
+		CredentialType:         credentialType,
 		Permission:             permission,
 		AuthMethod:             authMethod,
 		Audit:                  audit,
@@ -591,19 +572,22 @@ func MCPAnnotationsOfProcedure(procedure string) (v1pb.MCPMethodClass, v1pb.MCPD
 	return class, reason, nil
 }
 
-// mcpReadableSettings are the settings an MCP session may read through
-// SettingService/GetSetting, which is READ for these alone: the MCP gate refuses
-// every other name, and MCP discovery names these. It lives here, like
-// MCPClassIsRefused, so the two cannot disagree.
+// mcpReadableSettings are the settings an MCP session reads. The MCP gate
+// refuses GetSetting for every other name, ListSettings leaves the others out,
+// and MCP discovery names these.
 //
-// A setting joins only when its read returns nothing an agent must not hold.
-// SEMANTIC_TYPES qualifies because GetSetting strips the MD5 masking salt for MCP
-// sessions.
+// A setting joins only when its read returns no secret: convertToSettingMessage
+// blanks them, and an MCP session's reads lose the masking salts too.
 var mcpReadableSettings = []v1pb.Setting_SettingName{
+	v1pb.Setting_WORKSPACE_PROFILE,
 	v1pb.Setting_WORKSPACE_APPROVAL,
 	v1pb.Setting_ENVIRONMENT,
 	v1pb.Setting_SEMANTIC_TYPES,
 	v1pb.Setting_DATA_CLASSIFICATION,
+	v1pb.Setting_AI,
+	v1pb.Setting_APP_IM,
+	v1pb.Setting_EMAIL,
+	v1pb.Setting_EXPORT,
 }
 
 // MCPReadableSettingNames returns the settings an MCP session may read as

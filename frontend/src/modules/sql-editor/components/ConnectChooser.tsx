@@ -172,7 +172,7 @@ export function ConnectChooser({
       ref={dropdownRef}
       style={dropdownStyle}
       className={cn(
-        "bg-background border border-control-border rounded-sm shadow-lg overflow-hidden",
+        "max-h-(--available-height) overflow-y-auto bg-background border border-control-border rounded-sm shadow-lg",
         LAYER_SURFACE_CLASS,
         dropdownClassName
       )}
@@ -201,20 +201,20 @@ export function ConnectChooser({
                 className={cn(
                   "h-auto w-full justify-start px-3 py-1.5 text-left text-sm transition-colors",
                   "hover:bg-control-bg",
-                  isSelected && "bg-accent/5"
+                  isSelected && "bg-choice-bg"
                 )}
                 onClick={() => handleSelect(option.value)}
               >
                 <span
                   className={cn(
                     "truncate flex-1",
-                    isSelected && "text-accent font-medium"
+                    isSelected && "text-main font-medium"
                   )}
                 >
                   <HighlightLabelText text={option.label} keyword={search} />
                 </span>
                 {isSelected && (
-                  <Check className="size-4 text-accent shrink-0" />
+                  <Check className="size-4 text-indicator shrink-0" />
                 )}
               </Button>
             );
@@ -232,7 +232,7 @@ export function ConnectChooser({
           triggerVariant === "run"
             ? "text-current"
             : isChosen
-              ? "text-accent"
+              ? "text-control-light"
               : "text-control-placeholder"
         )}
       />

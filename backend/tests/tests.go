@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/multierr"
@@ -31,34 +32,18 @@ import (
 	"github.com/bytebase/bytebase/backend/server"
 )
 
-// authInterceptor implements connect.Interceptor to add authentication headers
+// authInterceptor adds the authentication header to every call.
 type authInterceptor struct {
 	token string
 }
 
-func (a *authInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return connect.UnaryFunc(func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if req.Spec().IsClient && a.token != "" {
-			req.Header().Set("Authorization", fmt.Sprintf("Bearer %s", a.token))
+func (a *authInterceptor) Intercept(next connect.ClientFunc) connect.ClientFunc {
+	return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+		if info, ok := connect.CallInfoForClientContext(ctx); ok && a.token != "" {
+			info.RequestHeader().Set("Authorization", fmt.Sprintf("Bearer %s", a.token))
 		}
-		return next(ctx, req)
-	})
-}
-
-func (a *authInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return connect.StreamingClientFunc(func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		conn := next(ctx, spec)
-		if a.token != "" {
-			conn.RequestHeader().Set("Authorization", fmt.Sprintf("Bearer %s", a.token))
-		}
-		return conn
-	})
-}
-
-func (*authInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return connect.StreamingHandlerFunc(func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		return next(ctx, conn)
-	})
+		return next(ctx, spec)
+	}
 }
 
 var (
@@ -205,15 +190,15 @@ func startProject(ctx context.Context, t *testing.T) (*controller, context.Conte
 	ctl.principalName = base.principalName
 
 	projectID := generateRandomString("project")
-	resp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	resp, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		Project: &v1pb.Project{
 			Title:             projectID,
 			AllowSelfApproval: true,
 		},
 		ProjectId: projectID,
-	}))
+	})
 	require.NoError(t, err)
-	ctl.project = resp.Msg
+	ctl.project = resp
 	return ctl, ctx
 }
 
@@ -255,7 +240,7 @@ func (ctl *controller) StartServerWithExternalPg(ctx context.Context, configure 
 		return nil, err
 	}
 	for _, environment := range []string{"test", "prod"} {
-		if _, err := ctl.orgPolicyServiceClient.CreatePolicy(metaCtx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+		if _, err := ctl.orgPolicyServiceClient.CreatePolicy(metaCtx, &v1pb.CreatePolicyRequest{
 			Parent: fmt.Sprintf("environments/%s", environment),
 			Policy: &v1pb.Policy{
 				Type: v1pb.PolicyType_ROLLOUT_POLICY,
@@ -265,23 +250,23 @@ func (ctl *controller) StartServerWithExternalPg(ctx context.Context, configure 
 					},
 				},
 			},
-		})); err != nil {
+		}); err != nil {
 			return nil, err
 		}
 	}
 
 	projectID := "test-project"
-	resp, err := ctl.projectServiceClient.CreateProject(metaCtx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	resp, err := ctl.projectServiceClient.CreateProject(metaCtx, &v1pb.CreateProjectRequest{
 		Project: &v1pb.Project{
 			Title:             projectID,
 			AllowSelfApproval: true,
 		},
 		ProjectId: projectID,
-	}))
+	})
 	if err != nil {
 		return nil, err
 	}
-	ctl.project = resp.Msg
+	ctl.project = resp
 
 	return metaCtx, nil
 }
@@ -289,7 +274,7 @@ func (ctl *controller) StartServerWithExternalPg(ctx context.Context, configure 
 func (ctl *controller) initWorkspaceProfile(ctx context.Context) error {
 	// Don't set external_url in the database if it's set via profile (command-line flag),
 	// as our validation will reject it. The profile value takes precedence at runtime.
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_WORKSPACE_PROFILE.String(),
@@ -306,7 +291,7 @@ func (ctl *controller) initWorkspaceProfile(ctx context.Context) error {
 				"value.workspace_profile.disallow_signup",
 			},
 		},
-	}))
+	})
 	return err
 }
 
@@ -364,40 +349,39 @@ func (ctl *controller) start(ctx context.Context, port int) (context.Context, er
 // token, which is what lets several controllers share one server.
 func (ctl *controller) newClients() {
 	ctl.authInterceptor = &authInterceptor{}
-	interceptors := connect.WithInterceptors(ctl.authInterceptor)
+	client := connect.NewClient(connecthttp.NewTransport(ctl.client, ctl.rootURL, connecthttp.WithReadMaxBytes(0)), ctl.authInterceptor.Intercept)
 
-	baseURL := ctl.rootURL
-	ctl.issueServiceClient = v1connect.NewIssueServiceClient(ctl.client, baseURL, interceptors)
-	ctl.rolloutServiceClient = v1connect.NewRolloutServiceClient(ctl.client, baseURL, interceptors)
-	ctl.planServiceClient = v1connect.NewPlanServiceClient(ctl.client, baseURL, interceptors)
-	ctl.roleServiceClient = v1connect.NewRoleServiceClient(ctl.client, baseURL, interceptors)
-	ctl.orgPolicyServiceClient = v1connect.NewOrgPolicyServiceClient(ctl.client, baseURL, interceptors)
-	ctl.reviewConfigServiceClient = v1connect.NewReviewConfigServiceClient(ctl.client, baseURL, interceptors)
-	ctl.projectServiceClient = v1connect.NewProjectServiceClient(ctl.client, baseURL, interceptors)
-	ctl.databaseGroupServiceClient = v1connect.NewDatabaseGroupServiceClient(ctl.client, baseURL, interceptors)
-	ctl.authServiceClient = v1connect.NewAuthServiceClient(ctl.client, baseURL, interceptors)
-	ctl.identityProviderServiceClient = v1connect.NewIdentityProviderServiceClient(ctl.client, baseURL, interceptors)
-	ctl.instanceRoleServiceClient = v1connect.NewInstanceRoleServiceClient(ctl.client, baseURL, interceptors)
-	ctl.userServiceClient = v1connect.NewUserServiceClient(ctl.client, baseURL, interceptors)
-	ctl.settingServiceClient = v1connect.NewSettingServiceClient(ctl.client, baseURL, interceptors)
-	ctl.instanceServiceClient = v1connect.NewInstanceServiceClient(ctl.client, baseURL, interceptors)
-	ctl.changelogServiceClient = v1connect.NewChangelogServiceClient(ctl.client, baseURL, interceptors)
-	ctl.databaseServiceClient = v1connect.NewDatabaseServiceClient(ctl.client, baseURL, interceptors)
-	ctl.databaseCatalogServiceClient = v1connect.NewDatabaseCatalogServiceClient(ctl.client, baseURL, interceptors)
-	ctl.sheetServiceClient = v1connect.NewSheetServiceClient(ctl.client, baseURL, interceptors)
-	ctl.savedQueryServiceClient = v1connect.NewSavedQueryServiceClient(ctl.client, baseURL, interceptors)
-	ctl.sqlServiceClient = v1connect.NewSQLServiceClient(ctl.client, baseURL, interceptors)
-	ctl.queryHistoryServiceClient = v1connect.NewQueryHistoryServiceClient(ctl.client, baseURL, interceptors)
-	ctl.subscriptionServiceClient = v1connect.NewSubscriptionServiceClient(ctl.client, baseURL, interceptors)
-	ctl.actuatorServiceClient = v1connect.NewActuatorServiceClient(ctl.client, baseURL, interceptors)
-	ctl.workspaceServiceClient = v1connect.NewWorkspaceServiceClient(ctl.client, baseURL, interceptors)
-	ctl.releaseServiceClient = v1connect.NewReleaseServiceClient(ctl.client, baseURL, interceptors)
-	ctl.revisionServiceClient = v1connect.NewRevisionServiceClient(ctl.client, baseURL, interceptors)
-	ctl.groupServiceClient = v1connect.NewGroupServiceClient(ctl.client, baseURL, interceptors)
-	ctl.auditLogServiceClient = v1connect.NewAuditLogServiceClient(ctl.client, baseURL, interceptors)
-	ctl.serviceAccountServiceClient = v1connect.NewServiceAccountServiceClient(ctl.client, baseURL, interceptors)
-	ctl.workloadIdentityServiceClient = v1connect.NewWorkloadIdentityServiceClient(ctl.client, baseURL, interceptors)
-	ctl.accessGrantServiceClient = v1connect.NewAccessGrantServiceClient(ctl.client, baseURL, interceptors)
+	ctl.issueServiceClient = v1connect.NewIssueServiceClient(client)
+	ctl.rolloutServiceClient = v1connect.NewRolloutServiceClient(client)
+	ctl.planServiceClient = v1connect.NewPlanServiceClient(client)
+	ctl.roleServiceClient = v1connect.NewRoleServiceClient(client)
+	ctl.orgPolicyServiceClient = v1connect.NewOrgPolicyServiceClient(client)
+	ctl.reviewConfigServiceClient = v1connect.NewReviewConfigServiceClient(client)
+	ctl.projectServiceClient = v1connect.NewProjectServiceClient(client)
+	ctl.databaseGroupServiceClient = v1connect.NewDatabaseGroupServiceClient(client)
+	ctl.authServiceClient = v1connect.NewAuthServiceClient(client)
+	ctl.identityProviderServiceClient = v1connect.NewIdentityProviderServiceClient(client)
+	ctl.instanceRoleServiceClient = v1connect.NewInstanceRoleServiceClient(client)
+	ctl.userServiceClient = v1connect.NewUserServiceClient(client)
+	ctl.settingServiceClient = v1connect.NewSettingServiceClient(client)
+	ctl.instanceServiceClient = v1connect.NewInstanceServiceClient(client)
+	ctl.changelogServiceClient = v1connect.NewChangelogServiceClient(client)
+	ctl.databaseServiceClient = v1connect.NewDatabaseServiceClient(client)
+	ctl.databaseCatalogServiceClient = v1connect.NewDatabaseCatalogServiceClient(client)
+	ctl.sheetServiceClient = v1connect.NewSheetServiceClient(client)
+	ctl.savedQueryServiceClient = v1connect.NewSavedQueryServiceClient(client)
+	ctl.sqlServiceClient = v1connect.NewSQLServiceClient(client)
+	ctl.queryHistoryServiceClient = v1connect.NewQueryHistoryServiceClient(client)
+	ctl.subscriptionServiceClient = v1connect.NewSubscriptionServiceClient(client)
+	ctl.actuatorServiceClient = v1connect.NewActuatorServiceClient(client)
+	ctl.workspaceServiceClient = v1connect.NewWorkspaceServiceClient(client)
+	ctl.releaseServiceClient = v1connect.NewReleaseServiceClient(client)
+	ctl.revisionServiceClient = v1connect.NewRevisionServiceClient(client)
+	ctl.groupServiceClient = v1connect.NewGroupServiceClient(client)
+	ctl.auditLogServiceClient = v1connect.NewAuditLogServiceClient(client)
+	ctl.serviceAccountServiceClient = v1connect.NewServiceAccountServiceClient(client)
+	ctl.workloadIdentityServiceClient = v1connect.NewWorkloadIdentityServiceClient(client)
+	ctl.accessGrantServiceClient = v1connect.NewAccessGrantServiceClient(client)
 }
 
 func (ctl *controller) waitForHealthz(ctx context.Context) error {
@@ -409,7 +393,7 @@ func (ctl *controller) waitForHealthz(ctx context.Context) error {
 	for {
 		select {
 		case <-ticker.C:
-			_, err := ctl.authServiceClient.GetAuthenticationInfo(ctx, &connect.Request[v1pb.GetAuthenticationInfoRequest]{})
+			_, err := ctl.authServiceClient.GetAuthenticationInfo(ctx, &v1pb.GetAuthenticationInfoRequest{})
 			if err != nil && status.Code(err) == codes.Unavailable {
 				continue
 			}
@@ -447,14 +431,14 @@ func (ctl *controller) Close(ctx context.Context) error {
 func (ctl *controller) addMemberToWorkspaceIAM(ctx context.Context, workspace, member, role string) (*v1pb.IamPolicy, error) {
 	var conflict error
 	for range 20 {
-		policyResp, err := ctl.workspaceServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+		policyResp, err := ctl.workspaceServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 			Resource: workspace,
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
 
-		policy := policyResp.Msg
+		policy := policyResp
 		found := false
 		for _, binding := range policy.Bindings {
 			if binding.Role == role {
@@ -470,11 +454,11 @@ func (ctl *controller) addMemberToWorkspaceIAM(ctx context.Context, workspace, m
 			})
 		}
 
-		updated, err := ctl.workspaceServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+		updated, err := ctl.workspaceServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 			Etag:     policy.Etag,
 			Policy:   policy,
 			Resource: workspace,
-		}))
+		})
 		if err != nil {
 			if connect.CodeOf(err) != connect.CodeAborted {
 				return nil, err
@@ -483,27 +467,27 @@ func (ctl *controller) addMemberToWorkspaceIAM(ctx context.Context, workspace, m
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
-		return updated.Msg, nil
+		return updated, nil
 	}
 	return nil, conflict
 }
 
 func (ctl *controller) signupAndLogin(ctx context.Context) (string, error) {
 	// Use Signup API (creates principal + workspace) then Login to get a token.
-	if _, err := ctl.authServiceClient.Signup(ctx, connect.NewRequest(&v1pb.SignupRequest{
+	if _, err := ctl.authServiceClient.Signup(ctx, &v1pb.SignupRequest{
 		Email:    "demo@example.com",
 		Password: "1024bytebase",
 		Title:    "demo",
-	})); err != nil && connect.CodeOf(err) != connect.CodeAlreadyExists {
+	}); err != nil && connect.CodeOf(err) != connect.CodeAlreadyExists {
 		return "", err
 	}
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loginResp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    "demo@example.com",
 		Password: "1024bytebase",
-	}))
+	})
 	if err != nil {
 		return "", err
 	}
 	ctl.principalName = common.FormatUserEmail("demo@example.com")
-	return loginResp.Msg.Token, nil
+	return loginResp.Token, nil
 }

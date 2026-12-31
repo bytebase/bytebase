@@ -14,7 +14,7 @@ import {
   PROJECT_V1_ROUTE_PLAN_DETAIL,
   PROJECT_V1_ROUTE_PLAN_DETAIL_SPEC_DETAIL,
 } from "@/app/router/handles";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, type AlertProps } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import {
@@ -44,7 +44,7 @@ import {
 } from "../logic/sqlFix";
 import type { AgentResponseAction } from "../logic/types";
 import { type AgentState, useAgentStore } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
+import { AgentActionGroup, agentDecisionClassName } from "./AgentActionGroup";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
   AgentDialog,
@@ -135,6 +135,22 @@ function recoveryFor(
   return target.status === "stale" ? "current" : undefined;
 }
 
+function SqlFixNotice({
+  visible,
+  ...props
+}: AlertProps & { visible: boolean }) {
+  const progress = props.variant === "info";
+  const notice = visible && <Alert {...props} />;
+  return (
+    <>
+      <div role="status" className="empty:sr-only">
+        {progress && notice}
+      </div>
+      {!progress && notice}
+    </>
+  );
+}
+
 export function AgentSqlFixReviewAction({
   action,
   chatId,
@@ -208,12 +224,12 @@ export function AgentSqlFixReviewAction({
     "permission-denied": t("agent.sql-fix.permission-denied"),
     unavailable: t("agent.sql-fix.unavailable"),
   }[status];
-  const statusVariant =
-    status === "busy" || status === "loading"
-      ? "info"
-      : status === "open-failed" || status === "apply-failed"
-        ? "error"
-        : "warning";
+  const inProgress = status === "busy" || status === "loading";
+  const statusVariant = inProgress
+    ? "info"
+    : status === "open-failed" || status === "apply-failed"
+      ? "error"
+      : "warning";
 
   const currentDraft = () => {
     const latest = useAgentStore.getState();
@@ -442,22 +458,22 @@ export function AgentSqlFixReviewAction({
   return (
     <>
       <div ref={entryRoot} className="flex w-full min-w-0 flex-col gap-2">
-        {showEntryReason ? (
-          <Alert
-            variant={statusVariant}
-            actions={
-              entryCommands && <AlertActions>{entryCommands}</AlertActions>
-            }
-          >
-            <span id={entryReasonId}>{statusMessage}</span>
-          </Alert>
-        ) : entryCommands ? (
+        <SqlFixNotice
+          visible={showEntryReason}
+          variant={statusVariant}
+          actions={
+            entryCommands && <AlertActions>{entryCommands}</AlertActions>
+          }
+        >
+          <span id={entryReasonId}>{statusMessage}</span>
+        </SqlFixNotice>
+        {!showEntryReason && entryCommands && (
           <AgentActionGroup align="start">{entryCommands}</AgentActionGroup>
-        ) : null}
+        )}
       </div>
       <AgentDialog onOpenChange={setOpen} open={open}>
         <AgentDialogContent
-          className="w-[calc(100vw-2rem)] max-w-5xl 2xl:max-w-5xl max-h-[calc(100dvh-2rem)]"
+          className="max-w-5xl"
           finalFocus={() => {
             if (applied.current) return false;
             if (trigger.current?.isConnected && !trigger.current.disabled)
@@ -501,11 +517,13 @@ export function AgentSqlFixReviewAction({
             />
           </div>
           <div className="flex min-w-0 flex-col gap-4 p-6">
-            {status !== "ready" && (
-              <Alert id={dialogReasonId} variant={statusVariant}>
-                {statusMessage}
-              </Alert>
-            )}
+            <SqlFixNotice
+              visible={status !== "ready"}
+              id={dialogReasonId}
+              variant={statusVariant}
+            >
+              {statusMessage}
+            </SqlFixNotice>
             {draft && (
               <div className="min-w-0">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-control">
@@ -550,17 +568,14 @@ export function AgentSqlFixReviewAction({
                 render={
                   <Button
                     appearance="outline"
-                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                    className={agentDecisionClassName}
                   />
                 }
               >
                 {t(canApply ? "common.cancel" : "common.close")}
               </AgentDialogClose>
               {canApply ? (
-                <Button
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
-                  onClick={apply}
-                >
+                <Button className={agentDecisionClassName} onClick={apply}>
                   <Check size={controlSize.md.iconSize} />
                   {t("agent.sql-fix.apply")}
                 </Button>
@@ -569,7 +584,7 @@ export function AgentSqlFixReviewAction({
                   aria-describedby={
                     status !== "ready" ? dialogReasonId : undefined
                   }
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={!available || revealing}
                   onClick={() => {
                     void recover();
@@ -583,7 +598,7 @@ export function AgentSqlFixReviewAction({
                   status === "apply-failed" ||
                   status === "open-failed") ? (
                 <Button
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={!available || revealing}
                   onClick={() => review()}
                 >

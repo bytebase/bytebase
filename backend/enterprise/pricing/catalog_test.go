@@ -64,7 +64,6 @@ func TestCatalogFeatures(t *testing.T) {
 		v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW,
 		v1pb.PlanFeature_FEATURE_TWO_FA,
 		v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS,
-		v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN,
 		v1pb.PlanFeature_FEATURE_CUSTOM_ROLES,
 		v1pb.PlanFeature_FEATURE_REQUEST_ROLE_WORKFLOW,
 		v1pb.PlanFeature_FEATURE_JIT,
@@ -79,6 +78,7 @@ func TestCatalogFeatures(t *testing.T) {
 	}
 	orgScale := []v1pb.PlanFeature{
 		v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO,
+		v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN,
 		v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION,
 		v1pb.PlanFeature_FEATURE_SCIM,
 		v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC,
@@ -151,14 +151,11 @@ func TestCloudLimits(t *testing.T) {
 		})
 		require.Equal(t, int(tc.wantSeats), policy.UserLimit)
 		require.Equal(t, int(tc.wantInstances), policy.InstanceLimit)
-		require.Equal(t, policy.InstanceLimit, policy.ActivatedInstanceLimit)
-		require.True(t, policy.Unified())
-		require.False(t, policy.ChecksActivation())
+		require.True(t, policy.ScheduledInstanceSync())
 		response := policy.Proto()
 		require.Equal(t, tc.wantSeats, response.MaximumSeatCount)
 		require.Equal(t, tc.wantInstances, response.MaximumInstanceCount)
-		require.Equal(t, tc.wantInstances, response.MaximumActiveInstanceCount)
-		require.False(t, response.RequiresInstanceActivation)
+		require.True(t, response.ScheduledInstanceSync)
 		require.True(t, policy.HasFeature(v1pb.PlanFeature_FEATURE_AUDIT_LOG))
 		require.Equal(t, 7, policy.AuditLogRetentionDays())
 		require.Equal(t, int32(7), response.AuditLogRetentionDays)
@@ -169,8 +166,8 @@ func TestLegacyTeamLimits(t *testing.T) {
 	policy := Resolve(&v1pb.Subscription{Plan: v1pb.PlanType_TEAM, Seats: 8, Instances: 12, ActiveInstances: 4})
 	require.Equal(t, 8, policy.UserLimit)
 	require.Equal(t, 12, policy.InstanceLimit)
-	require.Equal(t, 4, policy.ActivatedInstanceLimit)
-	require.True(t, policy.Proto().RequiresInstanceActivation)
+	require.True(t, policy.ScheduledInstanceSync())
+	require.True(t, policy.Proto().ScheduledInstanceSync)
 	require.Equal(t, 7, policy.AuditLogRetentionDays())
 	defaults := Resolve(&v1pb.Subscription{Plan: v1pb.PlanType_TEAM}).Proto()
 	require.Equal(t, int32(-1), defaults.MaximumSeatCount)
@@ -189,10 +186,9 @@ func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 		{"retired plan", "type: FREE", "type: TEAM", "invalid or duplicate plan"},
 		{"retired target", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [TEAM]", "invalid or duplicate upgrade target"},
 		{"duplicate upgrade", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [ENTERPRISE, ENTERPRISE]", "duplicate upgrade target"},
-		{"conflicting activation", "activateAllInstances: true", "activateAllInstances: true\n    requiresInstanceActivation: true", "conflicting instance activation"},
 		{"invalid capacity", "maximumSeatCount: 20", "maximumSeatCount: -2", "invalid limit"},
 		{"missing Cloud allowance", "freeSeatCount: 10", "", "requires included seats"},
-		{"inactive Cloud instances", "activateAllInstances: true", "activateAllInstances: false", "active instances"},
+		{"Cloud without scheduled sync", "scheduledInstanceSync: true\n    offer", "offer", "scheduled instance sync"},
 		{"missing retention", "auditLogRetentionDays: 7", "", "audit retention"},
 		{"invalid price", "pricePerSeatPerMonth: 5000", "pricePerSeatPerMonth: -1", "price"},
 		{"duplicate interval", "[MONTH]", "[MONTH, MONTH]", "only monthly Cloud billing is supported"},

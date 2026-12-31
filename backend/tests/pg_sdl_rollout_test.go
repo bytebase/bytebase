@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -135,9 +134,9 @@ CREATE TABLE "public"."posts" (
 
 // syncDatabaseMetadata forces a metadata sync so the next SDL rollout sees the latest schema state.
 func syncDatabaseMetadata(ctx context.Context, a *require.Assertions, ctl *controller, database *v1pb.Database) {
-	_, err := ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{
+	_, err := ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{
 		Name: database.Name,
-	}))
+	})
 	a.NoError(err, "Failed to sync database metadata")
 }
 
@@ -145,7 +144,7 @@ func syncDatabaseMetadata(ctx context.Context, a *require.Assertions, ctl *contr
 func executeSDLRollout(ctx context.Context, ctl *controller, database *v1pb.Database, sdlContent string) ([]string, error) {
 	// Create a DECLARATIVE release with SDL content
 	// Empty SDL content is allowed for DECLARATIVE releases (represents dropping all objects)
-	releaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+	releaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 		Parent: ctl.project.Name,
 		Release: &v1pb.Release{
 			Type: v1pb.Release_DECLARATIVE,
@@ -157,14 +156,14 @@ func executeSDLRollout(ctx context.Context, ctl *controller, database *v1pb.Data
 				},
 			},
 		},
-	}))
+	})
 	if err != nil {
 		return nil, err
 	}
-	release := releaseResp.Msg
+	release := releaseResp
 
 	// Create plan with the release
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "SDL Rollout Plan",
@@ -180,20 +179,20 @@ func executeSDLRollout(ctx context.Context, ctl *controller, database *v1pb.Data
 				},
 			},
 		},
-	}))
+	})
 	if err != nil {
 		return nil, err
 	}
-	plan := planResp.Msg
+	plan := planResp
 
 	// Create rollout (no issue needed)
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	if err != nil {
 		return nil, err
 	}
-	rollout := rolloutResp.Msg
+	rollout := rolloutResp
 
 	// Wait for rollout to complete (without issue approval flow)
 	err = ctl.waitRolloutWithoutApproval(ctx, rollout.Name)
@@ -209,35 +208,35 @@ func getExecutedStatements(ctx context.Context, ctl *controller, rolloutName str
 	var statements []string
 
 	// Get the rollout to find all tasks
-	rolloutResp, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
+	rolloutResp, err := ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{
 		Name: rolloutName,
-	}))
+	})
 	if err != nil {
 		return nil, err
 	}
 
 	// Iterate through all stages and tasks to get task run logs
-	for _, stage := range rolloutResp.Msg.Stages {
+	for _, stage := range rolloutResp.Stages {
 		for _, task := range stage.Tasks {
 			// Get task runs for this task
-			taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+			taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 				Parent: task.Name,
-			}))
+			})
 			if err != nil {
 				return nil, err
 			}
 
 			// Get logs for each task run
-			for _, taskRun := range taskRunsResp.Msg.TaskRuns {
-				logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, connect.NewRequest(&v1pb.GetTaskRunLogRequest{
+			for _, taskRun := range taskRunsResp.TaskRuns {
+				logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, &v1pb.GetTaskRunLogRequest{
 					Parent: taskRun.Name,
-				}))
+				})
 				if err != nil {
 					return nil, err
 				}
 
 				// Extract executed statements from log entries
-				for _, entry := range logResp.Msg.Entries {
+				for _, entry := range logResp.Entries {
 					if entry.Type == v1pb.TaskRunLogEntry_COMMAND_EXECUTE && entry.CommandExecute != nil {
 						stmt := entry.CommandExecute.Statement
 						if stmt != "" {
@@ -254,13 +253,13 @@ func getExecutedStatements(ctx context.Context, ctl *controller, rolloutName str
 
 // getTable returns the synced table in the public schema, or nil.
 func getTable(ctx context.Context, ctl *controller, database *v1pb.Database, tableName string) *v1pb.TableMetadata {
-	metadata, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
+	metadata, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, &v1pb.GetDatabaseMetadataRequest{
 		Name: database.Name + "/metadata",
-	}))
+	})
 	if err != nil {
 		panic(err)
 	}
-	for _, schema := range metadata.Msg.Schemas {
+	for _, schema := range metadata.Schemas {
 		if schema.Name == "public" {
 			for _, table := range schema.Tables {
 				if table.Name == tableName {

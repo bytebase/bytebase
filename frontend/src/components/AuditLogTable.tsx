@@ -1,34 +1,61 @@
-import { create, toJsonString } from "@bufbuild/protobuf";
-import { AnySchema } from "@bufbuild/protobuf/wkt";
+import { create } from "@bufbuild/protobuf";
 import dayjs from "dayjs";
-import { Download, ExternalLink, Maximize2, X } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Ban,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  Search,
+  X,
+} from "lucide-react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { auditLogServiceClientConnect } from "@/api";
 import { ALL_METHODS_WITH_AUDIT } from "@/api/methods";
+import type { SearchParams, ValueOption } from "@/components/AdvancedSearch";
 import {
-  AdvancedSearch,
-  type ScopeOption,
-  type SearchParams,
-  type ValueOption,
-} from "@/components/AdvancedSearch";
+  extractAuditResult,
+  extractAuditTarget,
+  formatAuditAction,
+  formatAuditServiceDataJson,
+  formatAuditStatusJson,
+  formatPrettyJson,
+  parseAuditPayload,
+} from "@/components/audit-log-format";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { ListResults } from "@/components/ListFeedback";
+import { ProjectSelect } from "@/components/ProjectSelect";
 import { RouterLink } from "@/components/RouterLink";
 import { TimeRangePicker } from "@/components/TimeRangePicker";
 import { formatRangeScope, quickRange } from "@/components/time-range";
-import {
-  TIMESTAMP_COLUMN_MIN_WIDTH,
-  TIMESTAMP_COLUMN_WIDTH,
-} from "@/components/timestampColumn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { CopyButton } from "@/components/ui/copy-button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Table,
   TableBody,
@@ -39,14 +66,15 @@ import {
 } from "@/components/ui/table";
 import { BlockTooltip, Tooltip } from "@/components/ui/tooltip";
 import { usePlanFeature, useWorkspaceResourceName } from "@/hooks/useAppState";
-import { useColumnWidths } from "@/hooks/useColumnWidths";
-import { PagedTableFooter } from "@/hooks/usePagedData";
 import {
-  getPageSizeOptions,
-  useSessionPageSize,
-} from "@/hooks/useSessionPageSize";
+  PagedTableFooter,
+  type PageRequest,
+  usePagedData,
+} from "@/hooks/usePagedData";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import { listCallOptions } from "@/stores/app/utils";
 import {
   getProjectIdPlanUidStageUidFromRolloutName,
   planNamePrefix,
@@ -56,7 +84,7 @@ import {
   workloadIdentityNamePrefix,
 } from "@/stores/modules/v1/common";
 import { getTimeForPbTimestampProtoEs } from "@/types";
-import { StatusSchema } from "@/types/proto-es/google/rpc/status_pb";
+import { DEBOUNCE_SEARCH_DELAY } from "@/types/common";
 import type {
   AuditLog,
   FederatedIdentity,
@@ -73,7 +101,6 @@ import { PlanService } from "@/types/proto-es/v1/plan_service_pb";
 import { RolloutService } from "@/types/proto-es/v1/rollout_service_pb";
 import { SQLService } from "@/types/proto-es/v1/sql_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
-import { protobufJsonRegistry } from "@/types/protobufJsonRegistry";
 import { AccountType, getAccountTypeByEmail } from "@/types/v1/user";
 import { getDefaultPagination, humanizeDurationV1 } from "@/utils";
 import { isValidEmail } from "@/utils/util";
@@ -102,9 +129,9 @@ const ACTOR_NAME_PREFIXES = [
 ];
 
 // Returns the resource name an actor value stands for, lowercased with the
-// canonical prefix: account emails are stored lowercase, and AdvancedSearch
-// lowercases the keyword. A bare email takes the account kind its domain names.
-function toActorName(value: string): string {
+// canonical prefix: account emails are stored lowercase. A bare email takes
+// the account kind its domain names.
+export function toActorName(value: string): string {
   const lowered = value.toLowerCase();
   const prefix = ACTOR_NAME_PREFIXES.find((candidate) =>
     lowered.startsWith(candidate.toLowerCase())
@@ -129,6 +156,14 @@ function toActorOptions(
     value: account.name,
     keywords: [account.email, account.title],
   }));
+}
+
+function displayActorName(actor: string): string {
+  if (!actor) return "-";
+  if (actor.startsWith(userNamePrefix)) {
+    return actor.slice(userNamePrefix.length);
+  }
+  return actor;
 }
 
 function buildFilterString(filter: AuditLogFilter): string {
@@ -176,27 +211,15 @@ function buildAuditLogFilter(params: SearchParams): AuditLogFilter {
 // View link helper
 // ============================================================
 
-// AuditLogViewCell renders the "View" external-link icon for an audit log row.
-// Falls back to the JIT access grant's associated issue when the row has no
-// static link (e.g. ad-hoc Query/Export not driven by a rollout) but the
-// response was authorized by an access grant — gives users a trail to the
-// grant's approval issue.
-function AuditLogViewCell({ log }: { log: AuditLog }) {
+function AuditLogViewLink({ log }: { log: AuditLog }) {
+  const { t } = useTranslation();
   const staticLink = getViewLink(log);
 
   // Only attempt the grant fallback when no static link is available.
   const grantName = useMemo(() => {
     if (staticLink) return null;
-    try {
-      const response = JSON.parse(log.response || "{}") as Record<
-        string,
-        unknown
-      >;
-      const value = response["appliedAccessGrant"];
-      return typeof value === "string" && value ? value : null;
-    } catch {
-      return null;
-    }
+    const value = parseAuditPayload(log.response)?.appliedAccessGrant;
+    return typeof value === "string" && value ? value : null;
   }, [staticLink, log.response]);
 
   const fetchAccessGrant = useAppStore((s) => s.fetchAccessGrant);
@@ -214,38 +237,34 @@ function AuditLogViewCell({ log }: { log: AuditLog }) {
   if (!target) return null;
   const href = target.startsWith("/") ? target : `/${target}`;
   return (
-    <RouterLink to={href} target="_blank" rel="noreferrer">
-      <ExternalLink className="size-4 text-accent" />
+    <RouterLink
+      to={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-main hover:underline"
+    >
+      {t("common.view")}
+      <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
     </RouterLink>
   );
 }
 
 function getViewLink(auditLog: AuditLog): string | null {
-  let parsedRequest: Record<string, unknown>;
-  let parsedResponse: Record<string, unknown>;
-  try {
-    parsedRequest = JSON.parse(auditLog.request || "{}") as Record<
-      string,
-      unknown
-    >;
-    parsedResponse = JSON.parse(auditLog.response || "{}") as Record<
-      string,
-      unknown
-    >;
-  } catch {
-    return null;
-  }
-  if (Boolean(parsedRequest["validateOnly"])) return null;
+  const parsedRequest = parseAuditPayload(auditLog.request);
+  const parsedResponse = parseAuditPayload(auditLog.response);
+  if (parsedRequest?.validateOnly) return null;
   const sections = auditLog.method.split("/").filter((i) => i);
   switch (sections[0]) {
     case RolloutService.typeName:
     case PlanService.typeName:
     case IssueService.typeName:
-      return (parsedResponse["name"] as string) || null;
+      return typeof parsedResponse?.name === "string"
+        ? parsedResponse.name
+        : null;
     case SQLService.typeName: {
       if (sections[1] !== "Export") return null;
-      const name = parsedRequest["name"] as string | undefined;
-      if (!name) return null;
+      const name = parsedRequest?.name;
+      if (typeof name !== "string" || !name) return null;
       const [projectId, planId] =
         getProjectIdPlanUidStageUidFromRolloutName(name);
       if (!projectId || !planId) return null;
@@ -259,12 +278,6 @@ function getViewLink(auditLog: AuditLog): string | null {
 // Actor provenance
 // ============================================================
 
-// ProvenanceField renders one label/value pair of an actor tooltip.
-// Empty values are omitted rather than shown as a placeholder: an MCP grant's
-// values are copied verbatim, so empty means the grant recorded nothing — a
-// pre-grant legacy session, or a client that omitted `scope` at consent.
-// Inventing a stand-in would misreport stored state as unknown state.
-// See DelegatedGrant in backend/common/context.go for the empty-state map.
 function ProvenanceField({
   label,
   value,
@@ -323,46 +336,35 @@ function FederatedIdentityDetail({
   );
 }
 
-// AuditLogActorCell renders the acting user, badged when the entry belongs to
-// MCP: a call that reached the API through the MCP server's delegated
-// credential, or one of the two MCP doors outside the API — the /mcp gate and
-// the OAuth2 consent. Presence of `mcpDelegation` is the marker — never read
-// its values to decide MCP-ness. Every field of it can be empty: `scope`,
-// `resource`, and `clientId` are grant state a legacy or scope-omitting session
-// leaves unset, and `correlationId` is minted at /mcp, so a consent entry has
-// none.
 function AuditLogActorCell({ log }: Readonly<{ log: AuditLog }>) {
   const { t } = useTranslation();
+  const displayName = displayActorName(log.actor);
   const actor = (
-    <div className="flex items-center gap-x-1.5">
+    <div className="flex min-w-0 items-center gap-x-1.5">
       {log.actor ? (
         <BlockTooltip
           content={log.actor}
           popupClassName="break-all"
           render={<span className="min-w-0" />}
         >
-          <span className="block truncate">{log.actor}</span>
+          <span className="block truncate text-main">{displayName}</span>
         </BlockTooltip>
       ) : (
-        <span>-</span>
+        <span className="text-control-light">-</span>
       )}
       {log.mcpDelegation && (
         <Tooltip
           content={<McpProvenanceDetail delegation={log.mcpDelegation} />}
           popupClassName="max-w-96"
         >
-          <Badge variant="secondary" className="text-xs px-1.5 py-0 shrink-0">
-            {t("audit-log.mcp.badge")}
-          </Badge>
+          <Badge className="shrink-0">{t("audit-log.mcp.badge")}</Badge>
         </Tooltip>
       )}
     </div>
   );
   if (!log.federatedIdentity) return actor;
-  // One workload identity can admit many external workloads, so on its rows
-  // the subject is what tells the callers apart.
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       {actor}
       <BlockTooltip
         content={<FederatedIdentityDetail identity={log.federatedIdentity} />}
@@ -378,65 +380,423 @@ function AuditLogActorCell({ log }: Readonly<{ log: AuditLog }>) {
 }
 
 // ============================================================
-// JSONStringView
+// Filter Menus
 // ============================================================
 
-function JSONStringView({ jsonString }: { jsonString: string }) {
-  const { t } = useTranslation();
-  const [showModal, setShowModal] = useState(false);
+function FilterMenuTrigger({
+  label,
+  value,
+  open,
+  ...props
+}: Readonly<{
+  label: string;
+  value?: string;
+  open?: boolean;
+}> &
+  React.ComponentProps<typeof Button>) {
+  return (
+    <Button
+      type="button"
+      appearance="outline"
+      size="md"
+      className={cn(
+        "max-w-64 justify-between gap-1.5 font-normal",
+        value && "border-control-outline bg-control-bg/50"
+      )}
+      {...props}
+    >
+      <span className="truncate">
+        <span className="text-control-light">{label}</span>
+        {value ? (
+          <>
+            <span className="text-control-light">: </span>
+            <span className="font-medium text-main">{value}</span>
+          </>
+        ) : null}
+      </span>
+      <ChevronDown
+        aria-hidden="true"
+        className={cn(
+          "size-3.5 shrink-0 text-control-light transition-transform",
+          open && "rotate-180"
+        )}
+      />
+    </Button>
+  );
+}
 
-  const formatted = useMemo(() => {
-    try {
-      return JSON.stringify(JSON.parse(jsonString), null, 2);
-    } catch {
-      return "-";
-    }
-  }, [jsonString]);
+function useFilterMenu() {
+  const [open, setIsOpen] = useState(false);
+  const [query, setSearch] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const activeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (open) activeRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeIndex]);
+
+  function setQuery(value: string) {
+    setSearch(value);
+    setActiveIndex(0);
+  }
+
+  function setOpen(next: boolean) {
+    setIsOpen(next);
+    if (!next) setQuery("");
+  }
+
+  return {
+    open,
+    setOpen,
+    query,
+    setQuery,
+    activeIndex,
+    setActiveIndex,
+    activeRef,
+  };
+}
+
+function ActionFilterMenu({
+  value,
+  onChange,
+}: Readonly<{
+  value?: string;
+  onChange: (method?: string) => void;
+}>) {
+  const { t } = useTranslation();
+  const {
+    open,
+    setOpen,
+    query,
+    setQuery,
+    activeIndex,
+    setActiveIndex,
+    activeRef,
+  } = useFilterMenu();
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return ALL_METHODS_WITH_AUDIT;
+    return ALL_METHODS_WITH_AUDIT.filter((m) => {
+      const label = formatAuditAction(m).toLowerCase();
+      return label.includes(q) || m.toLowerCase().includes(q);
+    });
+  }, [query]);
 
   return (
-    <>
-      <div className="group grow-0 w-full flex flex-row justify-start items-center gap-2">
-        <p className="line-clamp-2">
-          <code className="text-sm break-all">{jsonString}</code>
-        </p>
-        <div className="hidden h-6 shrink-0 group-hover:block">
-          <Button
-            type="button"
-            appearance="outline"
-            size="xs"
-            aria-label={t("common.view-details")}
-            onClick={() => setShowModal(true)}
-          >
-            <Maximize2 className="size-3" />
-          </Button>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <FilterMenuTrigger
+            label={t("audit-log.table.action")}
+            value={value ? formatAuditAction(value) : undefined}
+            open={open}
+          />
+        }
+      />
+      <PopoverContent align="start" className="w-80 p-0">
+        <div className="border-b border-block-border p-2">
+          <div className="relative flex items-center">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 size-3.5 text-control-light"
+            />
+            <Input
+              aria-label={t("audit-log.filter.search-action")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("audit-log.filter.search-action")}
+              className="pl-8"
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && filtered.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex((idx) => (idx + 1) % filtered.length);
+                } else if (e.key === "ArrowUp" && filtered.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex(
+                    (idx) => (idx - 1 + filtered.length) % filtered.length
+                  );
+                } else if (e.key === "Enter" && filtered.length > 0) {
+                  e.preventDefault();
+                  const chosen = filtered[activeIndex] ?? filtered[0];
+                  onChange(chosen === value ? undefined : chosen);
+                  setOpen(false);
+                }
+              }}
+            />
+          </div>
         </div>
-      </div>
-      {showModal && (
-        <Dialog
-          open
-          onOpenChange={(nextOpen) => !nextOpen && setShowModal(false)}
-        >
-          <DialogContent className="flex h-[calc(100vh-12rem)] w-[calc(100vw-12rem)] max-w-none flex-col p-0">
-            <div className="flex items-center justify-between px-4 py-3 border-b">
-              <DialogTitle>{t("common.view-details")}</DialogTitle>
-              <Button
-                appearance="secondary"
-                size="sm"
-                aria-label={t("common.close")}
-                onClick={() => setShowModal(false)}
-              >
-                <X className="size-4" />
-              </Button>
+        <div className="max-h-64 overflow-y-auto p-1">
+          {value && (
+            <Button
+              type="button"
+              appearance="ghost"
+              className="flex h-auto w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact font-normal text-control-light hover:bg-control-bg-hover hover:text-main"
+              onClick={() => {
+                onChange(undefined);
+                setOpen(false);
+              }}
+            >
+              <span>{t("audit-log.filter.all-actions")}</span>
+            </Button>
+          )}
+          {filtered.length === 0 ? (
+            <div className="px-2.5 py-4 text-center text-xs text-control-light">
+              {t("common.no-data")}
             </div>
-            <div className="flex-1 overflow-auto p-4">
-              <pre className="text-sm font-mono whitespace-pre-wrap break-all">
-                {formatted}
-              </pre>
+          ) : (
+            filtered.map((method, idx) => {
+              const selected = method === value;
+              const active = idx === activeIndex;
+              return (
+                <Button
+                  key={method}
+                  type="button"
+                  appearance="ghost"
+                  className={cn(
+                    "flex h-auto w-full items-start justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left font-normal hover:bg-control-bg-hover",
+                    active && !selected && "bg-control-bg-hover",
+                    selected && "bg-selected text-selected-text"
+                  )}
+                  ref={active ? activeRef : undefined}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => {
+                    onChange(selected ? undefined : method);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-compact font-medium">
+                      {formatAuditAction(method)}
+                    </span>
+                    <span className="block truncate font-mono text-xs text-control-light">
+                      {method}
+                    </span>
+                  </span>
+                  {selected && (
+                    <Check
+                      aria-hidden="true"
+                      className="mt-0.5 size-3.5 shrink-0"
+                    />
+                  )}
+                </Button>
+              );
+            })
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function isExplicitActorInput(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const actor = toActorName(trimmed);
+  return isValidEmail(actor.slice(actor.indexOf("/") + 1));
+}
+
+function ActorFilterMenu({
+  value,
+  onSearch,
+  onChange,
+}: Readonly<{
+  value?: string;
+  onSearch: (keyword: string) => Promise<ValueOption[]>;
+  onChange: (actor?: string) => void;
+}>) {
+  const { t } = useTranslation();
+  const {
+    open,
+    setOpen,
+    query,
+    setQuery,
+    activeIndex,
+    setActiveIndex,
+    activeRef,
+  } = useFilterMenu();
+  const [options, setOptions] = useState<ValueOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) return;
+    const seq = ++seqRef.current;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      void onSearch(query)
+        .then((res) => {
+          if (seq === seqRef.current) {
+            setOptions(res);
+            setActiveIndex(0);
+          }
+        })
+        .finally(() => {
+          if (seq === seqRef.current) setLoading(false);
+        });
+    }, DEBOUNCE_SEARCH_DELAY);
+    return () => {
+      clearTimeout(timer);
+      seqRef.current++;
+    };
+  }, [open, query, onSearch]);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <FilterMenuTrigger
+            label={t("audit-log.table.actor")}
+            value={value ? displayActorName(value) : undefined}
+            open={open}
+          />
+        }
+      />
+      <PopoverContent align="start" className="w-80 p-0">
+        <div className="border-b border-block-border p-2">
+          <div className="relative flex items-center">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 size-3.5 text-control-light"
+            />
+            <Input
+              aria-label={t("audit-log.filter.search-actor")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("audit-log.filter.search-actor")}
+              className="pl-8"
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && options.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex((idx) => (idx + 1) % options.length);
+                } else if (e.key === "ArrowUp" && options.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex(
+                    (idx) => (idx - 1 + options.length) % options.length
+                  );
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (!loading && options.length > 0) {
+                    const chosen = options[activeIndex] ?? options[0];
+                    onChange(chosen.value === value ? undefined : chosen.value);
+                    setOpen(false);
+                  } else if (isExplicitActorInput(query)) {
+                    onChange(query.trim());
+                    setOpen(false);
+                  }
+                }
+              }}
+            />
+          </div>
+        </div>
+        <div className="max-h-64 overflow-y-auto p-1">
+          {value && (
+            <Button
+              type="button"
+              appearance="ghost"
+              className="flex h-auto w-full items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-compact font-normal text-control-light hover:bg-control-bg-hover hover:text-main"
+              onClick={() => {
+                onChange(undefined);
+                setOpen(false);
+              }}
+            >
+              <span>{t("audit-log.filter.all-actors")}</span>
+            </Button>
+          )}
+          {loading ? (
+            <div className="px-2.5 py-4 text-center text-xs text-control-light">
+              {t("common.loading")}
             </div>
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+          ) : options.length === 0 ? (
+            <div className="px-2.5 py-4 text-center text-xs text-control-light">
+              {t("common.no-data")}
+            </div>
+          ) : (
+            options.map((opt, idx) => {
+              const selected = opt.value === value;
+              const active = idx === activeIndex;
+              return (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  appearance="ghost"
+                  className={cn(
+                    "flex h-auto w-full items-center justify-between gap-2 rounded-xs px-2.5 py-1.5 text-left text-compact font-normal hover:bg-control-bg-hover",
+                    active && !selected && "bg-control-bg-hover",
+                    selected && "bg-selected text-selected-text"
+                  )}
+                  ref={active ? activeRef : undefined}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => {
+                    onChange(selected ? undefined : opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {displayActorName(opt.value)}
+                  </span>
+                  {selected && (
+                    <Check aria-hidden="true" className="size-3.5 shrink-0" />
+                  )}
+                </Button>
+              );
+            })
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const SEVERITY_OPTIONS = Object.keys(AuditLog_Severity).filter(
+  (v) => Number.isNaN(Number(v)) && v !== "SEVERITY_UNSPECIFIED"
+) as Array<keyof typeof AuditLog_Severity>;
+
+function SeverityFilterMenu({
+  value,
+  onChange,
+}: Readonly<{
+  value?: AuditLog_Severity;
+  onChange: (level?: AuditLog_Severity) => void;
+}>) {
+  const { t } = useTranslation();
+  const selectedName =
+    value !== undefined ? AuditLog_Severity[value] : undefined;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <FilterMenuTrigger
+            label={t("audit-log.table.level")}
+            value={selectedName}
+          />
+        }
+      />
+      <DropdownMenuContent align="start" className="min-w-44">
+        {selectedName && (
+          <>
+            <DropdownMenuItem onClick={() => onChange(undefined)}>
+              {t("audit-log.filter.all-levels")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {SEVERITY_OPTIONS.map((name) => {
+          const enumVal = AuditLog_Severity[name];
+          const selected = enumVal === value;
+          return (
+            <DropdownMenuItem
+              key={name}
+              onClick={() => onChange(selected ? undefined : enumVal)}
+              className="flex items-center justify-between gap-2"
+            >
+              <span>{name}</span>
+              {selected && <Check aria-hidden="true" className="size-3.5" />}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -466,13 +826,17 @@ function ExportDropdown({
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button disabled={disabled}>
-                <Download className="size-4 mr-1" />
+              <Button appearance="outline" disabled={disabled}>
+                <Download aria-hidden="true" />
                 {t("common.export")}
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-3.5 text-control-light"
+                />
               </Button>
             }
           />
-          <DropdownMenuContent className="min-w-[100px]">
+          <DropdownMenuContent align="end" className="min-w-[100px]">
             {formats.map(({ format, label }) => (
               <DropdownMenuItem key={label} onClick={() => onExport(format)}>
                 {label}
@@ -486,32 +850,172 @@ function ExportDropdown({
 }
 
 // ============================================================
-// Column definitions
+// Expandable detail panel
 // ============================================================
 
-interface ColumnDef {
-  key: string;
-  title: string;
-  defaultWidth: number;
-  minWidth?: number;
-  resizable?: boolean;
-  sortable?: boolean;
-  render: (auditLog: AuditLog) => React.ReactNode;
+function JsonDetailCard({
+  title,
+  json,
+}: Readonly<{ title: string; json: string }>) {
+  return (
+    <div className="flex min-w-0 flex-col overflow-hidden rounded-sm border border-block-border bg-background">
+      <div className="flex items-center justify-between border-b border-block-border px-3 py-2">
+        <span className="text-xs font-medium text-main">{title}</span>
+        <CopyButton content={json} size="xs" />
+      </div>
+      <pre className="max-h-72 overflow-auto p-3 font-mono text-compact leading-5 text-main whitespace-pre-wrap wrap-anywhere">
+        {json}
+      </pre>
+    </div>
+  );
 }
 
-function useColumnDefs(): ColumnDef[] {
+function AuditLogExpandedDetails({ log }: Readonly<{ log: AuditLog }>) {
   const { t } = useTranslation();
-  return useMemo(
-    () => [
-      {
-        key: "create_time",
-        title: t("audit-log.table.created-ts"),
-        defaultWidth: TIMESTAMP_COLUMN_WIDTH.datetime,
-        minWidth: TIMESTAMP_COLUMN_MIN_WIDTH,
-        resizable: true,
-        sortable: true,
-        render: (log: AuditLog) =>
-          log.createTime ? (
+  const target = useMemo(() => extractAuditTarget(log), [log]);
+  const requestJson = useMemo(
+    () => formatPrettyJson(log.request),
+    [log.request]
+  );
+  const responseJson = useMemo(
+    () => formatPrettyJson(log.response),
+    [log.response]
+  );
+  const statusJson = useMemo(() => formatAuditStatusJson(log), [log]);
+  const serviceDataJson = useMemo(() => formatAuditServiceDataJson(log), [log]);
+
+  const showStatusCard =
+    Boolean(statusJson) &&
+    ((log.status?.code ?? 0) !== 0 || (log.status?.details?.length ?? 0) > 0);
+
+  return (
+    <div className="flex flex-col gap-4 px-4 py-4 pl-11 max-md:pl-4">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="min-w-0">
+          <dt className="text-xs text-control-light">
+            {t("audit-log.table.method")}
+          </dt>
+          <dd className="mt-0.5 font-mono text-compact text-main break-all">
+            {log.method || "-"}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-control-light">
+            {t("audit-log.table.target")}
+          </dt>
+          <dd className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-compact text-main break-all">
+            <span>{target.rawResource || "-"}</span>
+            <AuditLogViewLink log={log} />
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-control-light">
+            {t("audit-log.detail.ip-address")}
+          </dt>
+          <dd className="mt-0.5 font-mono text-compact text-main">
+            {log.requestMetadata?.callerIp || "-"}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-control-light">
+            {t("audit-log.table.latency")}
+          </dt>
+          <dd className="mt-0.5 text-compact text-main">
+            {humanizeDurationV1(log.latency)}
+          </dd>
+        </div>
+      </dl>
+
+      {(requestJson || responseJson) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {requestJson && (
+            <JsonDetailCard
+              title={t("audit-log.table.request")}
+              json={requestJson}
+            />
+          )}
+          {responseJson && (
+            <JsonDetailCard
+              title={t("audit-log.table.response")}
+              json={responseJson}
+            />
+          )}
+        </div>
+      )}
+
+      {(showStatusCard || serviceDataJson) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {showStatusCard && (
+            <JsonDetailCard
+              title={t("audit-log.table.status")}
+              json={statusJson}
+            />
+          )}
+          {serviceDataJson && (
+            <JsonDetailCard
+              title={t("audit-log.table.service-data")}
+              json={serviceDataJson}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// Row component
+// ============================================================
+
+interface AuditLogRowProps {
+  log: AuditLog;
+  showProject: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}
+
+const AuditLogRowView = memo(function AuditLogRowView({
+  log,
+  showProject,
+  expanded,
+  onToggle,
+}: AuditLogRowProps) {
+  const { t } = useTranslation();
+  const target = useMemo(() => extractAuditTarget(log), [log]);
+  const result = useMemo(() => extractAuditResult(log), [log]);
+  const actionLabel = useMemo(
+    () => formatAuditAction(log.method),
+    [log.method]
+  );
+  const colSpan = showProject ? 7 : 6;
+
+  return (
+    <Fragment>
+      <TableRow
+        className={cn(
+          "cursor-pointer",
+          expanded && "bg-control-bg/50 border-b-0"
+        )}
+        onClick={(e) => {
+          const el = e.target as HTMLElement | null;
+          if (el?.closest("a, button, [role='button']")) return;
+          onToggle();
+        }}
+      >
+        <TableCell className="w-10 align-top pr-0">
+          <IconButton
+            type="button"
+            size="xs"
+            icon={expanded ? ChevronDown : ChevronRight}
+            aria-expanded={expanded}
+            aria-label={
+              expanded ? t("common.collapse") : t("common.view-details")
+            }
+            onClick={onToggle}
+          />
+        </TableCell>
+        <TableCell className="w-40 align-top whitespace-nowrap text-control-light">
+          {log.createTime ? (
             <HumanizeTs
               mode="datetime"
               truncate
@@ -519,132 +1023,73 @@ function useColumnDefs(): ColumnDef[] {
             />
           ) : (
             "-"
-          ),
-      },
-      {
-        key: "severity",
-        title: t("audit-log.table.level"),
-        defaultWidth: 60,
-        minWidth: 50,
-        resizable: true,
-        render: (log: AuditLog) => AuditLog_Severity[log.severity],
-      },
-      {
-        key: "method",
-        title: t("audit-log.table.method"),
-        defaultWidth: 280,
-        minWidth: 150,
-        resizable: true,
-        render: (log: AuditLog) => log.method,
-      },
-      {
-        key: "actor",
-        title: t("audit-log.table.actor"),
-        defaultWidth: 200,
-        minWidth: 120,
-        resizable: true,
-        render: (log: AuditLog) => <AuditLogActorCell log={log} />,
-      },
-      {
-        key: "request",
-        title: t("audit-log.table.request"),
-        defaultWidth: 300,
-        minWidth: 180,
-        resizable: true,
-        render: (log: AuditLog) =>
-          log.request.length > 0 ? (
-            <JSONStringView jsonString={log.request} />
-          ) : (
-            "-"
-          ),
-      },
-      {
-        key: "response",
-        title: t("audit-log.table.response"),
-        defaultWidth: 300,
-        minWidth: 180,
-        resizable: true,
-        render: (log: AuditLog) =>
-          log.response.length > 0 ? (
-            <JSONStringView jsonString={log.response} />
-          ) : (
-            "-"
-          ),
-      },
-      {
-        key: "status",
-        title: t("audit-log.table.status"),
-        defaultWidth: 80,
-        minWidth: 60,
-        resizable: true,
-        render: (log: AuditLog) =>
-          log.status ? (
-            <JSONStringView
-              jsonString={toJsonString(StatusSchema, log.status, {
-                registry: protobufJsonRegistry,
-              })}
-            />
-          ) : (
-            "-"
-          ),
-      },
-      {
-        key: "latency",
-        title: t("audit-log.table.latency"),
-        defaultWidth: 90,
-        minWidth: 60,
-        resizable: true,
-        render: (log: AuditLog) => (
-          <span className="whitespace-nowrap">
-            {humanizeDurationV1(log.latency)}
-          </span>
-        ),
-      },
-      {
-        key: "service-data",
-        title: t("audit-log.table.service-data"),
-        defaultWidth: 240,
-        minWidth: 120,
-        resizable: true,
-        render: (log: AuditLog) =>
-          log.serviceData ? (
-            <JSONStringView
-              jsonString={toJsonString(AnySchema, log.serviceData, {
-                registry: protobufJsonRegistry,
-              })}
-            />
-          ) : (
-            "-"
-          ),
-      },
-      {
-        key: "view",
-        title: t("common.view"),
-        defaultWidth: 50,
-        render: (log: AuditLog) => <AuditLogViewCell log={log} />,
-      },
-    ],
-    [t]
-  );
-}
-
-interface AuditLogRowProps {
-  log: AuditLog;
-  columns: ColumnDef[];
-}
-
-const AuditLogRowView = memo(function AuditLogRowView({
-  log,
-  columns,
-}: AuditLogRowProps) {
-  return (
-    <TableRow>
-      {columns.map((col) => (
-        <TableCell key={col.key} className="align-top overflow-hidden">
-          {col.render(log)}
+          )}
         </TableCell>
-      ))}
-    </TableRow>
+        <TableCell className="max-w-56 align-top overflow-hidden">
+          <AuditLogActorCell log={log} />
+        </TableCell>
+        {showProject && (
+          <TableCell className="max-w-36 align-top overflow-hidden">
+            <span className="block truncate text-control-light">
+              {target.projectId || "-"}
+            </span>
+          </TableCell>
+        )}
+        <TableCell className="max-w-52 align-top overflow-hidden">
+          <span className="block truncate text-main">{actionLabel}</span>
+        </TableCell>
+        <TableCell className="min-w-56 align-top overflow-hidden">
+          <div className="min-w-0">
+            <div className="truncate">
+              {(target.typeKey || target.fallbackTypeLabel) && (
+                <span className="text-control-light">
+                  {target.typeKey
+                    ? t(target.typeKey)
+                    : target.fallbackTypeLabel}
+                  :{" "}
+                </span>
+              )}
+              <span className="font-medium text-main">{target.primary}</span>
+            </div>
+            {target.secondary && (
+              <div className="truncate text-xs text-control-light">
+                {target.secondary.kind === "instance"
+                  ? t("audit-log.target.instance-meta", {
+                      value: target.secondary.value,
+                    })
+                  : t("audit-log.target.id-meta", {
+                      value: target.secondary.value,
+                    })}
+              </div>
+            )}
+          </div>
+        </TableCell>
+        <TableCell className="w-28 align-top text-right whitespace-nowrap">
+          {result === "denied" ? (
+            <span className="inline-flex items-center justify-end gap-1 font-medium text-error">
+              <Ban className="size-3.5 shrink-0" aria-hidden="true" />
+              {t("audit-log.result.denied")}
+            </span>
+          ) : result === "error" ? (
+            <span className="inline-flex items-center justify-end gap-1 font-medium text-error">
+              <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+              {t("audit-log.result.failed")}
+            </span>
+          ) : (
+            <span className="text-control-light">
+              {t("audit-log.result.ok")}
+            </span>
+          )}
+        </TableCell>
+      </TableRow>
+      {expanded && (
+        <TableRow className="bg-control-bg/50 hover:bg-control-bg/50">
+          <TableCell colSpan={colSpan} className="p-0">
+            <AuditLogExpandedDetails log={log} />
+          </TableCell>
+        </TableRow>
+      )}
+    </Fragment>
   );
 });
 
@@ -669,12 +1114,15 @@ export function AuditLogTable({
   const { t } = useTranslation();
   const hasAuditLogFeature = usePlanFeature(PlanFeature.FEATURE_AUDIT_LOG);
   const workspaceResourceName = useWorkspaceResourceName();
+  const isWorkspaceScope = parent === `${projectNamePrefix}-`;
+  const [selectedProject, setSelectedProject] = useState<string | undefined>();
+  const effectiveParent =
+    isWorkspaceScope && selectedProject ? selectedProject : parent;
   const projectAccountParent =
-    parent !== `${projectNamePrefix}-` && parent.startsWith(projectNamePrefix)
-      ? parent
+    effectiveParent !== `${projectNamePrefix}-` &&
+    effectiveParent.startsWith(projectNamePrefix)
+      ? effectiveParent
       : "";
-  const columns = useColumnDefs();
-  const { widths, totalWidth, onResizeStart } = useColumnWidths(columns);
 
   const buildDefaultParams = useCallback((): SearchParams => {
     return {
@@ -698,23 +1146,38 @@ export function AuditLogTable({
   useEffect(() => {
     if (prevReadonlyScopesRef.current !== readonlyScopes) {
       prevReadonlyScopesRef.current = readonlyScopes;
+      setSelectedProject(undefined);
       setSearchParams(buildDefaultParams());
     }
   }, [readonlyScopes, buildDefaultParams]);
+
+  const updateScope = useCallback((id: string, value?: string) => {
+    setSearchParams((prev) => {
+      const rest = prev.scopes.filter((s) => s.id !== id);
+      return {
+        ...prev,
+        scopes: value ? [...rest, { id, value }] : rest,
+      };
+    });
+  }, []);
 
   const filter = useMemo(
     () => buildAuditLogFilter(searchParams),
     [searchParams]
   );
 
-  // Data fetching
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const nextPageTokenRef = useRef("");
-  const [hasMore, setHasMore] = useState(false);
-  const [isFetchingMore, setIsFetchingMore] = useState(false);
-  const [pageSize, setPageSize] = useSessionPageSize("bb.audit-log-table");
-  const fetchIdRef = useRef(0);
+  // Expand state
+  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const toggleExpanded = useCallback((key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   // Sort state
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -737,54 +1200,47 @@ export function AuditLogTable({
     [sortKey, sortOrder]
   );
 
-  const fetchAuditLogs = useCallback(
-    async (isRefresh: boolean) => {
-      if (!hasAuditLogFeature) return;
-      const currentFetchId = ++fetchIdRef.current;
-      if (isRefresh) setLoading(true);
-      else setIsFetchingMore(true);
-      try {
-        const token = isRefresh ? "" : nextPageTokenRef.current;
-        const request = create(SearchAuditLogsRequestSchema, {
-          parent,
-          filter: buildFilterString(filter),
-          orderBy,
-          pageSize,
-          pageToken: token,
+  const label = t("settings.sidebar.audit-log");
+  const filterString = buildFilterString(filter);
+  const fetchList = useCallback(
+    async ({ pageSize, pageToken, signal }: PageRequest) => {
+      const request = create(SearchAuditLogsRequestSchema, {
+        parent: effectiveParent,
+        filter: filterString,
+        orderBy,
+        pageSize,
+        pageToken,
+      });
+      const { auditLogs, nextPageToken } =
+        await auditLogServiceClientConnect.searchAuditLogs(request, {
+          ...listCallOptions({ byCaller: true }),
+          signal,
         });
-        const resp =
-          await auditLogServiceClientConnect.searchAuditLogs(request);
-        if (currentFetchId !== fetchIdRef.current) return;
-        if (isRefresh) setAuditLogs(resp.auditLogs);
-        else setAuditLogs((prev) => [...prev, ...resp.auditLogs]);
-        nextPageTokenRef.current = resp.nextPageToken ?? "";
-        setHasMore(Boolean(resp.nextPageToken));
-      } catch (e) {
-        if (e instanceof Error && e.name === "AbortError") return;
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: t("common.failed"),
-          description: (e as { message?: string }).message,
-        });
-      } finally {
-        if (currentFetchId === fetchIdRef.current) {
-          setLoading(false);
-          setIsFetchingMore(false);
-        }
-      }
+      return { list: auditLogs, nextPageToken };
     },
-    [hasAuditLogFeature, parent, filter, orderBy, pageSize]
+    [effectiveParent, filterString, orderBy]
   );
+  const {
+    dataList: auditLogs,
+    failure,
+    retry,
+    isLoading: loading,
+    pageSize,
+    pageSizeOptions,
+    onPageSizeChange,
+    hasMore,
+    isFetchingMore,
+    loadMore,
+  } = usePagedData({
+    sessionKey: "bb.audit-log-table",
+    fetchList,
+    enabled: hasAuditLogFeature,
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
+  });
 
   useEffect(() => {
-    fetchAuditLogs(true);
-  }, [fetchAuditLogs]);
-
-  const loadMore = useCallback(() => {
-    if (nextPageTokenRef.current && !isFetchingMore && !loading)
-      fetchAuditLogs(false);
-  }, [isFetchingMore, loading, fetchAuditLogs]);
+    setExpandedKeys(new Set());
+  }, [fetchList, pageSize]);
 
   // Export
   const [exporting, setExporting] = useState(false);
@@ -796,8 +1252,8 @@ export function AuditLogTable({
         const blobs: Uint8Array[] = [];
         do {
           const request = create(ExportAuditLogsRequestSchema, {
-            parent,
-            filter: buildFilterString(filter),
+            parent: effectiveParent,
+            filter: filterString,
             orderBy,
             format,
             pageSize: 5000,
@@ -829,7 +1285,7 @@ export function AuditLogTable({
         setExporting(false);
       }
     },
-    [parent, filter, orderBy, t]
+    [effectiveParent, filterString, orderBy, t]
   );
 
   const disableExportTip = useMemo(() => {
@@ -842,6 +1298,7 @@ export function AuditLogTable({
       return t("audit-log.export-tooltip");
     return "";
   }, [filter, t]);
+
   const listUsers = useAppStore((state) => state.listUsers);
   const listServiceAccounts = useAppStore((state) => state.listServiceAccounts);
   const listWorkloadIdentities = useAppStore(
@@ -905,53 +1362,73 @@ export function AuditLogTable({
     ]
   );
 
-  const scopeOptions = useMemo((): ScopeOption[] => {
-    return [
-      {
-        id: "actor",
-        title: t("audit-log.advanced-search.scope.actor.title"),
-        description: t("audit-log.advanced-search.scope.actor.description"),
-        onSearch: searchActors,
-      },
-      {
-        id: "method",
-        title: t("audit-log.advanced-search.scope.method.title"),
-        description: t("audit-log.advanced-search.scope.method.description"),
-        options: ALL_METHODS_WITH_AUDIT.map((method) => ({
-          value: method,
-          keywords: [method],
-        })),
-      },
-      {
-        id: "level",
-        title: t("audit-log.advanced-search.scope.level.title"),
-        description: t("audit-log.advanced-search.scope.level.description"),
-        options: Object.keys(AuditLog_Severity)
-          .filter((v) => Number.isNaN(Number(v)))
-          .map((severity) => ({
-            value: severity,
-            keywords: [severity],
-          })),
-      },
-    ];
-  }, [t, searchActors]);
+  const hasActiveFilters = Boolean(
+    filter.method ||
+      filter.actor ||
+      filter.level !== undefined ||
+      selectedProject
+  );
+  const clearFilters = useCallback(() => {
+    setSelectedProject(undefined);
+    setSearchParams((prev) => ({
+      ...prev,
+      scopes: prev.scopes.filter(
+        (s) => s.id !== "method" && s.id !== "actor" && s.id !== "level"
+      ),
+    }));
+  }, []);
 
-  const pageSizeOptions = getPageSizeOptions();
+  const colSpan = isWorkspaceScope ? 7 : 6;
 
   return (
     <div className="flex flex-col gap-y-4">
-      {/* Header */}
-      <div className="flex items-center gap-x-2">
-        <AdvancedSearch
-          params={searchParams}
-          scopeOptions={scopeOptions}
-          onParamsChange={setSearchParams}
-        />
-        <TimeRangePicker
-          params={searchParams}
-          onParamsChange={setSearchParams}
-          label={t("audit-log.table.created-ts")}
-        />
+      {/* Filter toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <TimeRangePicker
+            params={searchParams}
+            onParamsChange={setSearchParams}
+            label={t("audit-log.filter.timeframe")}
+          />
+          <ActionFilterMenu
+            value={filter.method}
+            onChange={(method) => updateScope("method", method)}
+          />
+          <ActorFilterMenu
+            value={filter.actor}
+            onSearch={searchActors}
+            onChange={(actor) => updateScope("actor", actor)}
+          />
+          <SeverityFilterMenu
+            value={filter.level}
+            onChange={(level) =>
+              updateScope(
+                "level",
+                level !== undefined ? AuditLog_Severity[level] : undefined
+              )
+            }
+          />
+          {isWorkspaceScope && hasAuditLogFeature && (
+            <ProjectSelect
+              value={selectedProject ?? ""}
+              onChange={(name) => setSelectedProject(name || undefined)}
+              placeholder={t("audit-log.filter.all-projects")}
+              excludeDefault={false}
+              className="w-48 max-w-full"
+            />
+          )}
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              appearance="ghost"
+              size="md"
+              onClick={clearFilters}
+            >
+              <X aria-hidden="true" className="size-3.5" />
+              {t("common.clear")}
+            </Button>
+          )}
+        </div>
         {canExport && (
           <ExportDropdown
             disabled={!hasAuditLogFeature || !!disableExportTip || exporting}
@@ -963,47 +1440,48 @@ export function AuditLogTable({
 
       {/* Table */}
       {hasAuditLogFeature ? (
-        <div>
+        <ListResults failure={failure} resource={{ label }} onRetry={retry}>
           <div className="overflow-x-auto rounded-sm border border-block-border">
-            <Table
-              className="table-fixed"
-              style={{ minWidth: `${totalWidth}px` }}
-            >
-              <colgroup>
-                {widths.map((w, i) => (
-                  <col key={columns[i].key} style={{ width: `${w}px` }} />
-                ))}
-              </colgroup>
+            <Table>
               <TableHeader>
                 <TableRow className="bg-control-bg">
-                  {columns.map((col, colIdx) => (
-                    <TableHead
-                      key={col.key}
-                      className="text-sm text-main whitespace-nowrap"
-                      sortable={col.sortable}
-                      sortActive={col.sortable && sortKey === col.key}
-                      sortDir={sortOrder}
-                      onSort={
-                        col.sortable ? () => toggleSort(col.key) : undefined
-                      }
-                      resizable={col.resizable}
-                      onResizeStart={
-                        col.resizable
-                          ? (e) => onResizeStart(colIdx, e)
-                          : undefined
-                      }
-                    >
-                      {col.title}
+                  <TableHead className="w-10 pr-0">
+                    <span className="sr-only">{t("common.view-details")}</span>
+                  </TableHead>
+                  <TableHead
+                    className="w-40 text-main whitespace-nowrap"
+                    sortable
+                    sortActive={sortKey === "create_time"}
+                    sortDir={sortOrder}
+                    onSort={() => toggleSort("create_time")}
+                  >
+                    {t("audit-log.table.created-ts")}
+                  </TableHead>
+                  <TableHead className="text-main whitespace-nowrap">
+                    {t("audit-log.table.actor")}
+                  </TableHead>
+                  {isWorkspaceScope && (
+                    <TableHead className="text-main whitespace-nowrap">
+                      {t("common.project")}
                     </TableHead>
-                  ))}
+                  )}
+                  <TableHead className="text-main whitespace-nowrap">
+                    {t("audit-log.table.action")}
+                  </TableHead>
+                  <TableHead className="text-main whitespace-nowrap">
+                    {t("audit-log.table.target")}
+                  </TableHead>
+                  <TableHead className="w-28 text-right text-main whitespace-nowrap">
+                    {t("audit-log.table.result")}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading && auditLogs.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={columns.length}
-                      className="text-center py-8 text-control-placeholder"
+                      colSpan={colSpan}
+                      className="py-8 text-center text-control-placeholder"
                     >
                       {t("common.loading")}
                     </TableCell>
@@ -1011,20 +1489,25 @@ export function AuditLogTable({
                 ) : auditLogs.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={columns.length}
-                      className="text-center py-8 text-control-placeholder"
+                      colSpan={colSpan}
+                      className="py-8 text-center text-control-placeholder"
                     >
                       {t("common.no-data")}
                     </TableCell>
                   </TableRow>
                 ) : (
-                  auditLogs.map((log, idx) => (
-                    <AuditLogRowView
-                      key={log.name || idx}
-                      log={log}
-                      columns={columns}
-                    />
-                  ))
+                  auditLogs.map((log, idx) => {
+                    const rowKey = log.name || String(idx);
+                    return (
+                      <AuditLogRowView
+                        key={rowKey}
+                        log={log}
+                        showProject={isWorkspaceScope}
+                        expanded={expandedKeys.has(rowKey)}
+                        onToggle={() => toggleExpanded(rowKey)}
+                      />
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -1035,15 +1518,15 @@ export function AuditLogTable({
             <PagedTableFooter
               pageSize={pageSize}
               pageSizeOptions={pageSizeOptions}
-              onPageSizeChange={setPageSize}
+              onPageSizeChange={onPageSizeChange}
               hasMore={hasMore}
               isFetchingMore={isFetchingMore || loading}
               onLoadMore={loadMore}
             />
           </div>
-        </div>
+        </ListResults>
       ) : (
-        <div className="py-12 border rounded-sm flex items-center justify-center text-control-placeholder">
+        <div className="flex items-center justify-center rounded-sm border py-12 text-control-placeholder">
           {t("common.no-data")}
         </div>
       )}

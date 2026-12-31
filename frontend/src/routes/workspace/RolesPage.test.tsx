@@ -6,6 +6,7 @@ import { RoleSchema } from "@/types/proto-es/v1/role_service_pb";
 import { RolesPage } from "./RolesPage";
 
 const mocks = vi.hoisted(() => ({
+  canUpdate: true,
   role: undefined as unknown,
   upsertRole: vi.fn(),
 }));
@@ -22,8 +23,7 @@ vi.mock("@/stores/app", () => {
     getRoleByName: () => mocks.role,
     upsertRole: mocks.upsertRole,
     deleteRole: vi.fn(),
-    hasInstanceFeature: () => true,
-    instanceMissingLicense: () => false,
+    hasFeature: () => true,
     getMinimumRequiredPlan: () => 0,
     workspaceRoleMapToUsers: () => new Map(),
   };
@@ -45,13 +45,61 @@ vi.mock("@/components/ComponentPermissionGuard", () => ({
 }));
 vi.mock("@/utils", async (original) => ({
   ...(await original<typeof import("@/utils")>()),
-  hasWorkspacePermissionV2: () => true,
+  hasWorkspacePermissionV2: (permission: string) =>
+    permission !== "bb.roles.update" || mocks.canUpdate,
 }));
 
 afterEach(() => {
+  mocks.canUpdate = true;
   cleanup();
   vi.clearAllMocks();
   window.history.replaceState(null, "", "/");
+});
+
+test("offers View instead of Edit for a read-only custom role", async () => {
+  mocks.canUpdate = false;
+  mocks.role = create(RoleSchema, { name: "roles/example", title: "Reviewer" });
+  render(<RolesPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "common.view-target" }));
+  expect(screen.queryByRole("button", { name: "common.edit-target" })).toBeNull();
+  expect(await screen.findByRole("textbox", { name: "role.title" })).toHaveAttribute("readonly");
+  expect(screen.queryByRole("button", { name: "common.update" })).toBeNull();
+});
+
+test("keeps the System label neutral and together with the role", async () => {
+  mocks.role = create(RoleSchema, { name: "roles/workspaceAdmin" });
+  render(<RolesPage />);
+  const badge = await screen.findByText("common.system");
+  expect(badge).toHaveClass("bg-control-bg-hover", "text-control");
+  expect(badge.parentElement).toHaveClass("flex-wrap");
+  expect(badge.closest("tr")).toHaveClass("max-sm:grid");
+});
+
+test("links the title error and description count without losing the draft", async () => {
+  mocks.role = create(RoleSchema, {
+    name: "roles/example",
+    title: "Reviewer",
+    permissions: [...BASIC_WORKSPACE_PERMISSIONS],
+  });
+  window.history.replaceState(null, "", "/?role=roles/example");
+  render(<RolesPage />);
+  const title = await screen.findByRole("textbox", { name: "role.title" });
+  const description = screen.getByRole("textbox", { name: "common.description" });
+  expect(title).toBeRequired();
+  expect(title).not.toHaveAttribute("aria-invalid");
+  fireEvent.change(description, { target: { value: "Review\nSQL" } });
+  expect(description).toHaveAttribute("maxlength", "1000");
+  expect(description).toHaveAccessibleDescription(`10 / ${(1000).toLocaleString()}`);
+  fireEvent.change(title, { target: { value: "  " } });
+  expect(title).toHaveAttribute("aria-invalid", "true");
+  expect(title).toHaveAccessibleDescription("role.setting.title-required 2 / 200");
+  expect(screen.getByRole("button", { name: "common.update" })).toBeDisabled();
+  expect(description).not.toHaveAttribute("aria-invalid");
+  expect(description).toHaveValue("Review\nSQL");
+  fireEvent.change(title, { target: { value: "Reviewer" } });
+  expect(title).toHaveAccessibleDescription("8 / 200");
+  expect(screen.queryByText("role.setting.title-required")).toBeNull();
+  expect(description).toHaveValue("Review\nSQL");
 });
 
 test("keeps missing-permission recovery content-aligned with a 12px top gap", async () => {
@@ -98,5 +146,14 @@ test.each([
       screen.queryByRole("button", { name: "common.add-permissions" })
     ).not.toBeInTheDocument();
     expect(screen.queryByText("common.missing-permission")).not.toBeInTheDocument();
+    if (name === "roles/workspaceAdmin") {
+      for (const label of ["role.title", "common.description"]) {
+        const field = screen.getByRole("textbox", { name: label });
+        expect(field).toHaveAttribute("readonly");
+        expect(field).not.toBeDisabled();
+        expect(field).not.toBeRequired();
+        expect(field).toHaveClass("read-only:bg-control-bg");
+      }
+    }
   }
 );

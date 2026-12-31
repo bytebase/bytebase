@@ -201,7 +201,7 @@ function QueryPlanViewContent({
           description={errorKey ? translate(errorKey) : result.message}
         />
         {fallbackPlan.trim() ? (
-          <pre className="font-mono text-xs leading-4 break-words whitespace-pre-wrap text-control">
+          <pre className="font-mono text-compact break-words whitespace-pre-wrap text-control">
             {fallbackPlan}
           </pre>
         ) : null}

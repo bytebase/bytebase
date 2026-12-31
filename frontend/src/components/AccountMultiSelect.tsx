@@ -111,7 +111,7 @@ function SelectionCheckbox({ selected }: { selected: boolean }) {
       className={cn(
         "size-4 rounded-xs border flex items-center justify-center shrink-0",
         selected
-          ? "bg-indicator border-indicator text-indicator-text"
+          ? "bg-choice border-choice text-choice-text"
           : "border-control-outline"
       )}
     >
@@ -142,7 +142,7 @@ function SpecialAccountOption({
     <div
       className={cn(
         "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-        selected && "bg-accent/5"
+        selected && "bg-choice-bg hover:bg-choice-hover"
       )}
       onClick={onToggle}
     >
@@ -544,7 +544,7 @@ export function AccountMultiSelect({
           render={
             <div
               className={cn(
-                "flex flex-wrap items-center gap-1 min-h-[2.25rem] w-full rounded-xs border border-control-outline bg-transparent px-2 py-1 text-sm cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+                "flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-outline bg-transparent px-3 py-1 text-compact cursor-pointer field-focus",
                 disabled && "opacity-50 cursor-not-allowed",
                 open && "border-indicator"
               )}
@@ -554,9 +554,9 @@ export function AccountMultiSelect({
           {value.map((binding) => (
             <span
               key={binding}
-              className="inline-flex items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
+              className="inline-flex max-w-full items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
             >
-              {chipLabel(binding)}
+              <span className="wrap-anywhere">{chipLabel(binding)}</span>
               {!disabled && (
                 <Button
                   type="button"
@@ -586,7 +586,7 @@ export function AccountMultiSelect({
         <PopoverContent
           align="start"
           initialFocus={inputRef}
-          className="flex max-h-72 w-(--anchor-width) flex-col overflow-auto p-0 shadow-lg"
+          className="flex max-h-[min(18rem,var(--available-height))] w-(--anchor-width) flex-col overflow-auto p-0 shadow-lg"
         >
           {/* Search input */}
           <SearchInput
@@ -603,7 +603,8 @@ export function AccountMultiSelect({
               <div
                 className={cn(
                   "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-                  selectedFullnames.has(ALL_USERS_USER_EMAIL) && "bg-accent/5"
+                  selectedFullnames.has(ALL_USERS_USER_EMAIL) &&
+                    "bg-choice-bg hover:bg-choice-hover"
                 )}
                 onClick={() => toggle(ALL_USERS_USER_EMAIL)}
               >
@@ -639,7 +640,7 @@ export function AccountMultiSelect({
                       key={user.name}
                       className={cn(
                         "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-                        selected && "bg-accent/5"
+                        selected && "bg-choice-bg hover:bg-choice-hover"
                       )}
                       onClick={() => toggle(fullname)}
                     >
@@ -694,7 +695,7 @@ export function AccountMultiSelect({
                       tabIndex={0}
                       className={cn(
                         "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
-                        selected && "bg-accent/5"
+                        selected && "bg-choice-bg hover:bg-choice-hover"
                       )}
                       onClick={() => toggle(group.name)}
                       onKeyDown={(event) => {
@@ -800,7 +801,7 @@ export function AccountMultiSelect({
                   "flex items-center gap-x-3 px-3 py-2 cursor-pointer hover:bg-control-bg",
                   selectedFullnames.has(
                     `users/${visibleArbitraryEmailMatch}`
-                  ) && "bg-accent/5"
+                  ) && "bg-choice-bg hover:bg-choice-hover"
                 )}
                 onClick={() => toggle(`users/${visibleArbitraryEmailMatch}`)}
               >

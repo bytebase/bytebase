@@ -1,11 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { DurationSchema, FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { isEqual } from "lodash-es";
+import { ChevronRight } from "lucide-react";
 import {
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -18,19 +20,20 @@ import {
   getAvailableEditorThemes,
 } from "@/components/monaco/editorThemes";
 import { PermissionGuard } from "@/components/PermissionGuard";
+import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
 import { NumberInput } from "@/components/ui/number-input";
+import { RadioGroup } from "@/components/ui/radio-group";
+import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { usePlanFeature, useWorkspaceResourceName } from "@/hooks/useAppState";
+  usePlanFeature,
+  useServerState,
+  useWorkspaceResourceName,
+} from "@/hooks/useAppState";
+import { cn } from "@/lib/utils";
 import {
   deriveThemeFromAnchors,
+  isDarkTheme,
   type ThemeAnchors,
   themeToAnchors,
 } from "@/modules/sql-editor/components/theme/derive";
@@ -54,9 +57,15 @@ import {
 import { SQLEditorThemeSettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2, hexToColor } from "@/utils";
+import { saveQueryPolicy } from "@/utils/settingsSave";
 import { ThemeAnchorEditor } from "./sql-editor-theme/ThemeAnchorEditor";
+import { ThemeCard } from "./sql-editor-theme/ThemeCard";
 import { ThemePreview } from "./sql-editor-theme/ThemePreview";
-import type { SectionHandle } from "./useSettingSection";
+import {
+  type SavedField,
+  type SectionHandle,
+  saveProfile,
+} from "./useSettingSection";
 
 const CUSTOM_THEME_OPTION = "__custom__";
 
@@ -90,6 +99,7 @@ export const SQLEditorSection = forwardRef<
   SQLEditorSectionProps
 >(function SQLEditorSection({ title, onDirtyChange }, ref) {
   const { t } = useTranslation();
+  const { isSaaSMode } = useServerState();
 
   const resource = useWorkspaceResourceName();
   const hasQueryPolicyFeature = usePlanFeature(
@@ -99,7 +109,18 @@ export const SQLEditorSection = forwardRef<
     PlanFeature.FEATURE_RESTRICT_COPYING_DATA
   );
 
-  const canUpdatePolicy = hasWorkspacePermissionV2("bb.policies.update");
+  const queryPolicy = useAppStore((s) =>
+    s.getPolicyByParentAndType({
+      parentPath: resource,
+      policyType: PolicyType.DATA_QUERY,
+    })
+  );
+  const policyPermission =
+    queryPolicy?.policy?.case === "queryDataPolicy"
+      ? "bb.policies.update"
+      : "bb.policies.create";
+  const canUpdatePolicy =
+    !!queryPolicy && hasWorkspacePermissionV2(policyPermission);
   const canSetWorkspaceProfile = hasWorkspacePermissionV2(
     "bb.settings.setWorkspaceProfile"
   );
@@ -167,8 +188,17 @@ export const SQLEditorSection = forwardRef<
   useEffect(() => {
     const next = getInitialState();
     if (!isEqual(prevInitialRef.current, next)) {
+      const previous = prevInitialRef.current;
       prevInitialRef.current = next;
-      setState(next);
+      // A confirmed write must not replace other, still pending fields.
+      setState((draft) => {
+        const merged = { ...next };
+        for (const key of Object.keys(draft) as (keyof LocalState)[]) {
+          if (draft[key] !== previous[key])
+            Object.assign(merged, { [key]: draft[key] });
+        }
+        return merged;
+      });
     }
   }, [getInitialState]);
 
@@ -199,6 +229,8 @@ export const SQLEditorSection = forwardRef<
     () => getInitialTheme().customDraft
   );
 
+  const [showThemeDetails, setShowThemeDetails] = useState(false);
+
   // Re-sync theme state when the profile loads/changes.
   const prevInitialThemeRef = useRef(getInitialTheme());
   useEffect(() => {
@@ -217,8 +249,15 @@ export const SQLEditorSection = forwardRef<
     ? customDraft
     : (PRESET_BY_ID[selectedThemeId] ?? PRESET_BY_ID.light);
 
+  // A custom theme can pair a dark background with a light syntax theme.
+  const syntaxOf = (theme: SQLEditorTheme) =>
+    editorThemes.find((option) => option.id === theme.monacoBase)?.type ??
+    (isDarkTheme(theme) ? "dark" : "light");
+
   const handleSelectTheme = (value: string) => {
     if (value === CUSTOM_THEME_OPTION) {
+      // A new custom theme looks like the theme it copies, so show its colors.
+      setShowThemeDetails(true);
       if (customDraft) {
         setSelectedThemeId(customDraft.id);
         return;
@@ -241,6 +280,7 @@ export const SQLEditorSection = forwardRef<
       setSelectedThemeId(draft.id);
       return;
     }
+    if (isCustomSelected) setShowThemeDetails(false);
     setSelectedThemeId(value);
   };
 
@@ -309,99 +349,124 @@ export const SQLEditorSection = forwardRef<
     const initTheme = getInitialTheme();
     setSelectedThemeId(initTheme.selectedThemeId);
     setCustomDraft(initTheme.customDraft);
+    setShowThemeDetails(false);
   }, [getInitialState, getInitialTheme]);
 
-  const update = useCallback(async () => {
-    const init = getInitialState();
+  const update = useCallback(
+    async (onSaved?: SavedField) => {
+      const init = getInitialState();
 
-    const maxQueryTimeInSeconds = state.maxQueryTimeInSeconds ?? 0;
-    const maximumResultSize =
-      state.maximumResultSize ?? DEFAULT_MAX_RESULT_SIZE_IN_MB;
-    const maximumResultRows = state.maximumResultRows ?? 0;
+      const maxQueryTimeInSeconds = state.maxQueryTimeInSeconds ?? 0;
+      const maximumResultSize =
+        state.maximumResultSize ?? DEFAULT_MAX_RESULT_SIZE_IN_MB;
+      const maximumResultRows = state.maximumResultRows ?? 0;
 
-    // Update query timeout if changed
-    if (init.maxQueryTimeInSeconds !== maxQueryTimeInSeconds) {
-      await useAppStore.getState().updateWorkspaceProfile({
-        payload: {
-          queryTimeout: create(DurationSchema, {
-            seconds: BigInt(maxQueryTimeInSeconds),
-          }),
-        },
-        updateMask: create(FieldMaskSchema, {
-          paths: ["value.workspace_profile.query_timeout"],
-        }),
-      });
-    }
-
-    // Update result size if changed
-    if (init.maximumResultSize !== maximumResultSize) {
-      await useAppStore.getState().updateWorkspaceProfile({
-        payload: {
-          sqlResultSize: BigInt(maximumResultSize * 1024 * 1024),
-        },
-        updateMask: create(FieldMaskSchema, {
-          paths: ["value.workspace_profile.sql_result_size"],
-        }),
-      });
-    }
-
-    // Update policy (toggles + rows)
-    if (isPolicyDirty()) {
-      await useAppStore.getState().upsertPolicy({
-        parentPath: resource,
-        policy: {
-          type: PolicyType.DATA_QUERY,
-          resourceType: PolicyResourceType.WORKSPACE,
-          policy: {
-            case: "queryDataPolicy",
-            value: create(QueryDataPolicySchema, {
-              ...policyPayload,
-              disableCopyData: state.disableCopyData,
-              disableDownload: state.disableDownload,
-              allowAdminDataSource: state.allowAdminDataSource,
-              maximumResultRows,
+      // Update query timeout if changed
+      if (init.maxQueryTimeInSeconds !== maxQueryTimeInSeconds) {
+        await saveProfile({
+          report: { byCaller: true },
+          payload: {
+            queryTimeout: create(DurationSchema, {
+              seconds: BigInt(maxQueryTimeInSeconds),
             }),
           },
-        },
-      });
-    }
+          updateMask: create(FieldMaskSchema, {
+            paths: ["value.workspace_profile.query_timeout"],
+          }),
+        });
+        onSaved?.(
+          t("settings.general.workspace.query-data-policy.timeout.self")
+        );
+      }
 
-    // Update SQL Editor theme if changed.
-    if (isThemeDirty()) {
-      await useAppStore.getState().updateWorkspaceProfile({
-        payload: {
-          sqlEditorThemeId: selectedThemeId,
-          // `undefined` clears the custom theme when a built-in is selected.
-          sqlEditorCustomTheme: customDraft
-            ? create(
-                SQLEditorThemeSettingSchema,
-                toSQLEditorThemeSettingPayload(customDraft)
-              )
-            : undefined,
-        },
-        updateMask: create(FieldMaskSchema, {
-          paths: [
-            "value.workspace_profile.sql_editor_theme_id",
-            "value.workspace_profile.sql_editor_custom_theme",
-          ],
-        }),
-      });
-    }
-  }, [
-    state,
-    resource,
-    policyPayload,
-    getInitialState,
-    isPolicyDirty,
-    isThemeDirty,
-    selectedThemeId,
-    customDraft,
-  ]);
+      // Update result size if changed
+      if (init.maximumResultSize !== maximumResultSize) {
+        await saveProfile({
+          report: { byCaller: true },
+          payload: {
+            sqlResultSize: BigInt(maximumResultSize * 1024 * 1024),
+          },
+          updateMask: create(FieldMaskSchema, {
+            paths: ["value.workspace_profile.sql_result_size"],
+          }),
+        });
+        onSaved?.(t("settings.general.workspace.maximum-sql-result.size.self"));
+      }
+
+      // Update policy (toggles + rows)
+      if (isPolicyDirty()) {
+        await saveQueryPolicy(useAppStore.getState(), {
+          report: { byCaller: true },
+          parentPath: resource,
+          policy: {
+            type: PolicyType.DATA_QUERY,
+            resourceType: PolicyResourceType.WORKSPACE,
+            policy: {
+              case: "queryDataPolicy",
+              value: create(QueryDataPolicySchema, {
+                ...policyPayload,
+                disableCopyData: state.disableCopyData,
+                disableDownload: state.disableDownload,
+                allowAdminDataSource: state.allowAdminDataSource,
+                maximumResultRows,
+              }),
+            },
+          },
+        });
+        if (init.disableDownload !== state.disableDownload)
+          onSaved?.(t("settings.general.workspace.allow-download.self"));
+        if (init.disableCopyData !== state.disableCopyData)
+          onSaved?.(t("settings.general.workspace.data-copy"));
+        if (init.allowAdminDataSource !== state.allowAdminDataSource)
+          onSaved?.(
+            t("settings.general.workspace.allow-admin-data-source.self")
+          );
+        if (init.maximumResultRows !== maximumResultRows)
+          onSaved?.(
+            t("settings.general.workspace.maximum-sql-result.rows.self")
+          );
+      }
+
+      // Update SQL Editor theme if changed.
+      if (isThemeDirty()) {
+        await saveProfile({
+          report: { byCaller: true },
+          payload: {
+            sqlEditorThemeId: selectedThemeId,
+            // `undefined` clears the custom theme when a built-in is selected.
+            sqlEditorCustomTheme: customDraft
+              ? create(
+                  SQLEditorThemeSettingSchema,
+                  toSQLEditorThemeSettingPayload(customDraft)
+                )
+              : undefined,
+          },
+          updateMask: create(FieldMaskSchema, {
+            paths: [
+              "value.workspace_profile.sql_editor_theme_id",
+              "value.workspace_profile.sql_editor_custom_theme",
+            ],
+          }),
+        });
+      }
+    },
+    [
+      state,
+      resource,
+      t,
+      policyPayload,
+      getInitialState,
+      isPolicyDirty,
+      isThemeDirty,
+      selectedThemeId,
+      customDraft,
+    ]
+  );
 
   useImperativeHandle(ref, () => ({ isDirty, revert, update }));
 
   // Notify parent of dirty changes
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange();
   }, [state, selectedThemeId, customDraft, onDirtyChange]);
 
@@ -422,73 +487,62 @@ export const SQLEditorSection = forwardRef<
   return (
     <FormSection id="security" title={title}>
       <FormFieldGroup>
-        {/* Allow Download toggle */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
-          <FormField
-            title={
-              <span className="w-full inline-flex items-center gap-x-2">
-                <Switch
-                  checked={!state.disableDownload}
-                  disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
-                  onCheckedChange={(checked) =>
-                    handleToggle("disableDownload", !checked)
-                  }
-                />
-                {t("settings.general.workspace.allow-download.self")}
+        <SwitchList>
+          <PermissionGuard permissions={[policyPermission]} display="block">
+            <SwitchField
+              label={t("settings.general.workspace.allow-download.self")}
+              checked={!state.disableDownload}
+              disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
+              onCheckedChange={(checked) =>
+                handleToggle("disableDownload", !checked)
+              }
+              description={t(
+                "settings.general.workspace.allow-download.description"
+              )}
+              extra={
                 <FeatureBadge feature={PlanFeature.FEATURE_QUERY_POLICY} />
-              </span>
-            }
-            description={t(
-              "settings.general.workspace.allow-download.description"
-            )}
-          />
-        </PermissionGuard>
+              }
+            />
+          </PermissionGuard>
 
-        {/* Data Copy toggle */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
-          <FormField
-            title={
-              <span className="w-full inline-flex items-center gap-x-2">
-                <Switch
-                  checked={!state.disableCopyData}
-                  disabled={!canUpdatePolicy || !hasRestrictCopyingDataFeature}
-                  onCheckedChange={(checked) =>
-                    handleToggle("disableCopyData", !checked)
-                  }
-                />
-                {t("settings.general.workspace.data-copy")}
+          <PermissionGuard permissions={[policyPermission]} display="block">
+            <SwitchField
+              label={t("settings.general.workspace.data-copy")}
+              checked={!state.disableCopyData}
+              disabled={!canUpdatePolicy || !hasRestrictCopyingDataFeature}
+              onCheckedChange={(checked) =>
+                handleToggle("disableCopyData", !checked)
+              }
+              extra={
                 <FeatureBadge
                   feature={PlanFeature.FEATURE_RESTRICT_COPYING_DATA}
                 />
-              </span>
-            }
-          />
-        </PermissionGuard>
+              }
+            />
+          </PermissionGuard>
 
-        {/* Allow Admin Data Source toggle */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
-          <FormField
-            title={
-              <span className="w-full inline-flex items-center gap-x-2">
-                <Switch
-                  checked={state.allowAdminDataSource}
-                  disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
-                  onCheckedChange={(checked) =>
-                    handleToggle("allowAdminDataSource", checked)
-                  }
-                />
-                {t("settings.general.workspace.allow-admin-data-source.self")}
+          <PermissionGuard permissions={[policyPermission]} display="block">
+            <SwitchField
+              label={t(
+                "settings.general.workspace.allow-admin-data-source.self"
+              )}
+              checked={state.allowAdminDataSource}
+              disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
+              onCheckedChange={(checked) =>
+                handleToggle("allowAdminDataSource", checked)
+              }
+              description={t(
+                "settings.general.workspace.allow-admin-data-source.description"
+              )}
+              extra={
                 <FeatureBadge feature={PlanFeature.FEATURE_QUERY_POLICY} />
-              </span>
-            }
-            description={t(
-              "settings.general.workspace.allow-admin-data-source.description"
-            )}
-          />
-        </PermissionGuard>
+              }
+            />
+          </PermissionGuard>
+        </SwitchList>
 
-        {/* Maximum SQL Result Size (MB) */}
-        {canGetWorkspaceProfile && (
+        {/* Maximum SQL Result Size (MB), fixed on Bytebase Cloud. */}
+        {canGetWorkspaceProfile && !isSaaSMode && (
           <PermissionGuard
             permissions={["bb.settings.setWorkspaceProfile"]}
             display="block"
@@ -531,7 +585,7 @@ export const SQLEditorSection = forwardRef<
         )}
 
         {/* Maximum SQL Result Rows */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
+        <PermissionGuard permissions={[policyPermission]} display="block">
           <FormField
             title={
               <span className="flex flex-row justify-start items-center gap-x-2">
@@ -618,51 +672,76 @@ export const SQLEditorSection = forwardRef<
               "settings.general.workspace.sql-editor-theme.description"
             )}
           >
-            <Select
+            <RadioGroup
+              aria-label={t("settings.general.workspace.sql-editor-theme.self")}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4"
               disabled={!canSetWorkspaceProfile}
-              value={isCustomSelected ? CUSTOM_THEME_OPTION : selectedThemeId}
-              onValueChange={(value) => {
-                if (value) handleSelectTheme(value);
-              }}
+              value={isCustomSelected ? CUSTOM_THEME_OPTION : previewTheme.id}
+              onValueChange={(value) => handleSelectTheme(value as string)}
             >
-              <SelectTrigger
-                aria-label={t(
-                  "settings.general.workspace.sql-editor-theme.self"
-                )}
-                className="w-full sm:w-80"
-              >
-                <SelectValue>
-                  {isCustomSelected
-                    ? t("settings.general.workspace.sql-editor-theme.custom")
-                    : PRESET_BY_ID[selectedThemeId]?.name}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {PRESETS.map((preset) => (
-                  <SelectItem key={preset.id} value={preset.id}>
-                    {preset.name}
-                  </SelectItem>
-                ))}
-                <SelectItem value={CUSTOM_THEME_OPTION}>
-                  {t("settings.general.workspace.sql-editor-theme.custom")}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-
-            {isCustomSelected && customDraft && (
-              <ThemeAnchorEditor
-                value={themeToAnchors(customDraft)}
-                editorTheme={customDraft.monacoBase}
-                editorThemes={editorThemes}
-                disabled={!canSetWorkspaceProfile}
-                onChange={handleAnchorsChange}
-                onEditorThemeChange={handleEditorThemeChange}
+              {PRESETS.map((preset) => (
+                <ThemeCard
+                  key={preset.id}
+                  value={preset.id}
+                  title={preset.name}
+                  theme={preset}
+                  syntax={syntaxOf(preset)}
+                />
+              ))}
+              <ThemeCard
+                value={CUSTOM_THEME_OPTION}
+                title={t("settings.general.workspace.sql-editor-theme.custom")}
+                theme={customDraft ?? previewTheme}
+                syntax={syntaxOf(customDraft ?? previewTheme)}
               />
-            )}
+            </RadioGroup>
 
-            <FormField title={t("common.preview")}>
-              <ThemePreview theme={previewTheme} />
-            </FormField>
+            <Button
+              type="button"
+              appearance="outline"
+              size="sm"
+              className="self-start"
+              aria-expanded={showThemeDetails}
+              aria-controls={
+                showThemeDetails ? "sql-editor-theme-details" : undefined
+              }
+              onClick={() => setShowThemeDetails((shown) => !shown)}
+            >
+              <ChevronRight
+                className={cn(
+                  "size-4 transition-transform",
+                  showThemeDetails && "rotate-90"
+                )}
+              />
+              {isCustomSelected
+                ? t(
+                    "settings.general.workspace.sql-editor-theme.colors-and-preview"
+                  )
+                : t("common.preview")}
+            </Button>
+
+            {showThemeDetails && (
+              <div
+                id="sql-editor-theme-details"
+                className="flex flex-col gap-6 xl:flex-row xl:items-start"
+              >
+                {isCustomSelected && (
+                  <div className="shrink-0">
+                    <ThemeAnchorEditor
+                      value={themeToAnchors(customDraft)}
+                      editorTheme={customDraft.monacoBase}
+                      editorThemes={editorThemes}
+                      disabled={!canSetWorkspaceProfile}
+                      onChange={handleAnchorsChange}
+                      onEditorThemeChange={handleEditorThemeChange}
+                    />
+                  </div>
+                )}
+                <div className="min-w-0 max-w-xl flex-1">
+                  <ThemePreview theme={previewTheme} />
+                </div>
+              </div>
+            )}
           </FormField>
         </PermissionGuard>
       </FormFieldGroup>

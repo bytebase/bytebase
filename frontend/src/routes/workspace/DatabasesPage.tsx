@@ -22,6 +22,8 @@ import {
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
+import { ListEmpty } from "@/components/ListFeedback";
+import { loadedSelection } from "@/components/loadedSelection";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -217,7 +219,7 @@ export function DatabasesPage() {
           custom: true,
           render: () => (
             <span className="inline-flex items-center gap-x-1.5">
-              <EngineIcon engine={engine} className="h-4 w-4" />
+              <EngineIcon alt="" engine={engine} className="h-4 w-4" />
               <span>{engineNameV1(engine)}</span>
             </span>
           ),
@@ -297,9 +299,17 @@ export function DatabasesPage() {
   // Selection state
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [visibleDatabases, setVisibleDatabases] = useState<Database[]>([]);
+  const pageSelection = loadedSelection(visibleDatabases, selectedNames);
   const [databaseTableLoading, setDatabaseTableLoading] = useState(true);
 
+  const [unavailable, setUnavailable] = useState(false);
+  const filtered =
+    (searchParams.scopes.length > 0 || !!searchParams.query.trim()) &&
+    serializeAdvancedSearch(searchParams) !==
+      serializeAdvancedSearch(defaultSearchParams);
   const shouldShowTransferIntro =
+    !unavailable &&
+    !filtered &&
     showPrepareDatabaseTip &&
     !databaseTableLoading &&
     visibleDatabases.length > 0;
@@ -314,7 +324,9 @@ export function DatabasesPage() {
     description: shouldShowTransferIntro
       ? t("workspace-setup-guide.intro.transfer-description")
       : t("workspace-setup-guide.intro.database-description"),
-    ...(showPrepareDatabaseTip && databaseTableLoading
+    ...(unavailable ||
+    filtered ||
+    (showPrepareDatabaseTip && databaseTableLoading)
       ? { disabled: true }
       : {}),
   });
@@ -374,34 +386,27 @@ export function DatabasesPage() {
 
   const handleLabelsApply = useCallback(
     async (labelsList: { [key: string]: string }[]) => {
-      try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database, i) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  ...database,
-                  labels: labelsList[i],
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
-              })
-            ),
-          })
-        );
-        refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.updated"),
-        });
-      } catch {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: t("common.failed"),
-        });
-      }
+      await useAppStore.getState().batchUpdateDatabases(
+        create(BatchUpdateDatabasesRequestSchema, {
+          parent: "-",
+          requests: selectedDatabasesRef.current.map((database, i) =>
+            create(UpdateDatabaseRequestSchema, {
+              database: create(DatabaseSchema$, {
+                ...database,
+                labels: labelsList[i],
+              }),
+              updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
+            })
+          ),
+        }),
+        { skipErrorNotification: true }
+      );
+      refresh();
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("common.updated"),
+      });
     },
     [refresh, t]
   );
@@ -476,9 +481,10 @@ export function DatabasesPage() {
   );
 
   return (
-    <WorkspacePageLayout padding="flush" className="relative">
-      <WorkspacePageToolbar className="px-4 flex-col items-start gap-2 sm:flex-row sm:items-end">
+    <WorkspacePageLayout className="relative">
+      <WorkspacePageToolbar align="end">
         <AdvancedSearch
+          className="grow basis-full sm:basis-64"
           params={searchParams}
           onParamsChange={setSearchParams}
           placeholder={t("database.filter-database")}
@@ -499,14 +505,14 @@ export function DatabasesPage() {
             }
             onClick={() => setShowCreateDrawer(true)}
           >
-            <Plus className="h-4 w-4 mr-1" />
+            <Plus />
             {t("database.create-database")}
           </Button>
         </PermissionGuard>
       </WorkspacePageToolbar>
 
       {shouldShowTransferIntro && (
-        <Alert className="mx-4 w-auto" variant="info">
+        <Alert variant="info">
           {t("workspace-setup-guide.prepare-database-tip")}
         </Alert>
       )}
@@ -518,6 +524,15 @@ export function DatabasesPage() {
         selectedNames={selectedNames}
         onSelectedNamesChange={setSelectedNames}
         onDatabasesChange={setVisibleDatabases}
+        onUnavailableChange={setUnavailable}
+        emptyPlaceholder={
+          <ListEmpty
+            message={t("db.instance-no-databases-title")}
+            onClear={
+              filtered ? () => setSearchParams(defaultSearchParams) : undefined
+            }
+          />
+        }
         onLoadingChange={setDatabaseTableLoading}
         refreshToken={refreshToken}
         selectionColumnIntroTarget={
@@ -532,17 +547,8 @@ export function DatabasesPage() {
         onEditLabels={() => setShowLabelEditor(true)}
         onEditEnvironment={() => setShowEditEnvDrawer(true)}
         onTransferProject={() => setShowTransferDrawer(true)}
-        allSelected={
-          visibleDatabases.length > 0 &&
-          visibleDatabases.every((d) => selectedNames.has(d.name))
-        }
-        onToggleSelectAll={() => {
-          const allOnPage =
-            visibleDatabases.length > 0 &&
-            visibleDatabases.every((d) => selectedNames.has(d.name));
-          if (allOnPage) setSelectedNames(new Set());
-          else setSelectedNames(new Set(visibleDatabases.map((d) => d.name)));
-        }}
+        pageSelection={pageSelection}
+        onToggleSelectAll={() => setSelectedNames(pageSelection.toggle())}
       />
 
       {/* Modals (portaled, position-independent) */}

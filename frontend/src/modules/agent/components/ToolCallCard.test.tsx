@@ -665,6 +665,9 @@ describe("ToolCallCard", () => {
     const grid = container.querySelector("[data-query-result-table-grid]");
     expect(grid).not.toBeNull();
     expect(grid?.querySelectorAll('[role="columnheader"]')).toHaveLength(3);
+    const values = grid?.querySelector('[role="rowgroup"]');
+    expect(values).toHaveClass("font-mono", "text-compact");
+    expect(values?.querySelector('[data-col-index="1"]')).not.toHaveClass("text-sm");
     expect(grid?.textContent).toContain("Ada");
     expect(grid?.textContent).toContain("Grace");
     expect(container.querySelector("pre")).toBeNull();
@@ -708,6 +711,7 @@ describe("ToolCallCard", () => {
 
     expect(container.querySelector("[data-query-result-table-grid]")).toBeNull();
     expect(container.querySelectorAll("[data-agent-query-result] dl")).toHaveLength(2);
+    expect(container.querySelector("[data-agent-query-result] dd")).toHaveClass("text-compact");
     expect(container.querySelector("[data-agent-query-result] dl")?.textContent).toContain(
       "Ada"
     );

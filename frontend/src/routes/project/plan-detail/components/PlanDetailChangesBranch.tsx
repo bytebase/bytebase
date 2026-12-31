@@ -706,12 +706,11 @@ export function PlanDetailChangesBranch({
               />
               {unresolvedCount > 0 && (
                 <Badge
-                  className="h-5 min-w-5 shrink-0 justify-center px-1.5 py-0 text-xs tabular-nums"
+                  className="shrink-0 justify-center"
                   data-testid="spec-unresolved-threads"
                   title={t("plan.summary.n-unresolved-threads", {
                     count: unresolvedCount,
                   })}
-                  variant="secondary"
                 >
                   {unresolvedCount}
                 </Badge>
@@ -1185,12 +1184,10 @@ function OptionsSection({
               !showTransactionMode && "hidden"
             )}
           >
-            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
-              {t("issue.transaction-mode.label")}
-            </span>
             <Tooltip content={oversizeTooltip}>
-              <div>
+              <div className="flex min-w-0 text-sm text-control-placeholder">
                 <Switch
+                  label={t("issue.transaction-mode.label")}
                   checked={transactionModeChecked}
                   disabled={!allowChange || isSheetOversize}
                   onCheckedChange={(checked) => {
@@ -1264,12 +1261,10 @@ function OptionsSection({
               !showPreBackup && "hidden"
             )}
           >
-            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
-              {t("task.prior-backup")}
-            </span>
             <Tooltip content={preBackupTooltip ?? ""}>
-              <div>
+              <div className="flex min-w-0 text-sm text-control-placeholder">
                 <Switch
+                  label={t("task.prior-backup")}
                   checked={preBackupEnabled}
                   disabled={
                     !allowChange ||
@@ -1289,12 +1284,10 @@ function OptionsSection({
               !showGhost && "hidden"
             )}
           >
-            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
-              {t("task.online-migration.self")}
-            </span>
             <Tooltip content={ghostTooltip ?? ""}>
-              <div>
+              <div className="flex min-w-0 text-sm text-control-placeholder">
                 <Switch
+                  label={t("task.online-migration.self")}
                   checked={ghostEnabled}
                   disabled={
                     !allowChange ||
@@ -2096,9 +2089,7 @@ export function DatabaseGroupTarget({
     <div className={cn("flex w-full flex-col gap-2", className)}>
       <div className="flex items-center gap-x-2">
         <FolderTree className="h-5 w-5 shrink-0 text-control" />
-        <Badge className="px-2 py-0 text-xs font-medium" variant="default">
-          {t("common.database-group")}
-        </Badge>
+        <Badge>{t("common.database-group")}</Badge>
         <span className="min-w-0 truncate text-sm text-control">
           {groupName}
         </span>

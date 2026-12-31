@@ -7,6 +7,7 @@ import {
   ListRevisionsRequestSchema,
 } from "@/types/proto-es/v1/revision_service_pb";
 import type { AppSliceCreator, RevisionSlice } from "./types";
+import { listCallOptions } from "./utils";
 
 export const createRevisionSlice: AppSliceCreator<RevisionSlice> = (
   set,
@@ -20,7 +21,8 @@ export const createRevisionSlice: AppSliceCreator<RevisionSlice> = (
         parent: database,
         pageSize: pagination?.pageSize,
         pageToken: pagination?.pageToken ?? "",
-      })
+      }),
+      listCallOptions(pagination?.report)
     );
     set((state) => ({
       revisionsByName: {

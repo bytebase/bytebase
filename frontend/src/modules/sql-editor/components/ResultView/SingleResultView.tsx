@@ -3,7 +3,6 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   BracesIcon,
-  CopyIcon,
   InfoIcon,
   type LucideIcon,
   NetworkIcon,
@@ -28,16 +27,15 @@ import {
   type DataExportRequest,
 } from "@/components/DataExportButton";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import {
   SegmentedControl,
   type SegmentedControlOption,
 } from "@/components/ui/segmented-control";
-import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAppDatabaseMetadata } from "@/hooks/useAppDatabaseMetadata";
 import { useExecuteSQL } from "@/hooks/useExecuteSQL";
-import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import type { ExportDestinationState } from "@/modules/sql-editor/components/useExportDestination";
 import { useSQLEditorQueryDataPolicy } from "@/modules/sql-editor/hooks/useSQLEditorState";
@@ -640,16 +638,6 @@ function SingleResultViewInner({
     onExport?.({ ...req, statement: params.statement });
   };
 
-  const handleCopyJSON = () => {
-    if (disallowCopyingData) {
-      return;
-    }
-    const content = formatNoSQLQueryResultAsJSON(result);
-    if (content) {
-      void writeTextToClipboard(content);
-    }
-  };
-
   // ---- Render branches by viewMode ----
 
   if (viewMode === "AFFECTED-ROWS") {
@@ -727,13 +715,8 @@ function SingleResultViewInner({
 
           {exportGrantError}
           {/* Toolbar */}
-          <div
-            className={cn(
-              "result-toolbar relative w-full shrink-0 flex flex-row gap-x-4 justify-between items-center mb-2 hide-scrollbar",
-              hasExportError && "overflow-x-auto"
-            )}
-          >
-            <div className="flex flex-row justify-start items-center gap-x-2 mr-2 flex-1">
+          <div className="result-toolbar relative mb-2 pt-1 flex w-full shrink-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
               {isJSONView ? (
                 <TextSearchControl
                   query={documentSearchQuery}
@@ -746,6 +729,7 @@ function SingleResultViewInner({
                 <AdvancedSearch
                   params={searchParams}
                   scopeOptions={searchScopeOptions}
+                  aria-label={t("common.filter-results")}
                   placeholder=""
                   onParamsChange={setSearchParams}
                   onEnter={scrollToNextCandidate}
@@ -764,7 +748,7 @@ function SingleResultViewInner({
                 </div>
               </Tooltip>
             </div>
-            <div className="flex justify-between items-center shrink-0 gap-x-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
               {supportsDocumentJSONView ? (
                 <SegmentedControl<DocumentViewMode>
                   value={documentViewMode}
@@ -797,14 +781,12 @@ function SingleResultViewInner({
                   size="xs"
                 />
               ) : supportsTableViewToggle ? (
-                <div className="flex items-center gap-x-1">
+                <div className="flex whitespace-nowrap text-sm text-control-light">
                   <Switch
+                    label={t("sql-editor.table-view")}
                     checked={noSQLTableView}
                     onCheckedChange={setNoSQLTableView}
                   />
-                  <span className="whitespace-nowrap text-sm text-control-light">
-                    {t("sql-editor.table-view")}
-                  </span>
                 </div>
               ) : null}
               {sqlLayoutSwitch ? (
@@ -819,24 +801,23 @@ function SingleResultViewInner({
                 />
               ) : (
                 !isJSONView && (
-                  <div className="flex items-center gap-x-1">
+                  <div className="flex whitespace-nowrap text-sm text-control-light">
                     <Switch
+                      label={t("sql-editor.vertical-display")}
                       checked={vertical}
                       onCheckedChange={(checked) =>
                         setLayout(checked ? "VERTICAL" : "TABLE")
                       }
                     />
-                    <span className="whitespace-nowrap text-sm text-control-light">
-                      {t("sql-editor.vertical-display")}
-                    </span>
                   </div>
                 )
               )}
               {!disallowCopyingData && rows.length > 0 && isJSONView && (
-                <Button size="sm" appearance="outline" onClick={handleCopyJSON}>
-                  <CopyIcon size={copyControlIconSize.compactLabel} />
+                <CopyButton
+                  content={() => formatNoSQLQueryResultAsJSON(result) ?? ""}
+                >
                   {t("common.copy-all")}
-                </Button>
+                </CopyButton>
               )}
               {!disallowCopyingData && rows.length > 0 && !isJSONView && (
                 <CopyAllButton />
@@ -931,7 +912,7 @@ function SingleResultViewInner({
               {/* Floating buttons */}
               <div className="absolute bottom-2 right-4 flex items-end gap-x-2">
                 {searchCandidateRowIndexes.length > 0 && (
-                  <div className="flex flex-row gap-x-2 border shadow rounded-sm bg-background py-1 px-2">
+                  <div className="flex flex-row gap-x-2 border rounded-sm bg-background py-1 px-2">
                     <Button
                       size="sm"
                       appearance="secondary"
@@ -966,11 +947,11 @@ function SingleResultViewInner({
 
                 <div className="flex flex-col gap-y-2 result-scroll-buttons">
                   <Tooltip content={t("sql-editor.scroll-to-top")}>
-                    <div className="rounded-full shadow bg-background">
+                    <div className="rounded-full bg-background">
                       <Button
                         size="md"
                         appearance="secondary"
-                        className="w-9 p-0 rounded-full"
+                        className="w-8 p-0 rounded-full"
                         onClick={() => scrollToRow(0)}
                       >
                         <ArrowUpIcon className="size-4" />
@@ -978,11 +959,11 @@ function SingleResultViewInner({
                     </div>
                   </Tooltip>
                   <Tooltip content={t("sql-editor.scroll-to-bottom")}>
-                    <div className="rounded-full shadow bg-background">
+                    <div className="rounded-full bg-background">
                       <Button
                         size="md"
                         appearance="secondary"
-                        className="w-9 p-0 rounded-full"
+                        className="w-8 p-0 rounded-full"
                         onClick={() => scrollToRow(rows.length - 1)}
                       >
                         <ArrowDownIcon className="size-4" />
@@ -1009,7 +990,7 @@ function SingleResultViewInner({
           columns={columns}
           database={database}
           result={result}
-          statement={result.statement}
+          statement={params.statement}
           getMaskingReason={getMaskingReason}
         />
       )}

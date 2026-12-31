@@ -3,7 +3,7 @@ package v1
 import (
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -204,31 +204,31 @@ func TestReviewRulePolicyService(t *testing.T) {
 	}
 	get := func(name string) *v1pb.Policy {
 		t.Helper()
-		resp, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: name}))
+		resp, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: name})
 		require.NoError(t, err)
-		return resp.Msg
+		return resp
 	}
 	getCode := func(name string) connect.Code {
-		_, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: name}))
+		_, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: name})
 		return connect.CodeOf(err)
 	}
 	create := func(parent string, policy *v1pb.Policy) (*v1pb.Policy, error) {
-		resp, err := service.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{Parent: parent, Policy: policy}))
+		resp, err := service.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{Parent: parent, Policy: policy})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 	update := func(name string, policy *v1pb.Policy) (*v1pb.Policy, error) {
 		policy.Name = name
-		resp, err := service.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		resp, err := service.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{
 			Policy:     policy,
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"review_rule_policy"}},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 	effective := func() []string {
 		t.Helper()
@@ -260,13 +260,13 @@ func TestReviewRulePolicyService(t *testing.T) {
 	require.Equal(t, []string{"SYNTAX", "DISALLOW_DROP_OBJECT"}, effective())
 
 	// List with the type filter finds it.
-	listed, err := service.ListPolicies(ctx, connect.NewRequest(&v1pb.ListPoliciesRequest{
+	listed, err := service.ListPolicies(ctx, &v1pb.ListPoliciesRequest{
 		Parent:     common.FormatProject(projectID),
 		PolicyType: v1pb.PolicyType_REVIEW_RULE.Enum(),
-	}))
+	})
 	require.NoError(t, err)
-	require.Len(t, listed.Msg.Policies, 1)
-	require.Equal(t, projectPolicyName, listed.Msg.Policies[0].Name)
+	require.Len(t, listed.Policies, 1)
+	require.Equal(t, projectPolicyName, listed.Policies[0].Name)
 
 	// Update through the review_rule_policy mask path.
 	updated, err := update(projectPolicyName, reviewRule(v1pb.ReviewRuleType_SYNTAX, v1pb.ReviewRuleType_REQUIRE_WHERE))
@@ -294,7 +294,7 @@ func TestReviewRulePolicyService(t *testing.T) {
 	require.Equal(t, workspacePolicyName, created.Name)
 	require.Equal(t, []string{"SYNTAX", "REQUIRE_WHERE"}, effective())
 
-	_, err = service.DeletePolicy(ctx, connect.NewRequest(&v1pb.DeletePolicyRequest{Name: projectPolicyName}))
+	_, err = service.DeletePolicy(ctx, &v1pb.DeletePolicyRequest{Name: projectPolicyName})
 	require.NoError(t, err)
 	require.Equal(t, []string{"SYNTAX", "DISALLOW_TRUNCATE"}, effective())
 	require.Equal(t, connect.CodeNotFound, getCode(projectPolicyName))

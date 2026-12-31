@@ -728,6 +728,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.store.OAuth2ProjectLimit"><span class="badge">M</span>OAuth2ProjectLimit</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.store.OAuth2RefreshTokenConfig"><span class="badge">M</span>OAuth2RefreshTokenConfig</a>
                 </li>
               
@@ -5219,13 +5223,6 @@ Only set to true for development or when certificates cannot be properly validat
                 </tr>
               
                 <tr>
-                  <td>activation</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
                   <td>version</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
@@ -6822,8 +6819,15 @@ omit the resource parameter. </p></td>
                   <td>scope</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The single mode consented to, normalized from the client&#39;s requested scope
-set to its maximum. Empty means no scope was requested. </p></td>
+                  <td><p>The mode the person approved, which MCP calls are held to beside the
+workspace&#39;s. Empty means none was recorded: the grant follows the workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>project_limit</td>
+                  <td><a href="#bytebase.store.OAuth2ProjectLimit">OAuth2ProjectLimit</a></td>
+                  <td></td>
+                  <td><p>Present when the grant is held to some projects. </p></td>
                 </tr>
               
             </tbody>
@@ -6878,6 +6882,37 @@ set to its maximum. Empty means no scope was requested. </p></td>
 
         
       
+        <h3 id="bytebase.store.OAuth2ProjectLimit">OAuth2ProjectLimit</h3>
+        <p>OAuth2ProjectLimit holds a grant to the projects picked at consent. The</p><p>grant's resource moves in here and the config's own is left empty: a release</p><p>that does not know this message refuses a grant with no resource, where it</p><p>would otherwise drop the projects and issue an unlimited one.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>resource</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>projects</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>Project resource IDs. None reaches no project, never all of them. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.store.OAuth2RefreshTokenConfig">OAuth2RefreshTokenConfig</h3>
         <p>OAuth2RefreshTokenConfig is the consented grant state carried from the</p><p>authorization code onto every refresh token issued from it, and re-issued</p><p>unchanged by each refresh. Kept as a message rather than flat columns so the</p><p>grant can gain fields without a schema migration.</p>
 
@@ -6901,8 +6936,15 @@ omit the resource parameter. </p></td>
                   <td>scope</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The single mode consented to, normalized from the client&#39;s requested scope
-set to its maximum. Empty means no scope was requested. </p></td>
+                  <td><p>The mode the person approved, which MCP calls are held to beside the
+workspace&#39;s. Empty means none was recorded: the grant follows the workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>project_limit</td>
+                  <td><a href="#bytebase.store.OAuth2ProjectLimit">OAuth2ProjectLimit</a></td>
+                  <td></td>
+                  <td><p>Present when the grant is held to some projects. </p></td>
                 </tr>
               
             </tbody>
@@ -8661,7 +8703,7 @@ Retained as an optional fallback for backward compatibility. </p></td>
                   <td>maximum_request_expiration</td>
                   <td><a href="#google.protobuf.Duration">google.protobuf.Duration</a></td>
                   <td></td>
-                  <td><p>The max expiration duration for data access requests. </p></td>
+                  <td><p>The max expiration duration for data access requests. 0 means no limit. Negative values are rejected. </p></td>
                 </tr>
               
                 <tr>
@@ -8703,7 +8745,7 @@ Retained as an optional fallback for backward compatibility. </p></td>
                   <td>inactive_session_timeout</td>
                   <td><a href="#google.protobuf.Duration">google.protobuf.Duration</a></td>
                   <td></td>
-                  <td><p>The session expiration time if not activity detected for the user. Value &lt;= 0 means no limit. </p></td>
+                  <td><p>The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected. </p></td>
                 </tr>
               
                 <tr>
@@ -8741,7 +8783,8 @@ Requires ENTERPRISE license. </p></td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
                   <td><p>The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. </p></td>
+The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected.
+Bytebase Cloud ignores it and always uses the default. </p></td>
                 </tr>
               
                 <tr>
@@ -8779,7 +8822,7 @@ sql_editor_theme_id is a custom uuid. tokens is always complete. </p></td>
                   <td>maximum_role_expiration</td>
                   <td><a href="#google.protobuf.Duration">google.protobuf.Duration</a></td>
                   <td></td>
-                  <td><p>The max expiration duration for request role.
+                  <td><p>The max expiration duration for request role. 0 means no limit. Negative values are rejected.
 Deprecated: use just-in-time access request flows instead. </p></td>
                 </tr>
               
@@ -8798,7 +8841,7 @@ token is 122 bits of crypto/rand, not a human-chosen secret. </p></td>
                   <td></td>
                   <td><p>The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
 TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task
-runs. 0 keeps them forever. </p></td>
+runs. 0 keeps them forever. Bytebase Cloud ignores it. </p></td>
                 </tr>
               
             </tbody>
@@ -12210,7 +12253,7 @@ is deleted or transferred, degrading to &#34;no database&#34; in the UI. </p></t
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>cloud_checkout_id</td>
                   <td><a href="#string">string</a></td>
@@ -12378,7 +12421,7 @@ count stays in seat until payment, or the end of the paid term for a reduction. 
                 <td>2</td>
                 <td><p></p></td>
               </tr>
-
+            
               <tr>
                 <td>CLOUD</td>
                 <td>3</td>
@@ -13924,7 +13967,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>title</td>
                   <td><a href="#string">string</a></td>
@@ -13954,7 +13997,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
         
       
 
-
+      
         <h3 id="bytebase.store.WorkspacePayload.PricingVersion">WorkspacePayload.PricingVersion</h3>
         <p>CLOUD pins the Cloud model. Without a marker, SaaS honors an existing</p><p>signed paid or trial license until it expires.</p>
         <table class="enum-table">

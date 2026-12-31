@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -111,6 +112,7 @@ func emitIssueCreated(ctx context.Context, webhookManager *webhook.Manager, proj
 // For ROLE_GRANT issue: grant the privilege and update the status.
 // For ACCESS_GRANT issue: mark the status as ACTIVE.
 func completeAccessRequestIssue(ctx context.Context, stores *store.Store, userEmail string, issue *store.IssueMessage) (*store.IssueMessage, error) {
+	update := &store.UpdateIssueMessage{Status: new(storepb.Issue_DONE)}
 	switch issue.Type {
 	case storepb.Issue_ACCESS_GRANT:
 		if issue.Payload.AccessGrantId == "" {
@@ -121,14 +123,20 @@ func completeAccessRequestIssue(ctx context.Context, stores *store.Store, userEm
 			return nil, errors.Wrapf(err, "failed to activate access grant %v", accessGrantName)
 		}
 	case storepb.Issue_ROLE_GRANT:
-		if err := utils.UpdateProjectPolicyFromRoleGrantIssue(ctx, stores, common.GetWorkspaceIDFromContext(ctx), issue, issue.Payload.RoleGrant); err != nil {
+		roleGrant, err := roleGrantWithEnd(issue)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to limit the role grant of issue %d", issue.UID)
+		}
+		// The policy update writes to the grant it is given.
+		if err := utils.UpdateProjectPolicyFromRoleGrantIssue(ctx, stores, common.GetWorkspaceIDFromContext(ctx), issue, proto.CloneOf(roleGrant)); err != nil {
 			return nil, err
 		}
+		update.PayloadUpsert = &storepb.Issue{RoleGrant: roleGrant}
 	default:
 		return issue, nil
 	}
 
-	updatedIssue, err := stores.UpdateIssue(ctx, issue.ProjectID, issue.UID, &store.UpdateIssueMessage{Status: new(storepb.Issue_DONE)})
+	updatedIssue, err := stores.UpdateIssue(ctx, issue.ProjectID, issue.UID, update)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to update issue %q's status", issue.Title)
 	}

@@ -44,7 +44,6 @@ import type { IdentityProvider } from "@/types/proto-es/v1/idp_service_pb";
 import type {
   DataSource,
   Instance,
-  InstanceResource,
   ListInstanceDatabaseResponse,
   SyncInstanceResponse,
   UpdateInstanceRequest,
@@ -129,6 +128,7 @@ export type UserFilter = {
 };
 
 export type ListUsersParams = {
+  report?: ErrorReport;
   pageSize: number;
   pageToken?: string;
   filter?: UserFilter;
@@ -136,6 +136,7 @@ export type ListUsersParams = {
 };
 
 export type ListServiceAccountsParams = {
+  report?: ErrorReport;
   parent: string;
   pageSize: number;
   pageToken?: string;
@@ -146,6 +147,7 @@ export type ListServiceAccountsParams = {
 };
 
 export type ListWorkloadIdentitiesParams = {
+  report?: ErrorReport;
   parent: string;
   pageSize: number;
   pageToken?: string;
@@ -181,6 +183,7 @@ export type AccessGrantFilter = {
 };
 
 export type ListAccessGrantsParams = {
+  report?: ErrorReport;
   parent: string;
   filter?: AccessGrantFilter;
   pageSize?: number;
@@ -217,9 +220,13 @@ export type AuthSlice = {
     silent?: boolean;
   }) => Promise<void>;
   signup: (request: Partial<User>) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { idle?: boolean }) => Promise<void>;
   sendEmailLoginCode: (email: string, workspace?: string) => Promise<void>;
 };
+
+export type WorkspaceVerification = {
+  mfaTempToken: string;
+} & ({ otpCode: string } | { recoveryCode: string });
 
 export type WorkspaceSlice = {
   serverInfo?: ActuatorInfo;
@@ -239,31 +246,29 @@ export type WorkspaceSlice = {
   subscription?: Subscription;
   subscriptionRequest?: Promise<Subscription | undefined>;
   subscriptionReadFailed?: boolean;
-  // The first activation revision in this workspace. Earlier writes belong elsewhere.
+  // Counts workspace switches. A response to an earlier revision belongs elsewhere.
   workspaceRevision: number;
-  activationRevision: number;
-  // Mounted views watch this set for license changes. Workspace switches
-  // invalidate requests without triggering new reads for the old view.
-  staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
   loadServerInfo: () => Promise<ActuatorInfo | undefined>;
   refreshServerInfo: () => Promise<ActuatorInfo | undefined>;
-  fetchServerInfo: () => Promise<ActuatorInfo | undefined>;
+  fetchServerInfo: (report?: ErrorReport) => Promise<ActuatorInfo | undefined>;
   loadWorkspace: () => Promise<Workspace | undefined>;
   loadWorkspaceList: () => Promise<Workspace[]>;
   updateWorkspace: (
     workspace: Workspace,
     updateMask: string[],
-    report?: ErrorReport
+    report?: ErrorReport & { verify?: boolean }
   ) => Promise<Workspace>;
   switchWorkspace: (
     workspaceName: string,
     // Use a resolved route for a custom destination, or false to switch in place.
-    redirect?: boolean | string,
-    recordVisit?: boolean
-  ) => Promise<void>;
+    redirect?: boolean | string | (() => void),
+    recordVisit?: boolean,
+    verification?: WorkspaceVerification
+  ) => Promise<string | undefined>;
   loadWorkspaceProfile: (
-    force?: boolean
+    force?: boolean,
+    report?: ErrorReport
   ) => Promise<WorkspaceProfileSetting | undefined>;
   loadEnvironmentList: (force?: boolean) => Promise<Environment[]>;
   refreshEnvironmentList: () => Promise<Environment[]>;
@@ -271,13 +276,15 @@ export type WorkspaceSlice = {
   getSettingByName: (name: Setting_SettingName) => Setting | undefined;
   getOrFetchSettingByName: (
     name: Setting_SettingName,
-    silent?: boolean
+    report?: boolean | ErrorReport
   ) => Promise<Setting | undefined>;
   // Puts a saved setting into the cache so consumers see fresh values without
   // a refresh.
   setSettingByName: (setting: Setting) => void;
   // Writes a setting to the server and updates the cache.
   upsertSetting: (params: {
+    verifyAI?: boolean;
+    report?: ErrorReport;
     name: Setting_SettingName;
     value: SettingValue;
     validateOnly?: boolean;
@@ -291,21 +298,14 @@ export type WorkspaceSlice = {
   isFreePlan: () => boolean;
   isTrialing: () => boolean;
   isExpired: () => boolean;
-  daysBeforeExpire: () => number;
+  // Undefined when the plan has no expiry date.
+  daysBeforeExpire: () => number | undefined;
   expireAt: () => string;
   instanceCountLimit: () => number;
   userCountLimit: () => number;
-  instanceLicenseCount: () => number;
-  hasUnifiedInstanceLicense: () => boolean;
+  // Free does not sync instances on a schedule.
+  scheduledInstanceSync: () => boolean;
   hasFeature: (feature: PlanFeature) => boolean;
-  hasInstanceFeature: (
-    feature: PlanFeature,
-    instance?: Instance | InstanceResource
-  ) => boolean;
-  instanceMissingLicense: (
-    feature: PlanFeature,
-    instance?: Pick<Instance, "activation">
-  ) => boolean;
   getMinimumRequiredPlan: (...features: PlanFeature[]) => PlanType;
   isSaaSMode: () => boolean;
   workspaceResourceName: () => string;
@@ -313,7 +313,6 @@ export type WorkspaceSlice = {
   needConfigureExternalUrl: () => boolean;
   version: () => string;
   changelogURL: () => string;
-  activatedInstanceCount: () => number;
   totalInstanceCount: () => number;
   userCountInIam: () => number;
   activeVcsUserCount: () => number;
@@ -328,6 +327,7 @@ export type WorkspaceSlice = {
     classificationId: string
   ) => DataClassificationSetting_DataClassificationConfig | undefined;
   updateWorkspaceProfile: (params: {
+    report?: ErrorReport;
     payload: Partial<WorkspaceProfileSetting>;
     updateMask: FieldMask;
   }) => Promise<void>;
@@ -341,7 +341,6 @@ export type WorkspaceSlice = {
     orderedEnvironmentList: Environment[]
   ) => Promise<Environment[]>;
   setSubscription: (subscription: Subscription) => void;
-  hasSplitInstanceLicense: () => boolean;
   pollSubscriptionUntil: (
     predicate: (subscription: Subscription) => boolean,
     options?: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal }
@@ -388,6 +387,8 @@ export type IamSlice = {
 
 export interface ProjectFilter {
   query?: string;
+  /** Only the projects with these resource names. */
+  names?: readonly string[];
   excludeDefault?: boolean;
   state?: State;
   // label should be "{label key}:{label value}" format
@@ -420,6 +421,8 @@ export type ProjectSlice = {
     filter?: ProjectFilter;
     orderBy?: string;
     cache?: boolean;
+    // Only projects the workspace allows MCP to reach and the user can open.
+    mcpOnly?: boolean;
   }) => Promise<{ projects: Project[]; nextPageToken?: string }>;
   createProject: (
     title: string,
@@ -429,7 +432,7 @@ export type ProjectSlice = {
   updateProject: (
     project: Project,
     updateMask: string[],
-    report?: ErrorReport
+    report?: ErrorReport & { verify?: boolean }
   ) => Promise<Project>;
   archiveProject: (project: Project) => Promise<void>;
   restoreProject: (project: Project) => Promise<void>;
@@ -466,7 +469,7 @@ export type InstanceSlice = {
   createInstance: (
     instance: Instance,
     validateOnly?: boolean,
-    options?: { parent?: string }
+    options?: { parent?: string; report?: ErrorReport }
   ) => Promise<Instance>;
   prepareSampleProjectInstance: (parent: string) => Promise<Instance>;
   updateInstance: (
@@ -509,6 +512,7 @@ export type InstanceSlice = {
     instance?: Instance
   ) => Promise<ListInstanceDatabaseResponse>;
   fetchInstanceList: (params: {
+    report?: ErrorReport;
     parent?: string;
     pageSize?: number;
     pageToken?: string;
@@ -519,6 +523,7 @@ export type InstanceSlice = {
 };
 
 export type DatabaseListParams = {
+  report?: ErrorReport;
   parent: string;
   pageSize: number;
   pageToken?: string;
@@ -562,7 +567,8 @@ export type DatabaseSlice = {
   syncDatabase: (name: string, refresh?: boolean) => Promise<void>;
   batchSyncDatabases: (databases: string[]) => Promise<void>;
   batchUpdateDatabases: (
-    params: BatchUpdateDatabasesRequest
+    params: BatchUpdateDatabasesRequest,
+    options?: { skipErrorNotification?: boolean }
   ) => Promise<Database[]>;
   updateDatabase: (params: UpdateDatabaseRequest) => Promise<Database>;
   // Drops cached databases (and their schema metadata) for the given instance.
@@ -598,7 +604,8 @@ export type DBGroupSlice = {
   ) => Promise<DatabaseGroup>;
   fetchDBGroupListByProjectName: (
     projectName: string,
-    view: DatabaseGroupView
+    view: DatabaseGroupView,
+    report?: ErrorReport
   ) => Promise<DatabaseGroup[]>;
   createDatabaseGroup: (params: {
     projectName: string;
@@ -729,6 +736,7 @@ export type GroupSlice = {
   groupRequests: Record<string, Promise<Group | undefined>>;
   groupErrorsByName: Record<string, Error | undefined>;
   listGroups: (params: {
+    report?: ErrorReport;
     pageSize: number;
     pageToken?: string;
     filter?: GroupFilter;
@@ -881,7 +889,7 @@ export type RevisionSlice = {
   revisionsByName: Record<string, Revision>;
   listRevisionsByDatabase: (
     database: string,
-    pagination?: { pageSize?: number; pageToken?: string }
+    pagination?: { pageSize?: number; pageToken?: string; report?: ErrorReport }
   ) => Promise<{ revisions: Revision[]; nextPageToken: string }>;
   listAllRevisionsByDatabase: (
     database: string,
@@ -896,7 +904,7 @@ export type ChangelogSlice = {
   changelogsByCacheKey: Record<string, Changelog>;
   changelogRequests: Record<string, Promise<Changelog | undefined>>;
   listChangelogs: (
-    params: Partial<ListChangelogsRequest>
+    params: Partial<ListChangelogsRequest> & { report?: ErrorReport }
   ) => Promise<{ changelogs: Changelog[]; nextPageToken: string }>;
   fetchChangelog: (
     params: Partial<GetChangelogRequest>
@@ -917,15 +925,21 @@ export type ProjectWebhookSlice = {
     project: Project,
     webhookId: string
   ) => Webhook | undefined;
-  createProjectWebhook: (project: string, webhook: Webhook) => Promise<Project>;
+  createProjectWebhook: (
+    project: string,
+    webhook: Webhook,
+    report?: ErrorReport
+  ) => Promise<Project>;
   updateProjectWebhook: (
     webhook: Webhook,
-    updateMask: string[]
+    updateMask: string[],
+    report?: ErrorReport
   ) => Promise<Project>;
   deleteProjectWebhook: (webhook: Webhook) => Promise<Project>;
   testProjectWebhook: (
     project: Project,
-    webhook: Webhook
+    webhook: Webhook,
+    report?: ErrorReport
   ) => Promise<{ error: string }>;
 };
 
@@ -939,7 +953,7 @@ export type PreferencesSlice = {
   introStateVersion: number;
   setRecentProject: (name: string) => void;
   recordRecentVisit: (path: string, workspaceName?: string) => void;
-  removeRecentVisit: (path: string) => void;
+  removeRecentVisit: (path: string, includeDescendants?: boolean) => void;
   resumeWorkspaceSetupGuide: () => void;
   getIntroStateByKey: (key: string) => boolean;
   saveIntroStateByKey: (params: { key: string; newState: boolean }) => void;
@@ -975,10 +989,11 @@ export type PolicySlice = {
   }) => Promise<Policy | null | undefined>;
   getQueryDataPolicyByParent: (parent: string) => QueryDataPolicy;
   upsertPolicy: (params: {
+    report?: ErrorReport;
     parentPath: string;
     policy: Partial<Policy>;
   }) => Promise<Policy>;
-  deletePolicy: (name: string) => Promise<void>;
+  deletePolicy: (name: string, report?: ErrorReport) => Promise<void>;
 };
 
 // Stateless issue service slice: thin wrapper around
@@ -986,6 +1001,7 @@ export type PolicySlice = {
 // pre-fetches the owning project into the app store so downstream code can
 // read it synchronously.
 export type ListIssueParams = {
+  report?: ErrorReport;
   find: IssueFilter;
   pageSize?: number;
   pageToken?: string;
@@ -1153,6 +1169,7 @@ export interface PlanFind {
 }
 
 export type ListPlanParams = {
+  report?: ErrorReport;
   find: PlanFind;
   pageSize?: number;
   pageToken?: string;

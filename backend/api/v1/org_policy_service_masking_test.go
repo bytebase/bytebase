@@ -4,17 +4,20 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -97,7 +100,7 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	workspaceName := common.FormatWorkspace("default")
 	policyName := workspaceName + "/policies/masking_rule"
 
-	created, err := service.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	created, err := service.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 		Parent: workspaceName,
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_MASKING_RULE,
@@ -111,17 +114,17 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
-	a.Equal(secretSalt, created.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Equal(secretSalt, created.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
 	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{
 		DelegatedGrant: &common.DelegatedGrant{},
 	})
 
-	mcpGot, err := service.GetPolicy(mcpCtx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	mcpGot, err := service.GetPolicy(mcpCtx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	mcpRules := mcpGot.Msg.GetMaskingRulePolicy().GetRules()
+	mcpRules := mcpGot.GetMaskingRulePolicy().GetRules()
 	a.Len(mcpRules, 1)
 	a.Empty(mcpRules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
@@ -131,18 +134,18 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
 	}
 	updatePolicy := func(callCtx context.Context, rules []*v1pb.MaskingRulePolicy_MaskingRule) (*v1pb.Policy, error) {
-		resp, err := service.UpdatePolicy(callCtx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		resp, err := service.UpdatePolicy(callCtx, &v1pb.UpdatePolicyRequest{
 			Policy: &v1pb.Policy{
 				Name:   policyName,
 				Type:   v1pb.PolicyType_MASKING_RULE,
 				Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 
 	// MCP update carries the stored salt forward without leaking it in the response.
@@ -154,22 +157,22 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	a.NoError(err)
 	a.NotContains(string(rawMCPResp), secretSalt)
 
-	consoleGot, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	consoleGot, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	storedRules := consoleGot.Msg.GetMaskingRulePolicy().GetRules()
+	storedRules := consoleGot.GetMaskingRulePolicy().GetRules()
 	a.Len(storedRules, 2)
 	a.Equal(secretSalt, storedRules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	a.NotNil(storedRules[1].GetAlgorithm().GetSha256Mask())
 
 	// An MCP update that resends the untouched md5 rule without its sibling keeps the salt.
-	mcpGot, err = service.GetPolicy(mcpCtx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	mcpGot, err = service.GetPolicy(mcpCtx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	_, err = updatePolicy(mcpCtx, mcpGot.Msg.GetMaskingRulePolicy().GetRules()[:1])
+	_, err = updatePolicy(mcpCtx, mcpGot.GetMaskingRulePolicy().GetRules()[:1])
 	a.NoError(err)
-	consoleGot, err = service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	consoleGot, err = service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	a.Len(consoleGot.Msg.GetMaskingRulePolicy().GetRules(), 1)
-	a.Equal(secretSalt, consoleGot.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Len(consoleGot.GetMaskingRulePolicy().GetRules(), 1)
+	a.Equal(secretSalt, consoleGot.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
 	// Non-MCP update with empty salt explicitly clears the stored salt.
 	clearedRules := []*v1pb.MaskingRulePolicy_MaskingRule{
@@ -183,9 +186,9 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	consoleUpdated, err := updatePolicy(ctx, clearedRules)
 	a.NoError(err)
 	a.Empty(consoleUpdated.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
-	consoleAfterClear, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	consoleAfterClear, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	a.Empty(consoleAfterClear.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Empty(consoleAfterClear.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 }
 
 func TestOrgPolicyServicePreservesUntouchedPreV11MaskingRules(t *testing.T) {
@@ -220,20 +223,20 @@ func TestOrgPolicyServicePreservesUntouchedPreV11MaskingRules(t *testing.T) {
 	})
 	a.NoError(err)
 
-	got, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	got, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	existingRules := got.Msg.GetMaskingRulePolicy().GetRules()
+	existingRules := got.GetMaskingRulePolicy().GetRules()
 	a.Len(existingRules, 3)
 
 	update := func(rules []*v1pb.MaskingRulePolicy_MaskingRule) error {
-		_, err := service.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		_, err := service.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{
 			Policy: &v1pb.Policy{
 				Name:   policyName,
 				Type:   v1pb.PolicyType_MASKING_RULE,
 				Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-		}))
+		})
 		return err
 	}
 
@@ -349,4 +352,63 @@ func TestValidateMaskingRulePolicyPayload(t *testing.T) {
 	require.Nil(t, roundTripped.Rules[0].GetAlgorithm())
 	require.Empty(t, roundTripped.Rules[1].GetSemanticType()) //nolint:staticcheck // tests verbatim legacy round-trip
 	require.NotNil(t, roundTripped.Rules[1].GetAlgorithm().GetSha256Mask())
+}
+
+func TestPolicyWritesOverMCP(t *testing.T) {
+	t.Parallel()
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	iamManager := iam.NewManager(stores, false)
+	licenses := newEnterpriseLicenseService(ctx, t, stores)
+	forms := newMCPForms(stores, licenses, iamManager, &config.Profile{}, nil)
+	service := forms.policies
+	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+
+	workspaceName := common.FormatWorkspace("default")
+	name := workspaceName + "/policies/data_query"
+	policy := func(limit int32) *v1pb.Policy {
+		return &v1pb.Policy{Name: name, Type: v1pb.PolicyType_DATA_QUERY, Policy: &v1pb.Policy_QueryDataPolicy{QueryDataPolicy: &v1pb.QueryDataPolicy{MaximumResultRows: limit}}}
+	}
+	create := &v1pb.CreatePolicyRequest{Parent: workspaceName, Policy: policy(100)}
+	_, err := service.CreatePolicy(mcpCtx, create)
+	require.NoError(t, err)
+
+	_, err = service.CreatePolicy(mcpCtx, create)
+	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err), err)
+	require.ErrorContains(t, err, "UpdatePolicy")
+	_, _, err = forms.describe(mcpCtx, v1connect.OrgPolicyServiceCreatePolicyProcedure, create)
+	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err), "refused before the user is asked")
+	_, err = service.CreatePolicy(ctx, create)
+	require.NoError(t, err, "another API caller still replaces it")
+
+	update := &v1pb.UpdatePolicyRequest{Policy: policy(200), UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"query_data_policy"}}}
+	confirm := func(request *v1pb.UpdatePolicyRequest) context.Context {
+		_, shown, err := forms.describe(mcpCtx, v1connect.OrgPolicyServiceUpdatePolicyProcedure, request)
+		require.NoError(t, err)
+		decision := auth.MCPConfirmedDecision{Procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, Request: auth.MCPRequestDigest(request)}
+		if shown != nil {
+			decision.Digest = auth.MCPValueDigest(shown)
+		}
+		return auth.WithMCPConfirmedDecision(mcpCtx, decision)
+	}
+	confirmed := confirm(update)
+	_, err = service.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{Policy: policy(300), UpdateMask: update.GetUpdateMask()})
+	require.NoError(t, err)
+	_, err = service.UpdatePolicy(confirmed, update)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), err)
+	saved, err := service.UpdatePolicy(confirm(update), update)
+	require.NoError(t, err)
+	require.Equal(t, int32(200), saved.GetQueryDataPolicy().GetMaximumResultRows())
+
+	// Nothing is stored for the workspace's rollout, whose read returns a
+	// default, and one is stored while the user is asked.
+	rollout := &v1pb.Policy{Name: "environments/prod/policies/rollout_policy", Type: v1pb.PolicyType_ROLLOUT_POLICY, Policy: &v1pb.Policy_RolloutPolicy{RolloutPolicy: &v1pb.RolloutPolicy{Automatic: true}}}
+	first := &v1pb.UpdatePolicyRequest{Policy: rollout, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"rollout_policy"}}, AllowMissing: true}
+	confirmed = confirm(first)
+	_, err = service.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{Parent: "environments/prod", Policy: &v1pb.Policy{Type: v1pb.PolicyType_ROLLOUT_POLICY, Policy: &v1pb.Policy_RolloutPolicy{RolloutPolicy: &v1pb.RolloutPolicy{}}}})
+	require.NoError(t, err)
+	_, err = service.UpdatePolicy(confirmed, first)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), err)
+	_, err = service.UpdatePolicy(confirm(first), first)
+	require.NoError(t, err)
 }

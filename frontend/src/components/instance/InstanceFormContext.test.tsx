@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, renderHook } from "@testing-library/react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactElement } from "react";
 import { act } from "react";
@@ -11,6 +11,7 @@ import {
   DataSource_AuthenticationType,
   DataSource_AWSCredentialSchema,
   DataSourceExternalSecret_SecretType,
+  DataSourceExternalSecretSchema,
   DataSourceSchema,
   DataSourceType,
   InstanceSchema,
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   pushNotification: vi.fn(),
   createInstance: vi.fn(),
   isSaaSMode: false,
+  intervalFeature: true,
   hasSSL: false,
   hasExtraParameters: false,
   listInstanceDatabases: vi.fn(async () => ({
@@ -114,18 +116,11 @@ vi.mock("@/stores/app", () => {
     createInstance: mocks.createInstance,
     listInstanceDatabases: mocks.listInstanceDatabases,
     updateDataSource: vi.fn(),
-    hasUnifiedInstanceLicense: () => false,
-    hasFeature: () => true,
     getMinimumRequiredPlan: () => 0,
     getEnvironmentByName: (name: string) => ({ name }),
-    hasInstanceFeature: (
-      feature: PlanFeature,
-      instance?: { activation: boolean }
-    ) =>
-      feature === PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME &&
-      !!instance?.activation,
-    instanceLicenseCount: () => 1,
-    activatedInstanceCount: () => 0,
+    hasFeature: (feature: PlanFeature) =>
+      feature !== PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME ||
+      mocks.intervalFeature,
     currentPlan: () => 1,
     isSaaSMode: () => mocks.isSaaSMode,
     environmentList: mockEnvironmentList,
@@ -171,19 +166,16 @@ vi.mock("@/components/ui/feature-modal", () => ({
   FeatureModal: ({
     open,
     feature,
-    instance,
     onOpenChange,
   }: {
     open: boolean;
     feature: number | undefined;
-    instance?: { name: string };
     onOpenChange: (open: boolean) => void;
   }) =>
     open ? (
       <div
         data-testid="feature-modal"
         data-feature={String(feature)}
-        data-instance={instance?.name}
       >
         <button
           data-testid="feature-modal-close"
@@ -282,44 +274,7 @@ describe("InstanceFormProvider", () => {
     vi.useRealTimers();
   });
 
-  test("keeps unsaved edits when license activation changes", async () => {
-    const { render, container, unmount } = renderIntoContainer();
-    const Edit = () => {
-      const { basicInfo, setBasicInfo } = useInstanceFormContext();
-      return (
-        <button
-          type="button"
-          onClick={() => setBasicInfo({ ...basicInfo, title: "Draft" })}
-        >
-          {basicInfo.title}:{String(basicInfo.activation)}
-        </button>
-      );
-    };
-    const form = (activation: boolean) => (
-      <InstanceFormProvider
-        instance={create(InstanceSchema, {
-          name: "instances/prod",
-          title: "Original",
-          engine: Engine.POSTGRES,
-          activation,
-        })}
-      >
-        <Edit />
-      </InstanceFormProvider>
-    );
-    try {
-      await render(form(false));
-      act(() => container.querySelector("button")!.click());
-      await render(form(true));
-      expect(container.textContent).toContain("Draft:true");
-      await render(form(false));
-      expect(container.textContent).toContain("Draft:false");
-    } finally {
-      unmount();
-    }
-  });
-
-  test("shows and submits the persisted scan interval until activation returns", async () => {
+  test("shows and submits the persisted scan interval until the feature returns", async () => {
     const { render, container, unmount } = renderIntoContainer();
     const saved = create(InstanceSchema, {
       name: "instances/prod",
@@ -350,11 +305,14 @@ describe("InstanceFormProvider", () => {
         </>
       );
     };
-    const form = (activation: boolean) => (
-      <InstanceFormProvider instance={{ ...saved, activation }}>
-        <Edit />
-      </InstanceFormProvider>
-    );
+    const form = (intervalFeature: boolean) => {
+      mocks.intervalFeature = intervalFeature;
+      return (
+        <InstanceFormProvider instance={{ ...saved }}>
+          <Edit />
+        </InstanceFormProvider>
+      );
+    };
     const minutes = () =>
       container.querySelector<HTMLInputElement>('input[type="number"]')!;
     try {
@@ -794,6 +752,101 @@ describe("InstanceFormProvider", () => {
     harness.unmount();
   });
 
+  test.each([undefined, "projects/app"])("creation defaults stay clean but edits are protected immediately under %s", (parent) => {
+    const { result, rerender, unmount } = renderHook(useInstanceFormContext, {
+      wrapper: ({ children }) => (
+        <InstanceFormProvider parent={parent}>{children}</InstanceFormProvider>
+      ),
+    });
+    try {
+      expect(result.current.valueChanged).toBe(false);
+      const name = parent ? parent + "/instances/generated" : "instances/generated";
+      act(() => result.current.setGeneratedName(name));
+      expect(result.current.valueChanged).toBe(false);
+      const defaults = result.current.basicInfo;
+      act(() => result.current.setBasicInfo({ ...defaults, title: "Draft" }));
+      expect(result.current.valueChanged).toBe(true);
+      mockEnvironmentList = [{ id: "prod", name: "environments/prod" }];
+      rerender();
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setBasicInfo((info) => ({ ...info, title: defaults.title })));
+      expect(result.current.valueChanged).toBe(false);
+      act(() => result.current.setBasicInfo((info) => ({ ...info, name: name + "-manual" })));
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setBasicInfo((info) => ({ ...info, name })));
+      expect(result.current.valueChanged).toBe(false);
+      act(() => result.current.setLabelKVList([{key:"",value:""}]));
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setLabelKVList([]));
+      const original = result.current.dataSourceEditState;
+      act(() => result.current.setDataSourceEditState({
+        ...original, dataSources: [{ ...result.current.adminDataSource, host: "db.example.com" }],
+      }));
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setDataSourceEditState(original));
+      expect(result.current.valueChanged).toBe(false);
+    } finally {
+      mockEnvironmentList = [];
+      unmount();
+    }
+  });
+
+  test.each([
+    "projects/app",
+    undefined,
+  ])("tests external secrets under %s", async (parent) => {
+    const externalSecret = create(DataSourceExternalSecretSchema, {
+      secretType: DataSourceExternalSecret_SecretType.AZURE_KEY_VAULT,
+    });
+    const { result, unmount } = renderHook(useInstanceFormContext, {
+      wrapper: ({ children }) => (
+        <InstanceFormProvider parent={parent}>{children}</InstanceFormProvider>
+      ),
+    });
+    try {
+      act(() => result.current.setBasicInfo(info => ({ ...info, title: "" })));
+      await act(async () => {
+        await result.current.testConnection(
+          { ...result.current.adminDataSource, externalSecret },
+          true
+        );
+      });
+      expect(mocks.createInstance).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          name: parent ? `${parent}/instances/connection-test` : "instances/connection-test",
+          dataSources: [expect.objectContaining({ externalSecret })],
+        }),
+        true,
+        parent ? { parent } : undefined
+      );
+    } finally {
+      unmount();
+    }
+  });
+
+  test.each([
+    [Code.PermissionDenied, undefined, false],
+    [Code.PermissionDenied, "permission_denied", false],
+    [Code.InvalidArgument, undefined, false],
+    [Code.InvalidArgument, "auth_failed", true],
+    [Code.Internal, "unknown", true],
+  ] as const)("only identifies database failures for %s / %s", async (code, category, isConnectionFailure) => {
+    mocks.createInstance.mockRejectedValue(new ConnectError("rejected",code,
+      category ? {"bytebase-connection-failure-category":category} : undefined));
+    const onResult = vi.fn();
+    const harness = renderIntoContainer();
+    await harness.render(<InstanceFormProvider>
+      <ConnectionProbe host="db.example.com" silent onResult={onResult} />
+    </InstanceFormProvider>);
+    await act(async () => (harness.container.firstElementChild as HTMLButtonElement).click());
+    expect(mocks.createInstance).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({name:"instances/connection-test",labels:{},dataSources:[expect.objectContaining({host:"db.example.com"})]}),
+      true,undefined
+    );
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({isConnectionFailure}));
+    harness.unmount();
+  });
+
   test.each([
     ["HTTP 504", Code.Unavailable, false, false],
     ["HTTP 504", Code.Unavailable, true, false],
@@ -1039,7 +1092,7 @@ describe("InstanceFormProvider", () => {
   });
 
   // Regression test for BYT-9696: setting missingFeature (e.g. saving a
-  // read-only connection on an unlicensed instance) must surface the
+  // read-only connection without a license for it) must surface the
   // FeatureModal paywall instead of failing silently.
   test("renders the FeatureModal when missingFeature is set", async () => {
     const instance = create(InstanceSchema, {
@@ -1097,7 +1150,6 @@ describe("InstanceFormProvider", () => {
     expect(modal.dataset.feature).toBe(
       String(PlanFeature.FEATURE_INSTANCE_READ_ONLY_CONNECTION)
     );
-    expect(modal.dataset.instance).toBe("instances/prod");
 
     const close = harness.container.querySelector(
       "[data-testid='feature-modal-close']"
@@ -1127,12 +1179,16 @@ describe("InstanceFormProvider", () => {
         host: "project:region:instance",
         region: "us-east-1",
         password: "{{inactive-password}}",
+        sshHost: "jump.example.com",
+        sshPassword: "inactive-tunnel",
         externalSecret: { secretType: DataSourceExternalSecret_SecretType.AZURE_KEY_VAULT },
       }));
       expect(context.checkDataSource([draft])).toBe(true);
       const payload = context.extractDataSourceFromEdit(Engine.MYSQL, draft);
       expect(payload.externalSecret).toBeUndefined();
       expect(payload.password).toBe("");
+      expect(payload.sshPassword).toBe("");
+      expect(payload.sshHost).toBe("");
       expect(draft.externalSecret).toBeDefined();
       expect(draft.password).toBe("{{inactive-password}}");
     } finally {

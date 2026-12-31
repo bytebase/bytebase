@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
@@ -77,7 +77,7 @@ func TestConfirmedApprovalRulesReplaceOnlyTheRulesShown(t *testing.T) {
 			Resource:  request.Setting.Name,
 			Digest:    digest,
 		})
-		_, err := service.UpdateSetting(confirmedCtx, connect.NewRequest(request))
+		_, err := service.UpdateSetting(confirmedCtx, request)
 		return err
 	}
 

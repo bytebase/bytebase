@@ -3,7 +3,12 @@ import * as stylex from "@stylexjs/stylex";
 export const typography = {
   overlayTitle: "text-lg font-semibold",
   groupLabel: "text-xs font-medium",
-  resultValue: "font-mono text-sm font-normal",
+  resultValue: "font-mono text-compact font-normal",
+} as const;
+
+export const navigationStyles = {
+  row: "flex min-h-11 md:min-h-7.5 w-full shrink-0 items-center gap-2 rounded-xs px-2 py-1 text-left text-sm leading-5 font-normal text-control hover:bg-link-hover hover:text-main focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indicator cursor-pointer",
+  bar: "flex min-h-13 shrink-0 items-center md:min-h-11",
 } as const;
 
 export const tableStyles = stylex.create({
@@ -18,6 +23,8 @@ export const controlSize = {
     minHeight: 24,
     paddingInline: 6,
     paddingBlock: 4,
+    fontSize: "var(--text-xs)",
+    lineHeight: "var(--text-xs--line-height)",
     gap: 6,
     iconSize: 14,
   },
@@ -26,15 +33,19 @@ export const controlSize = {
     minHeight: 28,
     paddingInline: 8,
     paddingBlock: 6,
+    fontSize: "var(--text-xs)",
+    lineHeight: "var(--text-xs--line-height)",
     gap: 6,
     iconSize: 16,
   },
   md: {
-    height: 36,
-    minHeight: 36,
+    height: 32,
+    minHeight: 32,
     paddingInline: 12,
-    paddingBlock: 8,
-    gap: 8,
+    paddingBlock: 6,
+    fontSize: "var(--text-compact)",
+    lineHeight: "var(--text-compact--line-height)",
+    gap: 6,
     iconSize: 16,
   },
   lg: {
@@ -42,6 +53,8 @@ export const controlSize = {
     minHeight: 40,
     paddingInline: 16,
     paddingBlock: 8,
+    fontSize: "var(--text-sm)",
+    lineHeight: "var(--text-sm--line-height)",
     gap: 8,
     iconSize: 20,
   },
@@ -68,10 +81,10 @@ export const agentComposerSize = {
 
 const iconButtonStyles = stylex.create({
   base: { paddingInline: 0, flexShrink: 0 },
-  xs: { width: 24 },
-  sm: { width: 28 },
-  md: { width: 36 },
-  lg: { width: 40 },
+  xs: { width: controlSize.xs.height },
+  sm: { width: controlSize.sm.height },
+  md: { width: controlSize.md.height },
+  lg: { width: controlSize.lg.height },
 });
 
 export function iconButtonSizeStyle(size: ControlSize) {
@@ -85,99 +98,99 @@ interface ControlSizeOptions {
 
 const controlHeightStyles = stylex.create({
   xs: {
-    height: 24,
+    height: controlSize.xs.height,
   },
   sm: {
-    height: 28,
+    height: controlSize.sm.height,
   },
   md: {
-    height: 36,
+    height: controlSize.md.height,
   },
   lg: {
-    height: 40,
+    height: controlSize.lg.height,
   },
 });
 
 const controlMinHeightStyles = stylex.create({
   xs: {
-    minHeight: 24,
+    minHeight: controlSize.xs.minHeight,
   },
   sm: {
-    minHeight: 28,
+    minHeight: controlSize.sm.minHeight,
   },
   md: {
-    minHeight: 36,
+    minHeight: controlSize.md.minHeight,
   },
   lg: {
-    minHeight: 40,
+    minHeight: controlSize.lg.minHeight,
   },
 });
 
 const controlPaddingInlineStyles = stylex.create({
   xs: {
-    paddingInline: 6,
+    paddingInline: controlSize.xs.paddingInline,
   },
   sm: {
-    paddingInline: 8,
+    paddingInline: controlSize.sm.paddingInline,
   },
   md: {
-    paddingInline: 12,
+    paddingInline: controlSize.md.paddingInline,
   },
   lg: {
-    paddingInline: 16,
+    paddingInline: controlSize.lg.paddingInline,
   },
 });
 
 const controlTextStyles = stylex.create({
   xs: {
-    fontSize: "var(--text-xs)",
-    lineHeight: "var(--text-xs--line-height)",
+    fontSize: controlSize.xs.fontSize,
+    lineHeight: controlSize.xs.lineHeight,
   },
   sm: {
-    fontSize: "var(--text-xs)",
-    lineHeight: "var(--text-xs--line-height)",
+    fontSize: controlSize.sm.fontSize,
+    lineHeight: controlSize.sm.lineHeight,
   },
   md: {
-    fontSize: "var(--text-sm)",
-    lineHeight: "var(--text-sm--line-height)",
+    fontSize: controlSize.md.fontSize,
+    lineHeight: controlSize.md.lineHeight,
   },
   lg: {
-    fontSize: "var(--text-sm)",
-    lineHeight: "var(--text-sm--line-height)",
+    fontSize: controlSize.lg.fontSize,
+    lineHeight: controlSize.lg.lineHeight,
   },
 });
 
 const controlGapStyles = stylex.create({
   xs: {
-    columnGap: 6,
+    columnGap: controlSize.xs.gap,
   },
   sm: {
-    columnGap: 6,
+    columnGap: controlSize.sm.gap,
   },
   md: {
-    columnGap: 8,
+    columnGap: controlSize.md.gap,
   },
   lg: {
-    columnGap: 8,
+    columnGap: controlSize.lg.gap,
   },
 });
 
 const controlMultilinePaddingStyles = stylex.create({
   xs: {
-    paddingBlock: 4,
-    paddingInline: 6,
+    paddingBlock: controlSize.xs.paddingBlock,
+    paddingInline: controlSize.xs.paddingInline,
   },
   sm: {
-    paddingBlock: 6,
-    paddingInline: 8,
+    paddingBlock: controlSize.sm.paddingBlock,
+    paddingInline: controlSize.sm.paddingInline,
   },
   md: {
-    paddingBlock: 8,
-    paddingInline: 12,
+    paddingBlock: controlSize.md.paddingBlock,
+    paddingInline: controlSize.md.paddingInline,
   },
   lg: {
-    paddingBlock: 8,
-    paddingInline: 16,
+    paddingBlock: controlSize.lg.paddingBlock,
+    paddingInline: controlSize.lg.paddingInline,
   },
 });
 
@@ -205,9 +218,55 @@ export function controlMinHeightStyle(
   ];
 }
 
+// The recessed track adds 4px vertical padding (`p-0.5`), so each segment
+// subtracts 4px to keep the outer control height on the canonical size tier.
+export const segmentTrackPaddingY = 4;
+
+const segmentStyles = stylex.create({
+  xs: { minHeight: controlSize.xs.minHeight - segmentTrackPaddingY },
+  sm: { minHeight: controlSize.sm.minHeight - segmentTrackPaddingY },
+  md: { minHeight: controlSize.md.minHeight - segmentTrackPaddingY },
+  lg: { minHeight: controlSize.lg.minHeight - segmentTrackPaddingY },
+});
+
+export function segmentStyle(size: ControlSize) {
+  return [
+    segmentStyles[size],
+    controlPaddingInlineStyles[size],
+    controlTextStyles[size],
+  ];
+}
+
 export function controlMultilineSizeStyle(size: ControlSize) {
   return [controlMultilinePaddingStyles[size], controlTextStyles[size]];
 }
+
+export function controlTriggerStyle(size: ControlSize, multiple: boolean) {
+  return multiple
+    ? controlMinHeightStyle(size, { gap: true })
+    : controlSizeStyle(size, { gap: true });
+}
+
+export function controlTextStyle(size: ControlSize) {
+  return controlTextStyles[size];
+}
+
+export const pageStyles = stylex.create({
+  padding: {
+    paddingInline: "var(--page-inset)",
+  },
+  paddedSections: {
+    paddingBlock: 0,
+    rowGap: 0,
+  },
+  toolbar: {
+    alignItems: "center",
+    columnGap: 8,
+    display: "flex",
+    flexWrap: "wrap",
+    rowGap: 8,
+  },
+});
 
 const formStyles = stylex.create({
   controlGroup: {
@@ -219,11 +278,14 @@ const formStyles = stylex.create({
     alignItems: "center",
     columnGap: 8,
     display: "flex",
+    rowGap: 8,
     width: "100%",
   },
   field: {
     display: "flex",
     flexDirection: "column",
+    minWidth: 0,
+    overflowWrap: "anywhere",
     rowGap: 6,
   },
   fieldSectionGap: {
@@ -290,6 +352,7 @@ const formStyles = stylex.create({
   },
   sectionContent: {
     flex: 1,
+    minWidth: 0,
     marginTop: 16,
     "@media (min-width: 1024px)": {
       marginTop: 0,
@@ -483,8 +546,15 @@ export function stickyActionFooterRightStyle() {
   return stickyActionFooterStyles.right;
 }
 
+export const compactStepActionClassName =
+  "touch-ui:hit-area max-md:col-start-2 max-md:justify-self-start max-md:h-auto max-md:min-h-7 max-md:max-w-full max-md:whitespace-normal max-md:wrap-anywhere";
+
+export const popoverBoundsClassName =
+  "max-w-[var(--available-width,calc(100vw-1rem))] max-h-[var(--available-height,calc(100dvh-1rem))] overflow-y-auto wrap-anywhere";
+
 export const overlaySurfaceClassName = [
-  "max-h-60",
+  "max-w-[var(--available-width,calc(100vw-1rem))] wrap-anywhere",
+  "max-h-[min(15rem,var(--available-height,calc(100dvh-1rem)))]",
   "overflow-y-auto",
   "overflow-x-hidden",
   "rounded-sm",
@@ -527,9 +597,10 @@ const rowBaseStyles = stylex.create({
 });
 
 export const menuRowStateClassName = [
+  "rounded-xs",
   "data-highlighted:bg-control-bg",
-  "data-selected:bg-accent/5",
-  "aria-selected:bg-accent/5",
+  "data-selected:bg-choice-bg",
+  "aria-selected:bg-choice-bg",
   "disabled:pointer-events-none",
   "disabled:opacity-50",
   "aria-disabled:pointer-events-none",
@@ -540,8 +611,8 @@ export const menuRowStateClassName = [
 
 export const listRowStateClassName = [
   "hover:bg-control-bg",
-  "data-selected:bg-accent/5",
-  "aria-selected:bg-accent/5",
+  "data-selected:bg-choice-bg",
+  "aria-selected:bg-choice-bg",
   "disabled:pointer-events-none",
   "disabled:opacity-50",
   "aria-disabled:pointer-events-none",

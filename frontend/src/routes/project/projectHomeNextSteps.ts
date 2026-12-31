@@ -7,10 +7,7 @@ import {
 export type { ResourceAvailability } from "@/lib/projectSetup";
 
 export type ProjectHomeNextStep =
-  | "connect"
-  | "transferDatabases"
-  | "createDatabase"
-  | "members";
+  "connect" | "transferDatabases" | "createDatabase" | "members";
 
 export type ProjectHomeNextStepInput = ProjectSetupState & {
   database: ResourceAvailability;

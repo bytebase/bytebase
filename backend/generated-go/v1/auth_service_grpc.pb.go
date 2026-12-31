@@ -26,6 +26,7 @@ const (
 	AuthService_ExchangeToken_FullMethodName         = "/bytebase.v1.AuthService/ExchangeToken"
 	AuthService_Signup_FullMethodName                = "/bytebase.v1.AuthService/Signup"
 	AuthService_Refresh_FullMethodName               = "/bytebase.v1.AuthService/Refresh"
+	AuthService_ReportActivity_FullMethodName        = "/bytebase.v1.AuthService/ReportActivity"
 	AuthService_SwitchWorkspace_FullMethodName       = "/bytebase.v1.AuthService/SwitchWorkspace"
 	AuthService_RequestPasswordReset_FullMethodName  = "/bytebase.v1.AuthService/RequestPasswordReset"
 	AuthService_ResetPassword_FullMethodName         = "/bytebase.v1.AuthService/ResetPassword"
@@ -60,6 +61,11 @@ type AuthServiceClient interface {
 	// Refreshes the access token using the refresh token cookie.
 	// Permissions required: None (validates via refresh token cookie)
 	Refresh(ctx context.Context, in *RefreshRequest, opts ...grpc.CallOption) (*RefreshResponse, error)
+	// Reports that a person is using the browser session, which restarts its
+	// inactivity timeout. No other request does. It does nothing for a token
+	// without a browser session.
+	// Permissions required: None
+	ReportActivity(ctx context.Context, in *ReportActivityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// Switches the current user's active workspace and issues new tokens.
 	// The user must be a member of the target workspace.
 	SwitchWorkspace(ctx context.Context, in *SwitchWorkspaceRequest, opts ...grpc.CallOption) (*LoginResponse, error)
@@ -148,6 +154,16 @@ func (c *authServiceClient) Refresh(ctx context.Context, in *RefreshRequest, opt
 	return out, nil
 }
 
+func (c *authServiceClient) ReportActivity(ctx context.Context, in *ReportActivityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, AuthService_ReportActivity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *authServiceClient) SwitchWorkspace(ctx context.Context, in *SwitchWorkspaceRequest, opts ...grpc.CallOption) (*LoginResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(LoginResponse)
@@ -216,6 +232,11 @@ type AuthServiceServer interface {
 	// Refreshes the access token using the refresh token cookie.
 	// Permissions required: None (validates via refresh token cookie)
 	Refresh(context.Context, *RefreshRequest) (*RefreshResponse, error)
+	// Reports that a person is using the browser session, which restarts its
+	// inactivity timeout. No other request does. It does nothing for a token
+	// without a browser session.
+	// Permissions required: None
+	ReportActivity(context.Context, *ReportActivityRequest) (*emptypb.Empty, error)
 	// Switches the current user's active workspace and issues new tokens.
 	// The user must be a member of the target workspace.
 	SwitchWorkspace(context.Context, *SwitchWorkspaceRequest) (*LoginResponse, error)
@@ -261,6 +282,9 @@ func (UnimplementedAuthServiceServer) Signup(context.Context, *SignupRequest) (*
 }
 func (UnimplementedAuthServiceServer) Refresh(context.Context, *RefreshRequest) (*RefreshResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Refresh not implemented")
+}
+func (UnimplementedAuthServiceServer) ReportActivity(context.Context, *ReportActivityRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportActivity not implemented")
 }
 func (UnimplementedAuthServiceServer) SwitchWorkspace(context.Context, *SwitchWorkspaceRequest) (*LoginResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SwitchWorkspace not implemented")
@@ -403,6 +427,24 @@ func _AuthService_Refresh_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AuthService_ReportActivity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportActivityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).ReportActivity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_ReportActivity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).ReportActivity(ctx, req.(*ReportActivityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AuthService_SwitchWorkspace_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SwitchWorkspaceRequest)
 	if err := dec(in); err != nil {
@@ -505,6 +547,10 @@ var AuthService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Refresh",
 			Handler:    _AuthService_Refresh_Handler,
+		},
+		{
+			MethodName: "ReportActivity",
+			Handler:    _AuthService_ReportActivity_Handler,
 		},
 		{
 			MethodName: "SwitchWorkspace",

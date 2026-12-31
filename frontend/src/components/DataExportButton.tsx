@@ -76,8 +76,7 @@ export interface ExportOption {
 // Downloads resolve with the files to save; SharePoint exports resolve with
 // each database's export result.
 export type ExportOutcome =
-  | DownloadContent[]
-  | { sharepoint: SharePointExportResult[] };
+  DownloadContent[] | { sharepoint: SharePointExportResult[] };
 
 export type DataExportRequest = {
   options: ExportOption;
@@ -568,7 +567,7 @@ export function DataExportButton({
 
   const triggerButton = (
     <Button
-      variant="default"
+      appearance="outline"
       size={SIZE_TO_BUTTON[size]}
       disabled={disabled || isRequesting || exportUnavailable}
       onClick={(e) => {
@@ -589,7 +588,7 @@ export function DataExportButton({
         <DropdownMenuTrigger
           render={
             <Button
-              variant="default"
+              appearance="outline"
               size={SIZE_TO_BUTTON[size]}
               disabled={disabled || isRequesting || exportUnavailable}
               className={cn("gap-x-1", className)}

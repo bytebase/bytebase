@@ -6,8 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -57,10 +56,10 @@ func (s *AuthService) claimLoginAttempt(ctx context.Context, identity string, ki
 func claimLoginAttempt(ctx context.Context, stores *store.Store, identity string, kind storepb.LoginAttemptKind) error {
 	granted, err := stores.ClaimAttempt(ctx, identity, kind, loginAttemptMax, loginAttemptWindow)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if !granted {
-		return connect.NewError(connect.CodeResourceExhausted, errors.New(loginAttemptLockedMsg[kind]))
+		return connect.NewError(connect.CodeResourceExhausted, loginAttemptLockedMsg[kind])
 	}
 	return nil
 }

@@ -65,8 +65,8 @@ describe("CopyAllButton", () => {
     const formatButton = screen.getByRole("button", {
       name: "common.copy-format",
     });
-    expect(formatButton).toHaveClass("h-7", "w-6", "px-0");
-    expect(formatButton.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(formatButton).toHaveClass("h-7", "rounded-l-none");
+    expect(formatButton.querySelector("svg")).toHaveAttribute("width", "16");
     fireEvent.click(button);
     await waitFor(() => {
       expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(
@@ -75,15 +75,36 @@ describe("CopyAllButton", () => {
     });
   });
 
+  test("shows progress, prevents duplicate copies and restores both actions after failure", async () => {
+    let finish!: (ok: boolean) => void;
+    mocks.writeTextToClipboard.mockReturnValueOnce(new Promise<boolean>((resolve) => {
+      finish = resolve;
+    }));
+    renderCopy();
+    const copy = screen.getByRole("button", { name: "common.copy-all" });
+    const format = screen.getByRole("button", { name: "common.copy-format" });
+    fireEvent.click(copy);
+    fireEvent.click(copy);
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledOnce();
+    expect(copy).toHaveAttribute("aria-busy", "true");
+    expect(copy.querySelector(".animate-spin")).toHaveAttribute("width", "14");
+    expect(format).toBeDisabled();
+    finish(false);
+    await waitFor(() => expect(format).toBeEnabled());
+    expect(copy).not.toHaveAttribute("aria-busy");
+    fireEvent.click(copy);
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledTimes(2);
+  });
+
   test("uses the complete regular density when the toolbar selects md", () => {
     renderCopy(Engine.POSTGRES, false, "md");
     const button = screen.getByRole("button", { name: "common.copy-all" });
-    expect(button).toHaveClass("h-9", "px-3", "text-sm", "leading-5", "gap-2");
+    expect(button).toHaveClass("h-8", "px-3", "text-compact", "leading-5", "gap-1.5");
     expect(button.querySelector("svg")).toHaveAttribute("width", "16");
     const formatButton = screen.getByRole("button", {
       name: "common.copy-format",
     });
-    expect(formatButton).toHaveClass("h-9", "w-8", "px-0");
+    expect(formatButton).toHaveClass("h-8", "rounded-l-none");
     expect(formatButton.querySelector("svg")).toHaveAttribute("width", "16");
   });
 

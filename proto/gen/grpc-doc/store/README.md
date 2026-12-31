@@ -141,6 +141,7 @@
 - [store/oauth2.proto](#store_oauth2-proto)
     - [OAuth2AuthorizationCodeConfig](#bytebase-store-OAuth2AuthorizationCodeConfig)
     - [OAuth2ClientConfig](#bytebase-store-OAuth2ClientConfig)
+    - [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit)
     - [OAuth2RefreshTokenConfig](#bytebase-store-OAuth2RefreshTokenConfig)
   
 - [store/plan_check_run.proto](#store_plan_check_run-proto)
@@ -1714,7 +1715,6 @@ Instance is the proto for instances.
 | ----- | ---- | ----- | ----------- |
 | title | [string](#string) |  |  |
 | engine | [Engine](#bytebase-store-Engine) |  |  |
-| activation | [bool](#bool) |  |  |
 | version | [string](#string) |  |  |
 | external_link | [string](#string) |  |  |
 | data_sources | [DataSource](#bytebase-store-DataSource) | repeated |  |
@@ -2373,7 +2373,8 @@ result with no thread state never does.
 | code_challenge | [string](#string) |  |  |
 | code_challenge_method | [string](#string) |  |  |
 | resource | [string](#string) |  | The canonical resource URI (RFC 8707) this grant is bound to, validated at consent time against the configured external URL. Empty for clients that omit the resource parameter. |
-| scope | [string](#string) |  | The single mode consented to, normalized from the client&#39;s requested scope set to its maximum. Empty means no scope was requested. |
+| scope | [string](#string) |  | The mode the person approved, which MCP calls are held to beside the workspace&#39;s. Empty means none was recorded: the grant follows the workspace. |
+| project_limit | [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit) |  | Present when the grant is held to some projects. |
 
 
 
@@ -2398,6 +2399,25 @@ result with no thread state never does.
 
 
 
+<a name="bytebase-store-OAuth2ProjectLimit"></a>
+
+### OAuth2ProjectLimit
+OAuth2ProjectLimit holds a grant to the projects picked at consent. The
+grant&#39;s resource moves in here and the config&#39;s own is left empty: a release
+that does not know this message refuses a grant with no resource, where it
+would otherwise drop the projects and issue an unlimited one.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| resource | [string](#string) |  |  |
+| projects | [string](#string) | repeated | Project resource IDs. None reaches no project, never all of them. |
+
+
+
+
+
+
 <a name="bytebase-store-OAuth2RefreshTokenConfig"></a>
 
 ### OAuth2RefreshTokenConfig
@@ -2410,7 +2430,8 @@ grant can gain fields without a schema migration.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | resource | [string](#string) |  | The canonical resource URI (RFC 8707) this grant is bound to, validated at consent time against the configured external URL. Empty for clients that omit the resource parameter. |
-| scope | [string](#string) |  | The single mode consented to, normalized from the client&#39;s requested scope set to its maximum. Empty means no scope was requested. |
+| scope | [string](#string) |  | The mode the person approved, which MCP calls are held to beside the workspace&#39;s. Empty means none was recorded: the grant follows the workspace. |
+| project_limit | [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit) |  | Present when the grant is held to some projects. |
 
 
 
@@ -3231,25 +3252,25 @@ SharePoint.
 | require_2fa | [bool](#bool) |  | Require 2FA for all users. |
 | refresh_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The duration for refresh token. Default is 7 days. |
 | announcement | [WorkspaceProfileSetting.Announcement](#bytebase-store-WorkspaceProfileSetting-Announcement) |  | The setting of custom announcement |
-| maximum_request_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for data access requests. |
+| maximum_request_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for data access requests. 0 means no limit. Negative values are rejected. |
 | domains | [string](#string) | repeated | The workspace domain, e.g., bytebase.com. |
 | enforce_identity_domain | [bool](#bool) |  | Only user and group from the domains can be created and login. |
 | database_change_mode | [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode) |  | The workspace database change mode. |
 | disallow_password_signin | [bool](#bool) |  | Whether password sign-in is disabled for all end users. |
 | enable_metric_collection | [bool](#bool) |  | Whether to enable metric collection for the workspace. |
-| inactive_session_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The session expiration time if not activity detected for the user. Value &lt;= 0 means no limit. |
+| inactive_session_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected. |
 | enable_audit_log_stdout | [bool](#bool) |  | Whether to enable audit logging to stdout in structured JSON format. Requires TEAM or ENTERPRISE license. |
 | watermark | [bool](#bool) |  | Whether to display watermark on pages. Requires ENTERPRISE license. |
 | password_restriction | [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction) |  | Password restriction settings. |
 | enable_debug | [bool](#bool) |  | Whether debug mode is enabled. |
-| sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. |
+| sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected. Bytebase Cloud ignores it and always uses the default. |
 | query_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The query timeout duration for query and export, works for the SQL Editor and Export Center. |
 | allow_email_code_signin | [bool](#bool) |  | Allow signin/signup using email &#43; a 6-digit one-time verification code. Requires the EMAIL setting to be configured on the workspace. |
 | sql_editor_theme_id | [string](#string) |  | Enforced SQL Editor theme id: OPAQUE — a frontend-resolved built-in preset id OR a custom theme&#39;s uuid. Empty ⇒ default light. |
 | sql_editor_custom_theme | [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting) |  | The enforced CUSTOM theme&#39;s full definition — present ONLY when sql_editor_theme_id is a custom uuid. tokens is always complete. |
-| maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. Deprecated: use just-in-time access request flows instead. |
+| maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. 0 means no limit. Negative values are rejected. Deprecated: use just-in-time access request flows instead. |
 | directory_sync_token_hash | [string](#string) |  | Hex-encoded SHA-256 of the SCIM directory sync token. The plaintext is shown once at rotation and never stored. SHA-256 rather than a slow KDF because the token is 122 bits of crypto/rand, not a human-chosen secret. |
-| task_run_log_retention_days | [int32](#int32) |  | The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task runs. 0 keeps them forever. |
+| task_run_log_retention_days | [int32](#int32) |  | The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task runs. 0 keeps them forever. Bytebase Cloud ignores it. |
 
 
 

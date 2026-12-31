@@ -53,11 +53,11 @@ async function openIncrease() {
 function expectRegularCommand(command: Element, compact = true) {
   if (compact) {
     expect(command).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
-    expect(command).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-1", "gap-2");
+    expect(command).not.toHaveClass("h-7", "h-8", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1", "gap-2");
     return;
   }
-  expect(command).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
-  expect(command).not.toHaveClass("h-7", "h-9", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-1.5");
+  expect(command).toHaveClass("h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+  expect(command).not.toHaveClass("h-7", "h-8", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-2");
 }
 
 describe("AgentTokenBudgetStatus", () => {
@@ -67,7 +67,7 @@ describe("AgentTokenBudgetStatus", () => {
     const increase = screen.getByRole("button", { name: "Increase limit" });
     expectRegularCommand(endRun);
     expectRegularCommand(increase);
-    expect(endRun).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(endRun).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(increase).toHaveClass("bg-primary", "text-primary-text");
 
     const input = await openIncrease();
@@ -76,7 +76,7 @@ describe("AgentTokenBudgetStatus", () => {
     const confirm = screen.getByRole("button", { name: "Increase and resume" });
     expectRegularCommand(cancel, false);
     expectRegularCommand(confirm, false);
-    expect(cancel).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(cancel).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(confirm).toHaveClass("bg-primary", "text-primary-text");
     expect(confirm.parentElement?.querySelectorAll(".bg-primary")).toHaveLength(1);
   });
@@ -85,7 +85,7 @@ describe("AgentTokenBudgetStatus", () => {
     setup();
     const increase = screen.getByRole("button", { name: "Increase limit" });
     expectRegularCommand(increase);
-    expect(increase).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(increase).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(increase).not.toHaveClass("bg-primary", "text-primary-text");
   });
 
@@ -407,7 +407,7 @@ describe("AgentTokenBudgetStatus", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent("Interrupted");
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Retry" })).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(screen.getByRole("button", { name: "Retry" })).toHaveClass("border", "border-control-border", "bg-background", "text-control");
     expect(screen.getByRole("button", { name: "Retry" })).not.toHaveClass("bg-primary", "text-primary-text");
     const retry = screen.getByRole("button", { name: "Retry" });
     expectRegularCommand(retry);

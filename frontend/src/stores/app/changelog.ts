@@ -10,6 +10,7 @@ import {
 import { celString } from "@/utils/v1/celLiteral";
 import { extractChangelogUID } from "@/utils/v1/changelog";
 import type { AppSliceCreator, ChangelogSlice } from "./types";
+import { listCallOptions } from "./utils";
 
 const changelogCacheKey = (name: string, view: ChangelogView) =>
   `${name}|${view}`;
@@ -37,7 +38,8 @@ export const createChangelogSlice: AppSliceCreator<ChangelogSlice> = (
         pageToken: params.pageToken ?? "",
         view,
         filter: params.filter ?? "",
-      })
+      }),
+      listCallOptions(params.report)
     );
     set((state) => ({
       changelogsByCacheKey: {

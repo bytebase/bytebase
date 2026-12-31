@@ -15,6 +15,7 @@ type PhaseState = ReturnType<typeof usePhaseState>;
 
 export function useDerivedPlanState(params: {
   snapshot: PlanDetailPageSnapshot;
+  retryInitialLoad?: () => void;
   creationIssueLabels: string[];
   setCreationIssueLabels: (labels: string[]) => void;
   isEditing: boolean;
@@ -32,6 +33,7 @@ export function useDerivedPlanState(params: {
 }): PlanDetailPageState {
   const {
     snapshot,
+    retryInitialLoad,
     creationIssueLabels,
     setCreationIssueLabels,
     isEditing,
@@ -104,6 +106,7 @@ export function useDerivedPlanState(params: {
   return useMemo(
     () => ({
       ...snapshot,
+      retryInitialLoad,
       creationIssueLabels,
       setCreationIssueLabels,
       isEditing,
@@ -126,6 +129,7 @@ export function useDerivedPlanState(params: {
     }),
     [
       editing,
+      retryInitialLoad,
       creationIssueLabels,
       isEditing,
       isRunningChecks,

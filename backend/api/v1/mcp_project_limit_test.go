@@ -3,13 +3,15 @@ package v1
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	omnimetadata "github.com/bytebase/omni/metadata"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
@@ -17,9 +19,13 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
+	omnimetadata "github.com/bytebase/omni/metadata"
+
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -43,13 +49,13 @@ func newMCPProjectLimitFixture(ctx context.Context, t *testing.T) *mcpProjectLim
 	for _, instance := range []string{"solo", "shared", "stale"} {
 		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 			ResourceID: instance, Workspace: "default",
-			Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+			Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 		})
 		require.NoError(t, err)
 	}
 	_, err = stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "own", Workspace: "default", ProjectID: new("allowed"),
-		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	for _, d := range []struct{ instance, name, project string }{
@@ -98,6 +104,204 @@ func newMCPProjectLimitFixture(ctx context.Context, t *testing.T) *mcpProjectLim
       SELECT 2, project, id, 'solo', 'prod', 'orders', 'DATABASE_MIGRATE' FROM plan WHERE project = 'allowed' AND name = 'instances/solo/databases/orders';`)
 	require.NoError(t, err)
 	return &mcpProjectLimitInterceptor{store: stores}
+}
+
+func TestNewMCPProjectLimit(t *testing.T) {
+	t.Parallel()
+	const byWorkspace, byGrant = "this workspace keeps out of MCP", "this connection was not approved for"
+	for _, tc := range []struct {
+		name string
+		// workspace is nil under all projects, grant when the person picked none.
+		workspace, grant []string
+		// want is nil where nothing is limited.
+		want   []string
+		reason string
+	}{
+		{name: "neither"},
+		{name: "the workspace", workspace: []string{"a", "b"}, want: []string{"a", "b"}, reason: byWorkspace},
+		{name: "the workspace, with no project left", workspace: []string{}, want: []string{}, reason: byWorkspace},
+		{name: "the grant", grant: []string{"a"}, want: []string{"a"}, reason: byGrant},
+		{name: "the grant, with none", grant: []string{}, want: []string{}, reason: byGrant},
+		{name: "both", workspace: []string{"a", "b"}, grant: []string{"b", "c"}, want: []string{"b"}, reason: "this workspace or this connection leaves out"},
+		{name: "both, with none in common", workspace: []string{"a"}, grant: []string{"b"}, want: []string{}, reason: "this workspace or this connection leaves out"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			limit := newMCPProjectLimit("default", store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, tc.workspace, tc.workspace != nil), tc.grant)
+			if tc.want == nil {
+				require.Nil(t, limit)
+				return
+			}
+			require.NotNil(t, limit)
+			require.Equal(t, tc.want, limit.projects)
+			require.False(t, limit.allows("unknown"))
+			err := limit.refusal("Method")
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, "it reaches a project "+tc.reason)
+			if tc.workspace != nil {
+				require.ErrorContains(t, err, auth.MCPCeilingLocation)
+			} else {
+				require.NotContains(t, err.Error(), "admin", "an admin cannot widen a connection")
+			}
+			if tc.grant != nil {
+				require.ErrorContains(t, err, "connect again")
+			} else {
+				require.NotContains(t, err.Error(), "connect again")
+			}
+		})
+	}
+}
+
+// TestMCPGrantProjectsReachEveryCheck holds a connection approved for one
+// project to it in a workspace that allows every project, at each place that
+// applies the limit.
+func TestMCPGrantProjectsReachEveryCheck(t *testing.T) {
+	t.Parallel()
+	in := newMCPProjectLimitFixture(context.Background(), t)
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: []string{"allowed"}}})
+	everyProject := &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}
+	ctx = withMCPSettings(ctx, everyProject)
+	const reason = "this connection was not approved for"
+
+	call := func(request *v1pb.GetDatabaseRequest) error {
+		return callUnary(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, request, func(context.Context) (proto.Message, error) {
+			return &v1pb.Database{}, nil
+		}, in.intercept)
+	}
+	require.NoError(t, call(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/orders"}))
+	err := call(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"})
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	require.ErrorContains(t, err, reason)
+
+	statement := (&SQLService{store: in.store}).refuseStatementOutsideMCPProjects(ctx,
+		&store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}, nil,
+		query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "payroll", Table: "t"}: true}}}))
+	require.ErrorContains(t, statement, reason)
+
+	instance, database := "shared", "payroll"
+	require.ErrorContains(t, refuseRolloutTasksOutsideMCPProjects(ctx, in.store, []*store.TaskMessage{{InstanceID: instance, DatabaseName: &database}}), reason)
+
+	check := NewMCPProjectLimitCheck(in.store)
+	update := &v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: "projects/excluded"}}
+	require.NoError(t, check(context.Background(), "default", everyProject, nil, v1connect.ProjectServiceUpdateProjectProcedure, update))
+	require.ErrorContains(t, check(context.Background(), "default", everyProject, []string{"allowed"}, v1connect.ProjectServiceUpdateProjectProcedure, update), reason)
+
+	told := actuatorMCPSetting(ctx, nil, "default")
+	require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, told.GetProjectScope())
+	require.Empty(t, told.GetAllowedProjects())
+	stamped, ok := mcpSettingsFromContext(ctx)
+	require.True(t, ok)
+	require.Equal(t, storepb.MCPSetting_READ_WRITE, stamped.GetCapability(), "the workspace's setting is left as stored")
+}
+
+// TestMCPGrantProjectsMeetTheWorkspaceList sends a request for a project of
+// each kind when both the workspace and the grant hold a list.
+func TestMCPGrantProjectsMeetTheWorkspaceList(t *testing.T) {
+	t.Parallel()
+	in := newMCPProjectLimitFixture(context.Background(), t)
+	call := func(workspace, grant []string, project string) error {
+		ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+		ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: grant}})
+		ctx = withMCPSettings(ctx, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, workspace, true))
+		return callUnary(ctx, v1connect.ProjectServiceGetProjectProcedure, &v1pb.GetProjectRequest{Name: "projects/" + project}, func(context.Context) (proto.Message, error) {
+			return &v1pb.Project{}, nil
+		}, in.intercept)
+	}
+	for _, tc := range []struct {
+		name             string
+		workspace, grant []string
+		reached          bool
+	}{
+		{"on both lists", []string{"allowed", "default-default"}, []string{"allowed"}, true},
+		{"on the workspace's only", []string{"allowed", "default-default"}, []string{"default-default"}, false},
+		{"on the grant's only", []string{"default-default"}, []string{"allowed", "default-default"}, false},
+		{"on neither", []string{"default-default"}, []string{"default-default"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := call(tc.workspace, tc.grant, "allowed")
+			if tc.reached {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, "this workspace or this connection leaves out")
+		})
+	}
+}
+
+type twoProjectService struct {
+	v1connect.UnimplementedProjectServiceHandler
+}
+
+func (twoProjectService) SearchProjects(context.Context, *v1pb.SearchProjectsRequest) (*v1pb.SearchProjectsResponse, error) {
+	return &v1pb.SearchProjectsResponse{Projects: []*v1pb.Project{{Name: "projects/allowed"}, {Name: "projects/excluded"}}}, nil
+}
+
+// searchProjectsHeader returns the response header of a project search served
+// behind in to a caller with the values of ctx.
+func searchProjectsHeader(ctx context.Context, t *testing.T, in *mcpProjectLimitInterceptor) *connect.Header {
+	t.Helper()
+	withCaller := func(next connect.ServerFunc) connect.ServerFunc {
+		return func(serverCtx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			for _, key := range []any{common.WorkspaceIDContextKey, common.AuthContextKey, mcpSettingsContextKey{}} {
+				serverCtx = context.WithValue(serverCtx, key, ctx.Value(key))
+			}
+			return next(serverCtx, spec, stream)
+		}
+	}
+	connectServer := connect.NewServer(withCaller, in.intercept)
+	v1connect.RegisterProjectServiceHandler(connectServer, twoProjectService{})
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, connectServer)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := v1connect.NewProjectServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
+	clientCtx, info := connect.NewClientContext(t.Context())
+	_, err := client.SearchProjects(clientCtx, &v1pb.SearchProjectsRequest{})
+	require.NoError(t, err)
+	return info.ResponseHeader()
+}
+
+// TestMCPProjectLimitNamesItsCause checks what an agent is told by each cause
+// when a list leaves a project out, and when no choice of projects would help.
+func TestMCPProjectLimitNamesItsCause(t *testing.T) {
+	t.Parallel()
+	in := newMCPProjectLimitFixture(context.Background(), t)
+	const pickProjects, leaveAllOn = "choose them on the consent page", "leave all available projects on"
+	for _, tc := range []struct {
+		name             string
+		workspace, grant []string
+		cause            auth.MCPProjectLimitCause
+	}{
+		{"the workspace", []string{"allowed"}, nil, auth.MCPProjectsLimitedByWorkspace},
+		{"the grant", nil, []string{"allowed"}, auth.MCPProjectsLimitedByGrant},
+		{"both", []string{"allowed"}, []string{"allowed"}, auth.MCPProjectsLimitedByEither},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+			ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: tc.grant}})
+			ctx = withMCPSettings(ctx, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, tc.workspace, tc.workspace != nil))
+			header := searchProjectsHeader(ctx, t, in)
+			require.Equal(t, []string{"projects%2Fexcluded"}, header.Values(auth.MCPHiddenNameHeader))
+			require.Equal(t, strconv.Itoa(int(tc.cause)), header.Get(auth.MCPHiddenCauseHeader))
+			note := header.Get(auth.MCPProjectLimitNoteHeader)
+			require.Equal(t, tc.grant != nil, strings.Contains(note, pickProjects), note)
+
+			limit, err := mcpProjectLimitFromContext(ctx)
+			require.NoError(t, err)
+			_, err = in.check(ctx, limit, v1connect.InstanceServiceCreateInstanceProcedure, &v1pb.CreateInstanceRequest{InstanceId: "new"})
+			require.Error(t, err)
+			require.Equal(t, tc.grant != nil, strings.Contains(err.Error(), leaveAllOn), err.Error())
+			require.NotContains(t, err.Error(), pickProjects)
+			require.Equal(t, tc.workspace != nil, strings.Contains(err.Error(), auth.MCPCeilingLocation), err.Error())
+			// Under both limits, lifting only one leaves it refused.
+			require.Equal(t, tc.cause == auth.MCPProjectsLimitedByEither,
+				strings.Contains(err.Error(), "let MCP reach all projects under "+auth.MCPCeilingLocation+", and then connect again"), err.Error())
+		})
+	}
 }
 
 func TestMCPProjectLimitCheck(t *testing.T) {
@@ -242,6 +446,8 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 			&v1pb.UpdateIssueRequest{AllowMissing: true, Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: strings.Replace(storedPlan(t, in, "instances/shared/databases/orders"), "projects/allowed", "projects/default-default", 1)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
 		{"an update that creates an issue for a plan on a shared instance", allowed, v1connect.IssueServiceUpdateIssueProcedure,
 			&v1pb.UpdateIssueRequest{AllowMissing: true, Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: storedPlan(t, in, "instances/shared/databases/orders")}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"a role request in an excluded project", allowed, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/excluded", Issue: &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}}, connect.CodePermissionDenied},
 		{"an issue naming a plan of an excluded project", allowed, v1connect.IssueServiceCreateIssueProcedure,
 			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: strings.Replace(storedPlan(t, in, "instances/solo/databases/orders"), "projects/allowed", "projects/excluded", 1)}}, connect.CodePermissionDenied},
 		{"an update that creates an issue naming a plan of an excluded project", allowed, v1connect.IssueServiceUpdateIssueProcedure,
@@ -295,6 +501,203 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 	}
 }
 
+// TestMCPProjectLimitCheckOfAdministration covers what reads stored data to
+// find the projects a request reaches: instances, purges, restores and
+// removed environments.
+func TestMCPProjectLimitCheckOfAdministration(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	in := newMCPProjectLimitFixture(ctx, t)
+	// "traced" holds a database of the allowed project only, and a purge of it
+	// would delete another project's query history. Of the archived projects,
+	// "waits-shared" and "waits-solo" have a task run that waits, "gives" owns
+	// what a purge moves to the default project, and "bots" has an account that
+	// made a saved query in the excluded project.
+	for _, instance := range []string{"traced", "staging"} {
+		_, err := in.store.CreateInstance(ctx, &store.InstanceMessage{
+			ResourceID: instance, Workspace: "default",
+			Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		})
+		require.NoError(t, err)
+	}
+	_, err := in.store.GetDB().ExecContext(ctx, `
+    INSERT INTO project (resource_id, workspace, name, deleted) VALUES
+      ('waits-shared', 'default', 'waits-shared', TRUE),
+      ('waits-solo', 'default', 'waits-solo', TRUE),
+      ('gives', 'default', 'gives', TRUE),
+      ('bots', 'default', 'bots', TRUE),
+      ('empty', 'default', 'empty', TRUE);
+    INSERT INTO plan (id, project, creator, name, description) VALUES
+      (1, 'waits-shared', 'agent@example.com', 'p', ''), (1, 'waits-solo', 'agent@example.com', 'p', '');
+    INSERT INTO task (id, project, plan_id, instance, environment, db_name, type) VALUES
+      (1, 'waits-shared', 1, 'shared', 'prod', 'orders', 'DATABASE_MIGRATE'),
+      (1, 'waits-solo', 1, 'solo', 'prod', 'orders', 'DATABASE_MIGRATE'),
+      (2, 'waits-solo', 1, 'shared', 'prod', 'orders', 'DATABASE_MIGRATE');
+    INSERT INTO task_run (id, project, task_id, attempt, status) VALUES
+      (1, 'waits-shared', 1, 0, 'PENDING'),
+      (1, 'waits-solo', 1, 0, 'AVAILABLE'),
+      (2, 'waits-solo', 2, 0, 'DONE');
+    INSERT INTO query_history (creator, project, database, statement, type) VALUES
+      ('agent@example.com', 'excluded', 'instances/traced/databases/moved', 'SELECT 1', 'QUERY');
+    INSERT INTO saved_query (creator, project, name, statement) VALUES
+      ('agent@example.com', 'gives', 'q', 'SELECT 1'),
+      ('bot@bots.service.bytebase.com', 'excluded', 'q', 'SELECT 1');
+    INSERT INTO service_account (name, email, workspace, service_key_hash, project) VALUES
+      ('bot', 'bot@bots.service.bytebase.com', 'default', 'unused', 'bots');
+    INSERT INTO setting (workspace, name, value) VALUES
+      ('default', 'ENVIRONMENT', '{"environments":[{"id":"prod","title":"Prod"},{"id":"qa","title":"QA"},{"id":"dev","title":"Dev"}]}')
+      ON CONFLICT (workspace, name) DO UPDATE SET value = EXCLUDED.value;
+    UPDATE db SET environment = 'prod' WHERE instance = 'shared' AND name = 'payroll';
+    UPDATE db SET environment = 'qa' WHERE instance = 'solo';
+    UPDATE instance SET environment = 'dev' WHERE resource_id = 'staging';`)
+	require.NoError(t, err)
+
+	allowed := &mcpProjectLimit{workspace: "default", projects: []string{"allowed", "waits-shared", "waits-solo", "gives", "bots", "empty"}}
+	withDefault := &mcpProjectLimit{workspace: "default", projects: append([]string{"default-default"}, allowed.projects...)}
+	const refused = connect.CodePermissionDenied
+	environments := func(ids ...string) *v1pb.UpdateSettingRequest {
+		var list []*v1pb.EnvironmentSetting_Environment
+		for _, id := range ids {
+			list = append(list, &v1pb.EnvironmentSetting_Environment{Id: id, Title: id})
+		}
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/ENVIRONMENT", Value: &v1pb.SettingValue{
+			Value: &v1pb.SettingValue_Environment{Environment: &v1pb.EnvironmentSetting{Environments: list}},
+		}}}
+	}
+	updateInstance := func(name string, allowMissing bool) *v1pb.UpdateInstanceRequest {
+		return &v1pb.UpdateInstanceRequest{Instance: &v1pb.Instance{Name: name, Title: "t"}, AllowMissing: allowMissing, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}
+	}
+	moveDatabase := func(name, project string) *v1pb.UpdateDatabaseRequest {
+		return &v1pb.UpdateDatabaseRequest{Database: &v1pb.Database{Name: name, Project: project}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"project"}}}
+	}
+	soloPlan := storedPlan(t, in, "instances/solo/databases/orders")
+	issueOf := func(target string) string {
+		return strings.Replace(storedPlan(t, in, target), "/plans/", "/issues/", 1)
+	}
+
+	cases := []struct {
+		name      string
+		limit     *mcpProjectLimit
+		procedure string
+		request   proto.Message
+		want      connect.Code
+	}{
+		{"updating a shared instance", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/shared", false), refused},
+		{"updating an instance that is not shared", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/solo", false), 0},
+		{"updating a workspace instance with the default project left out", allowed, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/solo", false), refused},
+		{"updating a project's own instance", allowed, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("projects/allowed/instances/own", false), 0},
+		{"an update that creates an instance", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/new", true), refused},
+		{"an update that creates a project's instance", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("projects/allowed/instances/new", true), refused},
+		{"allow_missing on an instance that exists", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/solo", true), 0},
+		{"a batch update with one shared instance", withDefault, v1connect.InstanceServiceBatchUpdateInstancesProcedure,
+			&v1pb.BatchUpdateInstancesRequest{Requests: []*v1pb.UpdateInstanceRequest{updateInstance("instances/solo", false), updateInstance("instances/shared", false)}}, refused},
+		{"a batch update of an instance that is not shared", withDefault, v1connect.InstanceServiceBatchUpdateInstancesProcedure,
+			&v1pb.BatchUpdateInstancesRequest{Requests: []*v1pb.UpdateInstanceRequest{updateInstance("instances/solo", false)}}, 0},
+		{"archiving a shared instance", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/shared"}, refused},
+		{"archiving an instance that is not shared", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/solo"}, 0},
+		{"archiving an instance another project queried", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/traced"}, 0},
+		{"purging an instance another project queried", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/traced", Purge: true}, refused},
+		{"purging an instance with no other project's history", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/solo", Purge: true}, 0},
+		{"restoring a shared instance", withDefault, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: "instances/shared"}, refused},
+		{"restoring an instance that is not shared", withDefault, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: "instances/solo"}, 0},
+		{"removing a shared instance's data source", withDefault, v1connect.InstanceServiceRemoveDataSourceProcedure, &v1pb.RemoveDataSourceRequest{Name: "instances/shared"}, refused},
+		{"removing a data source of an instance that is not shared", withDefault, v1connect.InstanceServiceRemoveDataSourceProcedure, &v1pb.RemoveDataSourceRequest{Name: "instances/solo"}, 0},
+		{"adding a data source", withDefault, v1connect.InstanceServiceAddDataSourceProcedure, &v1pb.AddDataSourceRequest{Name: "instances/solo"}, refused},
+		{"changing a data source", withDefault, v1connect.InstanceServiceUpdateDataSourceProcedure, &v1pb.UpdateDataSourceRequest{Name: "instances/solo"}, refused},
+		{"listing the databases on a shared server", withDefault, v1connect.InstanceServiceListInstanceDatabaseProcedure, &v1pb.ListInstanceDatabaseRequest{Name: "instances/shared"}, refused},
+		{"listing the databases on a server that is not shared", withDefault, v1connect.InstanceServiceListInstanceDatabaseProcedure, &v1pb.ListInstanceDatabaseRequest{Name: "instances/solo"}, 0},
+		{"listing the databases of a connection in the request", withDefault, v1connect.InstanceServiceListInstanceDatabaseProcedure,
+			&v1pb.ListInstanceDatabaseRequest{Name: "instances/solo", Instance: &v1pb.Instance{}}, refused},
+		{"listing Neon branches", withDefault, v1connect.InstanceServiceDiscoverNeonBranchesProcedure, &v1pb.DiscoverNeonBranchesRequest{}, refused},
+		{"importing instances", withDefault, v1connect.InstanceServiceImportInstancesProcedure, &v1pb.ImportInstancesRequest{}, refused},
+		{"preparing the sample instance", withDefault, v1connect.InstanceServicePrepareSampleProjectInstanceProcedure, &v1pb.PrepareSampleProjectInstanceRequest{Parent: "projects/allowed"}, refused},
+
+		{"moving a database to an allowed project", withDefault, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/solo/databases/orders", "projects/default-default"), 0},
+		{"moving a database to a project left out", withDefault, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/solo/databases/orders", "projects/excluded"), refused},
+		{"moving a database to a default project left out", allowed, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/solo/databases/orders", "projects/default-default"), refused},
+		{"taking a database from a project left out", withDefault, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/shared/databases/payroll", "projects/allowed"), refused},
+		{"a batch that takes one database from a project left out", withDefault, v1connect.DatabaseServiceBatchUpdateDatabasesProcedure,
+			&v1pb.BatchUpdateDatabasesRequest{Parent: "-", Requests: []*v1pb.UpdateDatabaseRequest{
+				moveDatabase("instances/solo/databases/orders", "projects/allowed"), moveDatabase("instances/shared/databases/payroll", "projects/allowed"),
+			}}, refused},
+		{"a batch within allowed projects", withDefault, v1connect.DatabaseServiceBatchUpdateDatabasesProcedure,
+			&v1pb.BatchUpdateDatabasesRequest{Parent: "-", Requests: []*v1pb.UpdateDatabaseRequest{moveDatabase("instances/solo/databases/orders", "projects/allowed")}}, 0},
+
+		{"archiving a project left out", withDefault, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/excluded"}, refused},
+		{"archiving a project moves nothing", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/gives"}, 0},
+		{"a purge that moves saved queries to a default project left out", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/gives", Purge: true}, refused},
+		{"a purge that moves saved queries to an allowed default project", withDefault, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/gives", Purge: true}, 0},
+		{"a purge that moves databases to a default project left out", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/allowed", Purge: true}, refused},
+		{"a purge that deletes saved queries of a project left out", withDefault, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/bots", Purge: true}, refused},
+		{"a purge of an empty project", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/empty", Purge: true}, 0},
+		{"a batch purge that moves saved queries to a default project left out", allowed, v1connect.ProjectServiceBatchDeleteProjectsProcedure,
+			&v1pb.BatchDeleteProjectsRequest{Names: []string{"projects/empty", "projects/gives"}, Purge: true}, refused},
+		{"a batch purge of an empty project", allowed, v1connect.ProjectServiceBatchDeleteProjectsProcedure, &v1pb.BatchDeleteProjectsRequest{Names: []string{"projects/empty"}, Purge: true}, 0},
+		{"restoring a project whose waiting task run is on a shared instance", withDefault, v1connect.ProjectServiceUndeleteProjectProcedure, &v1pb.UndeleteProjectRequest{Name: "projects/waits-shared"}, refused},
+		{"restoring a project whose waiting task run is on an instance that is not shared", withDefault, v1connect.ProjectServiceUndeleteProjectProcedure, &v1pb.UndeleteProjectRequest{Name: "projects/waits-solo"}, 0},
+
+		{"creating a project", allowed, v1connect.ProjectServiceCreateProjectProcedure, &v1pb.CreateProjectRequest{ProjectId: "new", Project: &v1pb.Project{Title: "New"}}, 0},
+		{"a webhook of a project left out", withDefault, v1connect.ProjectServiceAddWebhookProcedure, &v1pb.AddWebhookRequest{Project: "projects/excluded"}, refused},
+		{"a webhook of an allowed project", allowed, v1connect.ProjectServiceAddWebhookProcedure, &v1pb.AddWebhookRequest{Project: "projects/allowed"}, 0},
+		{"changing a webhook of a project left out", withDefault, v1connect.ProjectServiceUpdateWebhookProcedure, &v1pb.UpdateWebhookRequest{Webhook: &v1pb.Webhook{Name: "projects/excluded/webhooks/1"}}, refused},
+		{"removing a webhook of a project left out", withDefault, v1connect.ProjectServiceRemoveWebhookProcedure, &v1pb.RemoveWebhookRequest{Webhook: &v1pb.Webhook{Name: "projects/excluded/webhooks/1"}}, refused},
+		{"testing a webhook of a project left out", withDefault, v1connect.ProjectServiceTestWebhookProcedure, &v1pb.TestWebhookRequest{Project: "projects/excluded", Webhook: &v1pb.Webhook{}}, refused},
+
+		{"the audit log of an allowed project", allowed, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "projects/allowed"}, 0},
+		{"the audit log of a project left out", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "projects/excluded"}, refused},
+		{"the workspace's audit log", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "workspaces/default"}, refused},
+		{"everyone's queries in an allowed project", allowed, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/allowed"}, 0},
+		{"everyone's queries in a project left out", withDefault, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/excluded"}, refused},
+		{"everyone's queries in every project", withDefault, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
+		{"everyone's queries in every project by the old method", withDefault, v1connect.SQLServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
+		{"exporting the workspace's audit log", withDefault, v1connect.AuditLogServiceExportAuditLogsProcedure, &v1pb.ExportAuditLogsRequest{Parent: "workspaces/default"}, refused},
+
+		{"a service account of a project left out", withDefault, v1connect.ServiceAccountServiceGetServiceAccountProcedure, &v1pb.GetServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},
+		{"a workspace service account", allowed, v1connect.ServiceAccountServiceDeleteServiceAccountProcedure, &v1pb.DeleteServiceAccountRequest{Name: "serviceAccounts/ci@service.bytebase.com"}, 0},
+		{"deleting a service account of a project left out", withDefault, v1connect.ServiceAccountServiceDeleteServiceAccountProcedure, &v1pb.DeleteServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},
+		{"restoring a service account of a project left out", withDefault, v1connect.ServiceAccountServiceUndeleteServiceAccountProcedure, &v1pb.UndeleteServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},
+		{"changing a service account of a project left out", withDefault, v1connect.ServiceAccountServiceUpdateServiceAccountProcedure,
+			&v1pb.UpdateServiceAccountRequest{ServiceAccount: &v1pb.ServiceAccount{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}}, refused},
+		{"creating a service account in a project left out", withDefault, v1connect.ServiceAccountServiceCreateServiceAccountProcedure, &v1pb.CreateServiceAccountRequest{Parent: "projects/excluded"}, refused},
+		{"changing a workload identity of a project left out", withDefault, v1connect.WorkloadIdentityServiceUpdateWorkloadIdentityProcedure,
+			&v1pb.UpdateWorkloadIdentityRequest{WorkloadIdentity: &v1pb.WorkloadIdentity{Name: "workloadIdentities/ci@excluded.workload.bytebase.com"}}, refused},
+		{"deleting a workload identity of a project left out", withDefault, v1connect.WorkloadIdentityServiceDeleteWorkloadIdentityProcedure, &v1pb.DeleteWorkloadIdentityRequest{Name: "workloadIdentities/ci@excluded.workload.bytebase.com"}, refused},
+		{"restoring a workspace workload identity", allowed, v1connect.WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure, &v1pb.UndeleteWorkloadIdentityRequest{Name: "workloadIdentities/ci@workload.bytebase.com"}, 0},
+
+		{"a policy of a project left out", withDefault, v1connect.OrgPolicyServiceDeletePolicyProcedure, &v1pb.DeletePolicyRequest{Name: "projects/excluded/policies/data_query"}, refused},
+		{"a workspace policy", allowed, v1connect.OrgPolicyServiceDeletePolicyProcedure, &v1pb.DeletePolicyRequest{Name: "policies/data_query"}, 0},
+		{"a new policy of a project left out", withDefault, v1connect.OrgPolicyServiceCreatePolicyProcedure, &v1pb.CreatePolicyRequest{Parent: "projects/excluded"}, refused},
+
+		{"removing an environment that holds a database of a project left out", withDefault, v1connect.SettingServiceUpdateSettingProcedure, environments("qa", "dev"), refused},
+		{"removing an environment that holds allowed databases only", withDefault, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "dev"), 0},
+		{"removing an environment of an instance with the default project left out", allowed, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "qa"), refused},
+		{"removing an environment of an instance with the default project allowed", withDefault, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "qa"), 0},
+		{"adding an environment", allowed, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "qa", "dev", "new"), 0},
+
+		{"activity on a shared server", withDefault, v1connect.RolloutServiceGetTaskRunSessionProcedure, &v1pb.GetTaskRunSessionRequest{Parent: soloPlan + "/rollout/stages/prod/tasks/1/taskRuns/1"}, refused},
+		{"activity on a server that is not shared", withDefault, v1connect.RolloutServiceGetTaskRunSessionProcedure, &v1pb.GetTaskRunSessionRequest{Parent: soloPlan + "/rollout/stages/prod/tasks/2/taskRuns/1"}, 0},
+		{"activity of a task the plan does not hold", withDefault, v1connect.RolloutServiceGetTaskRunSessionProcedure, &v1pb.GetTaskRunSessionRequest{Parent: soloPlan + "/rollout/stages/prod/tasks/77/taskRuns/1"}, connect.CodeNotFound},
+		{"retrying the approval of a change on a shared instance", allowed, v1connect.IssueServiceRetryIssueApprovalProcedure, &v1pb.RetryIssueApprovalRequest{Name: issueOf("instances/shared/databases/orders")}, refused},
+		{"retrying the approval of a change on an instance that is not shared", allowed, v1connect.IssueServiceRetryIssueApprovalProcedure, &v1pb.RetryIssueApprovalRequest{Name: issueOf("instances/solo/databases/orders")}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := in.check(ctx, tc.limit, tc.procedure, tc.request)
+			if tc.want == 0 {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Equal(t, tc.want, connect.CodeOf(err), err.Error())
+			if tc.want == refused {
+				require.ErrorContains(t, err, "keeps out of MCP")
+			}
+			require.NotContains(t, err.Error(), "projects/excluded", "a refusal does not name the project")
+		})
+	}
+}
+
 func TestMCPProjectLimitCheckForTools(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -326,8 +729,8 @@ func TestMCPProjectLimitCheckForTools(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.NoError(t, check(ctx, "default", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, tc.procedure, tc.request), "all projects")
-			err := check(ctx, "default", limited, tc.procedure, tc.request)
+			require.NoError(t, check(ctx, "default", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, nil, tc.procedure, tc.request), "all projects")
+			err := check(ctx, "default", limited, nil, tc.procedure, tc.request)
 			if tc.want == "" {
 				require.NoError(t, err)
 				return
@@ -341,19 +744,19 @@ func TestMCPProjectLimitCheckForTools(t *testing.T) {
 func TestMCPProjectLimitUnderAllProjectsReadsNothing(t *testing.T) {
 	t.Parallel()
 	// A nil store panics on any read.
-	in := &mcpProjectLimitInterceptor{}
+	in := NewMCPProjectLimitInterceptor(nil)
 	reached := false
-	next := func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+	next := func(context.Context) (proto.Message, error) {
 		reached = true
-		return connect.NewResponse(&v1pb.Database{}), nil
+		return &v1pb.Database{}, nil
 	}
 	ctx := withMCPSettings(context.Background(), &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
-	_, err := in.WrapUnary(next)(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}))
+	err := callUnary(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}, next, in)
 	require.NoError(t, err)
 	require.True(t, reached)
 
 	reached = false
-	_, err = in.WrapUnary(next)(context.Background(), connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+	err = callUnary(context.Background(), v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{}, next, in)
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err), "no stamped setting fails closed")
 	require.False(t, reached)
 }
@@ -416,13 +819,23 @@ func TestMCPProjectLimitListNote(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			note := mcpProjectLimitTable[tc.procedure].listNote(tc.msg)
-			if !tc.noted {
-				require.Empty(t, note)
-				return
+			for _, by := range []struct {
+				cause           auth.MCPProjectLimitCause
+				admin, connects bool
+			}{
+				{auth.MCPProjectsLimitedByWorkspace, true, false},
+				{auth.MCPProjectsLimitedByGrant, false, true},
+				{auth.MCPProjectsLimitedByEither, true, true},
+			} {
+				note := (&mcpProjectLimit{cause: by.cause}).listNote(mcpProjectLimitTable[tc.procedure], tc.msg)
+				if !tc.noted {
+					require.Empty(t, note)
+					continue
+				}
+				require.Contains(t, note, "may be incomplete")
+				require.Equal(t, by.admin, strings.Contains(note, auth.MCPCeilingLocation), note)
+				require.Equal(t, by.connects, strings.Contains(note, "connect again"), note)
 			}
-			require.Contains(t, note, "may be incomplete")
-			require.Contains(t, note, auth.MCPCeilingLocation)
 		})
 	}
 }
@@ -556,7 +969,15 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			Views:             []*omnimetadata.ViewMetadata{{Name: "active_queries"}},
 			MaterializedViews: []*omnimetadata.MaterializedViewMetadata{{Name: "mv"}},
 		},
-		{Name: "", Views: []*omnimetadata.ViewMetadata{{Name: "v"}}},
+		{
+			Name:   "",
+			Tables: []*omnimetadata.TableMetadata{{Name: "t", Columns: []*omnimetadata.ColumnMetadata{{Name: "id", Type: "int"}}}},
+			Views: []*omnimetadata.ViewMetadata{
+				{Name: "v"},
+				{Name: "unreadable_view", Definition: "not a query"},
+				{Name: "view_over_an_excluded_database", Definition: "SELECT id FROM payroll.t"},
+			},
+		},
 	}}, nil, time.Now())
 	require.NoError(t, err)
 	allProjects := mcpCtx(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
@@ -647,7 +1068,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), nil, tc.spans)
+			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), nil, query.SpanAccesses(tc.spans))
 			if tc.want == ok {
 				require.NoError(t, err)
 				return
@@ -657,27 +1078,61 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		})
 	}
 
+	t.Run("a linked server for a connection held to some projects", func(t *testing.T) {
+		t.Parallel()
+		held := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: []string{"allowed"}}})
+		held = withMCPSettings(held, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, nil, false))
+		err := service.refuseStatementOutsideMCPProjects(held, instance("solo"), nil,
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Server: "remote", Database: "orders", Table: "t"}: true}}}))
+		require.ErrorContains(t, err, "this connection is limited to selected projects. To allow it, connect again and leave all available projects on")
+	})
+
 	t.Run("a missing or outdated synced schema on a shared instance", func(t *testing.T) {
 		t.Parallel()
 		spans := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{}}}
 		unsynced := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "msdb", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{}}
-		err := service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, spans)
+		err := service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, query.SpanAccesses(spans))
 		require.ErrorContains(t, err, `has not finished the first sync of database "msdb"`)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		synced := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "orders", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{}}
-		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, spans),
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(spans)),
 			`not in Bytebase's synced schema of database "orders"`)
 		otherDatabase := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{Database: new("ghost")}}}
-		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, otherDatabase), cannotPlace)
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(otherDatabase)), cannotPlace)
 		// PostgreSQL reports a table it did not find as no table at all.
 		noTable := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select}}
-		err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, noTable)
+		err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(noTable))
 		require.ErrorContains(t, err, cannotPlace)
 		require.ErrorContains(t, err, `If it reads a new table, sync database "orders" and try again.`)
 		// A sync would not let these through.
 		write := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("msdb")}}
-		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, write), cannotPlace)
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, query.SpanAccesses(write)), cannotPlace)
 		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, nil), cannotPlace)
+	})
+
+	t.Run("a read the analysis cannot follow on a shared instance", func(t *testing.T) {
+		t.Parallel()
+		orders, err := in.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: "default", InstanceID: new("shared"), DatabaseName: new("orders")})
+		require.NoError(t, err)
+		for _, tc := range []struct{ statement, want string }{
+			{"SELECT * FROM t", ok},
+			{"SELECT * FROM t WHERE no_such_column = 1", ok},
+			{"SELECT * FROM created_after_the_sync", `not in Bytebase's synced schema of database "orders"`},
+			{"SELECT * FROM unreadable_view", cannotPlace},
+			{"SELECT * FROM view_over_an_excluded_database", excluded},
+			{"SELECT * FROM ghost.t", cannotPlace},
+			{"SELECT * FROM t; SELECT * FROM unreadable_view", cannotPlace},
+		} {
+			accesses, err := service.queryEnv().ScriptAccesses(limited, instance("shared"), orders, tc.statement, "")
+			require.NoError(t, err, tc.statement)
+			err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), orders, accesses)
+			if tc.want == ok {
+				require.NoError(t, err, tc.statement)
+				continue
+			}
+			require.ErrorContains(t, err, tc.want, tc.statement)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), tc.statement)
+		}
 	})
 
 	catalog := func(objects ...omnianalysis.ColumnResource) []*omnianalysis.ResolvedSpan {
@@ -821,7 +1276,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		t.Run("catalog read: "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			shared := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
-			err := service.refuseStatementOutsideMCPProjects(limited, shared, nil, tc.spans)
+			err := service.refuseStatementOutsideMCPProjects(limited, shared, nil, query.SpanAccesses(tc.spans))
 			if tc.want == ok {
 				require.NoError(t, err)
 				return
@@ -841,7 +1296,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		canceled, cancel := context.WithCancel(limited)
 		cancel()
 		err = service.refuseStatementOutsideMCPProjects(canceled, instance("shared"), orders,
-			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders")}})
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders")}}))
 		require.NoError(t, err)
 	})
 }
@@ -873,7 +1328,8 @@ func TestMCPProjectLimitRefusalWithoutAResult(t *testing.T) {
 		t.Run(tc.engine.String(), func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
-			results, _, _, err := service.queryEnv().Run(limited, &store.UserMessage{}, instance, orders, nil, tc.statement, db.QueryContext{}, service.accessCheckWithGrant(nil, false))
+			results, _, err := service.queryEnv().Run(limited, &store.UserMessage{}, instance, orders, nil, tc.statement, db.QueryContext{},
+				service.accessCheckWithGrant(&store.UserMessage{}, instance, orders, db.QueryContext{}, nil, false))
 			require.Empty(t, results)
 			err = queryConnectError(err)
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), err)
@@ -881,7 +1337,7 @@ func TestMCPProjectLimitRefusalWithoutAResult(t *testing.T) {
 		})
 	}
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(queryConnectError(errors.New("driver failed"))))
-	require.Equal(t, connect.CodeNotFound, connect.CodeOf(queryConnectError(connect.NewError(connect.CodeNotFound, errors.New("missing")))))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(queryConnectError(connect.NewError(connect.CodeNotFound, "missing"))))
 }
 
 func changePlan(targets ...string) *v1pb.Plan {

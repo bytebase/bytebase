@@ -10,16 +10,29 @@ describe("IconButton", () => {
   test.each([
     ["xs", "h-6", 14],
     ["sm", "h-7", 16],
-    ["md", "h-9", 16],
+    ["md", "h-8", 16],
     ["lg", "h-10", 20],
   ] as const)("uses the %s control and glyph contract", (size, height, iconSize) => {
     render(<IconButton icon={X} size={size} aria-label="Close" />);
     const button = screen.getByRole("button", { name: "Close" });
     expect(button).toHaveClass(height, "text-control", "hover:bg-control-bg");
+    expect(button).toHaveClass(
+      "focus-visible:ring-indicator",
+      "focus-visible:ring-offset-background"
+    );
     const icon = button.querySelector("svg")!;
     expect(icon).toHaveAttribute("width", String(iconSize));
     expect(icon).toHaveAttribute("height", String(iconSize));
     expect(icon).toHaveAttribute("aria-hidden", "true");
+  });
+
+  test("sizes a composite glyph without exposing its text as a second label", () => {
+    render(<IconButton icon={<span>123</span>} aria-label="Sequences" />);
+    const button = screen.getByRole("button", { name: "Sequences" });
+    const glyph = button.querySelector('[aria-hidden="true"]');
+    expect(glyph).toHaveTextContent("123");
+    expect(glyph).toHaveStyle({ width: "16px", height: "16px" });
+    expect(button).toHaveClass("h-7");
   });
 
   test("forwards the ref and click handler without dispatching when disabled", () => {

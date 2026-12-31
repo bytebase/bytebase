@@ -3,9 +3,7 @@ import type { InstanceResource } from "../proto-es/v1/instance_service_pb";
 import type { Environment } from "../v1/environment";
 
 export type SQLEditorTreeFactor =
-  | "instance"
-  | "environment"
-  | `label:${string}`; // "label:xxxxx" to group by certain label key
+  "instance" | "environment" | `label:${string}`; // "label:xxxxx" to group by certain label key
 
 export type StatefulSQLEditorTreeFactor<
   F extends SQLEditorTreeFactor = SQLEditorTreeFactor,
@@ -15,10 +13,7 @@ export type StatefulSQLEditorTreeFactor<
 };
 
 export type SQLEditorTreeNodeType =
-  | "instance"
-  | "environment"
-  | "database"
-  | "label";
+  "instance" | "environment" | "database" | "label";
 
 type LabelTarget = {
   key: string;

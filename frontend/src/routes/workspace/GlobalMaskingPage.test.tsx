@@ -122,7 +122,7 @@ const {
     fetchPolicyByParentAndType: vi.fn(),
     getOrFetchSettingByName: vi.fn(async () => undefined),
     setSettingByName: vi.fn(),
-    hasInstanceFeature: vi.fn(() => true),
+    hasFeature: vi.fn(() => true),
     hasPermission: true,
     availableSemanticTypeIds: ["DEFAULT", "PARTIAL", "CUSTOM"],
     settingsByName: {},
@@ -555,7 +555,7 @@ beforeEach(() => {
   state.getOrFetchProjectByName.mockReset().mockResolvedValue(undefined);
   state.availableSemanticTypeIds = ["DEFAULT", "PARTIAL", "CUSTOM"];
   validateCondition.mockReturnValue(true);
-  state.hasInstanceFeature.mockReturnValue(true);
+  state.hasFeature.mockReturnValue(true);
   state.upsertPolicy.mockReset().mockResolvedValue(undefined);
   state.getOrFetchPolicyByParentAndType.mockResolvedValue({
     policy: {
@@ -575,7 +575,7 @@ async function renderPage() {
   await screen.findByText("Test masking");
   await waitFor(() =>
     expect(isMaskingRuleDraftTargetReady(agentContext)).toBe(
-      state.hasPermission && state.hasInstanceFeature()
+      state.hasPermission && state.hasFeature()
     )
   );
 }
@@ -1233,7 +1233,7 @@ describe("GlobalMaskingPage", () => {
     if (changed === "user") state.currentUser = { name: "users/other@example.com" };
     else if (changed === "chat") agentState.currentChatId = "other-chat";
     else if (changed === "permission") state.hasPermission = false;
-    else state.hasInstanceFeature.mockReturnValue(false);
+    else state.hasFeature.mockReturnValue(false);
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
     await screen.findByText("agent.masking-rule-draft.queue.check-failed");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
@@ -1249,7 +1249,7 @@ describe("GlobalMaskingPage", () => {
   it("keeps the toolbar action and expression Agent help across create and edit states", async () => {
     await renderPage();
     const help = screen.getByRole("button", { name: "agent.masking.ask-agent-short" });
-    expect(help).toHaveClass("h-9", "text-sm", "text-control");
+    expect(help).toHaveClass("h-8", "text-compact", "text-control");
     expect(help).not.toHaveClass("h-7", "border");
     expect(screen.getAllByRole("button", { name: /agent.*(?:ask-agent|review)/i })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: prefix + "create-rule" }));
@@ -1811,9 +1811,11 @@ describe("GlobalMaskingPage", () => {
   it.each([true, false])(
     "shows the original info banner with masking feature enabled: %s",
     async (enabled) => {
-      state.hasInstanceFeature.mockReturnValue(enabled);
+      state.hasFeature.mockReturnValue(enabled);
       await renderPage();
-      const info = screen.getByRole("note");
+      const info = screen.getAllByRole("note").find((note) =>
+        note.textContent?.includes(prefix + "description")
+      )!;
       expect(info).toHaveTextContent(prefix + "description");
       if (enabled) {
         expect(info).toHaveTextContent("custom-approval.rule.first-match-wins");
@@ -2180,6 +2182,7 @@ describe("GlobalMaskingPage", () => {
     });
     fireEvent.click(trigger);
     const popup = await screen.findByRole("dialog");
+    expect(popup.querySelector("code")).toHaveTextContent(fixtures[0].condition?.expression || "true");
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     fireEvent.click(
@@ -2301,7 +2304,7 @@ describe("GlobalMaskingPage", () => {
     "blocks writes without the %s",
     async (limitation) => {
       if (limitation === "permission") state.hasPermission = false;
-      else state.hasInstanceFeature.mockReturnValue(false);
+      else state.hasFeature.mockReturnValue(false);
       await renderPage();
       expect(
         screen.getByRole("button", { name: prefix + "create-rule" })
@@ -2343,6 +2346,7 @@ describe("GlobalMaskingPage", () => {
       screen.getByText(prefix + "default-rules-banner.title")
     ).toBeVisible();
     const action = screen.getByRole("button", { name: prefix + "default-rules-banner.action" });
+    expect(action.closest('[role="note"]')).toHaveTextContent(prefix + "default-rules-banner.title");
     expect(action.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(action).toHaveClass("min-h-7", "whitespace-normal");
     expect(action.querySelector("svg")).toHaveClass("lucide-plus", "size-3.5", "shrink-0");

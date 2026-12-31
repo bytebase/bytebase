@@ -38,8 +38,8 @@ describe("CopyButton", () => {
     [undefined, "h-6", 14],
     ["xs", "h-6", 14],
     ["sm", "h-7", 16],
-    ["md", "h-9", 16],
-    ["default", "h-9", 16],
+    ["md", "h-8", 16],
+    ["default", "h-8", 16],
   ] as const)(
     "uses the %s square control and managed glyph contract without an opt-in",
     async (size, height, iconSize) => {
@@ -62,8 +62,8 @@ describe("CopyButton", () => {
   test.each([
     [undefined, "h-7", "text-xs", "leading-4", "gap-1.5", 14],
     ["sm", "h-7", "text-xs", "leading-4", "gap-1.5", 14],
-    ["md", "h-9", "text-sm", "leading-5", "gap-2", 16],
-    ["default", "h-9", "text-sm", "leading-5", "gap-2", 16],
+    ["md", "h-8", "text-compact", "leading-5", "gap-1.5", 16],
+    ["default", "h-8", "text-compact", "leading-5", "gap-1.5", 16],
   ] as const)(
     "uses the %s labeled control and glyph contract",
     async (size, height, text, leading, gap, iconSize) => {
@@ -181,6 +181,38 @@ describe("CopyButton", () => {
     act(() => vi.advanceTimersByTime(1));
     expect(button.querySelector(".lucide-copy")).not.toBeNull();
   });
+
+  test.each([undefined, "Copy file"])(
+    "prevents duplicate writes and keeps focus during a pending copy with label %s",
+    async (children) => {
+      let finish!: (ok: boolean) => void;
+      mocks.writeTextToClipboard.mockReturnValueOnce(
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        })
+      );
+      render(<CopyButton content="Original text">{children}</CopyButton>);
+      const button = screen.getByRole("button", {
+        name: children ?? "common.copy",
+      });
+      const width = button.querySelector("svg")?.getAttribute("width");
+      act(() => button.focus());
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(mocks.writeTextToClipboard).toHaveBeenCalledOnce();
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button.querySelector(".animate-spin")).toHaveAttribute("width", width);
+      await act(async () => finish(false));
+      expect(button).not.toHaveAttribute("aria-busy", "true");
+      expect(button).not.toHaveAttribute("aria-disabled", "true");
+      expect(button.querySelector(".lucide-copy")).not.toBeNull();
+      await act(async () => fireEvent.click(button));
+      expect(mocks.writeTextToClipboard).toHaveBeenCalledTimes(2);
+      expect(button.querySelector(".lucide-check")).not.toBeNull();
+    }
+  );
 
   test("reports failed copying without successful feedback", async () => {
     mocks.writeTextToClipboard.mockResolvedValue(false);

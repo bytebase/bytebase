@@ -34,8 +34,8 @@ service QueryHistoryService {
     option (google.api.method_signature) = "parent";
     option (bytebase.v1.permission) = "bb.queryHistories.list";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = READS_OTHER_USERS_SQL;
+    option (bytebase.v1.audit) = true;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // GetQueryHistory gets a single query history for the caller.
@@ -130,7 +130,10 @@ message ListQueryHistoriesRequest {
 
 message ListQueryHistoriesResponse {
   // The list of query histories.
-  repeated QueryHistory query_histories = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated QueryHistory query_histories = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (bytebase.v1.audit_behavior) = OMIT
+  ];
 
   // A token to retrieve next page of history.
   // Pass this value in the page_token field in the subsequent call to

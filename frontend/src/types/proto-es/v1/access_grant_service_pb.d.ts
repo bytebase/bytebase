@@ -481,7 +481,8 @@ export declare const AccessGrantService: GenService<{
     output: typeof AccessGrantSchema;
   },
   /**
-   * Activates a pending access grant.
+   * Activates a revoked access grant again. Its request must have been approved,
+   * and it must not have expired. An active grant is returned unchanged.
    *
    * @generated from rpc bytebase.v1.AccessGrantService.ActivateAccessGrant
    */

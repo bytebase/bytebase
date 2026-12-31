@@ -8,6 +8,7 @@ import {
   ReviewAIPolicyField,
   useReviewAIPolicyDraft,
 } from "@/components/sql-review/ReviewAIPolicyField";
+import { ReviewSaveBar } from "@/components/sql-review/ReviewSaveBar";
 import { StandardRuleSwitches } from "@/components/sql-review/StandardRuleSwitches";
 import { SwitchRow } from "@/components/sql-review/SwitchRow";
 import {
@@ -18,13 +19,10 @@ import {
   storedReviewRules,
 } from "@/components/sql-review/standardRules";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { FormFieldGroup, FormSection } from "@/components/ui/form";
-import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { useWorkspaceResourceName } from "@/hooks/useAppState";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
-import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import type { Permission } from "@/types";
@@ -36,6 +34,7 @@ import {
 import type { ReviewRuleType } from "@/types/proto-es/v1/review_rule_pb";
 import { hasProjectPermissionV2, hasWorkspacePermissionV2 } from "@/utils";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
+import { deleteReviewPolicy, saveReviewPolicy } from "@/utils/settingsSave";
 
 interface ProjectStandardRules {
   // False until both the project and the workspace policy have been read.
@@ -58,9 +57,7 @@ interface ProjectStandardRules {
   isDirty: boolean;
   saving: boolean;
   revert: () => void;
-  // Resolves whether the rules saved. The page reports the update; a failure
-  // is reported by the response middleware and keeps the draft.
-  save: () => Promise<boolean>;
+  save: (onError?: (error: unknown) => void) => Promise<boolean>;
 }
 
 interface Draft {
@@ -148,13 +145,13 @@ export function useProjectStandardRules(
     });
   };
 
-  const save = async () => {
+  const save = async (onError?: (error: unknown) => void) => {
     if (!draft || !isDirty) return true;
     setSaving(true);
     try {
       const store = useAppStore.getState();
       if (draft.customized) {
-        await store.upsertPolicy({
+        await saveReviewPolicy(store, {
           parentPath: projectName,
           policy: {
             type: PolicyType.REVIEW_RULE,
@@ -167,7 +164,12 @@ export function useProjectStandardRules(
           },
         });
       } else if (projectPolicy) {
-        await store.deletePolicy(projectPolicy.name);
+        await deleteReviewPolicy(
+          store,
+          projectName,
+          PolicyType.REVIEW_RULE,
+          projectPolicy.name
+        );
         await store.getOrFetchPolicyByParentAndType({
           parentPath: projectName,
           policyType: PolicyType.REVIEW_RULE,
@@ -176,7 +178,8 @@ export function useProjectStandardRules(
       }
       setDraft(undefined);
       return true;
-    } catch {
+    } catch (error) {
+      onError?.(error);
       return false;
     } finally {
       setSaving(false);
@@ -227,7 +230,6 @@ export function ProjectSQLReviewPage({ projectId }: { projectId: string }) {
     ? [standardRules, aiReviewPolicy]
     : [aiReviewPolicy];
   const isDirty = parts.some((part) => part.isDirty);
-  const saving = parts.some((part) => part.saving);
   useUnsavedChangesGuard(isDirty);
 
   // Switching customization on and editing the project's own rules save the
@@ -360,42 +362,24 @@ export function ProjectSQLReviewPage({ projectId }: { projectId: string }) {
       </FormSection>
 
       {isDirty && (
-        <StickyActionFooter
-          className="-mb-4 mt-auto"
+        <ReviewSaveBar
+          key={projectName}
           contentClassName={centered}
-          contentPadding={false}
-          left={
-            <Button
-              appearance="outline"
-              disabled={saving}
-              onClick={() => {
-                for (const part of parts) part.revert();
-              }}
-            >
-              {t("common.cancel")}
-            </Button>
-          }
-          right={
-            <Button
-              disabled={saving || aiReviewPolicy.error !== undefined}
-              onClick={async () => {
-                const saves = parts
-                  .filter((part) => part.isDirty)
-                  .map((part) => part.save());
-                // One click reports one update, and only when every changed
-                // part saved.
-                if ((await Promise.all(saves)).every(Boolean)) {
-                  pushNotification({
-                    module: "bytebase",
-                    style: "SUCCESS",
-                    title: t("common.updated"),
-                  });
-                }
-              }}
-            >
-              {t("common.update")}
-            </Button>
-          }
+          invalid={aiReviewPolicy.error !== undefined}
+          sections={[
+            ...(sqlReviewV2
+              ? [
+                  {
+                    title: t("sql-review.standard-rules.self"),
+                    draft: standardRules,
+                  },
+                ]
+              : []),
+            {
+              title: t("sql-review.ai-review.policy.self"),
+              draft: aiReviewPolicy,
+            },
+          ]}
         />
       )}
     </ProjectPageLayout>

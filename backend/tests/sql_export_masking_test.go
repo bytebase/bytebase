@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/alexmullins/zip"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -25,11 +24,11 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 
 	// Clear the workspace's seeded default masking rules so the legacy column-level
 	// MD5Mask semantic type fallback applies directly (non-idempotent hash check).
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	a.NoError(err)
-	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{
 		Policy: &v1pb.Policy{
-			Name: workspace.Msg.Name + "/policies/masking_rule",
+			Name: workspace.Name + "/policies/masking_rule",
 			Type: v1pb.PolicyType_MASKING_RULE,
 			Policy: &v1pb.Policy_MaskingRulePolicy{
 				MaskingRulePolicy: &v1pb.MaskingRulePolicy{},
@@ -37,10 +36,10 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 		},
 		AllowMissing: true,
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-	}))
+	})
 	a.NoError(err)
 
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_SEMANTIC_TYPES.String(),
@@ -58,13 +57,13 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	database := ctl.createTestDatabase(ctx, t)
 
 	ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE employee(id INT PRIMARY KEY, secret TEXT); INSERT INTO employee VALUES (1, 'plain');")
-	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
+	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, &v1pb.UpdateDatabaseCatalogRequest{
 		Catalog: &v1pb.DatabaseCatalog{
 			Name: database.Name + "/catalog",
 			Schemas: []*v1pb.SchemaCatalog{{
@@ -77,25 +76,25 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 				}},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	const statement = "SELECT secret FROM employee"
-	queryResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: database.Name, Statement: statement}))
+	queryResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: database.Name, Statement: statement})
 	a.NoError(err)
-	a.Len(queryResp.Msg.Results, 1)
-	a.Empty(queryResp.Msg.Results[0].Error)
-	a.Len(queryResp.Msg.Results[0].Rows, 1)
-	queried := queryResp.Msg.Results[0].Rows[0].Values[0].GetStringValue()
+	a.Len(queryResp.Results, 1)
+	a.Empty(queryResp.Results[0].Error)
+	a.Len(queryResp.Results[0].Rows, 1)
+	queried := queryResp.Results[0].Rows[0].Values[0].GetStringValue()
 	a.NotEqual("plain", queried, "precondition: the semantic type must mask the column")
 
-	exportResp, err := ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+	exportResp, err := ctl.sqlServiceClient.Export(ctx, &v1pb.ExportRequest{
 		Name:      database.Name,
 		Format:    v1pb.ExportFormat_CSV,
 		Statement: statement,
-	}))
+	})
 	a.NoError(err)
-	content := exportResp.Msg.Content
+	content := exportResp.Content
 	zipReader, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
 	a.NoError(err)
 	var exported string

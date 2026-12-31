@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -50,11 +50,11 @@ func NewPlanService(store *store.Store, bus *bus.Bus, iamManager *iam.Manager, l
 }
 
 // GetPlan gets a plan.
-func (s *PlanService) GetPlan(ctx context.Context, request *connect.Request[v1pb.GetPlanRequest]) (*connect.Response[v1pb.Plan], error) {
-	req := request.Msg
+func (s *PlanService) GetPlan(ctx context.Context, request *v1pb.GetPlanRequest) (*v1pb.Plan, error) {
+	req := request
 	projectID, planID, err := common.GetProjectIDPlanID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
@@ -62,24 +62,24 @@ func (s *PlanService) GetPlan(ctx context.Context, request *connect.Request[v1pb
 		ProjectID: projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", planID, projectID)
 	}
 	convertedPlan, err := convertToPlan(ctx, s.store, plan)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to plan: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(convertedPlan), nil
+	return convertedPlan, nil
 }
 
 // ListPlans lists plans.
-func (s *PlanService) ListPlans(ctx context.Context, request *connect.Request[v1pb.ListPlansRequest]) (*connect.Response[v1pb.ListPlansResponse], error) {
-	req := request.Msg
+func (s *PlanService) ListPlans(ctx context.Context, request *v1pb.ListPlansRequest) (*v1pb.ListPlansResponse, error) {
+	req := request
 	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
@@ -103,34 +103,34 @@ func (s *PlanService) ListPlans(ctx context.Context, request *connect.Request[v1
 	if req.Filter != "" {
 		filterQ, err := store.GetListPlanFilter(req.Filter)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		find.FilterQ = filterQ
 	}
 
 	plans, err := s.store.ListPlans(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list plans"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list plans: %v", err).WithCause(err)
 	}
 
 	var nextPageToken string
 	// has more pages
 	if len(plans) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		plans = plans[:offset.limit]
 	}
 
 	convertedPlans, err := convertToPlans(ctx, s.store, plans)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to plans"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to plans: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&v1pb.ListPlansResponse{
+	return &v1pb.ListPlansResponse{
 		Plans:         convertedPlans,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 func getProjectIDsSearchFilter(ctx context.Context, user *store.UserMessage, permission permission.Permission, iamManager *iam.Manager, stores *store.Store) (*[]string, error) {
@@ -153,36 +153,36 @@ func getProjectIDsSearchFilter(ctx context.Context, user *store.UserMessage, per
 }
 
 // CreatePlan creates a new plan.
-func (s *PlanService) CreatePlan(ctx context.Context, request *connect.Request[v1pb.CreatePlanRequest]) (*connect.Response[v1pb.Plan], error) {
-	req := request.Msg
+func (s *PlanService) CreatePlan(ctx context.Context, request *v1pb.CreatePlanRequest) (*v1pb.Plan, error) {
+	req := request
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project not found for id: %v", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project not found for id: %v", projectID)
 	}
 
 	trimmedTitle := strings.TrimSpace(req.Plan.Title)
 	if project.Setting.EnforceIssueTitle && trimmedTitle == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q requires a manual plan title (enforce_issue_title is enabled)", req.Parent))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "project %q requires a manual plan title (enforce_issue_title is enabled)", req.Parent)
 	}
 
 	// Validate plan specs
 	databaseGroup, err := validateSpecs(ctx, s.store, projectID, req.Plan.Specs)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to validate plan specs"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to validate plan specs: %v", err).WithCause(err)
 	}
 
 	planMessage := &store.PlanMessage{
@@ -194,16 +194,16 @@ func (s *PlanService) CreatePlan(ctx context.Context, request *connect.Request[v
 
 	plan, err := s.store.CreatePlan(ctx, planMessage, user.Email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create plan: %v", err).WithCause(err)
 	}
 
 	planCheckRun, err := getPlanCheckRunFromPlan(ctx, s.store, project, plan, databaseGroup)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan check run for plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan check run for plan: %v", err).WithCause(err)
 	}
 	if planCheckRun != nil {
 		if _, err := s.store.CreatePlanCheckRun(ctx, planCheckRun); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create plan check run"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to create plan check run: %v", err).WithCause(err)
 		}
 	}
 	// Tickle plan check scheduler.
@@ -211,63 +211,63 @@ func (s *PlanService) CreatePlan(ctx context.Context, request *connect.Request[v
 
 	convertedPlan, err := convertToPlan(ctx, s.store, plan)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to plan: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(convertedPlan), nil
+	return convertedPlan, nil
 }
 
 // UpdatePlan updates a plan.
-func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v1pb.UpdatePlanRequest]) (*connect.Response[v1pb.Plan], error) {
-	req := request.Msg
+func (s *PlanService) UpdatePlan(ctx context.Context, request *v1pb.UpdatePlanRequest) (*v1pb.Plan, error) {
+	req := request
 	if req.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("update_mask must be set"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
 	}
 	if len(req.UpdateMask.Paths) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("update_mask must not be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must not be empty")
 	}
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	projectID, planID, err := common.GetProjectIDPlanID(req.Plan.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &projectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get project %q, err: %v", projectID, err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project %q, err: %v", projectID, err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 	oldPlan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, UID: &planID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get plan %q: %v", req.Plan.Name, err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan %q: %v", req.Plan.Name, err)
 	}
 	if oldPlan == nil {
 		if req.AllowMissing {
 			ok, err := s.iamManager.CheckPermission(ctx, permission.PlansCreate, user, common.GetWorkspaceIDFromContext(ctx), projectID)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 			}
 			if !ok {
 				return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.PlansCreate))
 			}
-			return s.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+			return s.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 				Parent: common.FormatProject(projectID),
 				Plan:   req.Plan,
-			}))
+			})
 		}
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %q not found", req.Plan.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan %q not found", req.Plan.Name)
 	}
 
 	if review.IsReleaseBackedPlan(oldPlan.Config) && slices.Contains(req.UpdateMask.Paths, "specs") {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("disallowed to update the plan specs because the plan is created from a release"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "disallowed to update the plan specs because the plan is created from a release")
 	}
 
 	// Disallow updating CREATE_DATABASE plan specs
 	if storePlanConfigHasCreateDatabase(oldPlan.Config) && slices.Contains(req.UpdateMask.Paths, "specs") {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("disallowed to update the plan specs for CREATE_DATABASE plans"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "disallowed to update the plan specs for CREATE_DATABASE plans")
 	}
 
 	ok, err = func() (bool, error) {
@@ -277,7 +277,7 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 		return s.iamManager.CheckPermission(ctx, permission.PlansUpdate, user, common.GetWorkspaceIDFromContext(ctx), oldPlan.ProjectID)
 	}()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 	}
 	if !ok {
 		return nil, permissionDeniedError(ctx, errors.Errorf("permission denied to update plan"))
@@ -297,7 +297,7 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 		case "title":
 			trimmed := strings.TrimSpace(req.Plan.Title)
 			if project.Setting.EnforceIssueTitle && trimmed == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q requires a manual plan title (enforce_issue_title is enabled)", common.FormatProject(project.ResourceID)))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "project %q requires a manual plan title (enforce_issue_title is enabled)", common.FormatProject(project.ResourceID))
 			}
 			title = &trimmed
 		case "description":
@@ -306,13 +306,13 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 			deleted = new(req.Plan.State == v1pb.State_DELETED)
 		case "specs":
 			if oldPlan.Config != nil && oldPlan.Config.GetHasRollout() {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("cannot update specs for plan that has a rollout"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "cannot update specs for plan that has a rollout")
 			}
 
 			// Validate the new specs.
 			dg, err := validateSpecs(ctx, s.store, oldPlan.ProjectID, req.Plan.Specs)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to validate plan specs"))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to validate plan specs: %v", err).WithCause(err)
 			}
 			databaseGroup = dg
 
@@ -325,7 +325,7 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 			editor := strings.ToLower(user.Email)
 			lastPlanEditor = &editor
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update_mask path %q", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update_mask path %q", path)
 		}
 	}
 
@@ -346,12 +346,12 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 	if err != nil {
 		var workflowErr *review.Error
 		if errors.As(err, &workflowErr) && workflowErr.Code == review.ErrorFailedPrecondition {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, workflowErr)
+			return nil, connect.NewError(connect.CodeFailedPrecondition, workflowErr.Error()).WithCause(workflowErr)
 		}
 		if errors.As(err, &workflowErr) && workflowErr.Code == review.ErrorConflict {
-			return nil, connect.NewError(connect.CodeAborted, workflowErr)
+			return nil, connect.NewError(connect.CodeAborted, workflowErr.Error()).WithCause(workflowErr)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to update plan %q: %v", req.Plan.Name, err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update plan %q: %v", req.Plan.Name, err)
 	}
 	updatedPlan := updateResult.Plan
 
@@ -359,12 +359,12 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 	if planCheckRunsTrigger {
 		planCheckRun, err := getPlanCheckRunFromPlan(ctx, s.store, project, updatedPlan, databaseGroup)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan check run for plan"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get plan check run for plan: %v", err).WithCause(err)
 		}
 		if planCheckRun != nil {
 			created, err := s.store.CreatePlanCheckRun(ctx, planCheckRun)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create plan check run"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to create plan check run: %v", err).WithCause(err)
 			}
 			planCheckRunCreated = created
 		}
@@ -411,47 +411,47 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 
 	convertedPlan, err := convertToPlan(ctx, s.store, updatedPlan)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to plan: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(convertedPlan), nil
+	return convertedPlan, nil
 }
 
 // GetPlanCheckRun gets the plan check run for the plan.
-func (s *PlanService) GetPlanCheckRun(ctx context.Context, request *connect.Request[v1pb.GetPlanCheckRunRequest]) (*connect.Response[v1pb.PlanCheckRun], error) {
-	req := request.Msg
+func (s *PlanService) GetPlanCheckRun(ctx context.Context, request *v1pb.GetPlanCheckRunRequest) (*v1pb.PlanCheckRun, error) {
+	req := request
 	projectID, planUID, err := common.GetProjectIDPlanIDFromPlanCheckRun(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	planCheckRun, err := s.store.GetPlanCheckRun(ctx, projectID, planUID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan check run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan check run: %v", err).WithCause(err)
 	}
 	if planCheckRun == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan check run not found for plan %d", planUID))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan check run not found for plan %d", planUID)
 	}
 
 	converted := convertToPlanCheckRun(projectID, planUID, planCheckRun)
-	return connect.NewResponse(converted), nil
+	return converted, nil
 }
 
 // RunPlanChecks runs plan checks for a plan.
-func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Request[v1pb.RunPlanChecksRequest]) (*connect.Response[v1pb.RunPlanChecksResponse], error) {
-	req := request.Msg
+func (s *PlanService) RunPlanChecks(ctx context.Context, request *v1pb.RunPlanChecksRequest) (*v1pb.RunPlanChecksResponse, error) {
+	req := request
 	projectID, planID, err := common.GetProjectIDPlanID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project not found for id: %v", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project not found for id: %v", projectID)
 	}
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
@@ -459,19 +459,19 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Reques
 		ProjectID: projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "plan not found")
 	}
 	if review.IsReleaseBackedPlan(plan.Config) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("cannot run plan checks because plan %q has release", plan.Name))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "cannot run plan checks because plan %q has release", plan.Name)
 	}
 	// Once a rollout exists the plan is frozen; re-running checks produces the
 	// same result and is misleading. Match the frontend gate in
 	// PlanCheckSection.vue / ChecksSection.vue / IssueDetailChecks.tsx.
 	if plan.Config.GetHasRollout() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("cannot run plan checks because plan %q already has a rollout", plan.Name))
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "cannot run plan checks because plan %q already has a rollout", plan.Name)
 	}
 	var databaseGroup *v1pb.DatabaseGroup
 	for _, spec := range plan.Config.GetSpecs() {
@@ -480,10 +480,10 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Reques
 				if _, _, err := common.GetProjectIDDatabaseGroupID(c.ChangeDatabaseConfig.Targets[0]); err == nil {
 					dg, err := getDatabaseGroupByName(ctx, s.store, c.ChangeDatabaseConfig.Targets[0], v1pb.DatabaseGroupView_DATABASE_GROUP_VIEW_FULL)
 					if err != nil {
-						return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database group %q: %v", c.ChangeDatabaseConfig.Targets[0], err))
+						return nil, connect.Errorf(connect.CodeInternal, "failed to get database group %q: %v", c.ChangeDatabaseConfig.Targets[0], err)
 					}
 					if dg == nil {
-						return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database group %q not found", c.ChangeDatabaseConfig.Targets[0]))
+						return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", c.ChangeDatabaseConfig.Targets[0])
 					}
 					databaseGroup = dg
 					break
@@ -493,31 +493,31 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Reques
 	}
 	planCheckRun, err := getPlanCheckRunFromPlan(ctx, s.store, project, plan, databaseGroup)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan check run for plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan check run for plan: %v", err).WithCause(err)
 	}
 	if planCheckRun == nil {
-		return connect.NewResponse(&v1pb.RunPlanChecksResponse{}), nil
+		return &v1pb.RunPlanChecksResponse{}, nil
 	}
 	created, err := s.store.CreatePlanCheckRun(ctx, planCheckRun)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create plan check run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create plan check run: %v", err).WithCause(err)
 	}
 	if !created {
-		return connect.NewResponse(&v1pb.RunPlanChecksResponse{}), nil
+		return &v1pb.RunPlanChecksResponse{}, nil
 	}
 
 	// Tickle plan check scheduler.
 	s.bus.PlanCheckTickleChan <- 0
 
-	return connect.NewResponse(&v1pb.RunPlanChecksResponse{}), nil
+	return &v1pb.RunPlanChecksResponse{}, nil
 }
 
 // CancelPlanCheckRun cancels the plan check run for a plan.
-func (s *PlanService) CancelPlanCheckRun(ctx context.Context, request *connect.Request[v1pb.CancelPlanCheckRunRequest]) (*connect.Response[v1pb.CancelPlanCheckRunResponse], error) {
-	req := request.Msg
+func (s *PlanService) CancelPlanCheckRun(ctx context.Context, request *v1pb.CancelPlanCheckRunRequest) (*v1pb.CancelPlanCheckRunResponse, error) {
+	req := request
 	projectID, planUID, err := common.GetProjectIDPlanIDFromPlanCheckRun(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -525,22 +525,22 @@ func (s *PlanService) CancelPlanCheckRun(ctx context.Context, request *connect.R
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %v not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %v not found", projectID)
 	}
 
 	planCheckRun, err := s.store.GetPlanCheckRun(ctx, projectID, planUID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan check run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan check run: %v", err).WithCause(err)
 	}
 	if planCheckRun == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan check run not found for plan %d", planUID))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan check run not found for plan %d", planUID)
 	}
 
 	if planCheckRun.Status != store.PlanCheckRunStatusRunning && planCheckRun.Status != store.PlanCheckRunStatusAvailable {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("plan check run is not running or available"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "plan check run is not running or available")
 	}
 
 	approvalInputVersion := planCheckRun.Result.GetApprovalInputVersion()
@@ -548,10 +548,10 @@ func (s *PlanService) CancelPlanCheckRun(ctx context.Context, request *connect.R
 	// Update the status to canceled.
 	canceled, err := s.store.CancelPlanCheckRunIfApprovalInputVersion(ctx, projectID, planCheckRun.UID, approvalInputVersion)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to cancel plan check run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to cancel plan check run: %v", err).WithCause(err)
 	}
 	if !canceled {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel because plan check run is stale"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "cannot cancel because plan check run is stale")
 	}
 
 	// Cancel in-flight plan check run if running.
@@ -564,7 +564,7 @@ func (s *PlanService) CancelPlanCheckRun(ctx context.Context, request *connect.R
 		slog.Warn("failed to send cancel signal", log.BBError(err))
 	}
 
-	return connect.NewResponse(&v1pb.CancelPlanCheckRunResponse{}), nil
+	return &v1pb.CancelPlanCheckRunResponse{}, nil
 }
 
 func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs []*v1pb.Plan_Spec) (*v1pb.DatabaseGroup, error) {
@@ -599,7 +599,7 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 			if target := config.CreateDatabaseConfig.Target; target != "" {
 				targetProjectID, _, err := common.GetInstanceResourceName(target)
 				if err != nil {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid instance name %q: %v", target, err))
+					return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid instance name %q: %v", target, err)
 				}
 				if targetProjectID != nil && *targetProjectID != projectID {
 					return nil, errors.Errorf("instance %q (project %q) does not belong to plan project %q", target, *targetProjectID, projectID)
@@ -679,7 +679,7 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 			return nil, err
 		}
 		if instance.Deleted {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q has been deleted", instanceTargets[0]))
+			return nil, connect.Errorf(connect.CodeNotFound, "instance %q has been deleted", instanceTargets[0])
 		}
 	}
 
@@ -687,45 +687,45 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		name := databaseGroups[0]
 		groupProjectID, _, err := common.GetProjectIDDatabaseGroupID(name)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid database group name %q", name))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid database group name %q", name)
 		}
 		if groupProjectID != projectID {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database group %q (project %q) does not belong to plan project %q", name, groupProjectID, projectID))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "database group %q (project %q) does not belong to plan project %q", name, groupProjectID, projectID)
 		}
 
 		dg, err := getDatabaseGroupByName(ctx, s, name, v1pb.DatabaseGroupView_DATABASE_GROUP_VIEW_FULL)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database group %q: %v", name, err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get database group %q: %v", name, err)
 		}
 		if dg == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database group %q not found", name))
+			return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", name)
 		}
 		databaseGroup = dg
 	}
 
 	databases, err := listDatabasesByName(ctx, s, databaseNames, false)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	projectActive := false
 	for _, name := range databaseNames {
 		targetProjectID, instanceID, dbName, err := common.GetDatabaseResourceName(name)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid database name %q", name))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid database name %q", name)
 		}
 		if targetProjectID != nil && *targetProjectID != projectID {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, *targetProjectID, projectID))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "database %q (project %q) does not belong to plan project %q", name, *targetProjectID, projectID)
 		}
 		db := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: dbName}]
 		if db == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
+			return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", name)
 		}
 		if validateInstanceOwner(targetProjectID, instanceID, db.InstanceProjectID) != nil {
 			instanceName := common.FormatInstance(instanceID)
 			if targetProjectID != nil {
 				instanceName = common.FormatProjectInstance(*targetProjectID, instanceID)
 			}
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceName))
+			return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", instanceName)
 		}
 		// A project-scoped target names the plan's own project, so one check covers them all.
 		if targetProjectID != nil && !projectActive {
@@ -735,7 +735,7 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 			projectActive = true
 		}
 		if db.ProjectID != projectID {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, db.ProjectID, projectID))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "database %q (project %q) does not belong to plan project %q", name, db.ProjectID, projectID)
 		}
 	}
 
@@ -768,10 +768,10 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 	if len(sheetSha256s) > 0 {
 		missing, err := s.MissingSheetsForProject(ctx, projectID, sheetSha256s...)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check sheets: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check sheets: %v", err)
 		}
 		if len(missing) > 0 {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("sheet %q not found", common.FormatSheet(projectID, missing[0])))
+			return nil, connect.Errorf(connect.CodeNotFound, "sheet %q not found", common.FormatSheet(projectID, missing[0]))
 		}
 	}
 	return databaseGroup, nil

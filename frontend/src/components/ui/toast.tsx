@@ -14,7 +14,7 @@ export type ToastVariant = "success" | "info" | "warning" | "error";
 const toastRoot = [
   "absolute right-0 bottom-0",
   "w-(--toast-width) max-w-[calc(100vw-2rem)]",
-  "rounded-sm border bg-background text-main shadow-md",
+  "rounded-sm border bg-background text-main",
   "px-4 py-3 pr-10 overflow-hidden origin-top",
   // Index 0 is newest. Keep paint order independent of DOM insertion order.
   "[z-index:calc(100_-_var(--toast-index))]",
@@ -129,7 +129,7 @@ function ToastClose({
       data-slot="toast-close"
       aria-label={ariaLabel ?? "Close"}
       className={cn(
-        "absolute right-2 top-2 inline-flex size-7 items-center justify-center rounded-sm text-control-light opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+        "absolute right-2 top-2 inline-flex size-7 items-center justify-center rounded-xs text-control-light opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
         className
       )}
     >

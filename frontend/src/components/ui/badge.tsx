@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
   [
-    "inline-flex items-center gap-x-1 rounded-xs border border-transparent",
+    "inline-flex max-w-full items-center gap-x-1 wrap-anywhere tabular-nums rounded-xs border border-transparent",
     typography.groupLabel,
   ],
   {
@@ -15,7 +15,8 @@ const badgeVariants = cva(
         sm: "h-7 px-2",
       },
       variant: {
-        default: "bg-control-bg text-control",
+        default: "bg-control-bg-hover text-control",
+        outline: "border-control-border text-control normal-nums",
         secondary: "bg-accent/10 text-accent",
         destructive: "bg-error/10 text-error",
         warning: "bg-warning/10 text-warning",

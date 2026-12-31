@@ -26,7 +26,7 @@ const (
 
 // DelegatedMCPCredential is the claim set of the credential minted at the /mcp
 // boundary and carried on the private in-memory transport. Identity + grant
-// state only: Scope and Resource are the grant's STORED values copied verbatim
+// state only: Scope, Resource and Projects are the grant's STORED values copied verbatim
 // (empty for legacy sessions), and no roles are baked in — downstream
 // authorization re-resolves membership and RBAC live, exactly as for a public
 // request. This claim shape is the contract PR 5 parses into common.AuthContext.
@@ -37,15 +37,18 @@ type DelegatedMCPCredential struct {
 	CorrelationID string
 	Scope         string
 	Resource      string
+	// Projects are the project IDs the grant is held to, nil for none in particular.
+	Projects []string
 }
 
 // internalMCPClaimsMessage is the JWT claim layout of the delegated credential.
 type internalMCPClaimsMessage struct {
 	claimsMessage
-	ClientID      string `json:"client_id,omitempty"`
-	CorrelationID string `json:"correlation_id,omitempty"`
-	Scope         string `json:"scope,omitempty"`
-	GrantResource string `json:"grant_resource,omitempty"`
+	ClientID      string   `json:"client_id,omitempty"`
+	CorrelationID string   `json:"correlation_id,omitempty"`
+	Scope         string   `json:"scope,omitempty"`
+	GrantResource string   `json:"grant_resource,omitempty"`
+	Projects      []string `json:"projects,omitzero"`
 }
 
 // internalMCPSigningKey derives the internal credential's signing key from the
@@ -88,6 +91,7 @@ func generateInternalMCPTokenWithExpiry(cred DelegatedMCPCredential, secret stri
 		CorrelationID: cred.CorrelationID,
 		Scope:         cred.Scope,
 		GrantResource: cred.Resource,
+		Projects:      cred.Projects,
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token.Header["kid"] = keyID
@@ -143,5 +147,6 @@ func VerifyInternalMCPToken(tokenStr, secret string) (*DelegatedMCPCredential, e
 		CorrelationID: claims.CorrelationID,
 		Scope:         claims.Scope,
 		Resource:      claims.GrantResource,
+		Projects:      claims.Projects,
 	}, nil
 }

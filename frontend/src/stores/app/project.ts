@@ -3,6 +3,7 @@ import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { chunk } from "lodash-es";
 import { projectServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { invalidatePagedDataCacheScope } from "@/hooks/pagedDataCache";
 import { getProjectName, isValidProjectName } from "@/lib/resourceName";
 import { UNKNOWN_ID } from "@/types/const";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -19,6 +20,7 @@ import {
   UpdateProjectRequestSchema,
 } from "@/types/proto-es/v1/project_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { matchesMask, saveAndVerify } from "@/utils/settingsSave";
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 import { setProjectAccess } from "./projectAccess";
 import type { AppSliceCreator, ProjectFilter, ProjectSlice } from "./types";
@@ -40,6 +42,11 @@ export const getListProjectFilter = (params: ProjectFilter): string => {
   if (search) {
     const value = celString(search);
     list.push(`(name.contains(${value}) || resource_id.contains(${value}))`);
+  }
+  if (params.names) {
+    list.push(
+      `resource_id in ${celStringList(params.names.map(getProjectName))}`
+    );
   }
   if (params.labels) {
     list.push(...getLabelFilter(params.labels));
@@ -101,6 +108,11 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       }
       return { projectsByName: next };
     });
+  };
+
+  const cacheProjectMutation = (projects: Project[]) => {
+    invalidatePagedDataCacheScope("projects");
+    upsertProjects(projects);
   };
 
   const slice: ProjectSlice = {
@@ -295,7 +307,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
         }),
         callOptions(report)
       );
-      upsertProjects([created]);
+      cacheProjectMutation([created]);
       return created;
     },
 
@@ -310,7 +322,8 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
     fetchProjectList: async (params) => {
       const filter = getListProjectFilter(params.filter ?? {});
       const showDeleted = params.filter?.state !== State.ACTIVE;
-      const canList = hasWorkspacePermissionV2("bb.projects.list");
+      const canList =
+        !params.mcpOnly && hasWorkspacePermissionV2("bb.projects.list");
       let pageToken = params.pageToken;
       const pageSize = Math.min(
         params.pageSize && params.pageSize > 0 ? params.pageSize : 10,
@@ -343,7 +356,10 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
               }
             )
           : await projectServiceClientConnect.searchProjects(
-              createProto(SearchProjectsRequestSchema, request),
+              createProto(SearchProjectsRequestSchema, {
+                ...request,
+                mcpOnly: params.mcpOnly,
+              }),
               {
                 signal: params.signal,
                 contextValues: createContextValues().set(
@@ -368,14 +384,32 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
     },
 
     updateProject: async (project, updateMask, report) => {
-      const response = await projectServiceClientConnect.updateProject(
-        createProto(UpdateProjectRequestSchema, {
-          project,
-          updateMask: { paths: updateMask },
-        }),
-        callOptions(report)
-      );
-      upsertProjects([response]);
+      const write = () =>
+        projectServiceClientConnect.updateProject(
+          createProto(UpdateProjectRequestSchema, {
+            project,
+            updateMask: { paths: updateMask },
+          }),
+          callOptions(report)
+        );
+      const response = report?.verify
+        ? await saveAndVerify(write, async () => {
+            const current = await projectServiceClientConnect.getProject(
+              { name: project.name },
+              callOptions(report)
+            );
+            if (updateMask.length === 1 && updateMask[0] === "export_setting") {
+              return current.exportSetting?.sharepoint?.url ===
+                project.exportSetting?.sharepoint?.url
+                ? current
+                : undefined;
+            }
+            return matchesMask(current, project, updateMask)
+              ? current
+              : undefined;
+          })
+        : await write();
+      cacheProjectMutation([response]);
       return response;
     },
 
@@ -383,20 +417,24 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       await projectServiceClientConnect.deleteProject(
         createProto(DeleteProjectRequestSchema, { name: project.name })
       );
-      upsertProjects([{ ...project, state: State.DELETED }]);
+      invalidatePagedDataCacheScope("instances");
+      cacheProjectMutation([{ ...project, state: State.DELETED }]);
     },
 
     restoreProject: async (project) => {
       const response = await projectServiceClientConnect.undeleteProject(
         createProto(UndeleteProjectRequestSchema, { name: project.name })
       );
-      upsertProjects([response]);
+      invalidatePagedDataCacheScope("instances");
+      cacheProjectMutation([response]);
     },
 
     deleteProject: async (project) => {
       await projectServiceClientConnect.deleteProject(
         createProto(DeleteProjectRequestSchema, { name: project, purge: true })
       );
+      invalidatePagedDataCacheScope("instances");
+      invalidatePagedDataCacheScope("projects");
       set((state) => {
         const { [project]: _removed, ...projectsByName } = state.projectsByName;
         return { projectsByName };
@@ -407,11 +445,12 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       await projectServiceClientConnect.batchDeleteProjects(
         createProto(BatchDeleteProjectsRequestSchema, { names: projectNames })
       );
+      invalidatePagedDataCacheScope("instances");
       const deleted = projectNames
         .map((name) => get().projectsByName[name])
         .filter((project): project is Project => Boolean(project))
         .map((project) => ({ ...project, state: State.DELETED }));
-      upsertProjects(deleted);
+      cacheProjectMutation(deleted);
     },
 
     batchPurgeProjects: async (projectNames) => {
@@ -421,6 +460,8 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
           purge: true,
         })
       );
+      invalidatePagedDataCacheScope("instances");
+      invalidatePagedDataCacheScope("projects");
       set((state) => {
         const next = { ...state.projectsByName };
         for (const name of projectNames) {
@@ -431,7 +472,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
     },
 
     updateProjectCache: (project) => {
-      upsertProjects([project]);
+      cacheProjectMutation([project]);
     },
   };
 

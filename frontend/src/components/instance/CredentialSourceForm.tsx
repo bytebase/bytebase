@@ -3,10 +3,13 @@ import {
   type DragEvent,
   useCallback,
   useEffect,
+  useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -141,6 +144,7 @@ function CredentialSourceForm({
   ]);
 
   useEffect(() => {
+    if (!allowEdit) return;
     if (
       dataSource.iamExtension?.case &&
       dataSource.iamExtension.case !== expectedCredentialCase
@@ -152,6 +156,7 @@ function CredentialSourceForm({
       applySpecificCredential();
     }
   }, [
+    allowEdit,
     applySpecificCredential,
     clearCredential,
     dataSource.iamExtension?.case,
@@ -239,7 +244,12 @@ function CredentialSourceForm({
         }
       >
         <div className="flex flex-col gap-y-1">
-          <div className="flex items-center gap-x-3">
+          <div
+            data-connection-default-credentials={
+              credentialSource === "default" || undefined
+            }
+            className="flex items-center gap-x-3"
+          >
             <Switch
               id="specificCredential"
               checked={credentialSource === "specific-credential"}
@@ -268,6 +278,7 @@ function CredentialSourceForm({
           {dataSource.authenticationType ===
             DataSource_AuthenticationType.AZURE_IAM && (
             <AzureCredentialFields
+              required={isSaaSMode && dataSource.pendingCreate && allowEdit}
               dataSource={dataSource}
               allowEdit={allowEdit}
               onFieldChange={updateAzureField}
@@ -276,6 +287,8 @@ function CredentialSourceForm({
           {dataSource.authenticationType ===
             DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM && (
             <GcpCredentialField
+              disabled={!allowEdit}
+              required={isSaaSMode && dataSource.pendingCreate && allowEdit}
               value={
                 dataSource.iamExtension?.case === "gcpCredential"
                   ? dataSource.iamExtension.value.content
@@ -422,10 +435,12 @@ function CloudSQLIPTypeField({
 }
 
 function AzureCredentialFields({
+  required,
   dataSource,
   allowEdit,
   onFieldChange,
 }: {
+  required: boolean;
   dataSource: EditDataSource;
   allowEdit: boolean;
   onFieldChange: (
@@ -443,10 +458,16 @@ function AzureCredentialFields({
     <div className="flex flex-col gap-4">
       <FormField
         validationField="iamExtension.tenantId"
-        title={t("instance.iam-extension.tenant-id")}
+        title={
+          <>
+            {t("instance.iam-extension.tenant-id")}
+            {required && <span className="text-error"> *</span>}
+          </>
+        }
       >
         <Input
           aria-label={t("instance.iam-extension.tenant-id")}
+          required={required}
           className="w-full"
           disabled={!allowEdit}
           value={azure?.tenantId ?? ""}
@@ -455,10 +476,16 @@ function AzureCredentialFields({
       </FormField>
       <FormField
         validationField="iamExtension.clientId"
-        title={t("instance.iam-extension.client-id")}
+        title={
+          <>
+            {t("instance.iam-extension.client-id")}
+            {required && <span className="text-error"> *</span>}
+          </>
+        }
       >
         <Input
           aria-label={t("instance.iam-extension.client-id")}
+          required={required}
           className="w-full"
           disabled={!allowEdit}
           value={azure?.clientId ?? ""}
@@ -467,10 +494,16 @@ function AzureCredentialFields({
       </FormField>
       <FormField
         validationField="iamExtension.clientSecret"
-        title={t("instance.iam-extension.client-secret")}
+        title={
+          <>
+            {t("instance.iam-extension.client-secret")}
+            {required && <span className="text-error"> *</span>}
+          </>
+        }
       >
         <Input
           aria-label={t("instance.iam-extension.client-secret")}
+          required={required}
           type="password"
           className="w-full"
           disabled={!allowEdit}
@@ -514,6 +547,7 @@ function AwsCredentialFields({
       >
         <Input
           aria-label={"Access Key ID"}
+          data-connection-auth={!aws?.roleArn || undefined}
           data-agent-sensitive
           className="w-full"
           disabled={!allowEdit}
@@ -550,6 +584,7 @@ function AwsCredentialFields({
       >
         <Input
           aria-label={t("instance.role-arn")}
+          data-connection-auth={!!aws?.roleArn || undefined}
           className="w-full"
           disabled={!allowEdit}
           placeholder={t("instance.role-arn-placeholder")}
@@ -581,18 +616,28 @@ function AwsCredentialFields({
 }
 
 function GcpCredentialField({
+  disabled,
+  required,
   value,
   onChange,
 }: {
+  disabled: boolean;
+  required: boolean;
   value: string;
   onChange: (val: string) => void;
 }) {
   const { t } = useTranslation();
+  const id = useId();
+  const readerRef = useRef<FileReader | null>(null);
+  useEffect(() => {
+    if (disabled) return;
+    return () => readerRef.current?.abort();
+  }, [disabled]);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const handleDragOver = (e: DragEvent<HTMLTextAreaElement>) => {
     e.preventDefault();
-    setIsDragOver(true);
+    if (!disabled) setIsDragOver(true);
   };
 
   const handleDragLeave = () => {
@@ -602,10 +647,13 @@ function GcpCredentialField({
   const handleDrop = (e: DragEvent<HTMLTextAreaElement>) => {
     e.preventDefault();
     setIsDragOver(false);
+    if (disabled) return;
     const files = e.dataTransfer.files;
     if (files.length > 0) {
       const file = files[0];
+      readerRef.current?.abort();
       const reader = new FileReader();
+      readerRef.current = reader;
       reader.onload = (event) => {
         const content = event.target?.result;
         if (typeof content === "string") {
@@ -620,13 +668,18 @@ function GcpCredentialField({
     <FormField
       validationField="iamExtension.content"
       title={
-        <span className="textlabel">
+        <FormLabel htmlFor={id}>
           {t("instance.iam-extension.specific-credential")}
-        </span>
+          {required && (
+            <span aria-hidden="true" className="ml-0.5 text-error">
+              *
+            </span>
+          )}
+        </FormLabel>
       }
       description={
-        <>
-          <span>{t("instance.create-gcp-credentials")}</span>
+        <span id={`${id}-hint`}>
+          {t("instance.create-gcp-credentials")}{" "}
           <a
             href="https://docs.bytebase.com/get-started/connect/gcp?source=console"
             target="_blank"
@@ -649,17 +702,21 @@ function GcpCredentialField({
               />
             </svg>
           </a>
-        </>
+        </span>
       }
     >
       <div className="flex flex-col gap-y-1 w-full">
         <Textarea
-          aria-label={t("instance.iam-extension.specific-credential")}
+          id={id}
+          disabled={disabled}
+          required={required}
+          aria-describedby={`${id}-hint`}
           data-agent-sensitive
           value={value}
           placeholder={t("instance.type-or-paste-credentials-write-only")}
-          className={`w-full h-24 whitespace-pre-wrap resize-none ${isDragOver ? "border-accent" : ""}`}
-          onChange={(e) => onChange(e.target.value)}
+          usage="code"
+          className={!disabled && isDragOver ? "border-accent" : undefined}
+          onChange={disabled ? undefined : (e) => onChange(e.target.value)}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}

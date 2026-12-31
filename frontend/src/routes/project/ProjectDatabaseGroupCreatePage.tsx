@@ -19,7 +19,7 @@ export function ProjectDatabaseGroupCreatePage({
   if (!project) return null;
 
   return (
-    <div className="min-h-full flex-1 relative flex flex-col px-4 pt-4">
+    <div className="min-h-full flex-1 relative flex flex-col px-4 lg:px-6 pt-4">
       <DatabaseGroupForm
         readonly={false}
         project={project}

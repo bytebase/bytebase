@@ -131,18 +131,19 @@ export function IssueDetailLabels() {
   );
 
   return (
-    <div className="flex flex-col gap-y-1">
+    <div className="flex flex-col gap-y-1.5">
       <div className="flex items-center gap-x-1 textinfolabel">
         <span>{t("issue.labels")}</span>
         {project?.forceIssueLabels && <span className="text-error">*</span>}
       </div>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
-          render={<Button appearance="secondary" size="md" type="button" />}
+          nativeButton={false}
+          render={<div />}
           className={cn(
-            "flex min-h-9 w-full items-center justify-between gap-2 rounded-sm border border-control-border bg-background px-3 py-1.5 text-left text-sm transition-colors",
-            allowChange && !isUpdating && "hover:bg-control-bg",
-            open && "border-accent shadow-[0_0_0_1px_var(--color-accent)]",
+            "flex min-h-8 w-full items-center justify-between gap-1.5 rounded-xs border border-control-outline bg-background px-3 py-1 text-left text-compact transition-colors field-focus",
+            allowChange && !isUpdating && "cursor-pointer hover:bg-control-bg",
+            open && "border-indicator",
             (!allowChange || isUpdating) && "cursor-not-allowed opacity-60"
           )}
           disabled={!allowChange || isUpdating}
@@ -154,10 +155,10 @@ export function IssueDetailLabels() {
                 return (
                   <span
                     key={value}
-                    className="inline-flex items-center gap-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
+                    className="inline-flex max-w-full items-center gap-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
                   >
                     <span
-                      className="size-2.5 shrink-0 rounded-sm"
+                      className="size-2.5 shrink-0 rounded-xs"
                       style={{ backgroundColor: option?.color }}
                     />
                     <span className="truncate">{value}</span>
@@ -191,10 +192,7 @@ export function IssueDetailLabels() {
           />
         </PopoverTrigger>
 
-        <PopoverContent
-          align="start"
-          className="w-(--anchor-width) overflow-hidden p-0 shadow-lg"
-        >
+        <PopoverContent align="start" className="w-(--anchor-width) p-0">
           <div className="max-h-60 overflow-y-auto">
             {options.length === 0 ? (
               <div className="flex flex-col items-center gap-y-3 px-3 py-6 text-sm text-control-placeholder">
@@ -232,7 +230,7 @@ export function IssueDetailLabels() {
                   >
                     <Checkbox checked={isSelected} />
                     <span
-                      className="size-4 shrink-0 rounded-sm"
+                      className="size-4 shrink-0 rounded-xs"
                       style={{ backgroundColor: option.color }}
                     />
                     <span

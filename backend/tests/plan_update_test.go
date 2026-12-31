@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -38,13 +38,13 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 	// The fixture creates a database through a bootstrap Plan owned and approved
 	// by the test user. Keep that setup flow independent of the feature under
 	// test; individual tests can set the project policy they need afterwards.
-	_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:                        ctl.project.Name,
 			AllowLastPlanEditorApproval: true,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_last_plan_editor_approval"}},
-	}))
+	})
 	a.NoError(err)
 
 	instance := createPgInstance(ctx, t, ctl, "instance")
@@ -53,17 +53,17 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
 	mkSheet := func(content string) *v1pb.Sheet {
-		s, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+		s, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 			Parent: ctl.project.Name,
 			Sheet:  &v1pb.Sheet{Content: []byte(content)},
-		}))
+		})
 		a.NoError(err)
-		return s.Msg
+		return s
 	}
 	sheet1 := mkSheet("CREATE TABLE plan_update_a (id INTEGER PRIMARY KEY);")
 	sheet2 := mkSheet("CREATE TABLE plan_update_b (id INTEGER PRIMARY KEY);")
 
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Specs: []*v1pb.Plan_Spec{{
@@ -76,7 +76,7 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 				},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	f := &planUpdateFixture{
@@ -84,12 +84,12 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 		ctx:      ctx,
 		instance: instance,
 		database: database,
-		plan:     planResp.Msg,
+		plan:     planResp,
 		sheet1:   sheet1,
 		sheet2:   sheet2,
 	}
 	if withIssue {
-		issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: ctl.project.Name,
 			Issue: &v1pb.Issue{
 				Type:        v1pb.Issue_DATABASE_CHANGE,
@@ -97,9 +97,9 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 				Description: "plan-audit-test",
 				Plan:        f.plan.Name,
 			},
-		}))
+		})
 		a.NoError(err)
-		f.issue = issueResp.Msg
+		f.issue = issueResp
 	}
 	return f
 }
@@ -109,12 +109,12 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 func listPlanUpdateEvents(t *testing.T, f *planUpdateFixture) []*v1pb.IssueComment_PlanUpdate {
 	t.Helper()
 	a := require.New(t)
-	resp, err := f.ctl.issueServiceClient.ListIssueComments(f.ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{
+	resp, err := f.ctl.issueServiceClient.ListIssueComments(f.ctx, &v1pb.ListIssueCommentsRequest{
 		Parent: f.issue.Name,
-	}))
+	})
 	a.NoError(err)
 	var out []*v1pb.IssueComment_PlanUpdate
-	for _, c := range resp.Msg.IssueComments {
+	for _, c := range resp.IssueComments {
 		if x := c.GetPlanUpdate(); x != nil {
 			out = append(out, x)
 		}
@@ -127,23 +127,23 @@ func TestPlanLastEditorAttributionAndApproval(t *testing.T) {
 	a := require.New(t)
 	f := setupPlanUpdateFixture(t, false)
 	newProjectID := generateRandomString("last-editor-default")
-	newProject, err := f.ctl.projectServiceClient.CreateProject(f.ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	newProject, err := f.ctl.projectServiceClient.CreateProject(f.ctx, &v1pb.CreateProjectRequest{
 		Project:   &v1pb.Project{Title: newProjectID},
 		ProjectId: newProjectID,
-	}))
+	})
 	a.NoError(err)
-	a.False(newProject.Msg.AllowLastPlanEditorApproval)
+	a.False(newProject.AllowLastPlanEditorApproval)
 	a.Equal("users/demo@example.com", f.plan.LastPlanEditor)
-	projectResp, err := f.ctl.projectServiceClient.UpdateProject(f.ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	projectResp, err := f.ctl.projectServiceClient.UpdateProject(f.ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:                        f.ctl.project.Name,
 			AllowSelfApproval:           false,
 			AllowLastPlanEditorApproval: false,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_self_approval", "allow_last_plan_editor_approval"}},
-	}))
+	})
 	a.NoError(err)
-	a.False(projectResp.Msg.AllowLastPlanEditorApproval)
+	a.False(projectResp.AllowLastPlanEditorApproval)
 
 	installWorkspaceApprovalRule(f.ctx, t, f.ctl, f.ctl.project, []string{"roles/projectOwner"})
 	editor := provisionApprover(f.ctx, t, f.ctl, f.ctl.project, "last-plan-editor", "roles/projectOwner")
@@ -151,12 +151,12 @@ func TestPlanLastEditorAttributionAndApproval(t *testing.T) {
 	updateSpecs := func(specs []*v1pb.Plan_Spec) *v1pb.Plan {
 		var updated *v1pb.Plan
 		withImpersonation(f.ctx, t, f.ctl, editor, func() {
-			resp, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+			resp, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 				Plan:       &v1pb.Plan{Name: f.plan.Name, Specs: specs},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-			}))
+			})
 			a.NoError(err)
-			updated = resp.Msg
+			updated = resp
 		})
 		return updated
 	}
@@ -182,7 +182,7 @@ func TestPlanLastEditorAttributionAndApproval(t *testing.T) {
 	// Metadata and lifecycle updates must not transfer Last Plan Editor.
 	metadataEditor := provisionApprover(f.ctx, t, f.ctl, f.ctl.project, "metadata-editor", "roles/projectOwner")
 	withImpersonation(f.ctx, t, f.ctl, metadataEditor, func() {
-		resp, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+		resp, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 			Plan: &v1pb.Plan{
 				Name:        updated.Name,
 				Title:       "metadata update",
@@ -190,64 +190,64 @@ func TestPlanLastEditorAttributionAndApproval(t *testing.T) {
 				State:       v1pb.State_DELETED,
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title", "description", "state"}},
-		}))
+		})
 		a.NoError(err)
-		a.Equal("users/"+editor.Email, resp.Msg.LastPlanEditor)
-		resp, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+		a.Equal("users/"+editor.Email, resp.LastPlanEditor)
+		resp, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 			Plan:       &v1pb.Plan{Name: updated.Name, State: v1pb.State_ACTIVE},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"state"}},
-		}))
+		})
 		a.NoError(err)
-		a.Equal("users/"+editor.Email, resp.Msg.LastPlanEditor)
-		updated = resp.Msg
+		a.Equal("users/"+editor.Email, resp.LastPlanEditor)
+		updated = resp
 	})
 
 	issue := createIssueForPlan(f.ctx, t, f.ctl, f.ctl.project, updated, "last plan editor approval")
 	waitForIssuePending(f.ctx, t, f.ctl, issue)
 
 	withImpersonation(f.ctx, t, f.ctl, editor, func() {
-		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{Name: issue.Name}))
+		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, &v1pb.ApproveIssueRequest{Name: issue.Name})
 		a.Error(err)
 		a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 	})
 
 	renamedEmail := "renamed-" + editor.Email
-	renamed, err := f.ctl.userServiceClient.UpdateEmail(f.ctx, connect.NewRequest(&v1pb.UpdateEmailRequest{
+	renamed, err := f.ctl.userServiceClient.UpdateEmail(f.ctx, &v1pb.UpdateEmailRequest{
 		Name:  common.FormatUserEmail(editor.Email),
 		Email: renamedEmail,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(renamedEmail, renamed.Msg.Email)
+	a.Equal(renamedEmail, renamed.Email)
 	editor.Email = renamedEmail
-	gotPlan, err := f.ctl.planServiceClient.GetPlan(f.ctx, connect.NewRequest(&v1pb.GetPlanRequest{Name: updated.Name}))
+	gotPlan, err := f.ctl.planServiceClient.GetPlan(f.ctx, &v1pb.GetPlanRequest{Name: updated.Name})
 	a.NoError(err)
-	a.Equal(common.FormatUserEmail(renamedEmail), gotPlan.Msg.LastPlanEditor)
+	a.Equal(common.FormatUserEmail(renamedEmail), gotPlan.LastPlanEditor)
 
 	withImpersonation(f.ctx, t, f.ctl, editor, func() {
-		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{Name: issue.Name}))
+		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, &v1pb.ApproveIssueRequest{Name: issue.Name})
 		a.Error(err)
 		a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
-		_, err = f.ctl.issueServiceClient.RejectIssue(f.ctx, connect.NewRequest(&v1pb.RejectIssueRequest{Name: issue.Name}))
+		_, err = f.ctl.issueServiceClient.RejectIssue(f.ctx, &v1pb.RejectIssueRequest{Name: issue.Name})
 		a.NoError(err)
 	})
 
-	projectResp, err = f.ctl.projectServiceClient.UpdateProject(f.ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	projectResp, err = f.ctl.projectServiceClient.UpdateProject(f.ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:                        f.ctl.project.Name,
 			AllowLastPlanEditorApproval: true,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_last_plan_editor_approval"}},
-	}))
+	})
 	a.NoError(err)
-	a.True(projectResp.Msg.AllowLastPlanEditorApproval)
-	issueResp, err := f.ctl.issueServiceClient.GetIssue(f.ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issue.Name}))
+	a.True(projectResp.AllowLastPlanEditorApproval)
+	issueResp, err := f.ctl.issueServiceClient.GetIssue(f.ctx, &v1pb.GetIssueRequest{Name: issue.Name})
 	a.NoError(err)
-	a.Len(issueResp.Msg.Approvers, 1)
-	a.Equal(v1pb.Issue_Approver_REJECTED, issueResp.Msg.Approvers[0].Status)
+	a.Len(issueResp.Approvers, 1)
+	a.Equal(v1pb.Issue_Approver_REJECTED, issueResp.Approvers[0].Status)
 	requestIssueAsCreator(f.ctx, t, f.ctl, issue, "updated")
 
 	withImpersonation(f.ctx, t, f.ctl, editor, func() {
-		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{Name: issue.Name}))
+		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, &v1pb.ApproveIssueRequest{Name: issue.Name})
 		a.NoError(err)
 	})
 
@@ -255,26 +255,26 @@ func TestPlanLastEditorAttributionAndApproval(t *testing.T) {
 	var selfPlan *v1pb.Plan
 	var selfIssue *v1pb.Issue
 	withImpersonation(f.ctx, t, f.ctl, editor, func() {
-		planResp, err := f.ctl.planServiceClient.CreatePlan(f.ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+		planResp, err := f.ctl.planServiceClient.CreatePlan(f.ctx, &v1pb.CreatePlanRequest{
 			Parent: f.ctl.project.Name,
 			Plan:   &v1pb.Plan{Specs: updated.Specs},
-		}))
+		})
 		a.NoError(err)
-		selfPlan = planResp.Msg
-		issueResp, err := f.ctl.issueServiceClient.CreateIssue(f.ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		selfPlan = planResp
+		issueResp, err := f.ctl.issueServiceClient.CreateIssue(f.ctx, &v1pb.CreateIssueRequest{
 			Parent: f.ctl.project.Name,
 			Issue: &v1pb.Issue{
 				Type:  v1pb.Issue_DATABASE_CHANGE,
 				Title: "self approval remains disabled",
 				Plan:  selfPlan.Name,
 			},
-		}))
+		})
 		a.NoError(err)
-		selfIssue = issueResp.Msg
+		selfIssue = issueResp
 	})
 	waitForIssuePending(f.ctx, t, f.ctl, selfIssue)
 	withImpersonation(f.ctx, t, f.ctl, editor, func() {
-		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{Name: selfIssue.Name}))
+		_, err := f.ctl.issueServiceClient.ApproveIssue(f.ctx, &v1pb.ApproveIssueRequest{Name: selfIssue.Name})
 		a.Error(err)
 		a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 	})
@@ -296,10 +296,10 @@ func TestPlanSpecUpdate_EmitsIssueComment(t *testing.T) {
 	} {
 		before := proto.CloneOf(spec)
 		change(spec.GetChangeDatabaseConfig())
-		_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+		_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 			Plan:       &v1pb.Plan{Name: f.plan.Name, Specs: []*v1pb.Plan_Spec{spec}},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-		}))
+		})
 		a.NoError(err)
 
 		events := listPlanUpdateEvents(t, f)
@@ -320,7 +320,7 @@ func TestPlanSpecAddAndRemove_EmitIssueComments(t *testing.T) {
 
 	originalSpec := f.plan.Specs[0]
 	secondSpecID := uuid.NewString()
-	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: f.plan.Name,
 			Specs: []*v1pb.Plan_Spec{
@@ -337,17 +337,17 @@ func TestPlanSpecAddAndRemove_EmitIssueComments(t *testing.T) {
 			},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
 	// Now remove the second spec.
-	_, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name:  f.plan.Name,
 			Specs: []*v1pb.Plan_Spec{originalSpec},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
 	events := listPlanUpdateEvents(t, f)
@@ -376,7 +376,7 @@ func TestPlanUpdate_ReorderOnly_NoEmission(t *testing.T) {
 	// Seed: add a second spec so we have something to reorder.
 	originalSpec := f.plan.Specs[0]
 	secondSpecID := uuid.NewString()
-	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: f.plan.Name,
 			Specs: []*v1pb.Plan_Spec{
@@ -393,23 +393,23 @@ func TestPlanUpdate_ReorderOnly_NoEmission(t *testing.T) {
 			},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
 	// Read back to get the actual second spec (with any normalized fields).
-	planResp, err := f.ctl.planServiceClient.GetPlan(f.ctx, connect.NewRequest(&v1pb.GetPlanRequest{Name: f.plan.Name}))
+	planResp, err := f.ctl.planServiceClient.GetPlan(f.ctx, &v1pb.GetPlanRequest{Name: f.plan.Name})
 	a.NoError(err)
-	a.Len(planResp.Msg.Specs, 2)
-	specs := planResp.Msg.Specs
+	a.Len(planResp.Specs, 2)
+	specs := planResp.Specs
 
 	// Reorder: swap the two specs, no other change.
-	_, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name:  f.plan.Name,
 			Specs: []*v1pb.Plan_Spec{specs[1], specs[0]},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
 	// Only the seed step's PlanUpdate row should exist; reorder is suppressed.
@@ -428,7 +428,7 @@ func TestPlanUpdate_MultiSpec_OneRow(t *testing.T) {
 	// Seed: add a second spec.
 	originalSpec := f.plan.Specs[0]
 	secondSpecID := uuid.NewString()
-	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: f.plan.Name,
 			Specs: []*v1pb.Plan_Spec{
@@ -445,11 +445,11 @@ func TestPlanUpdate_MultiSpec_OneRow(t *testing.T) {
 			},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
 	// Multi-mutation: change spec 1's sheet AND toggle spec 2's prior_backup.
-	_, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: f.plan.Name,
 			Specs: []*v1pb.Plan_Spec{
@@ -475,7 +475,7 @@ func TestPlanUpdate_MultiSpec_OneRow(t *testing.T) {
 			},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
 	events := listPlanUpdateEvents(t, f)

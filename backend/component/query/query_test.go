@@ -6,14 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	odriver "github.com/bytebase/omni/driver"
-	metadatapb "github.com/bytebase/omni/metadata"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/durationpb"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
@@ -176,19 +177,19 @@ func TestLinkedColumns(t *testing.T) {
 	linkedB := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "B"}
 	linkedA := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "A"}
 	unresolved := omnianalysis.ColumnResource{Server: "REMOTE2", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
-	spans := []*omnianalysis.ResolvedSpan{
+	accesses := SpanAccesses([]*omnianalysis.ResolvedSpan{
 		nil,
 		{SourceColumns: omnianalysis.ColumnSet{local: true, linkedB: true}},
 		{SourceColumns: omnianalysis.ColumnSet{linkedA: true, unresolved: true}},
-	}
-	require.Equal(t, []omnianalysis.ColumnResource{linkedA, linkedB}, LinkedColumns(spans))
-	behindView := []*omnianalysis.ResolvedSpan{{
+	})
+	require.Equal(t, []omnianalysis.ColumnResource{linkedA, linkedB}, LinkedColumns(accesses))
+	behindView := SpanAccesses([]*omnianalysis.ResolvedSpan{{
 		SourceColumns:     omnianalysis.ColumnSet{local: true},
 		TablesBehindViews: omnianalysis.ColumnSet{linkedA: true},
-	}}
+	}})
 	require.Equal(t, []omnianalysis.ColumnResource{linkedA}, LinkedColumns(behindView), "a link a view reads is read")
 	require.Empty(t, LinkedColumns(nil))
-	require.Empty(t, LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{local: true, unresolved: true}}}))
+	require.Empty(t, LinkedColumns(SpanAccesses([]*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{local: true, unresolved: true}}})))
 }
 
 // privateLinkDriver is the shape a driver over omni's contract has: a
@@ -223,7 +224,7 @@ func TestLinkedReadReachesTheStatementAfterTheCutover(t *testing.T) {
 	guard := func(driver db.Driver, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) (error, bool) {
 		marked := false
 		ctx := common.WithSetPermissionDenied(context.Background(), func() { marked = true })
-		return refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans), marked
+		return refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, SpanAccesses(spans)), marked
 	}
 
 	got, marked := guard(&privateLinkDriver{}, nonAdmin, linked)
@@ -316,7 +317,7 @@ func TestStaleColumnSyncDatabases(t *testing.T) {
 		return &v1pb.QueryResult{ColumnNames: names, Rows: []*v1pb.QueryRow{{Values: make([]*v1pb.RowValue, len(names))}}}
 	}
 	stale := func(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult, synced map[string]bool) map[string]bool {
-		databases, err := qm.staleColumnSyncDatabases(ctx, instanceOn(storepb.Engine_POSTGRES), nil, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{result}, synced)
+		databases, err := qm.staleColumnSyncDatabases(ctx, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{result}, synced)
 		require.NoError(t, err)
 		return databases
 	}
@@ -339,7 +340,7 @@ func TestScriptSpansResolveTheScriptTogether(t *testing.T) {
 	statements := []omnianalysis.QuerySpanStatement{{Text: "USE b"}, {Text: "SELECT 1"}, {Text: "BAD"}, {Text: "SELECT 2"}}
 	failing := errors.New("cannot resolve BAD")
 	var calls [][]string
-	script := &scriptSpans{
+	script := &scriptResolver[*omnianalysis.ResolvedSpan]{
 		resolve: func(_ context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
 			var texts []string
 			spans := make([]*omnianalysis.ResolvedSpan, 0, len(statements))
@@ -359,30 +360,46 @@ func TestScriptSpansResolveTheScriptTogether(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	spans, err := script.statement(1)(ctx, false)
+	spans, err := script.between(1, 2)(ctx, false)
 	require.NoError(t, err)
 	require.Equal(t, "2", spans[0].Database, "the statement is resolved after the one before it")
 	resolved := len(calls)
-	spans, err = script.statement(0)(ctx, false)
+	spans, err = script.between(0, 1)(ctx, false)
 	require.NoError(t, err)
 	require.Equal(t, "1", spans[0].Database)
 	require.Len(t, calls, resolved, "the script is resolved once")
-	_, err = script.statement(2)(ctx, false)
+	_, err = script.between(2, 3)(ctx, false)
 	require.ErrorIs(t, err, failing)
 
-	_, err = script.statement(0)(ctx, true)
+	_, err = script.between(0, 1)(ctx, true)
 	require.NoError(t, err)
 	require.Greater(t, len(calls), resolved, "a fresh span resolves the script again")
 }
 
+func TestSingleStatementThatFailsIsResolvedOnce(t *testing.T) {
+	failing := errors.New("cannot resolve BAD")
+	calls := 0
+	script := &scriptResolver[*omnianalysis.ResolvedSpan]{
+		resolve: func(context.Context, []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
+			calls++
+			return nil, failing
+		},
+		statements: []omnianalysis.QuerySpanStatement{{Text: "BAD"}},
+	}
+	spans, err := script.between(0, 1)(context.Background(), false)
+	require.ErrorIs(t, err, failing)
+	require.Empty(t, spans)
+	require.Equal(t, 1, calls)
+}
+
 func TestScriptSpansWithoutAResolver(t *testing.T) {
-	script := &scriptSpans{
+	script := &scriptResolver[*omnianalysis.ResolvedSpan]{
 		resolve: func(context.Context, []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
 			return nil, nil
 		},
 		statements: []omnianalysis.QuerySpanStatement{{Text: "a"}, {Text: "b"}},
 	}
-	spans, err := script.statement(1)(context.Background(), false)
+	spans, err := script.between(1, 2)(context.Background(), false)
 	require.NoError(t, err)
 	require.Nil(t, spans)
 }
@@ -409,10 +426,9 @@ func (d *recordingQueryDriver) QueryStream(_ context.Context, statement string, 
 	return stream.OnResultEnd(odriver.ResultEnd{})
 }
 
-func TestExecuteStatementsSkipsMaskingOnUnsupportedEngine(t *testing.T) {
+func TestExecuteSkipsMaskingOnUnsupportedEngine(t *testing.T) {
 	t.Parallel()
 	driver := &recordingQueryDriver{}
-	var qm *queryMasker
 	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
 		return []*omnianalysis.ResolvedSpan{{
 			Type:    omnianalysis.Select,
@@ -420,23 +436,16 @@ func TestExecuteStatementsSkipsMaskingOnUnsupportedEngine(t *testing.T) {
 		}}, nil
 	}
 	// Nil Store and License prove non-masking engines skip masking setup completely.
-	results, _, _, err := (Env{}).executeStatements(
-		context.Background(),
+	request := (Env{}).newRequest(
 		nil,
 		&store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}},
 		&store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"},
-		driver,
-		[]omnianalysis.QuerySpanStatement{{Text: "SELECT c FROM t"}},
-		resolve,
-		"SELECT c FROM t",
-		db.QueryContext{},
-		nil,
-		false,
-		&qm,
+		driver, db.QueryContext{}, nil,
 	)
+	results, _, err := request.execute(context.Background(), execution{spans: resolve}, "SELECT c FROM t")
 	require.NoError(t, err)
 	require.Len(t, results, 1)
-	require.Nil(t, qm)
+	require.Nil(t, request.masker)
 	require.False(t, driver.gotContext.MaskingEnabled)
 }
 
@@ -461,9 +470,9 @@ func TestRequestSchemasLoadOncePerDatabase(t *testing.T) {
 			}},
 		}, nil, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true), nil
 	})}
-	resolve := e.executionSpans(instance, database, statements, "public")
+	resolve := e.newScript(instance, database, statements, "public").execution(0, 1).spans
 	resolvedColumn := func() string {
-		spans, err := resolve(ctx, false)
+		spans, err := resolve(ctx, true)
 		require.NoError(t, err)
 		require.Len(t, spans, 1)
 		require.Len(t, spans[0].Results, 1)
@@ -471,7 +480,7 @@ func TestRequestSchemasLoadOncePerDatabase(t *testing.T) {
 	}
 
 	loadErr = errors.New("connection lost")
-	_, err := resolve(ctx, false)
+	_, err := resolve(ctx, true)
 	require.ErrorContains(t, err, "connection lost")
 
 	loadErr, loads = nil, 0

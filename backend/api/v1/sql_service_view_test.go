@@ -19,6 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -29,8 +30,8 @@ import (
 func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
-	db, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := db.ExecContext(ctx, `
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
     INSERT INTO workspace (resource_id) VALUES ('default');
     INSERT INTO principal (name, email, password_hash) VALUES ('view-reader', 'view-reader@example.com', 'unused');
     INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'A');`)
@@ -64,7 +65,7 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 			t.Parallel()
 			instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 				ResourceID: instanceIDOf(engine), Workspace: "default",
-				Metadata: &storepb.Instance{Engine: engine, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+				Metadata: &storepb.Instance{Engine: engine, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 			})
 			require.NoError(t, err)
 			databases := map[string]*metadatapb.DatabaseSchemaMetadata{
@@ -76,6 +77,8 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 						Name:       "order_view",
 						Definition: "select `source`.`orders`.`id` AS `id`,`source`.`orders`.`amount` AS `amount` from `source`.`orders`",
 						Columns:    []*metadatapb.ColumnMetadata{{Name: "id", Type: "int"}, {Name: "amount", Type: "int"}},
+					}, {
+						Name: "opaque_view",
 					}},
 				}}},
 			}
@@ -91,19 +94,24 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 					reporting = database
 				}
 			}
-			check := func(statement string) (*omnianalysis.ResolvedSpan, error) {
+			check := func(statement string) (query.StatementAccess, error) {
 				statements := []omnianalysis.QuerySpanStatement{{Text: statement}}
-				spans, err := query.BuildSpans(ctx, stores, stores.GetDBSchema, instance, reporting, statements, "")
+				accesses, err := query.BuildAccesses(ctx, stores, stores.GetDBSchema, instance, reporting, statements, "")
 				require.NoError(t, err)
-				require.Len(t, spans, 1)
-				return spans[0], service.accessCheckWithGrant(nil, false)(ctx, instance, reporting, user, spans, false, statements, "", false)
+				require.Len(t, accesses, 1)
+				return accesses[0], service.accessCheckWithGrant(user, instance, reporting, db.QueryContext{}, nil, false)(ctx, accesses, statements, false)
 			}
 
-			span, err := check("SELECT * FROM order_view")
+			access, err := check("SELECT * FROM order_view")
 			require.NoError(t, err)
-			require.Equal(t, omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true}, span.SourceColumns)
-			require.Equal(t, omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true}, span.TablesBehindViews)
-			require.Nil(t, span.NotFoundError)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true}, access.Tables)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true}, access.TablesBehindViews)
+			require.Empty(t, access.Unexpanded)
+
+			// A view whose definition cannot be read is read by the same grant.
+			access, err = check("SELECT * FROM opaque_view")
+			require.NoError(t, err)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "reporting", Table: "opaque_view"}: true}, access.Unexpanded)
 
 			_, err = check("SELECT * FROM source.orders")
 			requireDenied(t, err, permission.SQLSelect, "instances/"+instance.ResourceID+"/databases/source/tables/orders")
@@ -118,8 +126,8 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 func TestViewOverDatabaseLink(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
-	db, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := db.ExecContext(ctx, `
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
     INSERT INTO workspace (resource_id) VALUES ('default');
     INSERT INTO principal (name, email, password_hash) VALUES ('reader', 'reader@example.com', 'unused');
     INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'A'), ('project-b', 'default', 'B');`)
@@ -136,7 +144,7 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	require.NoError(t, err)
 	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "oracle-dblink", Workspace: "default",
-		Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
 	})
 	require.NoError(t, err)
 	app, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: "APP", ProjectID: "project-a", Metadata: &storepb.DatabaseMetadata{}})
@@ -147,8 +155,8 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	service := &SQLService{store: stores, iamManager: iamManager}
 	check := func(span *omnianalysis.ResolvedSpan) error {
 		span.Type = omnianalysis.Select
-		return service.accessCheckWithGrant(nil, false)(ctx, instance, app, &store.UserMessage{Email: "reader@example.com"},
-			[]*omnianalysis.ResolvedSpan{span}, false, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, "", false)
+		return service.accessCheckWithGrant(&store.UserMessage{Email: "reader@example.com"}, instance, app, db.QueryContext{}, nil, false)(ctx,
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, false)
 	}
 	view := omnianalysis.ColumnResource{Database: "APP", Table: "LV"}
 	otherProject := omnianalysis.ColumnResource{Instance: instance.ResourceID, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}

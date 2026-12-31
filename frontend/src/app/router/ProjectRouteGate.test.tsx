@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
   // Stable ref — mirrors the real `useNotify` (returns `state.notify`). A fresh
   // function each render would make the load effect's deps unstable and loop.
   notify: vi.fn(),
+  recordRecentVisit: vi.fn(),
+  setRecentProject:vi.fn(),
+  removeRecentVisit:vi.fn(),
 }));
 
 vi.mock("react-router", () => ({
@@ -72,13 +75,14 @@ vi.mock("@/stores/app", () => {
     },
     serverInfo: { defaultProject: "projects/default" },
     fetchProject: mocks.fetchProject,
+    recordRecentVisit: mocks.recordRecentVisit,
     loadCurrentUser: vi.fn(async () => undefined),
     loadServerInfo: vi.fn(async () => undefined),
     loadWorkspacePermissionState: vi.fn(async () => {}),
     loadProjectIamPolicy: vi.fn(async () => undefined),
     loadSubscription: vi.fn(async () => undefined),
-    setRecentProject: vi.fn(),
-    removeRecentVisit: vi.fn(),
+    setRecentProject: mocks.setRecentProject,
+    removeRecentVisit: mocks.removeRecentVisit,
     hasWorkspacePermission: (permission: Permission) =>
       mocks.workspacePermissions.has(permission),
     hasProjectPermission: (_project: unknown, permission: Permission) =>
@@ -106,6 +110,11 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  mocks.recordRecentVisit.mockClear();
+  mocks.setRecentProject.mockClear();
+  mocks.removeRecentVisit.mockClear();
+  mocks.route.name = "workspace.project.database";
+  mocks.route.fullPath = "/projects/prod/databases";
   mocks.route.requiredPermissions = ["bb.projects.get", "bb.databases.list"];
   mocks.params = { projectId: "prod" };
   mocks.projectsByName = {
@@ -139,6 +148,19 @@ const render = async () => {
 };
 
 describe("ProjectRouteGate", () => {
+  test.each([true, false])("records project Home on arrival only when permitted (%s)", async (allowed) => {
+    mocks.route.name = "workspace.project.detail";
+    mocks.route.fullPath = "/projects/prod";
+    mocks.route.requiredPermissions = ["bb.projects.get"];
+    if (allowed) mocks.projectPermissions.add("bb.projects.get");
+    await render();
+    if (allowed) expect(mocks.recordRecentVisit).toHaveBeenCalledExactlyOnceWith("/projects/prod");
+    else {
+      expect(mocks.recordRecentVisit).not.toHaveBeenCalled();
+      expect(mocks.setRecentProject).not.toHaveBeenCalled();
+      expect(mocks.removeRecentVisit).toHaveBeenCalledWith("/projects/prod",true);
+    }
+  });
   test("renders the Outlet when project route permissions pass", async () => {
     mocks.projectPermissions = new Set([
       "bb.projects.get",

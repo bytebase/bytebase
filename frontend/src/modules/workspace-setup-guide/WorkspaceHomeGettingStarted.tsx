@@ -1,8 +1,9 @@
-import { CheckCircle, ListChecks, X } from "lucide-react";
+import { CheckCircle, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
+import { IconButton } from "@/components/ui/icon-button";
+import { compactStepActionClassName } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import type { GuideAction, ResolvedGuide, ResolvedGuideStep } from "./types";
@@ -47,92 +48,107 @@ export function WorkspaceHomeGettingStarted({
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-4 border-y border-block-border py-5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent text-accent">
-          {guide.complete ? (
-            <CheckCircle className="size-4" />
-          ) : (
-            <ListChecks className="size-4" />
-          )}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-main">
-            {actionLabel ?? t("workspace-setup-guide.all-steps-completed")}
-          </div>
-          {actionStep && (
-            <p className="mt-1 text-xs text-control-light">
-              {actionStep.definition.id === "connect-instance" && projectTitle
-                ? t("landing.onboarding.connect-description", {
-                    project: projectTitle,
-                  })
-                : t(actionStep.definition.descriptionKey)}
-            </p>
-          )}
+      {guide.complete ? (
+        <div className="flex items-center gap-3 rounded-sm border border-block-border px-3 py-3">
+          <CheckCircle
+            aria-hidden="true"
+            className="size-5 shrink-0 text-success"
+          />
+          <span className="min-w-0 flex-1 text-sm font-semibold text-main">
+            {t("workspace-setup-guide.all-steps-completed")}
+          </span>
+          <IconButton
+            icon={X}
+            tooltip
+            type="button"
+            className="touch-ui:hit-area touch-ui:mr-2"
+            aria-label={t("workspace-setup-guide.dismiss")}
+            onClick={onDismiss}
+          />
         </div>
-        {actionStep &&
-          actionStep.actions.select &&
-          (action?.type === "open-sql-editor" ? (
-            <span
-              onClickCapture={() => onCaptureStepAction(actionStep, action)}
-            >
-              <SQLEditorButton
-                data-testid="workspace-home-next-action"
-                database={action.database}
-                query={action.query}
-                openInNewTab
-                size="sm"
-                label={actionLabel}
-              />
-            </span>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              className="shrink-0"
-              data-testid="workspace-home-next-action"
-              onClick={() => onSelectStep(actionStep)}
-            >
-              {actionLabel}
-            </Button>
-          ))}
-        {guide.complete && (
-          <Tooltip content={t("workspace-setup-guide.dismiss")}>
-            <Button
-              type="button"
-              size="sm"
-              appearance="secondary"
-              aria-label={t("workspace-setup-guide.dismiss")}
-              onClick={onDismiss}
-            >
-              <X className="size-4" />
-            </Button>
-          </Tooltip>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-3">
-        {guide.steps.map((step, index) => (
-          <div
-            key={step.definition.id}
-            className="inline-flex items-center gap-x-2"
-          >
-            {index > 0 && <span className="text-xs text-control-light">/</span>}
-            <span
-              className={cn(
-                "inline-flex items-center gap-x-1 text-xs",
-                step.done
-                  ? "text-success"
-                  : step.definition.id === actionStep?.definition.id
-                    ? "font-semibold text-main"
-                    : "text-control-light"
-              )}
-            >
-              {step.done && <CheckCircle className="size-3" />}
-              {t(step.definition.labelKey)}
-            </span>
-          </div>
-        ))}
-      </div>
+      ) : (
+        <ol className="divide-y divide-block-border rounded-sm border border-block-border">
+          {guide.steps.map((step, index) => {
+            const current = step.definition.id === actionStep?.definition.id;
+            return (
+              <li
+                key={step.definition.id}
+                aria-current={current ? "step" : undefined}
+                className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-3 py-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:items-center"
+              >
+                {step.done ? (
+                  <CheckCircle
+                    className="size-5 text-success"
+                    aria-label={t("common.done")}
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "flex size-5 items-center justify-center rounded-full text-xs font-semibold",
+                      current
+                        ? "bg-accent text-accent-text"
+                        : "bg-control-bg text-control-light"
+                    )}
+                  >
+                    {index + 1}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <div
+                    className={cn(
+                      "text-sm text-main",
+                      current ? "font-semibold" : "font-medium"
+                    )}
+                  >
+                    {current ? actionLabel : t(step.definition.labelKey)}
+                  </div>
+                  {current && (
+                    <p className="mt-1 text-xs text-control-light">
+                      {step.definition.id === "connect-instance" && projectTitle
+                        ? t("landing.onboarding.connect-description", {
+                            project: projectTitle,
+                          })
+                        : t(step.definition.descriptionKey)}
+                    </p>
+                  )}
+                </div>
+                {current &&
+                  actionStep &&
+                  actionStep.actions.select &&
+                  (action?.type === "open-sql-editor" ? (
+                    <span
+                      className="max-md:col-start-2 max-md:min-w-0"
+                      onClickCapture={() =>
+                        onCaptureStepAction(actionStep, action)
+                      }
+                    >
+                      <SQLEditorButton
+                        className={compactStepActionClassName}
+                        data-testid="workspace-home-next-action"
+                        database={action.database}
+                        query={action.query}
+                        openInNewTab
+                        size="sm"
+                        label={actionLabel}
+                      />
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className={cn("shrink-0", compactStepActionClassName)}
+                      data-testid="workspace-home-next-action"
+                      onClick={() => onSelectStep(actionStep)}
+                    >
+                      {actionLabel}
+                    </Button>
+                  ))}
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </section>
   );
 }

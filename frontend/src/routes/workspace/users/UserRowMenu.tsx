@@ -21,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -37,11 +38,7 @@ import { getPasswordErrors } from "../profile/UserPasswordSection";
 import { generatePassword } from "./generatePassword";
 
 type OpenDialog =
-  | "none"
-  | "reset-password"
-  | "reset-mfa"
-  | "change-email"
-  | "lifecycle";
+  "none" | "reset-password" | "reset-mfa" | "change-email" | "lifecycle";
 
 interface UserRowMenuProps {
   user: User;
@@ -235,13 +232,11 @@ export function UserRowMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button
-              appearance="secondary"
-              size="sm"
-              aria-label={t("common.more")}
-            >
-              <Ellipsis className="size-4" />
-            </Button>
+            <IconButton
+              icon={Ellipsis}
+              tooltip
+              aria-label={t("common.more-actions-for", { name: user.email })}
+            />
           }
         />
         <DropdownMenuContent className="min-w-52">
@@ -318,7 +313,7 @@ export function UserRowMenu({
             <>
               <DialogDescription>
                 {t("settings.members.admin.reset-password-issued", {
-                  user: user.title || user.email,
+                  user: user.email,
                 })}
               </DialogDescription>
               <div className="mt-4 flex items-center gap-x-2">
@@ -347,7 +342,7 @@ export function UserRowMenu({
             <>
               <DialogDescription>
                 {t("settings.members.admin.reset-password-description", {
-                  user: user.title || user.email,
+                  user: user.email,
                 })}
               </DialogDescription>
               <div className="mt-4 flex items-center gap-x-2">
@@ -406,10 +401,10 @@ export function UserRowMenu({
           <p className="mt-3 text-sm text-control">
             {requireMfa
               ? t("settings.members.admin.reset-mfa-required", {
-                  user: user.title || user.email,
+                  user: user.email,
                 })
               : t("settings.members.admin.reset-mfa-optional", {
-                  user: user.title || user.email,
+                  user: user.email,
                 })}
           </p>
           <div className="mt-4 flex justify-end gap-x-2">
@@ -476,6 +471,9 @@ export function UserRowMenu({
               : t("settings.members.action.deactivate-confirm-title")}
           </DialogTitle>
           <DialogDescription>
+            <span className="block font-medium text-main wrap-anywhere">
+              {user.email}
+            </span>
             {isDeactivated
               ? t("settings.members.admin.reactivate-tip")
               : t("settings.members.admin.deactivate-tip")}

@@ -263,8 +263,8 @@ func TestInstanceFormStatesEveryValueTheRequestSets(t *testing.T) {
 	form := func(edit func(request, instance, dataSource map[string]any)) string {
 		c, err := parseInstanceCreation(instanceBody(t, edit), "ws-test")
 		require.NoError(t, err)
-		require.NoError(t, c.check("LINK"))
-		form, err := instanceForm(ctx, c, true, "LINK")
+		require.NoError(t, c.check())
+		form, err := instanceForm(ctx, c, "LINK")
 		require.NoError(t, err)
 		return form.message + "\n--\n" + form.description
 	}
@@ -276,7 +276,6 @@ func TestInstanceFormStatesEveryValueTheRequestSets(t *testing.T) {
 		"another title":       func(_, instance, _ map[string]any) { instance["title"] = "HR Staging 2" },
 		"another environment": func(_, instance, _ map[string]any) { instance["environment"] = "environments/prod" },
 		"no environment":      func(_, instance, _ map[string]any) { delete(instance, "environment") },
-		"not activated":       func(_, instance, _ map[string]any) { instance["activation"] = false },
 		"another host":        func(_, _, dataSource map[string]any) { dataSource["host"] = "db.internal" },
 		"another port":        func(_, _, dataSource map[string]any) { dataSource["port"] = "5432" },
 		"another user":        func(_, _, dataSource map[string]any) { dataSource["username"] = "bytebase" },
@@ -307,7 +306,7 @@ func TestIdentityFormStatesEveryValueTheRequestSets(t *testing.T) {
 	form := func(edit func(request, config map[string]any)) string {
 		c, err := parseIdentityCreation(identityBody(t, edit))
 		require.NoError(t, err)
-		require.NoError(t, c.check("LINK"))
+		require.NoError(t, c.check())
 		c.fill()
 		form, err := identityForm(ctx, c, "LINK")
 		require.NoError(t, err)

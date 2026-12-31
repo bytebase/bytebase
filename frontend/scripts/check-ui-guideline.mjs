@@ -15,19 +15,26 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const frontendRoot = resolve(scriptDir, "..");
 const sourceRoot = resolve(frontendRoot, "src");
 const sharedPrimitivePrefix = "src/components/ui/";
+const flatPrimitive = /\/(?:alert|badge|button|checkbox|input|number-input|sheet|switch|table|textarea|toast|tooltip|AgentTooltip)\.tsx$/;
 const lifecycleStampPath =
   "src/routes/project/plan-detail/components/lifecycle/LifecycleStamp.tsx";
-// The files that draw a comment card, or a group frame that holds comment
-// cards: the only places rounded-lg is on the scale.
+const largeFramePaths = new Set([
+  "src/components/SelectionActionBar.tsx",
+  "src/components/ui/dialog.tsx",
+  "src/components/ui/alert-dialog.tsx",
+  "src/modules/agent/components/ui/AgentDialog.tsx",
+  "src/app/components/SessionExpiredSurface.tsx",
+]);
 const commentCardPaths = new Set([
   "src/routes/project/plan-detail/components/threads/CommentThreadCard.tsx",
   "src/routes/project/plan-detail/components/threads/statementThreads.css",
   "src/routes/project/plan-detail/components/threads/InlineThreadComposer.tsx",
   "src/routes/project/plan-detail/components/review/ReviewActivityTimeline.tsx",
 ]);
-const isCommentCardRadius = (token, path) =>
-  commentCardPaths.has(path) &&
-  /^rounded(?:-[trblse]{1,2})?-lg$/.test(tailwindUtility(token) ?? "");
+const isLargeRadius = (token, path) =>
+  (largeFramePaths.has(path) && tailwindUtility(token) === "rounded-lg") ||
+  (commentCardPaths.has(path) &&
+    /^rounded(?:-[trblse]{1,2})?-lg$/.test(tailwindUtility(token) ?? ""));
 
 const generatedPrefixes = ["src/types/proto-es/"];
 const nativeControls = new Set(["button", "input", "select", "textarea"]);
@@ -186,7 +193,7 @@ const rulesForToken = (token) => {
     }
     if (
       /(?:^|:)(?:sm|md|lg|xl|2xl):/.test(token) &&
-      /^text-(?:xs|sm|base|lg|2xl)(?:\/.*)?$/.test(utility)
+      /^text-(?:xs|compact|sm|base|lg|2xl)(?:\/.*)?$/.test(utility)
     ) {
       rules.push("no-viewport-type");
     }
@@ -245,7 +252,7 @@ const scanSheetWidth = (node, path, counts) => {
   }
 };
 
-const scanButtonDimensions = (node, path, counts) => {
+const scanButtonDimensions = (node, path, counts, icons) => {
   if (isSharedPrimitive(path) || getTagName(node.tagName) !== "Button") return;
   for (const token of attributeTokens(node, new Set(["class", "className"]))) {
     const isDimensionOverride = /(?:^|:)(?:h|size)-/.test(token);
@@ -256,6 +263,17 @@ const scanButtonDimensions = (node, path, counts) => {
       );
     if (isDimensionOverride && !isIntrinsicHeight && !isResponsiveOverride) {
       addViolation(counts, path, "no-button-dimension-override", token);
+    }
+  }
+  if (!ts.isJsxOpeningElement(node)) return;
+  const appearance = attributeTokens(node, new Set(["appearance"]));
+  if (appearance.length && !appearance.includes("solid")) return;
+  for (const child of node.parent.children) {
+    if (!ts.isJsxSelfClosingElement(child) || !icons.has(getTagName(child.tagName))) continue;
+    for (const token of attributeTokens(child, new Set(["className"]))) {
+      if (/^m[lrsex]-/.test(tailwindUtility(token))) {
+        addViolation(counts, path, "no-primary-icon-margin", token);
+      }
     }
   }
 };
@@ -270,7 +288,7 @@ const scanTextPill = (node, path, counts) => {
     path !== lifecycleStampPath &&
     tokens.includes("rounded-full") &&
     tokens.some((token) => /^(?:px|py)-/.test(token)) &&
-    tokens.some((token) => /^text-(?:xs|sm)$/.test(token)) &&
+    tokens.some((token) => /^text-(?:xs|compact|sm)$/.test(token)) &&
     (tagName === "Badge" ||
       tokens.some((token) => /^(?:bg|border)(?:-|$)/.test(token)))
   ) {
@@ -454,11 +472,31 @@ export function scanSource(source, path) {
   if (isGeneratedPath(path)) return [];
 
   const sourceFile = createSourceFile(source, path);
+  const icons = new Set();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== "lucide-react") continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const specifier of bindings.elements) icons.add(specifier.name.text);
+    }
+  }
   const counts = new Map();
+  const mustBeFlat = flatPrimitive.test(path) &&
+    (isSharedPrimitive(path) || path.startsWith("src/modules/agent/components/ui/"));
   const scanTokenValue = (value) => {
-    for (const token of classTokens(value)) {
+    const tokens = classTokens(value);
+    if (
+      tokens.includes("border-control-border") &&
+      (tokens.includes("field-focus") || tokens.includes("field-group"))
+    ) {
+      addViolation(counts, path, "no-decorative-field-border", "border-control-border");
+    }
+    for (const token of tokens) {
+      if (mustBeFlat && /^shadow(?:-(?:2?xs|sm|md|lg|2?xl|\[.+\]))?$/.test(tailwindUtility(token))) {
+        addViolation(counts, path, "no-control-shadow", token);
+      }
       for (const rule of rulesForToken(token)) {
-        if (rule === "no-off-scale-radius" && isCommentCardRadius(token, path)) {
+        if (rule === "no-off-scale-radius" && isLargeRadius(token, path)) {
           continue;
         }
         addViolation(counts, path, rule, token);
@@ -483,7 +521,7 @@ export function scanSource(source, path) {
         addViolation(counts, path, "no-raw-table", tagName);
       }
       scanSheetWidth(node, path, counts);
-      scanButtonDimensions(node, path, counts);
+      scanButtonDimensions(node, path, counts, icons);
       scanTextPill(node, path, counts);
       scanAlertContract(node, path, counts);
     }

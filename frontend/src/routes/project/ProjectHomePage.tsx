@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Database,
   PlugZap,
-  SquareTerminal,
   UsersRound,
   Workflow,
 } from "lucide-react";
@@ -16,17 +15,18 @@ import {
   PROJECT_V1_ROUTE_DATABASES,
   PROJECT_V1_ROUTE_ISSUES,
   PROJECT_V1_ROUTE_MEMBERS,
-  SQL_EDITOR_PROJECT_MODULE,
 } from "@/app/router/handles";
 import { buildPlanCreateRoute } from "@/app/router/routeHelpers";
 import { useComponentPermissionState } from "@/components/ComponentPermissionGuard";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
+import { HomeIssueList } from "@/components/HomeIssueList";
 import { HumanizeTs } from "@/components/HumanizeTs";
-import { IssueStatusIcon } from "@/components/IssueStatusIcon";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { RouterLink } from "@/components/RouterLink";
+import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
+import { compactStepActionClassName } from "@/components/ui/styles.stylex";
 import { usePlanFeature } from "@/hooks/useAppState";
 import { projectSetupTarget } from "@/lib/projectSetupTarget";
 import { LandingAgentComposer } from "@/modules/agent/components/LandingAgentComposer";
@@ -44,9 +44,10 @@ import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { getUserEmailInBinding } from "@/types/v1/user";
 import { autoDatabaseRoute } from "@/utils/auto-route";
 import { isSaaSOrDev } from "@/utils/featureGates";
+import { PLAN_DETAIL_PERMISSIONS } from "@/utils/iam/permission-utils";
+import { buildSearchTextBySearchParams } from "@/utils/v1/advanced-search/common";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
 import { isBindingPolicyExpired } from "@/utils/v1/iam";
-import { getIssueRoute } from "@/utils/v1/issue/issue";
 import {
   type ActiveProjectIssue,
   selectActiveProjectIssues,
@@ -62,9 +63,7 @@ const HOME_PERMISSIONS: Permission[] = [
   "bb.databases.get",
   "bb.databases.update",
   "bb.rollouts.list",
-  "bb.plans.get",
-  "bb.planCheckRuns.get",
-  "bb.taskRuns.list",
+  ...PLAN_DETAIL_PERMISSIONS,
   "bb.plans.create",
   "bb.issues.list",
   "bb.issues.get",
@@ -75,11 +74,6 @@ const HOME_PERMISSIONS: Permission[] = [
   "bb.projects.getIamPolicy",
   "bb.projects.setIamPolicy",
   "bb.auditLogs.search",
-];
-const PLAN_DETAIL_PERMISSIONS: Permission[] = [
-  "bb.plans.get",
-  "bb.planCheckRuns.get",
-  "bb.taskRuns.list",
 ];
 
 function nextStepTarget(step: ProjectHomeNextStep, projectId: string) {
@@ -123,6 +117,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     (state) => state.projectPoliciesByName[projectName]
   );
   const member = useAppStore((state) => state.currentUser?.email ?? "");
+  const memberEmail = useAppStore((state) => state.currentUser?.email);
   const memberName = useAppStore((state) => state.currentUser?.name ?? "");
   const { missedPermissions } = useComponentPermissionState({
     permissions: HOME_PERMISSIONS,
@@ -215,7 +210,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     canTransferDatabases && transferState.projectName === projectName
       ? transferState.databases
       : [];
-  const activeIssueKey = `${projectName}:${memberName}:${canReadIssues}`;
+  const activeIssueKey = `${workspaceName}:${projectName}:${memberName}:${canReadIssues}:${isArchived}`;
   const [activeIssueState, setActiveIssueState] = useState<{
     key: string;
     status: "loading" | "ready" | "unavailable" | "error" | "partial";
@@ -466,6 +461,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
       const results = await Promise.allSettled(
         kinds.map((kind) =>
           listIssues({
+            report: { byCaller: true },
             find: {
               project: projectName,
               query: "",
@@ -517,7 +513,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
           memberName,
           awaitingReview: sources.review.issues,
           createdIssues: sources.created.issues,
-        }).slice(0, 3),
+        }),
         pending: false,
         canRetry,
       });
@@ -637,14 +633,6 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   if (isArchived) {
     return (
       <ProjectPageLayout>
-        <header className="min-w-0">
-          <h1 className="max-w-full break-words text-2xl font-semibold text-main">
-            {project.title}
-          </h1>
-          <p className="mt-1 break-all text-sm text-control-light">
-            {project.name}
-          </p>
-        </header>
         <p className="text-sm text-control-light">
           {t("project.home.archived-description")}
         </p>
@@ -652,206 +640,209 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     );
   }
 
+  const showChange = canCreateChange && projectName !== defaultProject;
+  const nextStepSection = nextSteps.length > 0 && (
+    <section className="min-w-0" aria-labelledby="project-home-next-step">
+      <h2
+        id="project-home-next-step"
+        className="border-b border-block-border pb-3 text-base font-semibold text-main"
+      >
+        {t("project.home.next-step")}
+      </h2>
+      {nextSteps.map((step, index) => {
+        const Icon = nextStepIcon(step);
+        const [title, description] = nextStepCopy(step);
+        return (
+          <div
+            key={step}
+            className="flex min-w-0 flex-wrap items-center gap-3 border-b border-block-border py-4 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-start max-md:gap-y-4"
+          >
+            <Icon className="size-4 shrink-0 text-control" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-medium text-main">{title}</h3>
+              <p className="text-xs text-control-light">{description}</p>
+              {step === "transferDatabases" &&
+                transferableDatabases.length > 0 && (
+                  <ul className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-control-light">
+                    {transferableDatabases.map((database) => (
+                      <li
+                        key={database.name}
+                        className="min-w-0 max-w-full break-all"
+                      >
+                        {
+                          extractDatabaseResourceName(database.name)
+                            .databaseName
+                        }
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </div>
+            <RouterLink
+              to={nextStepTarget(step, projectId)}
+              className={buttonVariants({
+                size: "sm",
+                className: compactStepActionClassName,
+                appearance:
+                  index === 0 && step !== "members" ? "solid" : "outline",
+              })}
+            >
+              {title}
+            </RouterLink>
+          </div>
+        );
+      })}
+    </section>
+  );
+  const setupFirst =
+    availability === "empty" &&
+    activeIssueStatus === "ready" &&
+    !activeIssues.length;
+  const preview = (relation: ActiveProjectIssue["relation"]) =>
+    activeIssues
+      .filter((item) => item.relation === relation)
+      .slice(0, 3)
+      .map(({ issue, updatedAt }) => ({
+        issue,
+        readOnly: Boolean(issue.plan) && !canGetPlanDetail,
+        detail:
+          updatedAt > 0 ? (
+            <>
+              {t("common.updated")} <HumanizeTs tsMs={updatedAt} mode="queue" />
+            </>
+          ) : null,
+      }));
+  const reviews = preview("review");
+  const created = preview("created");
+  const issuesRoute = { name: PROJECT_V1_ROUTE_ISSUES, params: { projectId } };
   return (
     <ProjectPageLayout>
-      <header className="flex min-w-0 flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-full lg:basis-0">
-          <h1 className="max-w-full break-words text-2xl font-semibold text-main">
-            {project.title}
-          </h1>
-          <p className="mt-1 break-all text-sm text-control-light">
-            {project.name}
-          </p>
-        </div>
-        <div className="flex min-w-0 max-w-full flex-wrap gap-2">
-          {canQueryDatabase && (
-            <RouterLink
-              to={{
-                name: SQL_EDITOR_PROJECT_MODULE,
-                params: { project: projectId },
-              }}
-              className={buttonVariants({ appearance: "outline" })}
-            >
-              <SquareTerminal />
-              {t("project.home.query-database")}
-            </RouterLink>
-          )}
-          {canCreateChange && projectName !== defaultProject && (
-            <RouterLink
-              to={buildPlanCreateRoute(projectId, {})}
-              className={buttonVariants()}
-            >
-              <Workflow />
-              {t("project.home.change-database")}
-            </RouterLink>
-          )}
-        </div>
-      </header>
+      <div className="mx-auto flex w-full max-w-200 min-w-0 flex-col gap-6 md:gap-8 md:pt-4">
+        {showAgentChat && (
+          <LandingAgentComposer
+            key={`${workspaceName}:${project.name}`}
+            contextName={project.name}
+            contextTitle={project.title}
+            workspaceName={workspaceName}
+            placeholder={t("project.home.ai-placeholder")}
+            starterIds={landingStarterIds}
+            compact
+          />
+        )}
 
-      {showAgentChat && (
-        <LandingAgentComposer
-          key={`${workspaceName}:${project.name}`}
-          contextName={project.name}
-          contextTitle={project.title}
-          workspaceName={workspaceName}
-          placeholder={t("project.home.ai-placeholder")}
-          starterIds={landingStarterIds}
-          compact
-        />
-      )}
+        {setupFirst && nextStepSection}
+        {(reviews.length > 0 ||
+          activeIssueStatus !== "ready" ||
+          !created.length) && (
+          <HomeIssueList
+            title={
+              reviews.length
+                ? t("landing.awaiting-approval")
+                : t("project.home.active-issues")
+            }
+            rows={reviews}
+            destination={
+              canListIssues && reviews.length ? issuesRoute : undefined
+            }
+          >
+            {(activeIssueStatus === "error" ||
+              activeIssueStatus === "partial") && (
+              <Alert
+                variant={activeIssueStatus === "partial" ? "warning" : "error"}
+                className="mb-3"
+                description={
+                  activeIssueStatus === "partial"
+                    ? t("project.home.active-issues-partial")
+                    : t("project.home.active-issues-load-error")
+                }
+                actions={
+                  activeIssueState.canRetry ? (
+                    <AlertActions>
+                      <AlertRetryButton
+                        disabled={activeIssueState.pending}
+                        onClick={() => retryActiveIssues.current()}
+                      >
+                        {t("common.retry")}
+                      </AlertRetryButton>
+                      {activeIssueState.pending && (
+                        <span role="status">{t("common.loading")}</span>
+                      )}
+                    </AlertActions>
+                  ) : undefined
+                }
+              />
+            )}
 
-      <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-5">
-        <section
-          className="min-w-0 lg:col-span-3"
-          aria-labelledby="project-home-active-issues"
-        >
-          <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
-            <h2
-              id="project-home-active-issues"
-              className="text-base font-semibold text-main"
-            >
-              {t("project.home.active-issues")}
-            </h2>
-            {canListIssues &&
-              (activeIssueStatus === "ready" ||
-                activeIssueStatus === "partial") &&
-              activeIssues.length > 0 && (
-                <RouterLink
-                  to={{ name: PROJECT_V1_ROUTE_ISSUES, params: { projectId } }}
-                  className="shrink-0 rounded-xs text-xs font-medium text-control-light no-underline hover:text-main focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+            {!activeIssues.length &&
+              activeIssueStatus !== "error" &&
+              activeIssueStatus !== "partial" && (
+                <p
+                  role={activeIssueStatus === "loading" ? "status" : undefined}
+                  className="border-t border-block-border py-4 text-sm text-control-light"
                 >
-                  {t("project.home.view-issues")}
+                  {activeIssueStatus === "loading"
+                    ? t("common.loading")
+                    : activeIssueStatus === "unavailable"
+                      ? t("project.home.active-issues-unavailable")
+                      : t("project.home.no-active-issues")}
+                </p>
+              )}
+          </HomeIssueList>
+        )}
+        <section className="min-w-0" aria-labelledby="project-home-databases">
+          <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-4 max-md:w-full max-md:justify-between">
+              <h2
+                id="project-home-databases"
+                className="text-base font-semibold text-main"
+              >
+                {t("project.home.databases")}
+              </h2>
+              {canListDatabases && availability === "present" && (
+                <RouterLink
+                  to={{
+                    name: PROJECT_V1_ROUTE_DATABASES,
+                    params: { projectId },
+                  }}
+                  className="normal-link shrink-0 text-sm touch-ui:hit-area"
+                >
+                  {t("project.home.view-all")}
                 </RouterLink>
               )}
-          </div>
-          {(activeIssueStatus === "error" ||
-            activeIssueStatus === "partial") && (
-            <Alert
-              variant={activeIssueStatus === "partial" ? "warning" : "error"}
-              className="mb-3"
-              description={
-                activeIssueStatus === "partial"
-                  ? t("project.home.active-issues-partial")
-                  : t("project.home.active-issues-load-error")
-              }
-              actions={
-                activeIssueState.canRetry ? (
-                  <AlertActions>
-                    <AlertRetryButton
-                      disabled={activeIssueState.pending}
-                      onClick={() => retryActiveIssues.current()}
-                    >
-                      {t("common.retry")}
-                    </AlertRetryButton>
-                    {activeIssueState.pending && (
-                      <span role="status">{t("common.loading")}</span>
-                    )}
-                  </AlertActions>
-                ) : undefined
-              }
-            />
-          )}
-          {activeIssues.length ? (
-            <div className="border-t border-block-border">
-              {activeIssues.map((item) => {
-                const title = item.issue.title || item.name.split("/").at(-1);
-                const canOpen = !item.issue.plan || canGetPlanDetail;
-                const content = (
-                  <>
-                    <span className="flex h-6 shrink-0 items-center">
-                      <IssueStatusIcon status={item.issue.status} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-base font-medium">
-                        {title}
-                      </span>
-                      <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-control-light">
-                        <span>{t("common.open")}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {item.relation === "review"
-                            ? t("project.home.needs-review")
-                            : t("project.home.created-by-you")}
-                        </span>
-                        {item.updatedAt > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {t("common.updated")}{" "}
-                              <HumanizeTs tsMs={item.updatedAt} mode="queue" />
-                            </span>
-                          </>
-                        )}
-                      </span>
-                    </span>
-                    {canOpen && (
-                      <ChevronRight
-                        className="size-4 shrink-0 text-control-light"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </>
-                );
-                return (
-                  <div key={item.name} className="border-b border-block-border">
-                    {canOpen ? (
-                      <RouterLink
-                        to={getIssueRoute(item.issue)}
-                        className="flex min-w-0 items-start gap-2 rounded-xs px-1 py-3 text-main no-underline outline-item hover:bg-control-bg/60"
-                      >
-                        {content}
-                      </RouterLink>
-                    ) : (
-                      <div className="flex min-w-0 items-start gap-2 px-1 py-3 text-main">
-                        {content}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
             </div>
-          ) : activeIssueStatus !== "error" &&
-            activeIssueStatus !== "partial" ? (
-            <p
-              role={activeIssueStatus === "loading" ? "status" : undefined}
-              className="border-t border-block-border py-4 text-sm text-control-light"
-            >
-              {activeIssueStatus === "loading"
-                ? t("common.loading")
-                : activeIssueStatus === "unavailable"
-                  ? t("project.home.active-issues-unavailable")
-                  : t("project.home.no-active-issues")}
-            </p>
-          ) : null}
-        </section>
-
-        <section
-          className="min-w-0 lg:col-span-2"
-          aria-labelledby="project-home-databases"
-        >
-          <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
-            <h2
-              id="project-home-databases"
-              className="text-base font-semibold text-main"
-            >
-              {t("project.home.databases")}
-            </h2>
-            {canListDatabases && availability === "present" && (
-              <RouterLink
-                to={{ name: PROJECT_V1_ROUTE_DATABASES, params: { projectId } }}
-                className="shrink-0 rounded-xs text-xs font-medium text-control-light no-underline hover:text-main focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+            {(canQueryDatabase || showChange) && (
+              <div
+                role="group"
+                aria-label={t("common.actions")}
+                className="flex min-w-0 flex-wrap gap-2 sm:justify-end touch-ui:[&>a]:my-1.5 touch-ui:[&>a]:hit-area"
               >
-                {t("project.home.view-all")}
-              </RouterLink>
+                {canQueryDatabase && (
+                  <SQLEditorButton
+                    project={project}
+                    openInNewTab
+                    appearance="outline"
+                    label={t("project.home.query-database")}
+                  />
+                )}
+                {showChange && (
+                  <RouterLink
+                    to={buildPlanCreateRoute(projectId, {})}
+                    className={buttonVariants()}
+                  >
+                    <Workflow />
+                    {t("project.home.change-database")}
+                  </RouterLink>
+                )}
+              </div>
             )}
           </div>
           {availability === "present" ? (
-            <div className="border-t border-block-border">
+            <div className="divide-y divide-block-border rounded-sm border border-block-border">
               {databases.map((database) => (
                 <RouterLink
                   key={database.name}
                   to={autoDatabaseRoute(database)}
-                  className="flex min-w-0 items-center gap-3 border-b border-block-border px-1 py-4 text-main no-underline outline-item hover:bg-control-bg"
+                  className="flex min-w-0 items-center gap-3 px-3 py-3 text-main no-underline outline-item hover:bg-control-bg"
                 >
                   <DatabaseTargetDisplay
                     database={database}
@@ -896,63 +887,33 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
             </div>
           )}
         </section>
+        {created.length > 0 && (
+          <HomeIssueList
+            title={t("landing.created-issues")}
+            rows={created}
+            destination={
+              canListIssues && memberEmail
+                ? {
+                    ...issuesRoute,
+                    query: {
+                      q: buildSearchTextBySearchParams({
+                        query: "",
+                        scopes: [
+                          {
+                            id: "status",
+                            value: IssueStatus[IssueStatus.OPEN],
+                          },
+                          { id: "creator", value: memberEmail },
+                        ],
+                      }),
+                    },
+                  }
+                : undefined
+            }
+          />
+        )}
+        {!setupFirst && nextStepSection}
       </div>
-
-      {nextSteps.length > 0 && (
-        <section className="min-w-0" aria-labelledby="project-home-next-step">
-          <h2
-            id="project-home-next-step"
-            className="border-b border-block-border pb-3 text-base font-semibold text-main"
-          >
-            {t("project.home.next-step")}
-          </h2>
-          {nextSteps.map((step, index) => {
-            const Icon = nextStepIcon(step);
-            const [title, description] = nextStepCopy(step);
-            return (
-              <div
-                key={step}
-                className="flex min-w-0 flex-wrap items-center gap-3 border-b border-block-border py-4"
-              >
-                <Icon
-                  className="size-4 shrink-0 text-control"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-medium text-main">{title}</h3>
-                  <p className="text-xs text-control-light">{description}</p>
-                  {step === "transferDatabases" &&
-                    transferableDatabases.length > 0 && (
-                      <ul className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-control-light">
-                        {transferableDatabases.map((database) => (
-                          <li
-                            key={database.name}
-                            className="min-w-0 max-w-full break-all"
-                          >
-                            {
-                              extractDatabaseResourceName(database.name)
-                                .databaseName
-                            }
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                </div>
-                <RouterLink
-                  to={nextStepTarget(step, projectId)}
-                  className={buttonVariants({
-                    size: "sm",
-                    appearance:
-                      index === 0 && step !== "members" ? "solid" : "outline",
-                  })}
-                >
-                  {title}
-                </RouterLink>
-              </div>
-            );
-          })}
-        </section>
-      )}
     </ProjectPageLayout>
   );
 }

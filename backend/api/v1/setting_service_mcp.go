@@ -5,8 +5,7 @@ import (
 	"log/slog"
 	"slices"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -29,28 +28,28 @@ type mcpSettingChange struct {
 // updateMCPSetting merges the update mask onto the locked MCP setting row, so
 // saving one field does not erase another, and checks the projects in the
 // same transaction.
-func (s *SettingService) updateMCPSetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest], workspaceID string) (*connect.Response[v1pb.Setting], error) {
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
+func (s *SettingService) updateMCPSetting(ctx context.Context, request *v1pb.UpdateSettingRequest, workspaceID string) (*v1pb.Setting, error) {
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update mask is required")
 	}
-	payload := request.Msg.Setting.Value.GetMcp()
+	payload := request.Setting.Value.GetMcp()
 	if payload == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("mcp setting is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "mcp setting is required")
 	}
-	change, err := parseMCPSettingChange(payload, request.Msg.UpdateMask.Paths)
+	change, err := parseMCPSettingChange(payload, request.UpdateMask.Paths)
 	if err != nil {
 		return nil, err
 	}
 
 	var saved *storepb.MCPSetting
-	if request.Msg.ValidateOnly {
+	if request.ValidateOnly {
 		current, err := s.store.GetMCPSettings(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the MCP setting"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to read the MCP setting: %v", err).WithCause(err)
 		}
 		active, err := s.store.ActiveProjectIDs(ctx, workspaceID, change.projects)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		if saved, err = mergeMCPSetting(current, change, active); err != nil {
 			return nil, err
@@ -83,30 +82,30 @@ func (s *SettingService) updateMCPSetting(ctx context.Context, request *connect.
 			return nil, mergeErr
 		}
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to save the MCP setting"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to save the MCP setting: %v", err).WithCause(err)
 		}
 		var ok bool
 		if saved, ok = setting.Value.(*storepb.MCPSetting); !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid MCP setting value %T", setting.Value))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid MCP setting value %T", setting.Value)
 		}
 	}
-	return connect.NewResponse(&v1pb.Setting{
-		Name:  request.Msg.Setting.Name,
+	return &v1pb.Setting{
+		Name:  request.Setting.Name,
 		Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: convertToMCPSetting(saved)}},
-	}), nil
+	}, nil
 }
 
 func parseMCPSettingChange(payload *v1pb.MCPSetting, paths []string) (mcpSettingChange, error) {
 	var change mcpSettingChange
 	if len(paths) == 0 {
-		return change, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask must name capability, project_scope or allowed_projects"))
+		return change, connect.NewError(connect.CodeInvalidArgument, "update mask must name capability, project_scope or allowed_projects")
 	}
 	for _, path := range paths {
 		switch path {
 		case "value.mcp.capability":
 			mode := convertToStoreMCPCapability(payload.Capability)
 			if mode == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
-				return change, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("capability must be DISABLED, READ_ONLY or READ_WRITE"))
+				return change, connect.NewError(connect.CodeInvalidArgument, "capability must be DISABLED, READ_ONLY or READ_WRITE")
 			}
 			change.mode = &mode
 		case "value.mcp.project_scope":
@@ -115,7 +114,7 @@ func parseMCPSettingChange(payload *v1pb.MCPSetting, paths []string) (mcpSetting
 			case v1pb.MCPSetting_SELECTED_PROJECTS:
 				change.selected = true
 			default:
-				return change, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project_scope must be ALL_PROJECTS or SELECTED_PROJECTS"))
+				return change, connect.NewError(connect.CodeInvalidArgument, "project_scope must be ALL_PROJECTS or SELECTED_PROJECTS")
 			}
 			change.scopeSet = true
 		case "value.mcp.allowed_projects":
@@ -123,14 +122,14 @@ func parseMCPSettingChange(payload *v1pb.MCPSetting, paths []string) (mcpSetting
 			for _, name := range payload.AllowedProjects {
 				id, err := common.GetProjectID(name)
 				if err != nil {
-					return change, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid allowed project %q", name))
+					return change, connect.Errorf(connect.CodeInvalidArgument, "invalid allowed project %q: %v", name, err).WithCause(err)
 				}
 				if !slices.Contains(change.projects, id) {
 					change.projects = append(change.projects, id)
 				}
 			}
 		default:
-			return change, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %q", path))
+			return change, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %q", path)
 		}
 	}
 	return change, nil
@@ -150,7 +149,7 @@ func mergeMCPSetting(current *storepb.MCPSetting, change mcpSettingChange, activ
 	switch mode {
 	case storepb.MCPSetting_DISABLED, storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE:
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("capability must be specified"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "capability must be specified")
 	}
 	if change.scopeSet {
 		limited = change.selected
@@ -160,17 +159,17 @@ func mergeMCPSetting(current *storepb.MCPSetting, change mcpSettingChange, activ
 	}
 	if change.listSet {
 		if !limited && len(change.projects) > 0 {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("allowed_projects must be empty when project_scope is ALL_PROJECTS"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "allowed_projects must be empty when project_scope is ALL_PROJECTS")
 		}
 		projects = change.projects
 	}
 	if limited && (change.scopeSet || change.listSet) {
 		if len(projects) == 0 {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("select at least one project; to block every project, set the capability to DISABLED"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "select at least one project; to block every project, set the capability to DISABLED")
 		}
 		for _, id := range projects {
 			if !slices.Contains(stored, id) && !active[id] {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q is not an active project of this workspace", common.FormatProject(id)))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "project %q is not an active project of this workspace", common.FormatProject(id))
 			}
 		}
 	}

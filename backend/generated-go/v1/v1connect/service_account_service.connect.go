@@ -5,53 +5,89 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ServiceAccountServiceName is the fully-qualified name of the ServiceAccountService service.
 	ServiceAccountServiceName = "bytebase.v1.ServiceAccountService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ServiceAccountServiceCreateServiceAccountProcedure is the fully-qualified name of the
+	// ServiceAccountServiceCreateServiceAccountProcedure is the procedure name of the
 	// ServiceAccountService's CreateServiceAccount RPC.
 	ServiceAccountServiceCreateServiceAccountProcedure = "/bytebase.v1.ServiceAccountService/CreateServiceAccount"
-	// ServiceAccountServiceGetServiceAccountProcedure is the fully-qualified name of the
+	// ServiceAccountServiceGetServiceAccountProcedure is the procedure name of the
 	// ServiceAccountService's GetServiceAccount RPC.
 	ServiceAccountServiceGetServiceAccountProcedure = "/bytebase.v1.ServiceAccountService/GetServiceAccount"
-	// ServiceAccountServiceListServiceAccountsProcedure is the fully-qualified name of the
+	// ServiceAccountServiceListServiceAccountsProcedure is the procedure name of the
 	// ServiceAccountService's ListServiceAccounts RPC.
 	ServiceAccountServiceListServiceAccountsProcedure = "/bytebase.v1.ServiceAccountService/ListServiceAccounts"
-	// ServiceAccountServiceUpdateServiceAccountProcedure is the fully-qualified name of the
+	// ServiceAccountServiceUpdateServiceAccountProcedure is the procedure name of the
 	// ServiceAccountService's UpdateServiceAccount RPC.
 	ServiceAccountServiceUpdateServiceAccountProcedure = "/bytebase.v1.ServiceAccountService/UpdateServiceAccount"
-	// ServiceAccountServiceDeleteServiceAccountProcedure is the fully-qualified name of the
+	// ServiceAccountServiceDeleteServiceAccountProcedure is the procedure name of the
 	// ServiceAccountService's DeleteServiceAccount RPC.
 	ServiceAccountServiceDeleteServiceAccountProcedure = "/bytebase.v1.ServiceAccountService/DeleteServiceAccount"
-	// ServiceAccountServiceUndeleteServiceAccountProcedure is the fully-qualified name of the
+	// ServiceAccountServiceUndeleteServiceAccountProcedure is the procedure name of the
 	// ServiceAccountService's UndeleteServiceAccount RPC.
 	ServiceAccountServiceUndeleteServiceAccountProcedure = "/bytebase.v1.ServiceAccountService/UndeleteServiceAccount"
+)
+
+var (
+	serviceAccountServiceCreateServiceAccountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods().ByName("CreateServiceAccount"),
+			Procedure:  ServiceAccountServiceCreateServiceAccountProcedure,
+		}
+	})
+	serviceAccountServiceGetServiceAccountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods().ByName("GetServiceAccount"),
+			Procedure:  ServiceAccountServiceGetServiceAccountProcedure,
+		}
+	})
+	serviceAccountServiceListServiceAccountsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods().ByName("ListServiceAccounts"),
+			Procedure:  ServiceAccountServiceListServiceAccountsProcedure,
+		}
+	})
+	serviceAccountServiceUpdateServiceAccountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods().ByName("UpdateServiceAccount"),
+			Procedure:  ServiceAccountServiceUpdateServiceAccountProcedure,
+		}
+	})
+	serviceAccountServiceDeleteServiceAccountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods().ByName("DeleteServiceAccount"),
+			Procedure:  ServiceAccountServiceDeleteServiceAccountProcedure,
+		}
+	})
+	serviceAccountServiceUndeleteServiceAccountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods().ByName("UndeleteServiceAccount"),
+			Procedure:  ServiceAccountServiceUndeleteServiceAccountProcedure,
+		}
+	})
 )
 
 // ServiceAccountServiceClient is a client for the bytebase.v1.ServiceAccountService service.
@@ -59,113 +95,29 @@ type ServiceAccountServiceClient interface {
 	// Creates a new service account.
 	// For workspace-level: parent is workspaces/{id}, permission bb.serviceAccounts.create on workspace.
 	// For project-level: parent is projects/{project}, permission bb.serviceAccounts.create on project.
-	CreateServiceAccount(context.Context, *connect.Request[v1.CreateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	CreateServiceAccount(context.Context, *v1.CreateServiceAccountRequest) (*v1.ServiceAccount, error)
 	// Gets a service account by name.
 	// Permissions required: bb.serviceAccounts.get
-	GetServiceAccount(context.Context, *connect.Request[v1.GetServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	GetServiceAccount(context.Context, *v1.GetServiceAccountRequest) (*v1.ServiceAccount, error)
 	// Lists service accounts.
 	// For workspace-level: parent is workspaces/{id}, permission bb.serviceAccounts.list on workspace.
 	// For project-level: parent is projects/{project}, permission bb.serviceAccounts.list on project.
-	ListServiceAccounts(context.Context, *connect.Request[v1.ListServiceAccountsRequest]) (*connect.Response[v1.ListServiceAccountsResponse], error)
+	ListServiceAccounts(context.Context, *v1.ListServiceAccountsRequest) (*v1.ListServiceAccountsResponse, error)
 	// Updates a service account.
 	// Permissions required: bb.serviceAccounts.update
-	UpdateServiceAccount(context.Context, *connect.Request[v1.UpdateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	UpdateServiceAccount(context.Context, *v1.UpdateServiceAccountRequest) (*v1.ServiceAccount, error)
 	// Deletes a service account.
 	// Permissions required: bb.serviceAccounts.delete
-	DeleteServiceAccount(context.Context, *connect.Request[v1.DeleteServiceAccountRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteServiceAccount(context.Context, *v1.DeleteServiceAccountRequest) (*emptypb.Empty, error)
 	// Restores a deleted service account.
 	// Permissions required: bb.serviceAccounts.undelete
-	UndeleteServiceAccount(context.Context, *connect.Request[v1.UndeleteServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	UndeleteServiceAccount(context.Context, *v1.UndeleteServiceAccountRequest) (*v1.ServiceAccount, error)
 }
 
 // NewServiceAccountServiceClient constructs a client for the bytebase.v1.ServiceAccountService
-// service. By default, it uses the Connect protocol with the binary Protobuf Codec, asks for
-// gzipped responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply
-// the connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewServiceAccountServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ServiceAccountServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	serviceAccountServiceMethods := v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods()
-	return &serviceAccountServiceClient{
-		createServiceAccount: connect.NewClient[v1.CreateServiceAccountRequest, v1.ServiceAccount](
-			httpClient,
-			baseURL+ServiceAccountServiceCreateServiceAccountProcedure,
-			connect.WithSchema(serviceAccountServiceMethods.ByName("CreateServiceAccount")),
-			connect.WithClientOptions(opts...),
-		),
-		getServiceAccount: connect.NewClient[v1.GetServiceAccountRequest, v1.ServiceAccount](
-			httpClient,
-			baseURL+ServiceAccountServiceGetServiceAccountProcedure,
-			connect.WithSchema(serviceAccountServiceMethods.ByName("GetServiceAccount")),
-			connect.WithClientOptions(opts...),
-		),
-		listServiceAccounts: connect.NewClient[v1.ListServiceAccountsRequest, v1.ListServiceAccountsResponse](
-			httpClient,
-			baseURL+ServiceAccountServiceListServiceAccountsProcedure,
-			connect.WithSchema(serviceAccountServiceMethods.ByName("ListServiceAccounts")),
-			connect.WithClientOptions(opts...),
-		),
-		updateServiceAccount: connect.NewClient[v1.UpdateServiceAccountRequest, v1.ServiceAccount](
-			httpClient,
-			baseURL+ServiceAccountServiceUpdateServiceAccountProcedure,
-			connect.WithSchema(serviceAccountServiceMethods.ByName("UpdateServiceAccount")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteServiceAccount: connect.NewClient[v1.DeleteServiceAccountRequest, emptypb.Empty](
-			httpClient,
-			baseURL+ServiceAccountServiceDeleteServiceAccountProcedure,
-			connect.WithSchema(serviceAccountServiceMethods.ByName("DeleteServiceAccount")),
-			connect.WithClientOptions(opts...),
-		),
-		undeleteServiceAccount: connect.NewClient[v1.UndeleteServiceAccountRequest, v1.ServiceAccount](
-			httpClient,
-			baseURL+ServiceAccountServiceUndeleteServiceAccountProcedure,
-			connect.WithSchema(serviceAccountServiceMethods.ByName("UndeleteServiceAccount")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// serviceAccountServiceClient implements ServiceAccountServiceClient.
-type serviceAccountServiceClient struct {
-	createServiceAccount   *connect.Client[v1.CreateServiceAccountRequest, v1.ServiceAccount]
-	getServiceAccount      *connect.Client[v1.GetServiceAccountRequest, v1.ServiceAccount]
-	listServiceAccounts    *connect.Client[v1.ListServiceAccountsRequest, v1.ListServiceAccountsResponse]
-	updateServiceAccount   *connect.Client[v1.UpdateServiceAccountRequest, v1.ServiceAccount]
-	deleteServiceAccount   *connect.Client[v1.DeleteServiceAccountRequest, emptypb.Empty]
-	undeleteServiceAccount *connect.Client[v1.UndeleteServiceAccountRequest, v1.ServiceAccount]
-}
-
-// CreateServiceAccount calls bytebase.v1.ServiceAccountService.CreateServiceAccount.
-func (c *serviceAccountServiceClient) CreateServiceAccount(ctx context.Context, req *connect.Request[v1.CreateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return c.createServiceAccount.CallUnary(ctx, req)
-}
-
-// GetServiceAccount calls bytebase.v1.ServiceAccountService.GetServiceAccount.
-func (c *serviceAccountServiceClient) GetServiceAccount(ctx context.Context, req *connect.Request[v1.GetServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return c.getServiceAccount.CallUnary(ctx, req)
-}
-
-// ListServiceAccounts calls bytebase.v1.ServiceAccountService.ListServiceAccounts.
-func (c *serviceAccountServiceClient) ListServiceAccounts(ctx context.Context, req *connect.Request[v1.ListServiceAccountsRequest]) (*connect.Response[v1.ListServiceAccountsResponse], error) {
-	return c.listServiceAccounts.CallUnary(ctx, req)
-}
-
-// UpdateServiceAccount calls bytebase.v1.ServiceAccountService.UpdateServiceAccount.
-func (c *serviceAccountServiceClient) UpdateServiceAccount(ctx context.Context, req *connect.Request[v1.UpdateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return c.updateServiceAccount.CallUnary(ctx, req)
-}
-
-// DeleteServiceAccount calls bytebase.v1.ServiceAccountService.DeleteServiceAccount.
-func (c *serviceAccountServiceClient) DeleteServiceAccount(ctx context.Context, req *connect.Request[v1.DeleteServiceAccountRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteServiceAccount.CallUnary(ctx, req)
-}
-
-// UndeleteServiceAccount calls bytebase.v1.ServiceAccountService.UndeleteServiceAccount.
-func (c *serviceAccountServiceClient) UndeleteServiceAccount(ctx context.Context, req *connect.Request[v1.UndeleteServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return c.undeleteServiceAccount.CallUnary(ctx, req)
+// service. Multiple service clients may share a single connect.Client.
+func NewServiceAccountServiceClient(client *connect.Client) ServiceAccountServiceClient {
+	return &serviceAccountServiceClient{client: client}
 }
 
 // ServiceAccountServiceHandler is an implementation of the bytebase.v1.ServiceAccountService
@@ -174,111 +126,188 @@ type ServiceAccountServiceHandler interface {
 	// Creates a new service account.
 	// For workspace-level: parent is workspaces/{id}, permission bb.serviceAccounts.create on workspace.
 	// For project-level: parent is projects/{project}, permission bb.serviceAccounts.create on project.
-	CreateServiceAccount(context.Context, *connect.Request[v1.CreateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	CreateServiceAccount(context.Context, *v1.CreateServiceAccountRequest) (*v1.ServiceAccount, error)
 	// Gets a service account by name.
 	// Permissions required: bb.serviceAccounts.get
-	GetServiceAccount(context.Context, *connect.Request[v1.GetServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	GetServiceAccount(context.Context, *v1.GetServiceAccountRequest) (*v1.ServiceAccount, error)
 	// Lists service accounts.
 	// For workspace-level: parent is workspaces/{id}, permission bb.serviceAccounts.list on workspace.
 	// For project-level: parent is projects/{project}, permission bb.serviceAccounts.list on project.
-	ListServiceAccounts(context.Context, *connect.Request[v1.ListServiceAccountsRequest]) (*connect.Response[v1.ListServiceAccountsResponse], error)
+	ListServiceAccounts(context.Context, *v1.ListServiceAccountsRequest) (*v1.ListServiceAccountsResponse, error)
 	// Updates a service account.
 	// Permissions required: bb.serviceAccounts.update
-	UpdateServiceAccount(context.Context, *connect.Request[v1.UpdateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	UpdateServiceAccount(context.Context, *v1.UpdateServiceAccountRequest) (*v1.ServiceAccount, error)
 	// Deletes a service account.
 	// Permissions required: bb.serviceAccounts.delete
-	DeleteServiceAccount(context.Context, *connect.Request[v1.DeleteServiceAccountRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteServiceAccount(context.Context, *v1.DeleteServiceAccountRequest) (*emptypb.Empty, error)
 	// Restores a deleted service account.
 	// Permissions required: bb.serviceAccounts.undelete
-	UndeleteServiceAccount(context.Context, *connect.Request[v1.UndeleteServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error)
+	UndeleteServiceAccount(context.Context, *v1.UndeleteServiceAccountRequest) (*v1.ServiceAccount, error)
 }
 
-// NewServiceAccountServiceHandler builds an HTTP handler from the service implementation. It
-// returns the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewServiceAccountServiceHandler(svc ServiceAccountServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	serviceAccountServiceMethods := v1.File_v1_service_account_service_proto.Services().ByName("ServiceAccountService").Methods()
-	serviceAccountServiceCreateServiceAccountHandler := connect.NewUnaryHandler(
-		ServiceAccountServiceCreateServiceAccountProcedure,
-		svc.CreateServiceAccount,
-		connect.WithSchema(serviceAccountServiceMethods.ByName("CreateServiceAccount")),
-		connect.WithHandlerOptions(opts...),
+// RegisterServiceAccountServiceHandler registers svc as the bytebase.v1.ServiceAccountService
+// implementation on server.
+func RegisterServiceAccountServiceHandler(server *connect.Server, svc ServiceAccountServiceHandler) {
+	adapter := serviceAccountServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: serviceAccountServiceCreateServiceAccountSpec(), Handler: adapter.createServiceAccount},
+		connect.Method{Spec: serviceAccountServiceGetServiceAccountSpec(), Handler: adapter.getServiceAccount},
+		connect.Method{Spec: serviceAccountServiceListServiceAccountsSpec(), Handler: adapter.listServiceAccounts},
+		connect.Method{Spec: serviceAccountServiceUpdateServiceAccountSpec(), Handler: adapter.updateServiceAccount},
+		connect.Method{Spec: serviceAccountServiceDeleteServiceAccountSpec(), Handler: adapter.deleteServiceAccount},
+		connect.Method{Spec: serviceAccountServiceUndeleteServiceAccountSpec(), Handler: adapter.undeleteServiceAccount},
 	)
-	serviceAccountServiceGetServiceAccountHandler := connect.NewUnaryHandler(
-		ServiceAccountServiceGetServiceAccountProcedure,
-		svc.GetServiceAccount,
-		connect.WithSchema(serviceAccountServiceMethods.ByName("GetServiceAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
-	serviceAccountServiceListServiceAccountsHandler := connect.NewUnaryHandler(
-		ServiceAccountServiceListServiceAccountsProcedure,
-		svc.ListServiceAccounts,
-		connect.WithSchema(serviceAccountServiceMethods.ByName("ListServiceAccounts")),
-		connect.WithHandlerOptions(opts...),
-	)
-	serviceAccountServiceUpdateServiceAccountHandler := connect.NewUnaryHandler(
-		ServiceAccountServiceUpdateServiceAccountProcedure,
-		svc.UpdateServiceAccount,
-		connect.WithSchema(serviceAccountServiceMethods.ByName("UpdateServiceAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
-	serviceAccountServiceDeleteServiceAccountHandler := connect.NewUnaryHandler(
-		ServiceAccountServiceDeleteServiceAccountProcedure,
-		svc.DeleteServiceAccount,
-		connect.WithSchema(serviceAccountServiceMethods.ByName("DeleteServiceAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
-	serviceAccountServiceUndeleteServiceAccountHandler := connect.NewUnaryHandler(
-		ServiceAccountServiceUndeleteServiceAccountProcedure,
-		svc.UndeleteServiceAccount,
-		connect.WithSchema(serviceAccountServiceMethods.ByName("UndeleteServiceAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.ServiceAccountService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ServiceAccountServiceCreateServiceAccountProcedure:
-			serviceAccountServiceCreateServiceAccountHandler.ServeHTTP(w, r)
-		case ServiceAccountServiceGetServiceAccountProcedure:
-			serviceAccountServiceGetServiceAccountHandler.ServeHTTP(w, r)
-		case ServiceAccountServiceListServiceAccountsProcedure:
-			serviceAccountServiceListServiceAccountsHandler.ServeHTTP(w, r)
-		case ServiceAccountServiceUpdateServiceAccountProcedure:
-			serviceAccountServiceUpdateServiceAccountHandler.ServeHTTP(w, r)
-		case ServiceAccountServiceDeleteServiceAccountProcedure:
-			serviceAccountServiceDeleteServiceAccountHandler.ServeHTTP(w, r)
-		case ServiceAccountServiceUndeleteServiceAccountProcedure:
-			serviceAccountServiceUndeleteServiceAccountHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedServiceAccountServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedServiceAccountServiceHandler struct{}
 
-func (UnimplementedServiceAccountServiceHandler) CreateServiceAccount(context.Context, *connect.Request[v1.CreateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ServiceAccountService.CreateServiceAccount is not implemented"))
+func (UnimplementedServiceAccountServiceHandler) CreateServiceAccount(context.Context, *v1.CreateServiceAccountRequest) (*v1.ServiceAccount, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ServiceAccountService.CreateServiceAccount is not implemented")
 }
 
-func (UnimplementedServiceAccountServiceHandler) GetServiceAccount(context.Context, *connect.Request[v1.GetServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ServiceAccountService.GetServiceAccount is not implemented"))
+func (UnimplementedServiceAccountServiceHandler) GetServiceAccount(context.Context, *v1.GetServiceAccountRequest) (*v1.ServiceAccount, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ServiceAccountService.GetServiceAccount is not implemented")
 }
 
-func (UnimplementedServiceAccountServiceHandler) ListServiceAccounts(context.Context, *connect.Request[v1.ListServiceAccountsRequest]) (*connect.Response[v1.ListServiceAccountsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ServiceAccountService.ListServiceAccounts is not implemented"))
+func (UnimplementedServiceAccountServiceHandler) ListServiceAccounts(context.Context, *v1.ListServiceAccountsRequest) (*v1.ListServiceAccountsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ServiceAccountService.ListServiceAccounts is not implemented")
 }
 
-func (UnimplementedServiceAccountServiceHandler) UpdateServiceAccount(context.Context, *connect.Request[v1.UpdateServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ServiceAccountService.UpdateServiceAccount is not implemented"))
+func (UnimplementedServiceAccountServiceHandler) UpdateServiceAccount(context.Context, *v1.UpdateServiceAccountRequest) (*v1.ServiceAccount, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ServiceAccountService.UpdateServiceAccount is not implemented")
 }
 
-func (UnimplementedServiceAccountServiceHandler) DeleteServiceAccount(context.Context, *connect.Request[v1.DeleteServiceAccountRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ServiceAccountService.DeleteServiceAccount is not implemented"))
+func (UnimplementedServiceAccountServiceHandler) DeleteServiceAccount(context.Context, *v1.DeleteServiceAccountRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ServiceAccountService.DeleteServiceAccount is not implemented")
 }
 
-func (UnimplementedServiceAccountServiceHandler) UndeleteServiceAccount(context.Context, *connect.Request[v1.UndeleteServiceAccountRequest]) (*connect.Response[v1.ServiceAccount], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ServiceAccountService.UndeleteServiceAccount is not implemented"))
+func (UnimplementedServiceAccountServiceHandler) UndeleteServiceAccount(context.Context, *v1.UndeleteServiceAccountRequest) (*v1.ServiceAccount, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ServiceAccountService.UndeleteServiceAccount is not implemented")
+}
+
+type serviceAccountServiceClient struct {
+	client *connect.Client
+}
+
+func (c *serviceAccountServiceClient) CreateServiceAccount(ctx context.Context, req *v1.CreateServiceAccountRequest) (*v1.ServiceAccount, error) {
+	var res v1.ServiceAccount
+	if err := c.client.CallUnary(ctx, serviceAccountServiceCreateServiceAccountSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *serviceAccountServiceClient) GetServiceAccount(ctx context.Context, req *v1.GetServiceAccountRequest) (*v1.ServiceAccount, error) {
+	var res v1.ServiceAccount
+	if err := c.client.CallUnary(ctx, serviceAccountServiceGetServiceAccountSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *serviceAccountServiceClient) ListServiceAccounts(ctx context.Context, req *v1.ListServiceAccountsRequest) (*v1.ListServiceAccountsResponse, error) {
+	var res v1.ListServiceAccountsResponse
+	if err := c.client.CallUnary(ctx, serviceAccountServiceListServiceAccountsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *serviceAccountServiceClient) UpdateServiceAccount(ctx context.Context, req *v1.UpdateServiceAccountRequest) (*v1.ServiceAccount, error) {
+	var res v1.ServiceAccount
+	if err := c.client.CallUnary(ctx, serviceAccountServiceUpdateServiceAccountSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *serviceAccountServiceClient) DeleteServiceAccount(ctx context.Context, req *v1.DeleteServiceAccountRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, serviceAccountServiceDeleteServiceAccountSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *serviceAccountServiceClient) UndeleteServiceAccount(ctx context.Context, req *v1.UndeleteServiceAccountRequest) (*v1.ServiceAccount, error) {
+	var res v1.ServiceAccount
+	if err := c.client.CallUnary(ctx, serviceAccountServiceUndeleteServiceAccountSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type serviceAccountServiceHandler struct{ svc ServiceAccountServiceHandler }
+
+func (h serviceAccountServiceHandler) createServiceAccount(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateServiceAccountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateServiceAccount(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h serviceAccountServiceHandler) getServiceAccount(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetServiceAccountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetServiceAccount(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h serviceAccountServiceHandler) listServiceAccounts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListServiceAccountsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListServiceAccounts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h serviceAccountServiceHandler) updateServiceAccount(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateServiceAccountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateServiceAccount(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h serviceAccountServiceHandler) deleteServiceAccount(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteServiceAccountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteServiceAccount(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h serviceAccountServiceHandler) undeleteServiceAccount(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndeleteServiceAccountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UndeleteServiceAccount(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

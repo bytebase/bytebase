@@ -233,7 +233,7 @@ vi.mock("@/stores/app", () => {
       if (permission === "bb.projects.get") return true;
       return false;
     },
-    hasInstanceFeature: () => mocks.approvalReviewerReadEnabled,
+    hasFeature: () => mocks.approvalReviewerReadEnabled,
     hasProjectPermission: (project: { name: string }, permission: string) =>
       permission === "bb.databases.list" &&
       mocks.canListProjectDatabases &&
@@ -1775,7 +1775,7 @@ describe("AgentInput", () => {
         expect(newChat).toHaveClass(
           "h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4",
           "gap-1.5", "whitespace-normal", "wrap-anywhere",
-          "border-control-border", "bg-transparent"
+          "border-control-border", "bg-background"
         );
         act(() =>
           fireEvent.keyDown(view.container.querySelector("textarea")!, {
@@ -4504,13 +4504,14 @@ describe("AgentInput", () => {
       const page = { path: "/projects/orders", title: "Orders" };
       const chat = store.createChat({ context: "projects/orders", page });
       store.addMessage({ chatId: chat.id, role: "user", content: "Inspect this project." });
+      // A draft-only change syncs from storage on a timer; the status change below cancels it.
+      store.setDraft(chat.id, { text: "My next question" });
       if (kind === "error") {
         store.finishChatRun(chat.id, { status: "error", lastError: "Connection failed" });
       } else {
         store.startChatRun(chat.id, page, { runId: "stopped-run" });
         store.interruptChatRun(chat.id);
       }
-      store.setDraft(chat.id, { text: "My next question" });
       mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, totalTokensUsed: 0 });
       return { store, chat };
     };
@@ -5643,14 +5644,14 @@ describe("AgentInput", () => {
         for (const button of [confirm, cancel]) {
           expect(button).toHaveClass(
             "max-w-full", "min-w-0", "whitespace-normal", "wrap-anywhere",
-            "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5",
-            "gap-2"
+            "h-auto", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5",
+            "gap-1.5"
           );
           expect(button).not.toHaveClass(
-            "whitespace-nowrap", "h-9", "h-7", "min-h-7", "text-xs", "truncate"
+            "whitespace-nowrap", "h-8", "h-7", "min-h-7", "text-xs", "truncate"
           );
         }
-        expect(cancel).toHaveClass("border-control-border", "bg-transparent");
+        expect(cancel).toHaveClass("border-control-border", "bg-background");
         expect(cancel).not.toHaveClass("bg-primary", "bg-control-bg");
         expect(confirm).toHaveClass("bg-primary");
         expect(confirm).toHaveTextContent(confirmLabel);
@@ -6250,11 +6251,11 @@ describe("AgentInput", () => {
     );
     expect(reply).toBeDefined();
     expect(reply).toHaveClass(
-      "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
-      "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere"
+      "h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5",
+      "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere"
     );
     expect(reply).not.toHaveClass(
-      "h-9", "h-7", "text-xs", "whitespace-nowrap"
+      "h-8", "h-7", "text-xs", "whitespace-nowrap"
     );
     expect(reply?.querySelector("svg")).toHaveClass("size-4", "shrink-0");
     expect(reply?.parentElement).toHaveClass("flex-wrap");
@@ -16597,9 +16598,9 @@ describe("AgentInput", () => {
         (button) => button.textContent === label
       );
       expect(button).toHaveClass(
-        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+        "h-auto", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5"
       );
-      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
+      expect(button).not.toHaveClass("h-8", "h-7", "min-h-7", "text-xs");
     }
 
     unmount();
@@ -16635,12 +16636,12 @@ describe("AgentInput", () => {
       );
       expect(cancel).toBeDefined();
       expect(cancel).toHaveClass(
-        "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
-        "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere",
-        "border-control-border", "bg-transparent"
+        "h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5",
+        "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere",
+        "border-control-border", "bg-background"
       );
       expect(cancel).not.toHaveClass(
-        "h-9", "h-7", "text-xs", "whitespace-nowrap", "bg-primary", "bg-control-bg"
+        "h-8", "h-7", "text-xs", "whitespace-nowrap", "bg-primary", "bg-control-bg"
       );
       if (kind === "confirm") {
         expect(view.container.textContent).toContain("agent.cancel");
@@ -16811,13 +16812,13 @@ describe("AgentInput", () => {
         (button) => button.textContent === label
       );
       expect(button).toHaveClass(
-        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+        "h-auto", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5"
       );
-      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
+      expect(button).not.toHaveClass("h-8", "h-7", "min-h-7", "text-xs");
     }
     expect(
       screen.getByRole("button", { name: "agent.api-permission-deny" })
-    ).toHaveClass("border-control-border", "bg-transparent");
+    ).toHaveClass("border-control-border", "bg-background");
     expect(
       screen.getByRole("button", { name: "agent.api-permission-allow" })
     ).toHaveClass("bg-primary");

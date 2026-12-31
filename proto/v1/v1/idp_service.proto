@@ -22,8 +22,7 @@ service IdentityProviderService {
     option (google.api.method_signature) = "name";
     option (bytebase.v1.permission) = "bb.identityProviders.get";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Lists the identity providers configured for the caller's workspace.
@@ -43,8 +42,7 @@ service IdentityProviderService {
     option (google.api.method_signature) = "parent";
     option (bytebase.v1.permission) = "bb.identityProviders.list";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Creates a new identity provider.
@@ -58,8 +56,7 @@ service IdentityProviderService {
     option (bytebase.v1.permission) = "bb.identityProviders.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = MINTS_CREDENTIAL_FOR_OTHERS;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Updates an identity provider.
@@ -74,8 +71,7 @@ service IdentityProviderService {
     option (bytebase.v1.permission) = "bb.identityProviders.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = MINTS_CREDENTIAL_FOR_OTHERS;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Deletes an identity provider.
@@ -86,8 +82,7 @@ service IdentityProviderService {
     option (bytebase.v1.permission) = "bb.identityProviders.delete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Tests the connection and configuration of an identity provider.
@@ -99,8 +94,7 @@ service IdentityProviderService {
     };
     option (bytebase.v1.permission) = "bb.identityProviders.update";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = MINTS_CREDENTIAL_FOR_OTHERS;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 }
 

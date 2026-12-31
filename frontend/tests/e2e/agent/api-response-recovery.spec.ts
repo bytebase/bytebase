@@ -461,8 +461,8 @@ async function queryRecoveryJourney(
                 fontSize: "12px",
                 lineHeight: "16px",
                 gap: "6px",
-                iconWidth: "16px",
-                iconHeight: "16px",
+                iconWidth: "14px",
+                iconHeight: "14px",
                 iconShrink: "0",
               });
             }

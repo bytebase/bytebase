@@ -5,68 +5,139 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// SavedQueryServiceName is the fully-qualified name of the SavedQueryService service.
 	SavedQueryServiceName = "bytebase.v1.SavedQueryService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// SavedQueryServiceCreateSavedQueryProcedure is the fully-qualified name of the SavedQueryService's
+	// SavedQueryServiceCreateSavedQueryProcedure is the procedure name of the SavedQueryService's
 	// CreateSavedQuery RPC.
 	SavedQueryServiceCreateSavedQueryProcedure = "/bytebase.v1.SavedQueryService/CreateSavedQuery"
-	// SavedQueryServiceGetSavedQueryProcedure is the fully-qualified name of the SavedQueryService's
+	// SavedQueryServiceGetSavedQueryProcedure is the procedure name of the SavedQueryService's
 	// GetSavedQuery RPC.
 	SavedQueryServiceGetSavedQueryProcedure = "/bytebase.v1.SavedQueryService/GetSavedQuery"
-	// SavedQueryServiceListSavedQueriesProcedure is the fully-qualified name of the SavedQueryService's
+	// SavedQueryServiceListSavedQueriesProcedure is the procedure name of the SavedQueryService's
 	// ListSavedQueries RPC.
 	SavedQueryServiceListSavedQueriesProcedure = "/bytebase.v1.SavedQueryService/ListSavedQueries"
-	// SavedQueryServiceSearchSavedQueriesProcedure is the fully-qualified name of the
-	// SavedQueryService's SearchSavedQueries RPC.
+	// SavedQueryServiceSearchSavedQueriesProcedure is the procedure name of the SavedQueryService's
+	// SearchSavedQueries RPC.
 	SavedQueryServiceSearchSavedQueriesProcedure = "/bytebase.v1.SavedQueryService/SearchSavedQueries"
-	// SavedQueryServiceSearchSavedQueryFoldersProcedure is the fully-qualified name of the
+	// SavedQueryServiceSearchSavedQueryFoldersProcedure is the procedure name of the
 	// SavedQueryService's SearchSavedQueryFolders RPC.
 	SavedQueryServiceSearchSavedQueryFoldersProcedure = "/bytebase.v1.SavedQueryService/SearchSavedQueryFolders"
-	// SavedQueryServiceUpdateSavedQueryProcedure is the fully-qualified name of the SavedQueryService's
+	// SavedQueryServiceUpdateSavedQueryProcedure is the procedure name of the SavedQueryService's
 	// UpdateSavedQuery RPC.
 	SavedQueryServiceUpdateSavedQueryProcedure = "/bytebase.v1.SavedQueryService/UpdateSavedQuery"
-	// SavedQueryServiceUpdateSavedQueryStarProcedure is the fully-qualified name of the
-	// SavedQueryService's UpdateSavedQueryStar RPC.
+	// SavedQueryServiceUpdateSavedQueryStarProcedure is the procedure name of the SavedQueryService's
+	// UpdateSavedQueryStar RPC.
 	SavedQueryServiceUpdateSavedQueryStarProcedure = "/bytebase.v1.SavedQueryService/UpdateSavedQueryStar"
-	// SavedQueryServiceMoveMySavedQueriesProcedure is the fully-qualified name of the
-	// SavedQueryService's MoveMySavedQueries RPC.
+	// SavedQueryServiceMoveMySavedQueriesProcedure is the procedure name of the SavedQueryService's
+	// MoveMySavedQueries RPC.
 	SavedQueryServiceMoveMySavedQueriesProcedure = "/bytebase.v1.SavedQueryService/MoveMySavedQueries"
-	// SavedQueryServiceDeleteSavedQueryProcedure is the fully-qualified name of the SavedQueryService's
+	// SavedQueryServiceDeleteSavedQueryProcedure is the procedure name of the SavedQueryService's
 	// DeleteSavedQuery RPC.
 	SavedQueryServiceDeleteSavedQueryProcedure = "/bytebase.v1.SavedQueryService/DeleteSavedQuery"
-	// SavedQueryServiceGetSavedQueryPolicyProcedure is the fully-qualified name of the
-	// SavedQueryService's GetSavedQueryPolicy RPC.
+	// SavedQueryServiceGetSavedQueryPolicyProcedure is the procedure name of the SavedQueryService's
+	// GetSavedQueryPolicy RPC.
 	SavedQueryServiceGetSavedQueryPolicyProcedure = "/bytebase.v1.SavedQueryService/GetSavedQueryPolicy"
-	// SavedQueryServiceSetSavedQueryPolicyProcedure is the fully-qualified name of the
-	// SavedQueryService's SetSavedQueryPolicy RPC.
+	// SavedQueryServiceSetSavedQueryPolicyProcedure is the procedure name of the SavedQueryService's
+	// SetSavedQueryPolicy RPC.
 	SavedQueryServiceSetSavedQueryPolicyProcedure = "/bytebase.v1.SavedQueryService/SetSavedQueryPolicy"
+)
+
+var (
+	savedQueryServiceCreateSavedQuerySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("CreateSavedQuery"),
+			Procedure:  SavedQueryServiceCreateSavedQueryProcedure,
+		}
+	})
+	savedQueryServiceGetSavedQuerySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("GetSavedQuery"),
+			Procedure:  SavedQueryServiceGetSavedQueryProcedure,
+		}
+	})
+	savedQueryServiceListSavedQueriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("ListSavedQueries"),
+			Procedure:  SavedQueryServiceListSavedQueriesProcedure,
+		}
+	})
+	savedQueryServiceSearchSavedQueriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("SearchSavedQueries"),
+			Procedure:  SavedQueryServiceSearchSavedQueriesProcedure,
+		}
+	})
+	savedQueryServiceSearchSavedQueryFoldersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("SearchSavedQueryFolders"),
+			Procedure:  SavedQueryServiceSearchSavedQueryFoldersProcedure,
+		}
+	})
+	savedQueryServiceUpdateSavedQuerySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("UpdateSavedQuery"),
+			Procedure:  SavedQueryServiceUpdateSavedQueryProcedure,
+		}
+	})
+	savedQueryServiceUpdateSavedQueryStarSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("UpdateSavedQueryStar"),
+			Procedure:  SavedQueryServiceUpdateSavedQueryStarProcedure,
+		}
+	})
+	savedQueryServiceMoveMySavedQueriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("MoveMySavedQueries"),
+			Procedure:  SavedQueryServiceMoveMySavedQueriesProcedure,
+		}
+	})
+	savedQueryServiceDeleteSavedQuerySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("DeleteSavedQuery"),
+			Procedure:  SavedQueryServiceDeleteSavedQueryProcedure,
+		}
+	})
+	savedQueryServiceGetSavedQueryPolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("GetSavedQueryPolicy"),
+			Procedure:  SavedQueryServiceGetSavedQueryPolicyProcedure,
+		}
+	})
+	savedQueryServiceSetSavedQueryPolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods().ByName("SetSavedQueryPolicy"),
+			Procedure:  SavedQueryServiceSetSavedQueryPolicyProcedure,
+		}
+	})
 )
 
 // SavedQueryServiceClient is a client for the bytebase.v1.SavedQueryService service.
@@ -74,208 +145,64 @@ type SavedQueryServiceClient interface {
 	// Create a saved query. The creator becomes the owner and the saved query
 	// starts private.
 	// Permissions required: bb.savedQueries.create on the project
-	CreateSavedQuery(context.Context, *connect.Request[v1.CreateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error)
+	CreateSavedQuery(context.Context, *v1.CreateSavedQueryRequest) (*v1.SavedQuery, error)
 	// Get a saved query with its full content.
 	// Permissions required: bb.savedQueries.get (creator, VIEWER/EDITOR
 	// binding, or project-level grant)
-	GetSavedQuery(context.Context, *connect.Request[v1.GetSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error)
+	GetSavedQuery(context.Context, *v1.GetSavedQueryRequest) (*v1.SavedQuery, error)
 	// List saved queries for auditing. The permission alone grants reading
 	// every matched saved query with full content, private ones included;
 	// bindings are ignored. Use parent "projects/-" for all projects.
 	// Results default to title ascending; see `order_by`.
 	// Permissions required: bb.savedQueries.list on the project, or on the
 	// workspace when the parent is "projects/-"
-	ListSavedQueries(context.Context, *connect.Request[v1.ListSavedQueriesRequest]) (*connect.Response[v1.ListSavedQueriesResponse], error)
+	ListSavedQueries(context.Context, *v1.ListSavedQueriesRequest) (*v1.ListSavedQueriesResponse, error)
 	// Search saved queries in one project. Returns content previews of the
 	// saved queries the caller can read, the same access rule as GetSavedQuery.
 	// Permissions required: bb.savedQueries.search on the project
-	SearchSavedQueries(context.Context, *connect.Request[v1.SearchSavedQueriesRequest]) (*connect.Response[v1.SearchSavedQueriesResponse], error)
+	SearchSavedQueries(context.Context, *v1.SearchSavedQueriesRequest) (*v1.SearchSavedQueriesResponse, error)
 	// Search folder paths. A path is returned when it holds at least one saved
 	// query the caller can read, the same access rule as SearchSavedQueries.
 	// Permissions required: bb.savedQueries.search on the project
-	SearchSavedQueryFolders(context.Context, *connect.Request[v1.SearchSavedQueryFoldersRequest]) (*connect.Response[v1.SearchSavedQueryFoldersResponse], error)
+	SearchSavedQueryFolders(context.Context, *v1.SearchSavedQueryFoldersRequest) (*v1.SearchSavedQueryFoldersResponse, error)
 	// Update a saved query. `database` must belong to the saved query's project.
 	// Permissions required: bb.savedQueries.update (creator, EDITOR binding, or
 	// project-level grant)
-	UpdateSavedQuery(context.Context, *connect.Request[v1.UpdateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error)
+	UpdateSavedQuery(context.Context, *v1.UpdateSavedQueryRequest) (*v1.SavedQuery, error)
 	// Star or unstar a saved query for the caller. Stars are personal: nobody
 	// else sees them and they grant nothing. The caller can star any saved
 	// query they can read. When access is lost the star is hidden, not
 	// deleted; it comes back if access returns.
 	// Permissions required: bb.savedQueries.get (creator, VIEWER/EDITOR
 	// binding, or project-level grant)
-	UpdateSavedQueryStar(context.Context, *connect.Request[v1.UpdateSavedQueryStarRequest]) (*connect.Response[v1.SavedQuery], error)
+	UpdateSavedQueryStar(context.Context, *v1.UpdateSavedQueryStarRequest) (*v1.SavedQuery, error)
 	// Move the caller's saved queries filed under `source_folder`, descendants
 	// included, into `target_folder`: renaming "a/b" to "a/c" also moves
 	// "a/b/deep". Only the caller's own saved queries move; the response counts
 	// how many did. Re-filing a single saved query is UpdateSavedQuery's
 	// `folder` field.
 	// Permissions required: creator
-	MoveMySavedQueries(context.Context, *connect.Request[v1.MoveMySavedQueriesRequest]) (*connect.Response[v1.MoveMySavedQueriesResponse], error)
+	MoveMySavedQueries(context.Context, *v1.MoveMySavedQueriesRequest) (*v1.MoveMySavedQueriesResponse, error)
 	// Delete a saved query and every user's stars on it. An EDITOR binding
 	// cannot delete.
 	// Permissions required: bb.savedQueries.delete (creator or project-level
 	// grant)
-	DeleteSavedQuery(context.Context, *connect.Request[v1.DeleteSavedQueryRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteSavedQuery(context.Context, *v1.DeleteSavedQueryRequest) (*emptypb.Empty, error)
 	// Get a saved query's sharing policy: who it is shared with, at what level.
 	// Permissions required: bb.savedQueries.getIamPolicy (creator, VIEWER/EDITOR
 	// binding, or project-level grant)
-	GetSavedQueryPolicy(context.Context, *connect.Request[v1.GetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error)
+	GetSavedQueryPolicy(context.Context, *v1.GetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error)
 	// Replace a saved query's sharing policy in full. `policy.etag` must match
 	// the stored policy; a mismatch fails with ABORTED.
 	// Permissions required: bb.savedQueries.setIamPolicy (creator or
 	// project-level grant; no predefined role carries it)
-	SetSavedQueryPolicy(context.Context, *connect.Request[v1.SetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error)
+	SetSavedQueryPolicy(context.Context, *v1.SetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error)
 }
 
-// NewSavedQueryServiceClient constructs a client for the bytebase.v1.SavedQueryService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewSavedQueryServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SavedQueryServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	savedQueryServiceMethods := v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods()
-	return &savedQueryServiceClient{
-		createSavedQuery: connect.NewClient[v1.CreateSavedQueryRequest, v1.SavedQuery](
-			httpClient,
-			baseURL+SavedQueryServiceCreateSavedQueryProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("CreateSavedQuery")),
-			connect.WithClientOptions(opts...),
-		),
-		getSavedQuery: connect.NewClient[v1.GetSavedQueryRequest, v1.SavedQuery](
-			httpClient,
-			baseURL+SavedQueryServiceGetSavedQueryProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("GetSavedQuery")),
-			connect.WithClientOptions(opts...),
-		),
-		listSavedQueries: connect.NewClient[v1.ListSavedQueriesRequest, v1.ListSavedQueriesResponse](
-			httpClient,
-			baseURL+SavedQueryServiceListSavedQueriesProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("ListSavedQueries")),
-			connect.WithClientOptions(opts...),
-		),
-		searchSavedQueries: connect.NewClient[v1.SearchSavedQueriesRequest, v1.SearchSavedQueriesResponse](
-			httpClient,
-			baseURL+SavedQueryServiceSearchSavedQueriesProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("SearchSavedQueries")),
-			connect.WithClientOptions(opts...),
-		),
-		searchSavedQueryFolders: connect.NewClient[v1.SearchSavedQueryFoldersRequest, v1.SearchSavedQueryFoldersResponse](
-			httpClient,
-			baseURL+SavedQueryServiceSearchSavedQueryFoldersProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("SearchSavedQueryFolders")),
-			connect.WithClientOptions(opts...),
-		),
-		updateSavedQuery: connect.NewClient[v1.UpdateSavedQueryRequest, v1.SavedQuery](
-			httpClient,
-			baseURL+SavedQueryServiceUpdateSavedQueryProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("UpdateSavedQuery")),
-			connect.WithClientOptions(opts...),
-		),
-		updateSavedQueryStar: connect.NewClient[v1.UpdateSavedQueryStarRequest, v1.SavedQuery](
-			httpClient,
-			baseURL+SavedQueryServiceUpdateSavedQueryStarProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("UpdateSavedQueryStar")),
-			connect.WithClientOptions(opts...),
-		),
-		moveMySavedQueries: connect.NewClient[v1.MoveMySavedQueriesRequest, v1.MoveMySavedQueriesResponse](
-			httpClient,
-			baseURL+SavedQueryServiceMoveMySavedQueriesProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("MoveMySavedQueries")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteSavedQuery: connect.NewClient[v1.DeleteSavedQueryRequest, emptypb.Empty](
-			httpClient,
-			baseURL+SavedQueryServiceDeleteSavedQueryProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("DeleteSavedQuery")),
-			connect.WithClientOptions(opts...),
-		),
-		getSavedQueryPolicy: connect.NewClient[v1.GetSavedQueryPolicyRequest, v1.SavedQueryPolicy](
-			httpClient,
-			baseURL+SavedQueryServiceGetSavedQueryPolicyProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("GetSavedQueryPolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		setSavedQueryPolicy: connect.NewClient[v1.SetSavedQueryPolicyRequest, v1.SavedQueryPolicy](
-			httpClient,
-			baseURL+SavedQueryServiceSetSavedQueryPolicyProcedure,
-			connect.WithSchema(savedQueryServiceMethods.ByName("SetSavedQueryPolicy")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// savedQueryServiceClient implements SavedQueryServiceClient.
-type savedQueryServiceClient struct {
-	createSavedQuery        *connect.Client[v1.CreateSavedQueryRequest, v1.SavedQuery]
-	getSavedQuery           *connect.Client[v1.GetSavedQueryRequest, v1.SavedQuery]
-	listSavedQueries        *connect.Client[v1.ListSavedQueriesRequest, v1.ListSavedQueriesResponse]
-	searchSavedQueries      *connect.Client[v1.SearchSavedQueriesRequest, v1.SearchSavedQueriesResponse]
-	searchSavedQueryFolders *connect.Client[v1.SearchSavedQueryFoldersRequest, v1.SearchSavedQueryFoldersResponse]
-	updateSavedQuery        *connect.Client[v1.UpdateSavedQueryRequest, v1.SavedQuery]
-	updateSavedQueryStar    *connect.Client[v1.UpdateSavedQueryStarRequest, v1.SavedQuery]
-	moveMySavedQueries      *connect.Client[v1.MoveMySavedQueriesRequest, v1.MoveMySavedQueriesResponse]
-	deleteSavedQuery        *connect.Client[v1.DeleteSavedQueryRequest, emptypb.Empty]
-	getSavedQueryPolicy     *connect.Client[v1.GetSavedQueryPolicyRequest, v1.SavedQueryPolicy]
-	setSavedQueryPolicy     *connect.Client[v1.SetSavedQueryPolicyRequest, v1.SavedQueryPolicy]
-}
-
-// CreateSavedQuery calls bytebase.v1.SavedQueryService.CreateSavedQuery.
-func (c *savedQueryServiceClient) CreateSavedQuery(ctx context.Context, req *connect.Request[v1.CreateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return c.createSavedQuery.CallUnary(ctx, req)
-}
-
-// GetSavedQuery calls bytebase.v1.SavedQueryService.GetSavedQuery.
-func (c *savedQueryServiceClient) GetSavedQuery(ctx context.Context, req *connect.Request[v1.GetSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return c.getSavedQuery.CallUnary(ctx, req)
-}
-
-// ListSavedQueries calls bytebase.v1.SavedQueryService.ListSavedQueries.
-func (c *savedQueryServiceClient) ListSavedQueries(ctx context.Context, req *connect.Request[v1.ListSavedQueriesRequest]) (*connect.Response[v1.ListSavedQueriesResponse], error) {
-	return c.listSavedQueries.CallUnary(ctx, req)
-}
-
-// SearchSavedQueries calls bytebase.v1.SavedQueryService.SearchSavedQueries.
-func (c *savedQueryServiceClient) SearchSavedQueries(ctx context.Context, req *connect.Request[v1.SearchSavedQueriesRequest]) (*connect.Response[v1.SearchSavedQueriesResponse], error) {
-	return c.searchSavedQueries.CallUnary(ctx, req)
-}
-
-// SearchSavedQueryFolders calls bytebase.v1.SavedQueryService.SearchSavedQueryFolders.
-func (c *savedQueryServiceClient) SearchSavedQueryFolders(ctx context.Context, req *connect.Request[v1.SearchSavedQueryFoldersRequest]) (*connect.Response[v1.SearchSavedQueryFoldersResponse], error) {
-	return c.searchSavedQueryFolders.CallUnary(ctx, req)
-}
-
-// UpdateSavedQuery calls bytebase.v1.SavedQueryService.UpdateSavedQuery.
-func (c *savedQueryServiceClient) UpdateSavedQuery(ctx context.Context, req *connect.Request[v1.UpdateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return c.updateSavedQuery.CallUnary(ctx, req)
-}
-
-// UpdateSavedQueryStar calls bytebase.v1.SavedQueryService.UpdateSavedQueryStar.
-func (c *savedQueryServiceClient) UpdateSavedQueryStar(ctx context.Context, req *connect.Request[v1.UpdateSavedQueryStarRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return c.updateSavedQueryStar.CallUnary(ctx, req)
-}
-
-// MoveMySavedQueries calls bytebase.v1.SavedQueryService.MoveMySavedQueries.
-func (c *savedQueryServiceClient) MoveMySavedQueries(ctx context.Context, req *connect.Request[v1.MoveMySavedQueriesRequest]) (*connect.Response[v1.MoveMySavedQueriesResponse], error) {
-	return c.moveMySavedQueries.CallUnary(ctx, req)
-}
-
-// DeleteSavedQuery calls bytebase.v1.SavedQueryService.DeleteSavedQuery.
-func (c *savedQueryServiceClient) DeleteSavedQuery(ctx context.Context, req *connect.Request[v1.DeleteSavedQueryRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteSavedQuery.CallUnary(ctx, req)
-}
-
-// GetSavedQueryPolicy calls bytebase.v1.SavedQueryService.GetSavedQueryPolicy.
-func (c *savedQueryServiceClient) GetSavedQueryPolicy(ctx context.Context, req *connect.Request[v1.GetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error) {
-	return c.getSavedQueryPolicy.CallUnary(ctx, req)
-}
-
-// SetSavedQueryPolicy calls bytebase.v1.SavedQueryService.SetSavedQueryPolicy.
-func (c *savedQueryServiceClient) SetSavedQueryPolicy(ctx context.Context, req *connect.Request[v1.SetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error) {
-	return c.setSavedQueryPolicy.CallUnary(ctx, req)
+// NewSavedQueryServiceClient constructs a client for the bytebase.v1.SavedQueryService service.
+// Multiple service clients may share a single connect.Client.
+func NewSavedQueryServiceClient(client *connect.Client) SavedQueryServiceClient {
+	return &savedQueryServiceClient{client: client}
 }
 
 // SavedQueryServiceHandler is an implementation of the bytebase.v1.SavedQueryService service.
@@ -283,206 +210,348 @@ type SavedQueryServiceHandler interface {
 	// Create a saved query. The creator becomes the owner and the saved query
 	// starts private.
 	// Permissions required: bb.savedQueries.create on the project
-	CreateSavedQuery(context.Context, *connect.Request[v1.CreateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error)
+	CreateSavedQuery(context.Context, *v1.CreateSavedQueryRequest) (*v1.SavedQuery, error)
 	// Get a saved query with its full content.
 	// Permissions required: bb.savedQueries.get (creator, VIEWER/EDITOR
 	// binding, or project-level grant)
-	GetSavedQuery(context.Context, *connect.Request[v1.GetSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error)
+	GetSavedQuery(context.Context, *v1.GetSavedQueryRequest) (*v1.SavedQuery, error)
 	// List saved queries for auditing. The permission alone grants reading
 	// every matched saved query with full content, private ones included;
 	// bindings are ignored. Use parent "projects/-" for all projects.
 	// Results default to title ascending; see `order_by`.
 	// Permissions required: bb.savedQueries.list on the project, or on the
 	// workspace when the parent is "projects/-"
-	ListSavedQueries(context.Context, *connect.Request[v1.ListSavedQueriesRequest]) (*connect.Response[v1.ListSavedQueriesResponse], error)
+	ListSavedQueries(context.Context, *v1.ListSavedQueriesRequest) (*v1.ListSavedQueriesResponse, error)
 	// Search saved queries in one project. Returns content previews of the
 	// saved queries the caller can read, the same access rule as GetSavedQuery.
 	// Permissions required: bb.savedQueries.search on the project
-	SearchSavedQueries(context.Context, *connect.Request[v1.SearchSavedQueriesRequest]) (*connect.Response[v1.SearchSavedQueriesResponse], error)
+	SearchSavedQueries(context.Context, *v1.SearchSavedQueriesRequest) (*v1.SearchSavedQueriesResponse, error)
 	// Search folder paths. A path is returned when it holds at least one saved
 	// query the caller can read, the same access rule as SearchSavedQueries.
 	// Permissions required: bb.savedQueries.search on the project
-	SearchSavedQueryFolders(context.Context, *connect.Request[v1.SearchSavedQueryFoldersRequest]) (*connect.Response[v1.SearchSavedQueryFoldersResponse], error)
+	SearchSavedQueryFolders(context.Context, *v1.SearchSavedQueryFoldersRequest) (*v1.SearchSavedQueryFoldersResponse, error)
 	// Update a saved query. `database` must belong to the saved query's project.
 	// Permissions required: bb.savedQueries.update (creator, EDITOR binding, or
 	// project-level grant)
-	UpdateSavedQuery(context.Context, *connect.Request[v1.UpdateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error)
+	UpdateSavedQuery(context.Context, *v1.UpdateSavedQueryRequest) (*v1.SavedQuery, error)
 	// Star or unstar a saved query for the caller. Stars are personal: nobody
 	// else sees them and they grant nothing. The caller can star any saved
 	// query they can read. When access is lost the star is hidden, not
 	// deleted; it comes back if access returns.
 	// Permissions required: bb.savedQueries.get (creator, VIEWER/EDITOR
 	// binding, or project-level grant)
-	UpdateSavedQueryStar(context.Context, *connect.Request[v1.UpdateSavedQueryStarRequest]) (*connect.Response[v1.SavedQuery], error)
+	UpdateSavedQueryStar(context.Context, *v1.UpdateSavedQueryStarRequest) (*v1.SavedQuery, error)
 	// Move the caller's saved queries filed under `source_folder`, descendants
 	// included, into `target_folder`: renaming "a/b" to "a/c" also moves
 	// "a/b/deep". Only the caller's own saved queries move; the response counts
 	// how many did. Re-filing a single saved query is UpdateSavedQuery's
 	// `folder` field.
 	// Permissions required: creator
-	MoveMySavedQueries(context.Context, *connect.Request[v1.MoveMySavedQueriesRequest]) (*connect.Response[v1.MoveMySavedQueriesResponse], error)
+	MoveMySavedQueries(context.Context, *v1.MoveMySavedQueriesRequest) (*v1.MoveMySavedQueriesResponse, error)
 	// Delete a saved query and every user's stars on it. An EDITOR binding
 	// cannot delete.
 	// Permissions required: bb.savedQueries.delete (creator or project-level
 	// grant)
-	DeleteSavedQuery(context.Context, *connect.Request[v1.DeleteSavedQueryRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteSavedQuery(context.Context, *v1.DeleteSavedQueryRequest) (*emptypb.Empty, error)
 	// Get a saved query's sharing policy: who it is shared with, at what level.
 	// Permissions required: bb.savedQueries.getIamPolicy (creator, VIEWER/EDITOR
 	// binding, or project-level grant)
-	GetSavedQueryPolicy(context.Context, *connect.Request[v1.GetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error)
+	GetSavedQueryPolicy(context.Context, *v1.GetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error)
 	// Replace a saved query's sharing policy in full. `policy.etag` must match
 	// the stored policy; a mismatch fails with ABORTED.
 	// Permissions required: bb.savedQueries.setIamPolicy (creator or
 	// project-level grant; no predefined role carries it)
-	SetSavedQueryPolicy(context.Context, *connect.Request[v1.SetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error)
+	SetSavedQueryPolicy(context.Context, *v1.SetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error)
 }
 
-// NewSavedQueryServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewSavedQueryServiceHandler(svc SavedQueryServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	savedQueryServiceMethods := v1.File_v1_saved_query_service_proto.Services().ByName("SavedQueryService").Methods()
-	savedQueryServiceCreateSavedQueryHandler := connect.NewUnaryHandler(
-		SavedQueryServiceCreateSavedQueryProcedure,
-		svc.CreateSavedQuery,
-		connect.WithSchema(savedQueryServiceMethods.ByName("CreateSavedQuery")),
-		connect.WithHandlerOptions(opts...),
+// RegisterSavedQueryServiceHandler registers svc as the bytebase.v1.SavedQueryService
+// implementation on server.
+func RegisterSavedQueryServiceHandler(server *connect.Server, svc SavedQueryServiceHandler) {
+	adapter := savedQueryServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: savedQueryServiceCreateSavedQuerySpec(), Handler: adapter.createSavedQuery},
+		connect.Method{Spec: savedQueryServiceGetSavedQuerySpec(), Handler: adapter.getSavedQuery},
+		connect.Method{Spec: savedQueryServiceListSavedQueriesSpec(), Handler: adapter.listSavedQueries},
+		connect.Method{Spec: savedQueryServiceSearchSavedQueriesSpec(), Handler: adapter.searchSavedQueries},
+		connect.Method{Spec: savedQueryServiceSearchSavedQueryFoldersSpec(), Handler: adapter.searchSavedQueryFolders},
+		connect.Method{Spec: savedQueryServiceUpdateSavedQuerySpec(), Handler: adapter.updateSavedQuery},
+		connect.Method{Spec: savedQueryServiceUpdateSavedQueryStarSpec(), Handler: adapter.updateSavedQueryStar},
+		connect.Method{Spec: savedQueryServiceMoveMySavedQueriesSpec(), Handler: adapter.moveMySavedQueries},
+		connect.Method{Spec: savedQueryServiceDeleteSavedQuerySpec(), Handler: adapter.deleteSavedQuery},
+		connect.Method{Spec: savedQueryServiceGetSavedQueryPolicySpec(), Handler: adapter.getSavedQueryPolicy},
+		connect.Method{Spec: savedQueryServiceSetSavedQueryPolicySpec(), Handler: adapter.setSavedQueryPolicy},
 	)
-	savedQueryServiceGetSavedQueryHandler := connect.NewUnaryHandler(
-		SavedQueryServiceGetSavedQueryProcedure,
-		svc.GetSavedQuery,
-		connect.WithSchema(savedQueryServiceMethods.ByName("GetSavedQuery")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceListSavedQueriesHandler := connect.NewUnaryHandler(
-		SavedQueryServiceListSavedQueriesProcedure,
-		svc.ListSavedQueries,
-		connect.WithSchema(savedQueryServiceMethods.ByName("ListSavedQueries")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceSearchSavedQueriesHandler := connect.NewUnaryHandler(
-		SavedQueryServiceSearchSavedQueriesProcedure,
-		svc.SearchSavedQueries,
-		connect.WithSchema(savedQueryServiceMethods.ByName("SearchSavedQueries")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceSearchSavedQueryFoldersHandler := connect.NewUnaryHandler(
-		SavedQueryServiceSearchSavedQueryFoldersProcedure,
-		svc.SearchSavedQueryFolders,
-		connect.WithSchema(savedQueryServiceMethods.ByName("SearchSavedQueryFolders")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceUpdateSavedQueryHandler := connect.NewUnaryHandler(
-		SavedQueryServiceUpdateSavedQueryProcedure,
-		svc.UpdateSavedQuery,
-		connect.WithSchema(savedQueryServiceMethods.ByName("UpdateSavedQuery")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceUpdateSavedQueryStarHandler := connect.NewUnaryHandler(
-		SavedQueryServiceUpdateSavedQueryStarProcedure,
-		svc.UpdateSavedQueryStar,
-		connect.WithSchema(savedQueryServiceMethods.ByName("UpdateSavedQueryStar")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceMoveMySavedQueriesHandler := connect.NewUnaryHandler(
-		SavedQueryServiceMoveMySavedQueriesProcedure,
-		svc.MoveMySavedQueries,
-		connect.WithSchema(savedQueryServiceMethods.ByName("MoveMySavedQueries")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceDeleteSavedQueryHandler := connect.NewUnaryHandler(
-		SavedQueryServiceDeleteSavedQueryProcedure,
-		svc.DeleteSavedQuery,
-		connect.WithSchema(savedQueryServiceMethods.ByName("DeleteSavedQuery")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceGetSavedQueryPolicyHandler := connect.NewUnaryHandler(
-		SavedQueryServiceGetSavedQueryPolicyProcedure,
-		svc.GetSavedQueryPolicy,
-		connect.WithSchema(savedQueryServiceMethods.ByName("GetSavedQueryPolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	savedQueryServiceSetSavedQueryPolicyHandler := connect.NewUnaryHandler(
-		SavedQueryServiceSetSavedQueryPolicyProcedure,
-		svc.SetSavedQueryPolicy,
-		connect.WithSchema(savedQueryServiceMethods.ByName("SetSavedQueryPolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.SavedQueryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case SavedQueryServiceCreateSavedQueryProcedure:
-			savedQueryServiceCreateSavedQueryHandler.ServeHTTP(w, r)
-		case SavedQueryServiceGetSavedQueryProcedure:
-			savedQueryServiceGetSavedQueryHandler.ServeHTTP(w, r)
-		case SavedQueryServiceListSavedQueriesProcedure:
-			savedQueryServiceListSavedQueriesHandler.ServeHTTP(w, r)
-		case SavedQueryServiceSearchSavedQueriesProcedure:
-			savedQueryServiceSearchSavedQueriesHandler.ServeHTTP(w, r)
-		case SavedQueryServiceSearchSavedQueryFoldersProcedure:
-			savedQueryServiceSearchSavedQueryFoldersHandler.ServeHTTP(w, r)
-		case SavedQueryServiceUpdateSavedQueryProcedure:
-			savedQueryServiceUpdateSavedQueryHandler.ServeHTTP(w, r)
-		case SavedQueryServiceUpdateSavedQueryStarProcedure:
-			savedQueryServiceUpdateSavedQueryStarHandler.ServeHTTP(w, r)
-		case SavedQueryServiceMoveMySavedQueriesProcedure:
-			savedQueryServiceMoveMySavedQueriesHandler.ServeHTTP(w, r)
-		case SavedQueryServiceDeleteSavedQueryProcedure:
-			savedQueryServiceDeleteSavedQueryHandler.ServeHTTP(w, r)
-		case SavedQueryServiceGetSavedQueryPolicyProcedure:
-			savedQueryServiceGetSavedQueryPolicyHandler.ServeHTTP(w, r)
-		case SavedQueryServiceSetSavedQueryPolicyProcedure:
-			savedQueryServiceSetSavedQueryPolicyHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedSavedQueryServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSavedQueryServiceHandler struct{}
 
-func (UnimplementedSavedQueryServiceHandler) CreateSavedQuery(context.Context, *connect.Request[v1.CreateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.CreateSavedQuery is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) CreateSavedQuery(context.Context, *v1.CreateSavedQueryRequest) (*v1.SavedQuery, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.CreateSavedQuery is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) GetSavedQuery(context.Context, *connect.Request[v1.GetSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.GetSavedQuery is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) GetSavedQuery(context.Context, *v1.GetSavedQueryRequest) (*v1.SavedQuery, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.GetSavedQuery is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) ListSavedQueries(context.Context, *connect.Request[v1.ListSavedQueriesRequest]) (*connect.Response[v1.ListSavedQueriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.ListSavedQueries is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) ListSavedQueries(context.Context, *v1.ListSavedQueriesRequest) (*v1.ListSavedQueriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.ListSavedQueries is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) SearchSavedQueries(context.Context, *connect.Request[v1.SearchSavedQueriesRequest]) (*connect.Response[v1.SearchSavedQueriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.SearchSavedQueries is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) SearchSavedQueries(context.Context, *v1.SearchSavedQueriesRequest) (*v1.SearchSavedQueriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.SearchSavedQueries is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) SearchSavedQueryFolders(context.Context, *connect.Request[v1.SearchSavedQueryFoldersRequest]) (*connect.Response[v1.SearchSavedQueryFoldersResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.SearchSavedQueryFolders is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) SearchSavedQueryFolders(context.Context, *v1.SearchSavedQueryFoldersRequest) (*v1.SearchSavedQueryFoldersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.SearchSavedQueryFolders is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) UpdateSavedQuery(context.Context, *connect.Request[v1.UpdateSavedQueryRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.UpdateSavedQuery is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) UpdateSavedQuery(context.Context, *v1.UpdateSavedQueryRequest) (*v1.SavedQuery, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.UpdateSavedQuery is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) UpdateSavedQueryStar(context.Context, *connect.Request[v1.UpdateSavedQueryStarRequest]) (*connect.Response[v1.SavedQuery], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.UpdateSavedQueryStar is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) UpdateSavedQueryStar(context.Context, *v1.UpdateSavedQueryStarRequest) (*v1.SavedQuery, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.UpdateSavedQueryStar is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) MoveMySavedQueries(context.Context, *connect.Request[v1.MoveMySavedQueriesRequest]) (*connect.Response[v1.MoveMySavedQueriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.MoveMySavedQueries is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) MoveMySavedQueries(context.Context, *v1.MoveMySavedQueriesRequest) (*v1.MoveMySavedQueriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.MoveMySavedQueries is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) DeleteSavedQuery(context.Context, *connect.Request[v1.DeleteSavedQueryRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.DeleteSavedQuery is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) DeleteSavedQuery(context.Context, *v1.DeleteSavedQueryRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.DeleteSavedQuery is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) GetSavedQueryPolicy(context.Context, *connect.Request[v1.GetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.GetSavedQueryPolicy is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) GetSavedQueryPolicy(context.Context, *v1.GetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.GetSavedQueryPolicy is not implemented")
 }
 
-func (UnimplementedSavedQueryServiceHandler) SetSavedQueryPolicy(context.Context, *connect.Request[v1.SetSavedQueryPolicyRequest]) (*connect.Response[v1.SavedQueryPolicy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SavedQueryService.SetSavedQueryPolicy is not implemented"))
+func (UnimplementedSavedQueryServiceHandler) SetSavedQueryPolicy(context.Context, *v1.SetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SavedQueryService.SetSavedQueryPolicy is not implemented")
+}
+
+type savedQueryServiceClient struct {
+	client *connect.Client
+}
+
+func (c *savedQueryServiceClient) CreateSavedQuery(ctx context.Context, req *v1.CreateSavedQueryRequest) (*v1.SavedQuery, error) {
+	var res v1.SavedQuery
+	if err := c.client.CallUnary(ctx, savedQueryServiceCreateSavedQuerySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) GetSavedQuery(ctx context.Context, req *v1.GetSavedQueryRequest) (*v1.SavedQuery, error) {
+	var res v1.SavedQuery
+	if err := c.client.CallUnary(ctx, savedQueryServiceGetSavedQuerySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) ListSavedQueries(ctx context.Context, req *v1.ListSavedQueriesRequest) (*v1.ListSavedQueriesResponse, error) {
+	var res v1.ListSavedQueriesResponse
+	if err := c.client.CallUnary(ctx, savedQueryServiceListSavedQueriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) SearchSavedQueries(ctx context.Context, req *v1.SearchSavedQueriesRequest) (*v1.SearchSavedQueriesResponse, error) {
+	var res v1.SearchSavedQueriesResponse
+	if err := c.client.CallUnary(ctx, savedQueryServiceSearchSavedQueriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) SearchSavedQueryFolders(ctx context.Context, req *v1.SearchSavedQueryFoldersRequest) (*v1.SearchSavedQueryFoldersResponse, error) {
+	var res v1.SearchSavedQueryFoldersResponse
+	if err := c.client.CallUnary(ctx, savedQueryServiceSearchSavedQueryFoldersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) UpdateSavedQuery(ctx context.Context, req *v1.UpdateSavedQueryRequest) (*v1.SavedQuery, error) {
+	var res v1.SavedQuery
+	if err := c.client.CallUnary(ctx, savedQueryServiceUpdateSavedQuerySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) UpdateSavedQueryStar(ctx context.Context, req *v1.UpdateSavedQueryStarRequest) (*v1.SavedQuery, error) {
+	var res v1.SavedQuery
+	if err := c.client.CallUnary(ctx, savedQueryServiceUpdateSavedQueryStarSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) MoveMySavedQueries(ctx context.Context, req *v1.MoveMySavedQueriesRequest) (*v1.MoveMySavedQueriesResponse, error) {
+	var res v1.MoveMySavedQueriesResponse
+	if err := c.client.CallUnary(ctx, savedQueryServiceMoveMySavedQueriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) DeleteSavedQuery(ctx context.Context, req *v1.DeleteSavedQueryRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, savedQueryServiceDeleteSavedQuerySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) GetSavedQueryPolicy(ctx context.Context, req *v1.GetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error) {
+	var res v1.SavedQueryPolicy
+	if err := c.client.CallUnary(ctx, savedQueryServiceGetSavedQueryPolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *savedQueryServiceClient) SetSavedQueryPolicy(ctx context.Context, req *v1.SetSavedQueryPolicyRequest) (*v1.SavedQueryPolicy, error) {
+	var res v1.SavedQueryPolicy
+	if err := c.client.CallUnary(ctx, savedQueryServiceSetSavedQueryPolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type savedQueryServiceHandler struct{ svc SavedQueryServiceHandler }
+
+func (h savedQueryServiceHandler) createSavedQuery(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateSavedQueryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateSavedQuery(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) getSavedQuery(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetSavedQueryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetSavedQuery(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) listSavedQueries(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListSavedQueriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListSavedQueries(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) searchSavedQueries(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchSavedQueriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchSavedQueries(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) searchSavedQueryFolders(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchSavedQueryFoldersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchSavedQueryFolders(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) updateSavedQuery(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateSavedQueryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateSavedQuery(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) updateSavedQueryStar(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateSavedQueryStarRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateSavedQueryStar(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) moveMySavedQueries(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MoveMySavedQueriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.MoveMySavedQueries(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) deleteSavedQuery(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteSavedQueryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteSavedQuery(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) getSavedQueryPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetSavedQueryPolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetSavedQueryPolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h savedQueryServiceHandler) setSavedQueryPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetSavedQueryPolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetSavedQueryPolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

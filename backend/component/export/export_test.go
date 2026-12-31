@@ -254,10 +254,8 @@ func referenceJSONExport(t *testing.T, result *v1pb.QueryResult) string {
 				v = kind.BoolValue
 			case *v1pb.RowValue_BytesValue:
 				v = base64.StdEncoding.EncodeToString(kind.BytesValue)
-			case *v1pb.RowValue_ValueValue:
-				v = kind.ValueValue.String()
 			default:
-				if text, _, ok := scalarText(value); ok {
+				if text, _, ok := valueText(value); ok {
 					v = text
 				}
 			}
@@ -268,6 +266,37 @@ func referenceJSONExport(t *testing.T, result *v1pb.QueryResult) string {
 	b, err := json.MarshalIndent(records, "", "  ")
 	require.NoError(t, err)
 	return string(b)
+}
+
+func TestStructuredValuesAreEscaped(t *testing.T) {
+	value, err := structpb.NewValue(map[string]any{"tags": []any{`say "hi", it's <ok>`, 1.0, nil}, "id": 7.0})
+	require.NoError(t, err)
+	masked := structpb.NewStringValue("******")
+	result := &v1pb.QueryResult{
+		ColumnNames: []string{"doc", "masked", "n"},
+		Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{
+			{Kind: &v1pb.RowValue_ValueValue{ValueValue: value}},
+			{Kind: &v1pb.RowValue_ValueValue{ValueValue: masked}},
+			{Kind: &v1pb.RowValue_Int32Value{Int32Value: 1}},
+		}}},
+	}
+	want := `{"id":7,"tags":["say \"hi\", it's <ok>",1,null]}`
+
+	csvContent, err := CSV(result)
+	require.NoError(t, err)
+	records, err := csv.NewReader(bytes.NewReader(csvContent)).ReadAll()
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"doc", "masked", "n"}, {want, "******", "1"}}, records)
+
+	jsonContent, err := JSON(result)
+	require.NoError(t, err)
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal(jsonContent, &rows))
+	require.Equal(t, []map[string]any{{"doc": want, "masked": "******", "n": 1.0}}, rows)
+
+	var sql bytes.Buffer
+	require.NoError(t, SQLToWriter(&sql, storepb.Engine_POSTGRES, "INSERT INTO t VALUES (", result))
+	require.Equal(t, `INSERT INTO t VALUES (E'{"id":7,"tags":["say \\"hi\\", it''s <ok>",1,null]}','******',1);`, sql.String())
 }
 
 func TestCSVEncoderParity(t *testing.T) {
@@ -329,7 +358,7 @@ func TestCSVEncoderParity(t *testing.T) {
 				},
 			},
 			want: "s,i32,i64,u32,u64,f32,f64,b,ts,tstz,bin,val,null,nil\n" +
-				"\"a\"\"b,c\nd\",-7,9007199254740993,7,18446744073709551615,1.25,2.5,false,\"2025-03-14 15:09:26.500000\",\"2025-03-14T10:09:26.5-05:00\",\"0xdeadbeef\",\"a:\"hi\",b:\"[\"x\",2,true]\"\",,\n" +
+				"\"a\"\"b,c\nd\",-7,9007199254740993,7,18446744073709551615,1.25,2.5,false,\"2025-03-14 15:09:26.500000\",\"2025-03-14T10:09:26.5-05:00\",\"0xdeadbeef\",\"{\"\"a\"\":\"\"hi\"\",\"\"b\"\":[\"\"x\"\",2,true]}\",,\n" +
 				"\"\",0",
 		},
 	}

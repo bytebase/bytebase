@@ -38,7 +38,7 @@ export function InviteEmailsInput({
   };
 
   return (
-    <div className="flex min-h-9 w-full min-w-0 flex-wrap items-center gap-1 rounded-xs border border-control-border bg-background px-3 py-1 focus-within:border-accent">
+    <div className="flex min-h-8 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-xs border border-control-outline bg-background px-1.5 py-0.5 field-group">
       {entries.map((entry) => {
         const problem =
           entry.problem === "invalid"

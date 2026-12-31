@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   type ConditionGroupExpr,
   ExprType,
@@ -8,6 +8,7 @@ import {
 } from "@/modules/cel";
 import { buildSelectorCapabilities } from "@/modules/cel/logic/agentPrompt";
 import type { DatabaseResource } from "@/types";
+import { batchConvertParsedExprToCELString } from "@/utils";
 import {
   CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
@@ -25,6 +26,11 @@ import {
   useMaskingExemptionExprConfig,
 } from "./maskingExemption";
 
+vi.mock("@/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils")>()),
+  batchConvertParsedExprToCELString: vi.fn(),
+}));
+
 const expr = wrapAsGroup(emptySimpleExpr());
 
 describe("getMaskingExemptionSelectorConfig", () => {
@@ -41,6 +47,42 @@ describe("getMaskingExemptionSelectorConfig", () => {
     expect([...config.factorOperatorOverrideMap]).toEqual([
       [CEL_ATTRIBUTE_RESOURCE_DATABASE, ["_==_", "@in"]],
     ]);
+  });
+
+  test("an empty CEL conversion cannot broaden the exemption", async () => {
+    vi.mocked(batchConvertParsedExprToCELString).mockResolvedValueOnce([" "]);
+    await expect(
+      buildMaskingExemption({
+        radioValue: "EXPRESSION",
+        expr: {
+          type: ExprType.ConditionGroup,
+          operator: "_&&_",
+          args: [
+            {
+              type: ExprType.Condition,
+              operator: "_==_",
+              args: [CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME, "email"],
+            },
+          ],
+        },
+        databaseResources: [],
+        memberList: ["user:test@example.com"],
+        description: "example",
+      })
+    ).rejects.toThrow("Invalid masking exemption expression");
+    expect(batchConvertParsedExprToCELString).toHaveBeenCalledOnce();
+  });
+
+  test("rejects an empty selection rather than granting all databases", async () => {
+    await expect(
+      buildMaskingExemption({
+        radioValue: "SELECT",
+        expr,
+        databaseResources: [],
+        memberList: ["user:test@example.com"],
+        description: "reason",
+      })
+    ).rejects.toThrow("Invalid masking exemption resources");
   });
 
   test("does not share mutable selector configuration between callers", () => {

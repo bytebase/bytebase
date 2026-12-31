@@ -28,8 +28,8 @@ import (
 // "what the audit row writes down" and a new credential shows up as one line of
 // diff.
 //
-// The population is wider than the audited RPCs: WrapUnary streams every call
-// a permission check refused, so refused methods carrying no audit annotation
+// The population is wider than the audited RPCs: the interceptor streams every
+// call a permission check refused, so refused methods carrying no audit annotation
 // are in scope. Every registered Any type is in scope too,
 // since those reach the row without passing marshalAuditPayload — which is why
 // the registry is enforced at its call sites for this list to mean anything.
@@ -506,6 +506,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.ExtensionMetadata.version",
 	"bytebase.v1.ExternalTableMetadata.auto_refresh",
 	"bytebase.v1.ExternalTableMetadata.comment",
+	"bytebase.v1.ExternalTableMetadata.create_options",
 	"bytebase.v1.ExternalTableMetadata.external_database_name",
 	"bytebase.v1.ExternalTableMetadata.external_server_name",
 	"bytebase.v1.ExternalTableMetadata.format",
@@ -601,6 +602,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.IndexConstraintMetadata.columns",
 	"bytebase.v1.IndexConstraintMetadata.name",
 	"bytebase.v1.IndexMetadata.comment",
+	"bytebase.v1.IndexMetadata.constraint_comment",
 	"bytebase.v1.IndexMetadata.data_compression",
 	"bytebase.v1.IndexMetadata.definition",
 	"bytebase.v1.IndexMetadata.expressions",
@@ -880,6 +882,8 @@ var auditRecordedFields = []string{
 	"bytebase.v1.QueryRequest.schema",
 	"bytebase.v1.QueryRequest.statement",
 	"bytebase.v1.QueryResponse.applied_access_grant",
+	"bytebase.v1.QueryResult.MaskingRefusal.databases",
+	"bytebase.v1.QueryResult.MaskingRefusal.objects",
 	"bytebase.v1.QueryResult.PostgresError.code",
 	"bytebase.v1.QueryResult.PostgresError.column_name",
 	"bytebase.v1.QueryResult.PostgresError.constraint_name",
@@ -956,6 +960,11 @@ var auditRecordedFields = []string{
 	"bytebase.v1.Rollout.title",
 	"bytebase.v1.RolloutPolicy.roles",
 	"bytebase.v1.RotateDirectorySyncTokenRequest.name",
+	"bytebase.v1.RowPolicyMetadata.except_roles",
+	"bytebase.v1.RowPolicyMetadata.name",
+	"bytebase.v1.RowPolicyMetadata.roles",
+	"bytebase.v1.RowPolicyMetadata.table",
+	"bytebase.v1.RowPolicyMetadata.using_expression",
 	"bytebase.v1.RuleMetadata.action",
 	"bytebase.v1.RuleMetadata.condition",
 	"bytebase.v1.RuleMetadata.definition",
@@ -1036,6 +1045,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.SequenceMetadata.max_value",
 	"bytebase.v1.SequenceMetadata.min_value",
 	"bytebase.v1.SequenceMetadata.name",
+	"bytebase.v1.SequenceMetadata.node_cache_size",
 	"bytebase.v1.SequenceMetadata.owner_column",
 	"bytebase.v1.SequenceMetadata.owner_table",
 	"bytebase.v1.SequenceMetadata.start",
@@ -1095,9 +1105,11 @@ var auditRecordedFields = []string{
 	"bytebase.v1.TableMetadata.create_options",
 	"bytebase.v1.TableMetadata.data_compression",
 	"bytebase.v1.TableMetadata.engine",
+	"bytebase.v1.TableMetadata.locality",
 	"bytebase.v1.TableMetadata.name",
 	"bytebase.v1.TableMetadata.on_commit",
 	"bytebase.v1.TableMetadata.owner",
+	"bytebase.v1.TableMetadata.partition_all_by",
 	"bytebase.v1.TableMetadata.placement_policy",
 	"bytebase.v1.TableMetadata.primary_key_type",
 	"bytebase.v1.TableMetadata.sharding_info",
@@ -1110,6 +1122,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.TableMetadata.ttl_job_interval",
 	"bytebase.v1.TablePartitionMetadata.auto_size",
 	"bytebase.v1.TablePartitionMetadata.comment",
+	"bytebase.v1.TablePartitionMetadata.definition",
 	"bytebase.v1.TablePartitionMetadata.expression",
 	"bytebase.v1.TablePartitionMetadata.interval_clause",
 	"bytebase.v1.TablePartitionMetadata.name",
@@ -1178,7 +1191,6 @@ var auditRecordedFields = []string{
 	"bytebase.v1.TestIdentityProviderResponse.claims",
 	"bytebase.v1.TestIdentityProviderResponse.user_info",
 	"bytebase.v1.TestWebhookRequest.project",
-	"bytebase.v1.TestWebhookResponse.error",
 	"bytebase.v1.TriggerMetadata.body",
 	"bytebase.v1.TriggerMetadata.character_set_client",
 	"bytebase.v1.TriggerMetadata.collation_connection",
@@ -1193,6 +1205,10 @@ var auditRecordedFields = []string{
 	"bytebase.v1.UndeleteServiceAccountRequest.name",
 	"bytebase.v1.UndeleteUserRequest.name",
 	"bytebase.v1.UndeleteWorkloadIdentityRequest.name",
+	"bytebase.v1.UniqueConstraintMetadata.columns",
+	"bytebase.v1.UniqueConstraintMetadata.comment",
+	"bytebase.v1.UniqueConstraintMetadata.name",
+	"bytebase.v1.UniqueConstraintMetadata.predicate",
 	"bytebase.v1.UpdateDataSourceRequest.name",
 	"bytebase.v1.UpdateEmailRequest.email",
 	"bytebase.v1.UpdateEmailRequest.name",

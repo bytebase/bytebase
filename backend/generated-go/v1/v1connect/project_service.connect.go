@@ -5,80 +5,176 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ProjectServiceName is the fully-qualified name of the ProjectService service.
 	ProjectServiceName = "bytebase.v1.ProjectService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ProjectServiceGetProjectProcedure is the fully-qualified name of the ProjectService's GetProject
-	// RPC.
+	// ProjectServiceGetProjectProcedure is the procedure name of the ProjectService's GetProject RPC.
 	ProjectServiceGetProjectProcedure = "/bytebase.v1.ProjectService/GetProject"
-	// ProjectServiceBatchGetProjectsProcedure is the fully-qualified name of the ProjectService's
+	// ProjectServiceBatchGetProjectsProcedure is the procedure name of the ProjectService's
 	// BatchGetProjects RPC.
 	ProjectServiceBatchGetProjectsProcedure = "/bytebase.v1.ProjectService/BatchGetProjects"
-	// ProjectServiceListProjectsProcedure is the fully-qualified name of the ProjectService's
-	// ListProjects RPC.
+	// ProjectServiceListProjectsProcedure is the procedure name of the ProjectService's ListProjects
+	// RPC.
 	ProjectServiceListProjectsProcedure = "/bytebase.v1.ProjectService/ListProjects"
-	// ProjectServiceSearchProjectsProcedure is the fully-qualified name of the ProjectService's
+	// ProjectServiceSearchProjectsProcedure is the procedure name of the ProjectService's
 	// SearchProjects RPC.
 	ProjectServiceSearchProjectsProcedure = "/bytebase.v1.ProjectService/SearchProjects"
-	// ProjectServiceCreateProjectProcedure is the fully-qualified name of the ProjectService's
-	// CreateProject RPC.
+	// ProjectServiceCreateProjectProcedure is the procedure name of the ProjectService's CreateProject
+	// RPC.
 	ProjectServiceCreateProjectProcedure = "/bytebase.v1.ProjectService/CreateProject"
-	// ProjectServiceUpdateProjectProcedure is the fully-qualified name of the ProjectService's
-	// UpdateProject RPC.
+	// ProjectServiceUpdateProjectProcedure is the procedure name of the ProjectService's UpdateProject
+	// RPC.
 	ProjectServiceUpdateProjectProcedure = "/bytebase.v1.ProjectService/UpdateProject"
-	// ProjectServiceDeleteProjectProcedure is the fully-qualified name of the ProjectService's
-	// DeleteProject RPC.
+	// ProjectServiceDeleteProjectProcedure is the procedure name of the ProjectService's DeleteProject
+	// RPC.
 	ProjectServiceDeleteProjectProcedure = "/bytebase.v1.ProjectService/DeleteProject"
-	// ProjectServiceUndeleteProjectProcedure is the fully-qualified name of the ProjectService's
+	// ProjectServiceUndeleteProjectProcedure is the procedure name of the ProjectService's
 	// UndeleteProject RPC.
 	ProjectServiceUndeleteProjectProcedure = "/bytebase.v1.ProjectService/UndeleteProject"
-	// ProjectServiceBatchDeleteProjectsProcedure is the fully-qualified name of the ProjectService's
+	// ProjectServiceBatchDeleteProjectsProcedure is the procedure name of the ProjectService's
 	// BatchDeleteProjects RPC.
 	ProjectServiceBatchDeleteProjectsProcedure = "/bytebase.v1.ProjectService/BatchDeleteProjects"
-	// ProjectServiceGetIamPolicyProcedure is the fully-qualified name of the ProjectService's
-	// GetIamPolicy RPC.
-	ProjectServiceGetIamPolicyProcedure = "/bytebase.v1.ProjectService/GetIamPolicy"
-	// ProjectServiceSetIamPolicyProcedure is the fully-qualified name of the ProjectService's
-	// SetIamPolicy RPC.
-	ProjectServiceSetIamPolicyProcedure = "/bytebase.v1.ProjectService/SetIamPolicy"
-	// ProjectServiceAddWebhookProcedure is the fully-qualified name of the ProjectService's AddWebhook
+	// ProjectServiceGetIamPolicyProcedure is the procedure name of the ProjectService's GetIamPolicy
 	// RPC.
+	ProjectServiceGetIamPolicyProcedure = "/bytebase.v1.ProjectService/GetIamPolicy"
+	// ProjectServiceSetIamPolicyProcedure is the procedure name of the ProjectService's SetIamPolicy
+	// RPC.
+	ProjectServiceSetIamPolicyProcedure = "/bytebase.v1.ProjectService/SetIamPolicy"
+	// ProjectServiceAddWebhookProcedure is the procedure name of the ProjectService's AddWebhook RPC.
 	ProjectServiceAddWebhookProcedure = "/bytebase.v1.ProjectService/AddWebhook"
-	// ProjectServiceUpdateWebhookProcedure is the fully-qualified name of the ProjectService's
-	// UpdateWebhook RPC.
+	// ProjectServiceUpdateWebhookProcedure is the procedure name of the ProjectService's UpdateWebhook
+	// RPC.
 	ProjectServiceUpdateWebhookProcedure = "/bytebase.v1.ProjectService/UpdateWebhook"
-	// ProjectServiceRemoveWebhookProcedure is the fully-qualified name of the ProjectService's
-	// RemoveWebhook RPC.
+	// ProjectServiceRemoveWebhookProcedure is the procedure name of the ProjectService's RemoveWebhook
+	// RPC.
 	ProjectServiceRemoveWebhookProcedure = "/bytebase.v1.ProjectService/RemoveWebhook"
-	// ProjectServiceTestWebhookProcedure is the fully-qualified name of the ProjectService's
-	// TestWebhook RPC.
+	// ProjectServiceTestWebhookProcedure is the procedure name of the ProjectService's TestWebhook RPC.
 	ProjectServiceTestWebhookProcedure = "/bytebase.v1.ProjectService/TestWebhook"
+)
+
+var (
+	projectServiceGetProjectSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("GetProject"),
+			Procedure:  ProjectServiceGetProjectProcedure,
+		}
+	})
+	projectServiceBatchGetProjectsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("BatchGetProjects"),
+			Procedure:  ProjectServiceBatchGetProjectsProcedure,
+		}
+	})
+	projectServiceListProjectsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("ListProjects"),
+			Procedure:  ProjectServiceListProjectsProcedure,
+		}
+	})
+	projectServiceSearchProjectsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("SearchProjects"),
+			Procedure:  ProjectServiceSearchProjectsProcedure,
+		}
+	})
+	projectServiceCreateProjectSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("CreateProject"),
+			Procedure:  ProjectServiceCreateProjectProcedure,
+		}
+	})
+	projectServiceUpdateProjectSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("UpdateProject"),
+			Procedure:  ProjectServiceUpdateProjectProcedure,
+		}
+	})
+	projectServiceDeleteProjectSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("DeleteProject"),
+			Procedure:  ProjectServiceDeleteProjectProcedure,
+		}
+	})
+	projectServiceUndeleteProjectSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("UndeleteProject"),
+			Procedure:  ProjectServiceUndeleteProjectProcedure,
+		}
+	})
+	projectServiceBatchDeleteProjectsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("BatchDeleteProjects"),
+			Procedure:  ProjectServiceBatchDeleteProjectsProcedure,
+		}
+	})
+	projectServiceGetIamPolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("GetIamPolicy"),
+			Procedure:  ProjectServiceGetIamPolicyProcedure,
+		}
+	})
+	projectServiceSetIamPolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("SetIamPolicy"),
+			Procedure:  ProjectServiceSetIamPolicyProcedure,
+		}
+	})
+	projectServiceAddWebhookSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("AddWebhook"),
+			Procedure:  ProjectServiceAddWebhookProcedure,
+		}
+	})
+	projectServiceUpdateWebhookSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("UpdateWebhook"),
+			Procedure:  ProjectServiceUpdateWebhookProcedure,
+		}
+	})
+	projectServiceRemoveWebhookSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("RemoveWebhook"),
+			Procedure:  ProjectServiceRemoveWebhookProcedure,
+		}
+	})
+	projectServiceTestWebhookSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods().ByName("TestWebhook"),
+			Procedure:  ProjectServiceTestWebhookProcedure,
+		}
+	})
 )
 
 // ProjectServiceClient is a client for the bytebase.v1.ProjectService service.
@@ -86,249 +182,57 @@ type ProjectServiceClient interface {
 	// GetProject retrieves a project by name.
 	// Users with "bb.projects.get" permission on the workspace or the project owner can access this method.
 	// Permissions required: bb.projects.get
-	GetProject(context.Context, *connect.Request[v1.GetProjectRequest]) (*connect.Response[v1.Project], error)
+	GetProject(context.Context, *v1.GetProjectRequest) (*v1.Project, error)
 	// BatchGetProjects retrieves multiple projects by their names.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.projects.get (on each named project)
-	BatchGetProjects(context.Context, *connect.Request[v1.BatchGetProjectsRequest]) (*connect.Response[v1.BatchGetProjectsResponse], error)
+	BatchGetProjects(context.Context, *v1.BatchGetProjectsRequest) (*v1.BatchGetProjectsResponse, error)
 	// Lists all projects in the workspace with optional filtering.
 	// Permissions required: bb.projects.list
-	ListProjects(context.Context, *connect.Request[v1.ListProjectsRequest]) (*connect.Response[v1.ListProjectsResponse], error)
+	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	// Searches for projects with advanced filtering capabilities.
 	// Permissions required: bb.projects.get (or project-level bb.projects.get for specific projects)
-	SearchProjects(context.Context, *connect.Request[v1.SearchProjectsRequest]) (*connect.Response[v1.SearchProjectsResponse], error)
+	SearchProjects(context.Context, *v1.SearchProjectsRequest) (*v1.SearchProjectsResponse, error)
 	// Creates a new project in the workspace.
 	// Permissions required: bb.projects.create
-	CreateProject(context.Context, *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.Project], error)
+	CreateProject(context.Context, *v1.CreateProjectRequest) (*v1.Project, error)
 	// Updates an existing project's properties.
 	// Permissions required: bb.projects.update
-	UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.Project], error)
+	UpdateProject(context.Context, *v1.UpdateProjectRequest) (*v1.Project, error)
 	// Deletes (soft-delete or purge) a project.
 	// Permissions required: bb.projects.delete
-	DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteProject(context.Context, *v1.DeleteProjectRequest) (*emptypb.Empty, error)
 	// Restores a soft-deleted project.
 	// Permissions required: bb.projects.undelete
-	UndeleteProject(context.Context, *connect.Request[v1.UndeleteProjectRequest]) (*connect.Response[v1.Project], error)
+	UndeleteProject(context.Context, *v1.UndeleteProjectRequest) (*v1.Project, error)
 	// Deletes multiple projects in a single operation.
 	// Permissions required: bb.projects.delete
-	BatchDeleteProjects(context.Context, *connect.Request[v1.BatchDeleteProjectsRequest]) (*connect.Response[emptypb.Empty], error)
+	BatchDeleteProjects(context.Context, *v1.BatchDeleteProjectsRequest) (*emptypb.Empty, error)
 	// Retrieves the IAM policy for a project.
 	// Permissions required: bb.projects.getIamPolicy
-	GetIamPolicy(context.Context, *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	GetIamPolicy(context.Context, *v1.GetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Sets the IAM policy for a project.
 	// Permissions required: bb.projects.setIamPolicy
-	SetIamPolicy(context.Context, *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	SetIamPolicy(context.Context, *v1.SetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Adds a webhook to a project for notifications.
 	// Permissions required: bb.projects.update
-	AddWebhook(context.Context, *connect.Request[v1.AddWebhookRequest]) (*connect.Response[v1.Project], error)
+	AddWebhook(context.Context, *v1.AddWebhookRequest) (*v1.Project, error)
 	// Updates an existing webhook configuration.
 	// Permissions required: bb.projects.update
-	UpdateWebhook(context.Context, *connect.Request[v1.UpdateWebhookRequest]) (*connect.Response[v1.Project], error)
+	UpdateWebhook(context.Context, *v1.UpdateWebhookRequest) (*v1.Project, error)
 	// Removes a webhook from a project.
 	// Permissions required: bb.projects.update
-	RemoveWebhook(context.Context, *connect.Request[v1.RemoveWebhookRequest]) (*connect.Response[v1.Project], error)
+	RemoveWebhook(context.Context, *v1.RemoveWebhookRequest) (*v1.Project, error)
 	// Tests a webhook by sending a test notification.
 	// Permissions required: bb.projects.update
-	TestWebhook(context.Context, *connect.Request[v1.TestWebhookRequest]) (*connect.Response[v1.TestWebhookResponse], error)
+	TestWebhook(context.Context, *v1.TestWebhookRequest) (*v1.TestWebhookResponse, error)
 }
 
-// NewProjectServiceClient constructs a client for the bytebase.v1.ProjectService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ProjectServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	projectServiceMethods := v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods()
-	return &projectServiceClient{
-		getProject: connect.NewClient[v1.GetProjectRequest, v1.Project](
-			httpClient,
-			baseURL+ProjectServiceGetProjectProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("GetProject")),
-			connect.WithClientOptions(opts...),
-		),
-		batchGetProjects: connect.NewClient[v1.BatchGetProjectsRequest, v1.BatchGetProjectsResponse](
-			httpClient,
-			baseURL+ProjectServiceBatchGetProjectsProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("BatchGetProjects")),
-			connect.WithClientOptions(opts...),
-		),
-		listProjects: connect.NewClient[v1.ListProjectsRequest, v1.ListProjectsResponse](
-			httpClient,
-			baseURL+ProjectServiceListProjectsProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("ListProjects")),
-			connect.WithClientOptions(opts...),
-		),
-		searchProjects: connect.NewClient[v1.SearchProjectsRequest, v1.SearchProjectsResponse](
-			httpClient,
-			baseURL+ProjectServiceSearchProjectsProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("SearchProjects")),
-			connect.WithClientOptions(opts...),
-		),
-		createProject: connect.NewClient[v1.CreateProjectRequest, v1.Project](
-			httpClient,
-			baseURL+ProjectServiceCreateProjectProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("CreateProject")),
-			connect.WithClientOptions(opts...),
-		),
-		updateProject: connect.NewClient[v1.UpdateProjectRequest, v1.Project](
-			httpClient,
-			baseURL+ProjectServiceUpdateProjectProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("UpdateProject")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteProject: connect.NewClient[v1.DeleteProjectRequest, emptypb.Empty](
-			httpClient,
-			baseURL+ProjectServiceDeleteProjectProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("DeleteProject")),
-			connect.WithClientOptions(opts...),
-		),
-		undeleteProject: connect.NewClient[v1.UndeleteProjectRequest, v1.Project](
-			httpClient,
-			baseURL+ProjectServiceUndeleteProjectProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("UndeleteProject")),
-			connect.WithClientOptions(opts...),
-		),
-		batchDeleteProjects: connect.NewClient[v1.BatchDeleteProjectsRequest, emptypb.Empty](
-			httpClient,
-			baseURL+ProjectServiceBatchDeleteProjectsProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("BatchDeleteProjects")),
-			connect.WithClientOptions(opts...),
-		),
-		getIamPolicy: connect.NewClient[v1.GetIamPolicyRequest, v1.IamPolicy](
-			httpClient,
-			baseURL+ProjectServiceGetIamPolicyProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("GetIamPolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		setIamPolicy: connect.NewClient[v1.SetIamPolicyRequest, v1.IamPolicy](
-			httpClient,
-			baseURL+ProjectServiceSetIamPolicyProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("SetIamPolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		addWebhook: connect.NewClient[v1.AddWebhookRequest, v1.Project](
-			httpClient,
-			baseURL+ProjectServiceAddWebhookProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("AddWebhook")),
-			connect.WithClientOptions(opts...),
-		),
-		updateWebhook: connect.NewClient[v1.UpdateWebhookRequest, v1.Project](
-			httpClient,
-			baseURL+ProjectServiceUpdateWebhookProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("UpdateWebhook")),
-			connect.WithClientOptions(opts...),
-		),
-		removeWebhook: connect.NewClient[v1.RemoveWebhookRequest, v1.Project](
-			httpClient,
-			baseURL+ProjectServiceRemoveWebhookProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("RemoveWebhook")),
-			connect.WithClientOptions(opts...),
-		),
-		testWebhook: connect.NewClient[v1.TestWebhookRequest, v1.TestWebhookResponse](
-			httpClient,
-			baseURL+ProjectServiceTestWebhookProcedure,
-			connect.WithSchema(projectServiceMethods.ByName("TestWebhook")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// projectServiceClient implements ProjectServiceClient.
-type projectServiceClient struct {
-	getProject          *connect.Client[v1.GetProjectRequest, v1.Project]
-	batchGetProjects    *connect.Client[v1.BatchGetProjectsRequest, v1.BatchGetProjectsResponse]
-	listProjects        *connect.Client[v1.ListProjectsRequest, v1.ListProjectsResponse]
-	searchProjects      *connect.Client[v1.SearchProjectsRequest, v1.SearchProjectsResponse]
-	createProject       *connect.Client[v1.CreateProjectRequest, v1.Project]
-	updateProject       *connect.Client[v1.UpdateProjectRequest, v1.Project]
-	deleteProject       *connect.Client[v1.DeleteProjectRequest, emptypb.Empty]
-	undeleteProject     *connect.Client[v1.UndeleteProjectRequest, v1.Project]
-	batchDeleteProjects *connect.Client[v1.BatchDeleteProjectsRequest, emptypb.Empty]
-	getIamPolicy        *connect.Client[v1.GetIamPolicyRequest, v1.IamPolicy]
-	setIamPolicy        *connect.Client[v1.SetIamPolicyRequest, v1.IamPolicy]
-	addWebhook          *connect.Client[v1.AddWebhookRequest, v1.Project]
-	updateWebhook       *connect.Client[v1.UpdateWebhookRequest, v1.Project]
-	removeWebhook       *connect.Client[v1.RemoveWebhookRequest, v1.Project]
-	testWebhook         *connect.Client[v1.TestWebhookRequest, v1.TestWebhookResponse]
-}
-
-// GetProject calls bytebase.v1.ProjectService.GetProject.
-func (c *projectServiceClient) GetProject(ctx context.Context, req *connect.Request[v1.GetProjectRequest]) (*connect.Response[v1.Project], error) {
-	return c.getProject.CallUnary(ctx, req)
-}
-
-// BatchGetProjects calls bytebase.v1.ProjectService.BatchGetProjects.
-func (c *projectServiceClient) BatchGetProjects(ctx context.Context, req *connect.Request[v1.BatchGetProjectsRequest]) (*connect.Response[v1.BatchGetProjectsResponse], error) {
-	return c.batchGetProjects.CallUnary(ctx, req)
-}
-
-// ListProjects calls bytebase.v1.ProjectService.ListProjects.
-func (c *projectServiceClient) ListProjects(ctx context.Context, req *connect.Request[v1.ListProjectsRequest]) (*connect.Response[v1.ListProjectsResponse], error) {
-	return c.listProjects.CallUnary(ctx, req)
-}
-
-// SearchProjects calls bytebase.v1.ProjectService.SearchProjects.
-func (c *projectServiceClient) SearchProjects(ctx context.Context, req *connect.Request[v1.SearchProjectsRequest]) (*connect.Response[v1.SearchProjectsResponse], error) {
-	return c.searchProjects.CallUnary(ctx, req)
-}
-
-// CreateProject calls bytebase.v1.ProjectService.CreateProject.
-func (c *projectServiceClient) CreateProject(ctx context.Context, req *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.Project], error) {
-	return c.createProject.CallUnary(ctx, req)
-}
-
-// UpdateProject calls bytebase.v1.ProjectService.UpdateProject.
-func (c *projectServiceClient) UpdateProject(ctx context.Context, req *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.Project], error) {
-	return c.updateProject.CallUnary(ctx, req)
-}
-
-// DeleteProject calls bytebase.v1.ProjectService.DeleteProject.
-func (c *projectServiceClient) DeleteProject(ctx context.Context, req *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteProject.CallUnary(ctx, req)
-}
-
-// UndeleteProject calls bytebase.v1.ProjectService.UndeleteProject.
-func (c *projectServiceClient) UndeleteProject(ctx context.Context, req *connect.Request[v1.UndeleteProjectRequest]) (*connect.Response[v1.Project], error) {
-	return c.undeleteProject.CallUnary(ctx, req)
-}
-
-// BatchDeleteProjects calls bytebase.v1.ProjectService.BatchDeleteProjects.
-func (c *projectServiceClient) BatchDeleteProjects(ctx context.Context, req *connect.Request[v1.BatchDeleteProjectsRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.batchDeleteProjects.CallUnary(ctx, req)
-}
-
-// GetIamPolicy calls bytebase.v1.ProjectService.GetIamPolicy.
-func (c *projectServiceClient) GetIamPolicy(ctx context.Context, req *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return c.getIamPolicy.CallUnary(ctx, req)
-}
-
-// SetIamPolicy calls bytebase.v1.ProjectService.SetIamPolicy.
-func (c *projectServiceClient) SetIamPolicy(ctx context.Context, req *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return c.setIamPolicy.CallUnary(ctx, req)
-}
-
-// AddWebhook calls bytebase.v1.ProjectService.AddWebhook.
-func (c *projectServiceClient) AddWebhook(ctx context.Context, req *connect.Request[v1.AddWebhookRequest]) (*connect.Response[v1.Project], error) {
-	return c.addWebhook.CallUnary(ctx, req)
-}
-
-// UpdateWebhook calls bytebase.v1.ProjectService.UpdateWebhook.
-func (c *projectServiceClient) UpdateWebhook(ctx context.Context, req *connect.Request[v1.UpdateWebhookRequest]) (*connect.Response[v1.Project], error) {
-	return c.updateWebhook.CallUnary(ctx, req)
-}
-
-// RemoveWebhook calls bytebase.v1.ProjectService.RemoveWebhook.
-func (c *projectServiceClient) RemoveWebhook(ctx context.Context, req *connect.Request[v1.RemoveWebhookRequest]) (*connect.Response[v1.Project], error) {
-	return c.removeWebhook.CallUnary(ctx, req)
-}
-
-// TestWebhook calls bytebase.v1.ProjectService.TestWebhook.
-func (c *projectServiceClient) TestWebhook(ctx context.Context, req *connect.Request[v1.TestWebhookRequest]) (*connect.Response[v1.TestWebhookResponse], error) {
-	return c.testWebhook.CallUnary(ctx, req)
+// NewProjectServiceClient constructs a client for the bytebase.v1.ProjectService service. Multiple
+// service clients may share a single connect.Client.
+func NewProjectServiceClient(client *connect.Client) ProjectServiceClient {
+	return &projectServiceClient{client: client}
 }
 
 // ProjectServiceHandler is an implementation of the bytebase.v1.ProjectService service.
@@ -336,247 +240,441 @@ type ProjectServiceHandler interface {
 	// GetProject retrieves a project by name.
 	// Users with "bb.projects.get" permission on the workspace or the project owner can access this method.
 	// Permissions required: bb.projects.get
-	GetProject(context.Context, *connect.Request[v1.GetProjectRequest]) (*connect.Response[v1.Project], error)
+	GetProject(context.Context, *v1.GetProjectRequest) (*v1.Project, error)
 	// BatchGetProjects retrieves multiple projects by their names.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.projects.get (on each named project)
-	BatchGetProjects(context.Context, *connect.Request[v1.BatchGetProjectsRequest]) (*connect.Response[v1.BatchGetProjectsResponse], error)
+	BatchGetProjects(context.Context, *v1.BatchGetProjectsRequest) (*v1.BatchGetProjectsResponse, error)
 	// Lists all projects in the workspace with optional filtering.
 	// Permissions required: bb.projects.list
-	ListProjects(context.Context, *connect.Request[v1.ListProjectsRequest]) (*connect.Response[v1.ListProjectsResponse], error)
+	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	// Searches for projects with advanced filtering capabilities.
 	// Permissions required: bb.projects.get (or project-level bb.projects.get for specific projects)
-	SearchProjects(context.Context, *connect.Request[v1.SearchProjectsRequest]) (*connect.Response[v1.SearchProjectsResponse], error)
+	SearchProjects(context.Context, *v1.SearchProjectsRequest) (*v1.SearchProjectsResponse, error)
 	// Creates a new project in the workspace.
 	// Permissions required: bb.projects.create
-	CreateProject(context.Context, *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.Project], error)
+	CreateProject(context.Context, *v1.CreateProjectRequest) (*v1.Project, error)
 	// Updates an existing project's properties.
 	// Permissions required: bb.projects.update
-	UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.Project], error)
+	UpdateProject(context.Context, *v1.UpdateProjectRequest) (*v1.Project, error)
 	// Deletes (soft-delete or purge) a project.
 	// Permissions required: bb.projects.delete
-	DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteProject(context.Context, *v1.DeleteProjectRequest) (*emptypb.Empty, error)
 	// Restores a soft-deleted project.
 	// Permissions required: bb.projects.undelete
-	UndeleteProject(context.Context, *connect.Request[v1.UndeleteProjectRequest]) (*connect.Response[v1.Project], error)
+	UndeleteProject(context.Context, *v1.UndeleteProjectRequest) (*v1.Project, error)
 	// Deletes multiple projects in a single operation.
 	// Permissions required: bb.projects.delete
-	BatchDeleteProjects(context.Context, *connect.Request[v1.BatchDeleteProjectsRequest]) (*connect.Response[emptypb.Empty], error)
+	BatchDeleteProjects(context.Context, *v1.BatchDeleteProjectsRequest) (*emptypb.Empty, error)
 	// Retrieves the IAM policy for a project.
 	// Permissions required: bb.projects.getIamPolicy
-	GetIamPolicy(context.Context, *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	GetIamPolicy(context.Context, *v1.GetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Sets the IAM policy for a project.
 	// Permissions required: bb.projects.setIamPolicy
-	SetIamPolicy(context.Context, *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	SetIamPolicy(context.Context, *v1.SetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Adds a webhook to a project for notifications.
 	// Permissions required: bb.projects.update
-	AddWebhook(context.Context, *connect.Request[v1.AddWebhookRequest]) (*connect.Response[v1.Project], error)
+	AddWebhook(context.Context, *v1.AddWebhookRequest) (*v1.Project, error)
 	// Updates an existing webhook configuration.
 	// Permissions required: bb.projects.update
-	UpdateWebhook(context.Context, *connect.Request[v1.UpdateWebhookRequest]) (*connect.Response[v1.Project], error)
+	UpdateWebhook(context.Context, *v1.UpdateWebhookRequest) (*v1.Project, error)
 	// Removes a webhook from a project.
 	// Permissions required: bb.projects.update
-	RemoveWebhook(context.Context, *connect.Request[v1.RemoveWebhookRequest]) (*connect.Response[v1.Project], error)
+	RemoveWebhook(context.Context, *v1.RemoveWebhookRequest) (*v1.Project, error)
 	// Tests a webhook by sending a test notification.
 	// Permissions required: bb.projects.update
-	TestWebhook(context.Context, *connect.Request[v1.TestWebhookRequest]) (*connect.Response[v1.TestWebhookResponse], error)
+	TestWebhook(context.Context, *v1.TestWebhookRequest) (*v1.TestWebhookResponse, error)
 }
 
-// NewProjectServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	projectServiceMethods := v1.File_v1_project_service_proto.Services().ByName("ProjectService").Methods()
-	projectServiceGetProjectHandler := connect.NewUnaryHandler(
-		ProjectServiceGetProjectProcedure,
-		svc.GetProject,
-		connect.WithSchema(projectServiceMethods.ByName("GetProject")),
-		connect.WithHandlerOptions(opts...),
+// RegisterProjectServiceHandler registers svc as the bytebase.v1.ProjectService implementation on
+// server.
+func RegisterProjectServiceHandler(server *connect.Server, svc ProjectServiceHandler) {
+	adapter := projectServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: projectServiceGetProjectSpec(), Handler: adapter.getProject},
+		connect.Method{Spec: projectServiceBatchGetProjectsSpec(), Handler: adapter.batchGetProjects},
+		connect.Method{Spec: projectServiceListProjectsSpec(), Handler: adapter.listProjects},
+		connect.Method{Spec: projectServiceSearchProjectsSpec(), Handler: adapter.searchProjects},
+		connect.Method{Spec: projectServiceCreateProjectSpec(), Handler: adapter.createProject},
+		connect.Method{Spec: projectServiceUpdateProjectSpec(), Handler: adapter.updateProject},
+		connect.Method{Spec: projectServiceDeleteProjectSpec(), Handler: adapter.deleteProject},
+		connect.Method{Spec: projectServiceUndeleteProjectSpec(), Handler: adapter.undeleteProject},
+		connect.Method{Spec: projectServiceBatchDeleteProjectsSpec(), Handler: adapter.batchDeleteProjects},
+		connect.Method{Spec: projectServiceGetIamPolicySpec(), Handler: adapter.getIamPolicy},
+		connect.Method{Spec: projectServiceSetIamPolicySpec(), Handler: adapter.setIamPolicy},
+		connect.Method{Spec: projectServiceAddWebhookSpec(), Handler: adapter.addWebhook},
+		connect.Method{Spec: projectServiceUpdateWebhookSpec(), Handler: adapter.updateWebhook},
+		connect.Method{Spec: projectServiceRemoveWebhookSpec(), Handler: adapter.removeWebhook},
+		connect.Method{Spec: projectServiceTestWebhookSpec(), Handler: adapter.testWebhook},
 	)
-	projectServiceBatchGetProjectsHandler := connect.NewUnaryHandler(
-		ProjectServiceBatchGetProjectsProcedure,
-		svc.BatchGetProjects,
-		connect.WithSchema(projectServiceMethods.ByName("BatchGetProjects")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceListProjectsHandler := connect.NewUnaryHandler(
-		ProjectServiceListProjectsProcedure,
-		svc.ListProjects,
-		connect.WithSchema(projectServiceMethods.ByName("ListProjects")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceSearchProjectsHandler := connect.NewUnaryHandler(
-		ProjectServiceSearchProjectsProcedure,
-		svc.SearchProjects,
-		connect.WithSchema(projectServiceMethods.ByName("SearchProjects")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceCreateProjectHandler := connect.NewUnaryHandler(
-		ProjectServiceCreateProjectProcedure,
-		svc.CreateProject,
-		connect.WithSchema(projectServiceMethods.ByName("CreateProject")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceUpdateProjectHandler := connect.NewUnaryHandler(
-		ProjectServiceUpdateProjectProcedure,
-		svc.UpdateProject,
-		connect.WithSchema(projectServiceMethods.ByName("UpdateProject")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceDeleteProjectHandler := connect.NewUnaryHandler(
-		ProjectServiceDeleteProjectProcedure,
-		svc.DeleteProject,
-		connect.WithSchema(projectServiceMethods.ByName("DeleteProject")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceUndeleteProjectHandler := connect.NewUnaryHandler(
-		ProjectServiceUndeleteProjectProcedure,
-		svc.UndeleteProject,
-		connect.WithSchema(projectServiceMethods.ByName("UndeleteProject")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceBatchDeleteProjectsHandler := connect.NewUnaryHandler(
-		ProjectServiceBatchDeleteProjectsProcedure,
-		svc.BatchDeleteProjects,
-		connect.WithSchema(projectServiceMethods.ByName("BatchDeleteProjects")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceGetIamPolicyHandler := connect.NewUnaryHandler(
-		ProjectServiceGetIamPolicyProcedure,
-		svc.GetIamPolicy,
-		connect.WithSchema(projectServiceMethods.ByName("GetIamPolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceSetIamPolicyHandler := connect.NewUnaryHandler(
-		ProjectServiceSetIamPolicyProcedure,
-		svc.SetIamPolicy,
-		connect.WithSchema(projectServiceMethods.ByName("SetIamPolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceAddWebhookHandler := connect.NewUnaryHandler(
-		ProjectServiceAddWebhookProcedure,
-		svc.AddWebhook,
-		connect.WithSchema(projectServiceMethods.ByName("AddWebhook")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceUpdateWebhookHandler := connect.NewUnaryHandler(
-		ProjectServiceUpdateWebhookProcedure,
-		svc.UpdateWebhook,
-		connect.WithSchema(projectServiceMethods.ByName("UpdateWebhook")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceRemoveWebhookHandler := connect.NewUnaryHandler(
-		ProjectServiceRemoveWebhookProcedure,
-		svc.RemoveWebhook,
-		connect.WithSchema(projectServiceMethods.ByName("RemoveWebhook")),
-		connect.WithHandlerOptions(opts...),
-	)
-	projectServiceTestWebhookHandler := connect.NewUnaryHandler(
-		ProjectServiceTestWebhookProcedure,
-		svc.TestWebhook,
-		connect.WithSchema(projectServiceMethods.ByName("TestWebhook")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.ProjectService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ProjectServiceGetProjectProcedure:
-			projectServiceGetProjectHandler.ServeHTTP(w, r)
-		case ProjectServiceBatchGetProjectsProcedure:
-			projectServiceBatchGetProjectsHandler.ServeHTTP(w, r)
-		case ProjectServiceListProjectsProcedure:
-			projectServiceListProjectsHandler.ServeHTTP(w, r)
-		case ProjectServiceSearchProjectsProcedure:
-			projectServiceSearchProjectsHandler.ServeHTTP(w, r)
-		case ProjectServiceCreateProjectProcedure:
-			projectServiceCreateProjectHandler.ServeHTTP(w, r)
-		case ProjectServiceUpdateProjectProcedure:
-			projectServiceUpdateProjectHandler.ServeHTTP(w, r)
-		case ProjectServiceDeleteProjectProcedure:
-			projectServiceDeleteProjectHandler.ServeHTTP(w, r)
-		case ProjectServiceUndeleteProjectProcedure:
-			projectServiceUndeleteProjectHandler.ServeHTTP(w, r)
-		case ProjectServiceBatchDeleteProjectsProcedure:
-			projectServiceBatchDeleteProjectsHandler.ServeHTTP(w, r)
-		case ProjectServiceGetIamPolicyProcedure:
-			projectServiceGetIamPolicyHandler.ServeHTTP(w, r)
-		case ProjectServiceSetIamPolicyProcedure:
-			projectServiceSetIamPolicyHandler.ServeHTTP(w, r)
-		case ProjectServiceAddWebhookProcedure:
-			projectServiceAddWebhookHandler.ServeHTTP(w, r)
-		case ProjectServiceUpdateWebhookProcedure:
-			projectServiceUpdateWebhookHandler.ServeHTTP(w, r)
-		case ProjectServiceRemoveWebhookProcedure:
-			projectServiceRemoveWebhookHandler.ServeHTTP(w, r)
-		case ProjectServiceTestWebhookProcedure:
-			projectServiceTestWebhookHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedProjectServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedProjectServiceHandler struct{}
 
-func (UnimplementedProjectServiceHandler) GetProject(context.Context, *connect.Request[v1.GetProjectRequest]) (*connect.Response[v1.Project], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.GetProject is not implemented"))
+func (UnimplementedProjectServiceHandler) GetProject(context.Context, *v1.GetProjectRequest) (*v1.Project, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.GetProject is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) BatchGetProjects(context.Context, *connect.Request[v1.BatchGetProjectsRequest]) (*connect.Response[v1.BatchGetProjectsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.BatchGetProjects is not implemented"))
+func (UnimplementedProjectServiceHandler) BatchGetProjects(context.Context, *v1.BatchGetProjectsRequest) (*v1.BatchGetProjectsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.BatchGetProjects is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) ListProjects(context.Context, *connect.Request[v1.ListProjectsRequest]) (*connect.Response[v1.ListProjectsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.ListProjects is not implemented"))
+func (UnimplementedProjectServiceHandler) ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.ListProjects is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) SearchProjects(context.Context, *connect.Request[v1.SearchProjectsRequest]) (*connect.Response[v1.SearchProjectsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.SearchProjects is not implemented"))
+func (UnimplementedProjectServiceHandler) SearchProjects(context.Context, *v1.SearchProjectsRequest) (*v1.SearchProjectsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.SearchProjects is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) CreateProject(context.Context, *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.Project], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.CreateProject is not implemented"))
+func (UnimplementedProjectServiceHandler) CreateProject(context.Context, *v1.CreateProjectRequest) (*v1.Project, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.CreateProject is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.Project], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.UpdateProject is not implemented"))
+func (UnimplementedProjectServiceHandler) UpdateProject(context.Context, *v1.UpdateProjectRequest) (*v1.Project, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.UpdateProject is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.DeleteProject is not implemented"))
+func (UnimplementedProjectServiceHandler) DeleteProject(context.Context, *v1.DeleteProjectRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.DeleteProject is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) UndeleteProject(context.Context, *connect.Request[v1.UndeleteProjectRequest]) (*connect.Response[v1.Project], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.UndeleteProject is not implemented"))
+func (UnimplementedProjectServiceHandler) UndeleteProject(context.Context, *v1.UndeleteProjectRequest) (*v1.Project, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.UndeleteProject is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) BatchDeleteProjects(context.Context, *connect.Request[v1.BatchDeleteProjectsRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.BatchDeleteProjects is not implemented"))
+func (UnimplementedProjectServiceHandler) BatchDeleteProjects(context.Context, *v1.BatchDeleteProjectsRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.BatchDeleteProjects is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) GetIamPolicy(context.Context, *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.GetIamPolicy is not implemented"))
+func (UnimplementedProjectServiceHandler) GetIamPolicy(context.Context, *v1.GetIamPolicyRequest) (*v1.IamPolicy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.GetIamPolicy is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) SetIamPolicy(context.Context, *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.SetIamPolicy is not implemented"))
+func (UnimplementedProjectServiceHandler) SetIamPolicy(context.Context, *v1.SetIamPolicyRequest) (*v1.IamPolicy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.SetIamPolicy is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) AddWebhook(context.Context, *connect.Request[v1.AddWebhookRequest]) (*connect.Response[v1.Project], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.AddWebhook is not implemented"))
+func (UnimplementedProjectServiceHandler) AddWebhook(context.Context, *v1.AddWebhookRequest) (*v1.Project, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.AddWebhook is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) UpdateWebhook(context.Context, *connect.Request[v1.UpdateWebhookRequest]) (*connect.Response[v1.Project], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.UpdateWebhook is not implemented"))
+func (UnimplementedProjectServiceHandler) UpdateWebhook(context.Context, *v1.UpdateWebhookRequest) (*v1.Project, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.UpdateWebhook is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) RemoveWebhook(context.Context, *connect.Request[v1.RemoveWebhookRequest]) (*connect.Response[v1.Project], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.RemoveWebhook is not implemented"))
+func (UnimplementedProjectServiceHandler) RemoveWebhook(context.Context, *v1.RemoveWebhookRequest) (*v1.Project, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.RemoveWebhook is not implemented")
 }
 
-func (UnimplementedProjectServiceHandler) TestWebhook(context.Context, *connect.Request[v1.TestWebhookRequest]) (*connect.Response[v1.TestWebhookResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ProjectService.TestWebhook is not implemented"))
+func (UnimplementedProjectServiceHandler) TestWebhook(context.Context, *v1.TestWebhookRequest) (*v1.TestWebhookResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ProjectService.TestWebhook is not implemented")
+}
+
+type projectServiceClient struct {
+	client *connect.Client
+}
+
+func (c *projectServiceClient) GetProject(ctx context.Context, req *v1.GetProjectRequest) (*v1.Project, error) {
+	var res v1.Project
+	if err := c.client.CallUnary(ctx, projectServiceGetProjectSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) BatchGetProjects(ctx context.Context, req *v1.BatchGetProjectsRequest) (*v1.BatchGetProjectsResponse, error) {
+	var res v1.BatchGetProjectsResponse
+	if err := c.client.CallUnary(ctx, projectServiceBatchGetProjectsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) ListProjects(ctx context.Context, req *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error) {
+	var res v1.ListProjectsResponse
+	if err := c.client.CallUnary(ctx, projectServiceListProjectsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) SearchProjects(ctx context.Context, req *v1.SearchProjectsRequest) (*v1.SearchProjectsResponse, error) {
+	var res v1.SearchProjectsResponse
+	if err := c.client.CallUnary(ctx, projectServiceSearchProjectsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) CreateProject(ctx context.Context, req *v1.CreateProjectRequest) (*v1.Project, error) {
+	var res v1.Project
+	if err := c.client.CallUnary(ctx, projectServiceCreateProjectSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) UpdateProject(ctx context.Context, req *v1.UpdateProjectRequest) (*v1.Project, error) {
+	var res v1.Project
+	if err := c.client.CallUnary(ctx, projectServiceUpdateProjectSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) DeleteProject(ctx context.Context, req *v1.DeleteProjectRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, projectServiceDeleteProjectSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) UndeleteProject(ctx context.Context, req *v1.UndeleteProjectRequest) (*v1.Project, error) {
+	var res v1.Project
+	if err := c.client.CallUnary(ctx, projectServiceUndeleteProjectSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) BatchDeleteProjects(ctx context.Context, req *v1.BatchDeleteProjectsRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, projectServiceBatchDeleteProjectsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) GetIamPolicy(ctx context.Context, req *v1.GetIamPolicyRequest) (*v1.IamPolicy, error) {
+	var res v1.IamPolicy
+	if err := c.client.CallUnary(ctx, projectServiceGetIamPolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) SetIamPolicy(ctx context.Context, req *v1.SetIamPolicyRequest) (*v1.IamPolicy, error) {
+	var res v1.IamPolicy
+	if err := c.client.CallUnary(ctx, projectServiceSetIamPolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) AddWebhook(ctx context.Context, req *v1.AddWebhookRequest) (*v1.Project, error) {
+	var res v1.Project
+	if err := c.client.CallUnary(ctx, projectServiceAddWebhookSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) UpdateWebhook(ctx context.Context, req *v1.UpdateWebhookRequest) (*v1.Project, error) {
+	var res v1.Project
+	if err := c.client.CallUnary(ctx, projectServiceUpdateWebhookSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) RemoveWebhook(ctx context.Context, req *v1.RemoveWebhookRequest) (*v1.Project, error) {
+	var res v1.Project
+	if err := c.client.CallUnary(ctx, projectServiceRemoveWebhookSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *projectServiceClient) TestWebhook(ctx context.Context, req *v1.TestWebhookRequest) (*v1.TestWebhookResponse, error) {
+	var res v1.TestWebhookResponse
+	if err := c.client.CallUnary(ctx, projectServiceTestWebhookSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type projectServiceHandler struct{ svc ProjectServiceHandler }
+
+func (h projectServiceHandler) getProject(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetProjectRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetProject(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) batchGetProjects(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchGetProjectsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchGetProjects(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) listProjects(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListProjectsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListProjects(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) searchProjects(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchProjectsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchProjects(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) createProject(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateProjectRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateProject(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) updateProject(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateProjectRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateProject(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) deleteProject(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteProjectRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteProject(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) undeleteProject(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndeleteProjectRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UndeleteProject(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) batchDeleteProjects(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchDeleteProjectsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchDeleteProjects(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) getIamPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetIamPolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetIamPolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) setIamPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetIamPolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetIamPolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) addWebhook(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AddWebhookRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AddWebhook(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) updateWebhook(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateWebhookRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateWebhook(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) removeWebhook(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveWebhookRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveWebhook(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h projectServiceHandler) testWebhook(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.TestWebhookRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.TestWebhook(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

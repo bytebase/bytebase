@@ -81,7 +81,7 @@ function TextPlan({
           </QueryPlanI18nProvider>
         </div>
       )}
-      <pre className="min-h-0 flex-1 overflow-auto px-4 pb-4 font-mono text-xs leading-4 break-words whitespace-pre-wrap text-main">
+      <pre className="min-h-0 flex-1 overflow-auto px-4 pb-4 font-mono text-compact break-words whitespace-pre-wrap text-main">
         {formatted}
       </pre>
     </div>

@@ -54,7 +54,6 @@ import {
   errorReason,
   formatClock,
   formatCountdown,
-  importsActivated,
   instanceResourceName,
   mergeDiscovery,
   type NeonImportDraft,
@@ -62,7 +61,6 @@ import {
   type NeonInstanceCheck,
   type NeonRequestFailure,
   type NeonSharedKey,
-  neonImportCapacity,
   remainingInstanceCapacity,
   runImportBatches,
   scheduleMode,
@@ -164,8 +162,6 @@ const readLicense = () => {
   return {
     instanceCountLimit: state.instanceCountLimit(),
     totalInstanceCount: state.totalInstanceCount(),
-    instanceLicenseCount: state.instanceLicenseCount(),
-    activatedInstanceCount: state.activatedInstanceCount(),
   };
 };
 
@@ -198,6 +194,7 @@ export function NeonImportForm({
   parent,
   project,
   active = true,
+  hasManualDraft = false,
   footerContainer,
   actionBarContainer,
   onDismiss,
@@ -208,6 +205,7 @@ export function NeonImportForm({
   parent?: string;
   project?: Project;
   active?: boolean;
+  hasManualDraft?: boolean;
   // Where the wizard footer is mounted, so the page keeps one scroll region.
   footerContainer?: HTMLElement | null;
   actionBarContainer?: HTMLElement | null;
@@ -218,21 +216,15 @@ export function NeonImportForm({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const license = {
+  const capacity = remainingInstanceCapacity({
     instanceCountLimit: useAppStore((state) => state.instanceCountLimit()),
     totalInstanceCount: useAppStore((state) => state.totalInstanceCount()),
-    instanceLicenseCount: useAppStore((state) => state.instanceLicenseCount()),
-    activatedInstanceCount: useAppStore((state) =>
-      state.activatedInstanceCount()
-    ),
-  };
-  const activated = importsActivated(license);
+  });
+  const scheduledSync = useAppStore((state) => state.scheduledInstanceSync());
   const intervalEditable = useAppStore((state) =>
     state.hasFeature(PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME)
   );
-  const schedule = scheduleMode(activated, intervalEditable);
-  const { remaining: capacity, activationLimited } =
-    neonImportCapacity(license);
+  const schedule = scheduleMode(scheduledSync, intervalEditable);
   const destination = neonDestinationLabel(t, parent, project);
   const instancesHref = parent ? `/${parent}/instances` : "/instances";
 
@@ -329,7 +321,9 @@ export function NeonImportForm({
   const finished = !!run && unresolved === 0 && !activity;
   const dirty =
     !closing && !finished && (!!apiKey || selected.length > 0 || !!run);
-  useUnsavedChangesGuard(active && dirty);
+  useUnsavedChangesGuard(
+    active && !closing && !finished && (dirty || hasManualDraft)
+  );
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -766,9 +760,11 @@ export function NeonImportForm({
                 type="button"
                 appearance="outline"
                 disabled={connecting}
-                onClick={() =>
-                  selected.length > 0 ? setConfirm({ kind: "leave" }) : close()
-                }
+                onClick={() => {
+                  if (selected.length > 0) setConfirm({ kind: "leave" });
+                  else if (hasManualDraft || dirty) onDismiss();
+                  else close();
+                }}
               >
                 {t("common.cancel")}
               </Button>
@@ -972,7 +968,6 @@ export function NeonImportForm({
               status={status}
               failures={failures}
               capacity={capacity}
-              activationLimited={activationLimited}
               onSelect={(keys, on) =>
                 updateDrafts(keys, (row) => ({ ...row, selected: on }))
               }
@@ -994,7 +989,6 @@ export function NeonImportForm({
               drafts={selected}
               shared={shared}
               capacity={capacity}
-              activationLimited={activationLimited}
               schedule={schedule}
               actionBarContainer={actionBarContainer}
               onSharedChange={(change) =>

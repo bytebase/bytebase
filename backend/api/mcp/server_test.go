@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -207,6 +207,15 @@ func TestExtractTokenIdentityRequiresWorkspace(t *testing.T) {
 	require.Equal(t, "invalid token: missing workspace", errMsg)
 }
 
+func TestSessionFingerprintCoversTheProjects(t *testing.T) {
+	seen := map[string][]string{}
+	for _, projects := range [][]string{nil, {}, {"a"}, {"a", "b"}, {"ab"}} {
+		fingerprint := sessionFingerprint(auth.DelegatedMCPCredential{Principal: "p", WorkspaceID: "w", ClientID: "c", Projects: projects})
+		require.NotContains(t, seen, fingerprint, "%v reads as %v", projects, seen[fingerprint])
+		seen[fingerprint] = projects
+	}
+}
+
 func TestMCPAuthMiddlewareValidToken(t *testing.T) {
 	secret := "test-secret-key"
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
@@ -349,7 +358,7 @@ func TestMCPAuthMiddlewareAudienceMatrix(t *testing.T) {
 
 	mintResourceToken := func(t *testing.T, resource string) string {
 		t.Helper()
-		token, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", resource, "", secret, time.Hour)
+		token, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", resource, "", nil, secret, time.Hour)
 		require.NoError(t, err)
 		return token
 	}
@@ -444,8 +453,8 @@ func TestMCPAuthMiddlewareAudienceMatrix(t *testing.T) {
 // never a verdict against the token.
 func TestDecideAudience(t *testing.T) {
 	const expected = "https://bb.example.com/mcp"
-	unconfigured := connect.NewError(connect.CodeFailedPrecondition, errors.New("external URL isn't setup yet"))
-	infraDown := connect.NewError(connect.CodeInternal, errors.New("failed to get workspace setting: db unreachable"))
+	unconfigured := connect.NewError(connect.CodeFailedPrecondition, "external URL isn't setup yet")
+	infraDown := connect.NewError(connect.CodeInternal, "failed to get workspace setting: db unreachable")
 
 	t.Run("matching expected audience is allowed", func(t *testing.T) {
 		allowed, err := decideAudience(expected, expected, nil)
@@ -645,9 +654,13 @@ func TestInitializeServesInstructions(t *testing.T) {
 			require.Equal(t, row.instructions, session.InitializeResult().Instructions)
 		})
 	}
+	require.Contains(t, askInChatInstructions, "RolloutService/BatchRunTasks", "a rollout runs unasked there too")
 	for _, name := range []string{"query_database", "get_schema", "propose_database_change", "search_api", "call_api"} {
 		require.Contains(t, serverInstructions, name)
 	}
+	// The same instructions reach every session, so where they say writes run
+	// they name both limits: the workspace's mode and the connection's.
+	require.Contains(t, serverInstructions, "When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL")
 	for _, tool := range tools {
 		require.NotEqual(t, "get_skill", tool.Name)
 	}

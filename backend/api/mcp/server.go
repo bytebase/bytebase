@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -24,6 +24,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/audit"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -52,11 +53,13 @@ type Server struct {
 	// so NewServer binds it and tests replace it.
 	findUnapprovableStep func(ctx context.Context, workspace, issueName string) (*review.UnapprovableStep, error)
 
-	// maskingSkipsUnactivated reports whether the plan has masking but
-	// LicenseService.IsFeatureEnabledForInstance would refuse it to an instance
-	// that is not activated. It needs the license service, which
-	// newServerWithStore does not take, so NewServer binds it and tests replace it.
-	maskingSkipsUnactivated func(ctx context.Context, workspace string) bool
+	// accessGrantedAtOnce says when an access request needs no approver, or is
+	// empty when every one does.
+	accessGrantedAtOnce func(ctx context.Context, workspace string) (string, error)
+
+	// roleDataChanges is iam.Manager.DataChangeWarning for one role. It needs the
+	// concrete store, so NewServer binds it and tests replace it.
+	roleDataChanges func(ctx context.Context, workspace, role, condition string) (string, error)
 
 	// checkFeature is LicenseService.IsFeatureEnabled, the check the handlers
 	// make, so a tool refuses an unlicensed write with the handler's sentence.
@@ -86,6 +89,7 @@ type serverStore interface {
 	GetWorkspaceProfileSetting(context.Context, string) (*storepb.WorkspaceProfileSetting, error)
 	GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error)
 	DeleteOAuth2RefreshTokensByUserAndClient(context.Context, string, string) error
+	WebSessionActive(ctx context.Context, sessionID, workspaceID string) (bool, error)
 	// CreateAuditLog records the connection denials this package emits itself.
 	// They happen in echo middleware, outside both connect chains, so the audit
 	// interceptor never sees them.
@@ -93,8 +97,9 @@ type serverStore interface {
 }
 
 // ProjectLimitCheck refuses, with PermissionDenied, a request to procedure that
-// reaches past the projects settings allow MCP.
-type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error
+// reaches past the projects settings allow MCP, or past grantProjects when it is
+// not nil.
+type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, grantProjects []string, procedure string, request proto.Message) error
 
 // NewServer creates a new MCP server. internalAPI is the internal API handler
 // chain tool calls dispatch to in memory; it is never bound to a listener.
@@ -116,23 +121,20 @@ func NewServer(stores *store.Store, profile *config.Profile, secret string, inte
 	s.findUnapprovableStep = func(ctx context.Context, workspace, issueName string) (*review.UnapprovableStep, error) {
 		return review.FindUnapprovableStep(ctx, stores, workspace, issueName)
 	}
-	s.maskingSkipsUnactivated = maskingSkipsUnactivatedUnder(licenses)
+	s.accessGrantedAtOnce = func(ctx context.Context, workspace string) (string, error) {
+		setting, err := stores.GetWorkspaceApprovalSetting(ctx, workspace)
+		if err != nil {
+			return "", err
+		}
+		return review.CoverageOf(setting.GetRules(), storepb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS).GrantedAtOnce("Access requests"), nil
+	}
+	roles := iam.NewManager(stores, profile.SaaS)
+	s.roleDataChanges = func(ctx context.Context, workspace, role, condition string) (string, error) {
+		return roles.DataChangeWarning(ctx, workspace, &iam.RoleGrant{Role: role, Condition: condition})
+	}
 	s.checkFeature = licenses.IsFeatureEnabled
 	s.checkProjectLimit = checkProjectLimit
 	return s, nil
-}
-
-// instanceLicense is what the instance entry reads of a workspace's license.
-type instanceLicense interface {
-	IsFeatureEnabled(ctx context.Context, workspaceID string, f v1pb.PlanFeature) error
-	IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool
-}
-
-func maskingSkipsUnactivatedUnder(licenses instanceLicense) func(ctx context.Context, workspace string) bool {
-	return func(ctx context.Context, workspace string) bool {
-		return licenses.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING) == nil &&
-			!licenses.IsUnifiedInstanceLicense(ctx, workspace)
-	}
 }
 
 // sessionTimeouts are how long a session may sit idle and how long a tool call
@@ -161,18 +163,16 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 	}
 
 	s := &Server{
-		mcpServer:      mcpServer,
-		store:          stores,
-		profile:        profile,
-		secret:         secret,
-		openAPIIndex:   openAPIIndex,
-		internalClient: newInternalAPIClient(internalAPI),
-		// Until NewServer binds the license, the form warns whenever an
-		// instance is not activated.
-		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
-		// Until then the handlers alone check the license.
+		mcpServer:       mcpServer,
+		store:           stores,
+		profile:         profile,
+		secret:          secret,
+		openAPIIndex:    openAPIIndex,
+		internalClient:  newInternalAPIClient(internalAPI),
+		roleDataChanges: func(context.Context, string, string, string) (string, error) { return "", nil },
+		// Until NewServer binds the license, the handlers alone check the license.
 		checkFeature: func(context.Context, string, v1pb.PlanFeature) error { return nil },
-		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, string, proto.Message) error {
+		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, []string, string, proto.Message) error {
 			return nil
 		},
 		timeouts: timeouts,
@@ -432,8 +432,8 @@ func nameSignedInAccount(next mcp.MethodHandler) mcp.MethodHandler {
 }
 
 // askInChatWithoutForm ends the instructions of a session whose client declared
-// no form with askInChatInstructions: query_database then runs a write without
-// asking the user (canShowConfirmation).
+// no form with askInChatInstructions: query_database then runs a write, and a
+// rollout its tasks, without asking the user (canShowConfirmation).
 func askInChatWithoutForm(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, req)
@@ -525,7 +525,7 @@ func requiresUserInteraction() mcp.Meta {
 // to the model's prompt for the whole session (MCP InitializeResult
 // instructions). One server serves every workspace, and an admin can change a
 // workspace's MCP access policy at any time, so they name no workspace and
-// assume no mode.
+// assume no mode, neither the workspace's nor the connection's.
 const serverInstructions = `Bytebase governs access to databases and changes to them. Every call is also limited by the workspace's MCP access policy.
 
 Choose the tool by task:
@@ -535,11 +535,11 @@ Choose the tool by task:
 - Change a database: propose_database_change, the easiest way into the governed workflow. It creates the plan and the issue and runs the plan checks; approval and rollout follow the project's policy. ` + singleDatabaseLimit + `
 - Anything else: a tool whose description covers the task; failing that, search_api to find the operation and its request schema, then call_api.
 
-When the workspace's MCP access policy is Read-write, query_database can also run DML and DDL, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
+When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
 
 When Bytebase refuses a call, the error states the reason and may name a next step, such as a tool to use.`
 
-const askInChatInstructions = `This client cannot show Bytebase's confirmation form, so under Read-write query_database runs any statement that may write without asking. Before you run one, show the user the exact statement, say it runs at once with no issue or approval, and ask them to confirm.`
+const askInChatInstructions = `This client cannot show Bytebase's confirmation form, so query_database writes and rollouts (createRollout, RolloutService/CreateRollout, RolloutService/BatchRunTasks) run without asking. First show the user the exact statement or plan and ask them to confirm.`
 
 // authMiddleware validates OAuth2 bearer tokens for MCP requests.
 //
@@ -601,6 +601,16 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			if _, err := auth.AccessTokenExpiry(claims); err != nil {
 				return s.unauthorized(c, slog.LevelInfo, "token_expired", "token expired", verifiedAuthIdentity(claims))
 			}
+			if sessionID, ok := claims["sid"].(string); ok && sessionID != "" {
+				active, err := s.store.WebSessionActive(c.Request().Context(), sessionID, workspaceID)
+				if err != nil {
+					slog.Error("failed to check the browser session of a token at /mcp", log.BBError(err))
+					return echo.NewHTTPError(http.StatusServiceUnavailable, "cannot verify session; retry shortly")
+				}
+				if !active {
+					return s.unauthorized(c, slog.LevelInfo, "session_ended", "session has ended", verifiedAuthIdentity(claims))
+				}
+			}
 		}
 		allowed, err := s.audienceAllowed(c.Request().Context(), aud, workspaceID)
 		if err != nil {
@@ -623,8 +633,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		// bearer stops at this boundary: internal API requests mint their own
 		// credential from this identity and never see the bearer. Grant state is
 		// copied verbatim from the inbound token — empty for legacy sessions
-		// (common.DelegatedGrant documents the empty-state semantics; P1b
-		// resolves them). Identity only, no roles: downstream authorization
+		// (common.DelegatedGrant documents the empty-state semantics). Identity only, no roles: downstream authorization
 		// re-resolves live exactly as for a public request.
 		//
 		// Built before the ceiling is read so a refused request carries the same
@@ -636,6 +645,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			CorrelationID: uuid.NewString(),
 			Scope:         grantScope(claims),
 			Resource:      grantResource(claims, aud),
+			Projects:      auth.GrantProjectsFromClaims(claims),
 		}
 
 		// Enforce the workspace MCP capability ceiling before dispatching to any
@@ -767,8 +777,8 @@ func (s *Server) expectedMCPAudience(ctx context.Context, workspaceID string) (s
 
 // sessionFingerprint is the identity a /mcp session is pinned to for its whole
 // life. Two bearers may drive the same session only if they agree on every
-// field: principal, workspace, OAuth client, and the grant's stored resource
-// and scope.
+// field: principal, workspace, OAuth client, and the grant's stored resource,
+// scope and projects.
 //
 // Substituting any of them is a different session: another user's token would
 // otherwise execute as the session's principal, a token for another workspace
@@ -779,13 +789,18 @@ func (s *Server) expectedMCPAudience(ctx context.Context, workspaceID string) (s
 // The separator cannot appear in any component, so distinct identities cannot
 // collide by concatenation.
 func sessionFingerprint(identity auth.DelegatedMCPCredential) string {
-	return strings.Join([]string{
+	parts := []string{
 		identity.Principal,
 		identity.WorkspaceID,
 		identity.ClientID,
 		identity.Resource,
 		identity.Scope,
-	}, "\x00")
+	}
+	if identity.Projects != nil {
+		parts = append(parts, "projects")
+		parts = append(parts, identity.Projects...)
+	}
+	return strings.Join(parts, "\x00")
 }
 
 // liveRequestMetadata overlays the current request's caller IP and bearer onto

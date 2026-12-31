@@ -313,7 +313,7 @@ function FileRow({
       <CollapsiblePanel>
         <pre
           className={cn(
-            "overflow-x-auto bg-control-bg py-2 pr-3 font-mono text-xs whitespace-pre text-main",
+            "overflow-x-auto bg-control-bg py-2 pr-3 font-mono text-compact whitespace-pre text-main",
             indent ? "pl-15" : "pl-9"
           )}
         >

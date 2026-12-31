@@ -370,6 +370,12 @@ export declare type QueryResult = Message<"bytebase.v1.QueryResult"> & {
      */
     value: QueryResult_CommandError;
     case: "commandError";
+  } | {
+    /**
+     * @generated from field: bytebase.v1.QueryResult.MaskingRefusal masking_refusal = 15;
+     */
+    value: QueryResult_MaskingRefusal;
+    case: "maskingRefusal";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -570,6 +576,80 @@ export enum QueryResult_CommandError_Type {
  * Describes the enum bytebase.v1.QueryResult.CommandError.Type.
  */
 export declare const QueryResult_CommandError_TypeSchema: GenEnum<QueryResult_CommandError_Type>;
+
+/**
+ * Data masking refuses the statement, since the rows its conditions select
+ * would tell about masked values. An access grant that unmasks lifts it,
+ * unless databases is empty.
+ *
+ * @generated from message bytebase.v1.QueryResult.MaskingRefusal
+ */
+export declare type QueryResult_MaskingRefusal = Message<"bytebase.v1.QueryResult.MaskingRefusal"> & {
+  /**
+   * @generated from field: bytebase.v1.QueryResult.MaskingRefusal.Reason reason = 1;
+   */
+  reason: QueryResult_MaskingRefusal_Reason;
+
+  /**
+   * The masked columns the conditions use, or the tables and views whose
+   * columns cannot be traced: dot-separated names to show, not to parse.
+   * Empty when Bytebase cannot name them, and always for document databases,
+   * where the error of the result names the field.
+   *
+   * @generated from field: repeated string objects = 2;
+   */
+  objects: string[];
+
+  /**
+   * The databases an access grant for the statement must target: the one it
+   * runs on, then the others it names in the same project. This is not every
+   * database it reads: those of other projects and those Bytebase does not
+   * manage are left out. Empty when no grant can cover the statement as it
+   * ran: a grant takes read-only statements alone, and one that ran after
+   * others of its script may read something else by itself.
+   * Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+   *
+   * @generated from field: repeated string databases = 3;
+   */
+  databases: string[];
+};
+
+/**
+ * Describes the message bytebase.v1.QueryResult.MaskingRefusal.
+ * Use `create(QueryResult_MaskingRefusalSchema)` to create a new message.
+ */
+export declare const QueryResult_MaskingRefusalSchema: GenMessage<QueryResult_MaskingRefusal>;
+
+/**
+ * @generated from enum bytebase.v1.QueryResult.MaskingRefusal.Reason
+ */
+export enum QueryResult_MaskingRefusal_Reason {
+  /**
+   * @generated from enum value: REASON_UNSPECIFIED = 0;
+   */
+  REASON_UNSPECIFIED = 0,
+
+  /**
+   * The conditions use masked columns or fields.
+   *
+   * @generated from enum value: MASKED_CONDITION = 1;
+   */
+  MASKED_CONDITION = 1,
+
+  /**
+   * Bytebase cannot trace the columns that the statement, or an earlier
+   * one of its script, reads, so the conditions may use masked ones. After
+   * an earlier one, the statement may need no grant when run by itself.
+   *
+   * @generated from enum value: UNTRACED_COLUMNS = 2;
+   */
+  UNTRACED_COLUMNS = 2,
+}
+
+/**
+ * Describes the enum bytebase.v1.QueryResult.MaskingRefusal.Reason.
+ */
+export declare const QueryResult_MaskingRefusal_ReasonSchema: GenEnum<QueryResult_MaskingRefusal_Reason>;
 
 /**
  * @generated from message bytebase.v1.QueryResult.Message

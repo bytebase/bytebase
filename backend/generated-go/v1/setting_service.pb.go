@@ -1267,7 +1267,7 @@ type WorkspaceProfileSetting struct {
 	RefreshTokenDuration *durationpb.Duration `protobuf:"bytes,4,opt,name=refresh_token_duration,json=refreshTokenDuration,proto3" json:"refresh_token_duration,omitempty"`
 	// The setting of custom announcement
 	Announcement *Announcement `protobuf:"bytes,5,opt,name=announcement,proto3" json:"announcement,omitempty"`
-	// The max expiration duration for data access requests.
+	// The max expiration duration for data access requests. 0 means no limit. Negative values are rejected.
 	MaximumRequestExpiration *durationpb.Duration `protobuf:"bytes,6,opt,name=maximum_request_expiration,json=maximumRequestExpiration,proto3" json:"maximum_request_expiration,omitempty"`
 	// The workspace domain, e.g., bytebase.com.
 	Domains []string `protobuf:"bytes,7,rep,name=domains,proto3" json:"domains,omitempty"`
@@ -1279,7 +1279,7 @@ type WorkspaceProfileSetting struct {
 	DisallowPasswordSignin bool `protobuf:"varint,10,opt,name=disallow_password_signin,json=disallowPasswordSignin,proto3" json:"disallow_password_signin,omitempty"`
 	// Whether to enable metric collection for the workspace.
 	EnableMetricCollection bool `protobuf:"varint,11,opt,name=enable_metric_collection,json=enableMetricCollection,proto3" json:"enable_metric_collection,omitempty"`
-	// The session expiration time if not activity detected for the user. Value <= 0 means no limit.
+	// The session expiration time if not activity detected for the user. 0 means no limit. Otherwise at least 15 minutes.
 	InactiveSessionTimeout *durationpb.Duration `protobuf:"bytes,12,opt,name=inactive_session_timeout,json=inactiveSessionTimeout,proto3" json:"inactive_session_timeout,omitempty"`
 	// Whether to enable audit logging to stdout in structured JSON format.
 	// Requires TEAM or ENTERPRISE license.
@@ -1296,7 +1296,8 @@ type WorkspaceProfileSetting struct {
 	// Whether debug mode is enabled.
 	EnableDebug bool `protobuf:"varint,19,opt,name=enable_debug,json=enableDebug,proto3" json:"enable_debug,omitempty"`
 	// The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-	// The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+	// The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected.
+	// It cannot be changed on Bytebase Cloud, which ignores it and always uses the default.
 	SqlResultSize int64 `protobuf:"varint,20,opt,name=sql_result_size,json=sqlResultSize,proto3" json:"sql_result_size,omitempty"`
 	// The query timeout duration for query and export, works for the SQL Editor and Export Center.
 	QueryTimeout *durationpb.Duration `protobuf:"bytes,21,opt,name=query_timeout,json=queryTimeout,proto3" json:"query_timeout,omitempty"`
@@ -1309,7 +1310,7 @@ type WorkspaceProfileSetting struct {
 	// The enforced CUSTOM theme's full definition — present ONLY when
 	// sql_editor_theme_id is a custom uuid. tokens is always complete.
 	SqlEditorCustomTheme *SQLEditorThemeSetting `protobuf:"bytes,24,opt,name=sql_editor_custom_theme,json=sqlEditorCustomTheme,proto3" json:"sql_editor_custom_theme,omitempty"`
-	// The max expiration duration for request role.
+	// The max expiration duration for request role. 0 means no limit. Negative values are rejected.
 	// Deprecated: use just-in-time access request flows instead.
 	MaximumRoleExpiration *durationpb.Duration `protobuf:"bytes,25,opt,name=maximum_role_expiration,json=maximumRoleExpiration,proto3" json:"maximum_role_expiration,omitempty"`
 	// Whether a directory sync token has been generated for this workspace.
@@ -1318,7 +1319,8 @@ type WorkspaceProfileSetting struct {
 	DirectorySyncTokenConfigured bool `protobuf:"varint,27,opt,name=directory_sync_token_configured,json=directorySyncTokenConfigured,proto3" json:"directory_sync_token_configured,omitempty"`
 	// The number of days to keep the executed statements in the logs of
 	// finished task runs. Older ones are deleted permanently, including those
-	// logged before this was set. 0 keeps them forever.
+	// logged before this was set. 0 keeps them forever. It cannot be changed on
+	// Bytebase Cloud, which ignores it and keeps them for 90 days.
 	TaskRunLogRetentionDays int32 `protobuf:"varint,28,opt,name=task_run_log_retention_days,json=taskRunLogRetentionDays,proto3" json:"task_run_log_retention_days,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
@@ -4118,13 +4120,13 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	" DATABASE_CHANGE_MODE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bPIPELINE\x10\x01\x12\n" +
 	"\n" +
-	"\x06EDITOR\x10\x022\xfa\x04\n" +
-	"\x0eSettingService\x12\x8c\x01\n" +
-	"\fListSettings\x12 .bytebase.v1.ListSettingsRequest\x1a!.bytebase.v1.ListSettingsResponse\"7\xdaA\x00\x8a\xea0\x10bb.settings.list\x90\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/settings\x12\x83\x01\n" +
+	"\x06EDITOR\x10\x022\xf2\x04\n" +
+	"\x0eSettingService\x12\x88\x01\n" +
+	"\fListSettings\x12 .bytebase.v1.ListSettingsRequest\x1a!.bytebase.v1.ListSettingsResponse\"3\xdaA\x00\x8a\xea0\x10bb.settings.list\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/settings\x12\x83\x01\n" +
 	"\n" +
 	"GetSetting\x12\x1e.bytebase.v1.GetSettingRequest\x1a\x14.bytebase.v1.Setting\"?\xdaA\x04name\x8a\xea0\x0fbb.settings.get\x90\xea0\x02\xa0\xea0\x01\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/{name=settings/*}\x12\x97\x01\n" +
-	"\rUpdateSetting\x12!.bytebase.v1.UpdateSettingRequest\x1a\x14.bytebase.v1.Setting\"M\x8a\xea0\x0fbb.settings.set\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x02(:\asetting2\x1d/v1/{setting.name=settings/*}\x12\xb8\x01\n" +
-	"\x10TestEmailSetting\x12$.bytebase.v1.TestEmailSettingRequest\x1a%.bytebase.v1.TestEmailSettingResponse\"W\x8a\xea0\x0fbb.settings.set\x90\xea0\x01\xa0\xea0\x03\xa8\xea0\x06\x82\xd3\xe4\x93\x022:\x01*\"-/v1/{parent=workspaces/*}/settings/EMAIL:testB\xa9\x01\n" +
+	"\rUpdateSetting\x12!.bytebase.v1.UpdateSettingRequest\x1a\x14.bytebase.v1.Setting\"M\x8a\xea0\x0fbb.settings.set\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x02(:\asetting2\x1d/v1/{setting.name=settings/*}\x12\xb4\x01\n" +
+	"\x10TestEmailSetting\x12$.bytebase.v1.TestEmailSettingRequest\x1a%.bytebase.v1.TestEmailSettingResponse\"S\x8a\xea0\x0fbb.settings.set\x90\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x022:\x01*\"-/v1/{parent=workspaces/*}/settings/EMAIL:testB\xa9\x01\n" +
 	"\x0fcom.bytebase.v1B\x13SettingServiceProtoP\x01Z4github.com/bytebase/bytebase/backend/generated-go/v1\xa2\x02\x03BXX\xaa\x02\vBytebase.V1\xca\x02\vBytebase\\V1\xe2\x02\x17Bytebase\\V1\\GPBMetadata\xea\x02\fBytebase::V1b\x06proto3"
 
 var (

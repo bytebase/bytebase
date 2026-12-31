@@ -1,27 +1,37 @@
 import { create } from "@bufbuild/protobuf";
-import { isEmpty } from "lodash-es";
+import { ConnectError } from "@connectrpc/connect";
+import type { TFunction } from "i18next";
+import { isPlainObject } from "lodash-es";
 import { Pencil, Trash2, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { editor } from "monaco-editor";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { ClassificationTree } from "@/components/ClassificationTree";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import { FormError } from "@/components/ui/form";
 import {
   WorkspacePageInfo,
   WorkspacePageLayout,
   WorkspacePageToolbar,
 } from "@/components/WorkspacePageLayout";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import classificationExample from "@/lib/sensitive-data/classification-example.json";
 import { AgentPageHelpButton } from "@/modules/agent/components/AgentPageHelpButton";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import type {
-  DataClassificationSetting_DataClassificationConfig_DataClassification as DataClassification,
-  DataClassificationSetting_DataClassificationConfig,
-} from "@/types/proto-es/v1/setting_service_pb";
+import type { DataClassificationSetting_DataClassificationConfig } from "@/types/proto-es/v1/setting_service_pb";
 import {
   DataClassificationSetting_DataClassificationConfig_DataClassificationSchema,
   DataClassificationSetting_DataClassificationConfig_LevelSchema,
@@ -32,6 +42,7 @@ import {
 } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { isUnconfirmed } from "@/utils/settingsSave";
 
 interface ClassificationJSON {
   title: string;
@@ -39,6 +50,55 @@ interface ClassificationJSON {
   classification: {
     [key: string]: { id: string; title: string; level?: number };
   };
+}
+
+function parseClassification(
+  content: string,
+  t: TFunction
+): ClassificationJSON | string {
+  let data: ClassificationJSON;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    return t("settings.sensitive-data.classification.invalid-json");
+  }
+  if (!isPlainObject(data) || !isPlainObject(data.classification)) {
+    return t("settings.sensitive-data.classification.missing-classification");
+  }
+  const entries = Object.values(data.classification);
+  if (!entries.length) {
+    return t("settings.sensitive-data.classification.empty-classification");
+  }
+  if (!Array.isArray(data.levels) || !data.levels.length) {
+    return t("settings.sensitive-data.classification.missing-levels");
+  }
+  const validLevel = (level: number) =>
+    Number.isInteger(level) && level >= 1 && level <= data.levels.length;
+  if (
+    data.levels.some((l) => !validLevel(l?.level)) ||
+    new Set(data.levels.map((l) => l.level)).size !== data.levels.length
+  ) {
+    return t("settings.sensitive-data.classification.invalid-levels");
+  }
+  if (
+    entries.some(
+      (item) =>
+        typeof item?.id !== "string" ||
+        !item.id.trim() ||
+        (item.level !== undefined && !validLevel(item.level))
+    ) ||
+    new Set(entries.map((item) => item.id)).size !== entries.length
+  ) {
+    return t("settings.sensitive-data.classification.invalid-category");
+  }
+  if (
+    [data, ...data.levels, ...entries].some(
+      (item) => item.title !== undefined && typeof item.title !== "string"
+    )
+  ) {
+    return t("settings.sensitive-data.classification.invalid-title");
+  }
+  return data;
 }
 
 function configToJSON(
@@ -68,17 +128,18 @@ function configToJSON(
 // --- Monaco Editor wrapper (lazy-loaded) ---
 
 function MonacoJSONEditor({
+  editorRef,
   value,
   readonly,
   onChange,
 }: {
+  editorRef: RefObject<editor.IStandaloneCodeEditor | null>;
   value: string;
   readonly: boolean;
   onChange: (v: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  // biome-ignore lint/suspicious/noExplicitAny: Monaco editor instance type
-  const editorRef = useRef<any>(null);
+  const { t } = useTranslation();
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -91,6 +152,7 @@ function MonacoJSONEditor({
         container: containerRef.current,
         options: {
           language: "json",
+          ariaLabel: t("settings.sidebar.data-classification"),
           value,
           readOnly: readonly,
         },
@@ -134,7 +196,7 @@ export function DataClassificationPage() {
   const { t } = useTranslation();
 
   const hasClassificationFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_CLASSIFICATION)
+    s.hasFeature(PlanFeature.FEATURE_DATA_CLASSIFICATION)
   );
   const allowEdit = hasWorkspacePermissionV2("bb.settings.set");
 
@@ -147,6 +209,11 @@ export function DataClassificationPage() {
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editorContent, setEditorContent] = useState("");
+  const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
+  const [validationError, setValidationError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   // The effective config from the store
@@ -186,10 +253,15 @@ export function DataClassificationPage() {
   }, [editing, savedContent]);
 
   const editorDirty = editorContent !== savedContent;
+  useUnsavedChangesGuard(editing && (editorDirty || saving));
 
-  const onRevert = () => setEditorContent(savedContent);
-  const onCancelEdit = () => {
+  const onRevert = () => {
+    setValidationError("");
+    setSaveError("");
     setEditorContent(savedContent);
+  };
+  const onCancelEdit = () => {
+    onRevert();
     setEditing(false);
   };
 
@@ -197,6 +269,7 @@ export function DataClassificationPage() {
     async (configs: DataClassificationSetting_DataClassificationConfig[]) => {
       await useAppStore.getState().upsertSetting({
         name: Setting_SettingName.DATA_CLASSIFICATION,
+        report: { byCaller: true },
         value: create(SettingValueSchema, {
           value: {
             case: "dataClassification",
@@ -216,42 +289,17 @@ export function DataClassificationPage() {
   );
 
   const onSave = async () => {
-    let data: ClassificationJSON;
-    try {
-      data = JSON.parse(editorContent);
-    } catch {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("settings.sensitive-data.classification.invalid-json"),
-      });
-      return;
-    }
-
-    if (isEmpty(data.classification) || Array.isArray(data.classification)) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t(
-          "settings.sensitive-data.classification.missing-classification"
-        ),
-      });
-      return;
-    }
-    if (Object.keys(data.classification).length === 0) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("settings.sensitive-data.classification.empty-classification"),
-      });
-      return;
-    }
-    if (!Array.isArray(data.levels) || data.levels.length === 0) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("settings.sensitive-data.classification.missing-levels"),
-      });
+    if (savingRef.current) return;
+    setSaveError("");
+    const data = parseClassification(editorContent, t);
+    if (typeof data === "string") {
+      setValidationError(data);
+      editorRef.current?.focus();
+      requestAnimationFrame(() =>
+        document
+          .getElementById("classification-error")
+          ?.scrollIntoView({ block: "nearest" })
+      );
       return;
     }
 
@@ -266,21 +314,38 @@ export function DataClassificationPage() {
             level
           )
         ),
-        classification: Object.values(data.classification).reduce(
-          (map, item) => {
-            map[item.id] = create(
+        classification: Object.fromEntries(
+          Object.values(data.classification).map((item) => [
+            item.id,
+            create(
               DataClassificationSetting_DataClassificationConfig_DataClassificationSchema,
               item
-            );
-            return map;
-          },
-          {} as { [key: string]: DataClassification }
+            ),
+          ])
         ),
       }
     );
 
-    await upsertSetting([config]);
-    setEditing(false);
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await upsertSetting([config]);
+      setEditing(false);
+    } catch (error) {
+      const title = t("settings.sidebar.data-classification");
+      const detail =
+        error instanceof ConnectError ? error.rawMessage.trim() : "";
+      setSaveError(
+        isUnconfirmed(error)
+          ? t("settings.general.workspace.save-unconfirmed", { title })
+          : t("settings.general.workspace.failed-to-update-setting", {
+              title,
+            }) + (detail ? `: ${detail}` : "")
+      );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   const onClear = async () => {
@@ -305,6 +370,7 @@ export function DataClassificationPage() {
         }
       />
 
+      {saveError && <Alert variant="error">{saveError}</Alert>}
       <WorkspacePageToolbar align="end">
         <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
           <AgentPageHelpButton />
@@ -314,18 +380,24 @@ export function DataClassificationPage() {
                 <>
                   <Button
                     appearance="outline"
-                    disabled={!editorDirty}
+                    disabled={saving || !editorDirty}
                     onClick={onRevert}
                   >
                     <Undo2 className="w-4 h-4 mr-1" />
                     {t("common.revert")}
                   </Button>
-                  <Button appearance="outline" onClick={onCancelEdit}>
+                  <Button
+                    appearance="outline"
+                    disabled={saving}
+                    onClick={onCancelEdit}
+                  >
                     <X className="w-4 h-4 mr-1" />
                     {t("common.cancel")}
                   </Button>
                   <Button
+                    aria-busy={saving}
                     disabled={
+                      saving ||
                       (!editorDirty && !emptyConfig) ||
                       !hasClassificationFeature
                     }
@@ -362,7 +434,7 @@ export function DataClassificationPage() {
                     disabled={!hasClassificationFeature}
                     onClick={() => setEditing(true)}
                   >
-                    <Pencil className="w-4 h-4 mr-1" />
+                    <Pencil />
                     {t("common.edit")}
                   </Button>
                 </>
@@ -391,14 +463,36 @@ export function DataClassificationPage() {
             </ul>
           </div>
           <div
-            className="border rounded-sm overflow-hidden"
-            style={{ height: "50vh" }}
+            className="flex flex-col gap-1"
+            role="group"
+            aria-label={t("settings.sidebar.data-classification")}
+            aria-invalid={!!validationError}
+            aria-describedby={
+              validationError ? "classification-error" : undefined
+            }
           >
-            <MonacoJSONEditor
-              value={editorContent}
-              readonly={!allowEdit || !hasClassificationFeature}
-              onChange={setEditorContent}
-            />
+            {validationError && (
+              <FormError id="classification-error">{validationError}</FormError>
+            )}
+            <div
+              className="border rounded-sm overflow-hidden"
+              style={{ height: "50vh" }}
+            >
+              <MonacoJSONEditor
+                editorRef={editorRef}
+                value={editorContent}
+                readonly={saving || !allowEdit || !hasClassificationFeature}
+                onChange={(content) => {
+                  setEditorContent(content);
+                  if (validationError) {
+                    const result = parseClassification(content, t);
+                    setValidationError(
+                      typeof result === "string" ? result : ""
+                    );
+                  }
+                }}
+              />
+            </div>
           </div>
         </>
       )}

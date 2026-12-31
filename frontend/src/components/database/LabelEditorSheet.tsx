@@ -1,8 +1,9 @@
-import { Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { LoaderCircle, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -27,17 +28,31 @@ export function LabelEditorSheet({
 }) {
   const { t } = useTranslation();
   const [labelsList, setLabelsList] = useState<{ [key: string]: string }[]>([]);
+  const editing = useRef<Database[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [applying, setApplying] = useState(false);
   const [newKey, setNewKey] = useState("");
   const [newValue, setNewValue] = useState("");
 
   useEffect(() => {
-    if (open) {
-      setLabelsList(databases.map((db) => ({ ...db.labels })));
-      setApplying(false);
-      setNewKey("");
-      setNewValue("");
+    if (!open) {
+      editing.current = null;
+      return;
     }
+    // Store refreshes replace the database array, but not the draft's targets.
+    const previous = editing.current;
+    if (
+      previous?.length === databases.length &&
+      databases.every(
+        (database, index) => database.name === previous[index].name
+      )
+    )
+      return;
+    editing.current = databases;
+    setLabelsList(databases.map((db) => ({ ...db.labels })));
+    setFailed(false);
+    setNewKey("");
+    setNewValue("");
   }, [open, databases]);
 
   const addLabelToAll = () => {
@@ -75,12 +90,19 @@ export function LabelEditorSheet({
   const hasMixedValues = allKeys.some((key) => getDisplayValue(key).mixed);
 
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+    <Sheet open={open} onOpenChange={(next) => !next && !applying && onClose()}>
       <SheetContent width="narrow">
-        <SheetHeader>
+        <SheetHeader closeDisabled={applying}>
           <SheetTitle>{t("database.edit-labels")}</SheetTitle>
         </SheetHeader>
         <SheetBody>
+          {failed && (
+            <Alert
+              variant="error"
+              className="mb-4"
+              description={t("label.update-failed")}
+            />
+          )}
           {hasMixedValues && (
             <Alert
               variant="warning"
@@ -90,6 +112,7 @@ export function LabelEditorSheet({
           )}
           <div className="flex items-center gap-x-2 mb-4">
             <Input
+              disabled={applying}
               placeholder={t("common.key")}
               value={newKey}
               onChange={(e) => setNewKey(e.target.value)}
@@ -97,6 +120,7 @@ export function LabelEditorSheet({
             />
             <span className="text-control-placeholder">:</span>
             <Input
+              disabled={applying}
               placeholder={t("common.value")}
               value={newValue}
               onChange={(e) => setNewValue(e.target.value)}
@@ -105,9 +129,15 @@ export function LabelEditorSheet({
                 if (e.key === "Enter") addLabelToAll();
               }}
             />
-            <Button size="sm" onClick={addLabelToAll} disabled={!newKey.trim()}>
-              <Plus className="size-4" />
-            </Button>
+            <IconButton
+              tooltip
+              icon={Plus}
+              aria-label={t("label.add-label")}
+              size="md"
+              appearance="outline"
+              onClick={addLabelToAll}
+              disabled={applying || !newKey.trim()}
+            />
           </div>
           {allKeys.length > 0 ? (
             <div className="flex flex-col gap-y-2">
@@ -118,7 +148,7 @@ export function LabelEditorSheet({
                     key={key}
                     className="flex items-center justify-between rounded-xs bg-control-bg px-3 py-2"
                   >
-                    <span className="text-sm">
+                    <span className="min-w-0 wrap-anywhere text-sm">
                       {key}:
                       {mixed ? (
                         <span className="italic text-control-placeholder ml-1">
@@ -128,16 +158,13 @@ export function LabelEditorSheet({
                         value
                       )}
                     </span>
-                    <Button
-                      type="button"
-                      appearance="secondary"
-                      size="xs"
-                      aria-label={t("common.remove")}
-                      className="hover:bg-control-bg-hover"
+                    <IconButton
+                      tooltip
+                      icon={X}
+                      disabled={applying}
+                      aria-label={t("label.remove-label", { key })}
                       onClick={() => removeLabel(key)}
-                    >
-                      <X className="size-3" />
-                    </Button>
+                    />
                   </div>
                 );
               })}
@@ -147,24 +174,48 @@ export function LabelEditorSheet({
               {t("common.no-data")}
             </p>
           )}
+          <span className="sr-only" role="status">
+            {applying ? t("common.updating") : null}
+          </span>
         </SheetBody>
         <SheetFooter>
-          <Button appearance="secondary" onClick={onClose}>
+          <Button appearance="secondary" disabled={applying} onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button
+            className="inline-grid"
             disabled={applying}
+            aria-busy={applying}
             onClick={async () => {
+              setFailed(false);
               setApplying(true);
               try {
                 await onApply(labelsList);
-                onClose();
+              } catch {
+                setFailed(true);
+                return;
               } finally {
                 setApplying(false);
               }
+              onClose();
             }}
           >
-            {t("common.update")}
+            <span
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+              aria-hidden={applying}
+            >
+              {t("common.update")}
+            </span>
+            <span
+              className="col-start-1 row-start-1 inline-flex items-center gap-1.5 aria-hidden:invisible"
+              aria-hidden={!applying}
+            >
+              <LoaderCircle
+                className="size-4 animate-spin"
+                aria-hidden="true"
+              />
+              {t("common.updating")}
+            </span>
           </Button>
         </SheetFooter>
       </SheetContent>

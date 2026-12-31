@@ -1,6 +1,17 @@
 import { createContext } from "react";
 
+export const SidebarVisitContext = createContext<string | undefined>(undefined);
 export const SidebarVisibilityContext = createContext(true);
+export const DashboardSwitchContext = createContext<{
+  requestSwitch: (workspace: string) => void;
+  requestCreate: () => void;
+} | null>(null);
+export const ReturnProjectContext = createContext<{
+  projectId?: string;
+  projectTitle?: string;
+  pending: boolean;
+  onProjectVisit?: (name: string) => void;
+}>({ pending: false });
 
 export type DashboardFrameShellTargets = {
   banner: HTMLDivElement | null;
@@ -16,14 +27,11 @@ export type DashboardShellTargets = {
   mainContainer: HTMLDivElement | null;
 };
 
-export type DashboardBodyShellVariant = "workspace" | "issues";
-
 export type DashboardFrameShellProps = {
   onReady?: (targets: DashboardFrameShellTargets) => void;
 };
 
 export type DashboardBodyShellProps = {
-  variant: DashboardBodyShellVariant;
   isRootPath?: boolean;
   routeKey?: string;
   onReady?: (targets: DashboardShellTargets) => void;

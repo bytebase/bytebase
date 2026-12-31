@@ -1,6 +1,8 @@
 # Product UI redesign
 
-**Status:** Stage 1.1 (frontend colors) implemented. Typography and geometry are next.
+**Status:** Stage 1.1 (frontend colors) implemented. [Stage 2.3 navigation](#7-left-sidebar-and-top-bar-e)
+is a proposal for review. [Stage 2.4](#dashboard-layouts) covers dashboard page layouts.
+[Stage 3.1 Home and onboarding](#f5-home) covers page composition, approvals and setup.
 The original design is from 2026-12-13. Code references are to `main` at
 `c90703ebcc`.
 
@@ -13,6 +15,7 @@ and its finish line, so a person or an agent can pick one up without reading the
 - [3. Color (A)](#3-color-a) · [4. Font (B)](#4-font-b) · [5. Size and shape (C)](#5-size-and-shape-c) ·
   [6. Shared components (D)](#6-shared-components-d)
 - [7. Left sidebar and top bar (E)](#7-left-sidebar-and-top-bar-e)
+- [Dashboard layouts (Stage 2.4)](#dashboard-layouts)
 - [8. Pages (F1 to F9)](#8-pages-f1-to-f9)
 - [9. Decisions still open](#9-decisions-still-open)
 - [10. Finish line](#10-finish-line)
@@ -23,8 +26,8 @@ and its finish line, so a person or an agent can pick one up without reading the
 
 1. **Quiet by default.** Near-black, blue-gray and white cover almost every page. Other colors
    appear only when something has a status.
-2. **One color, one job.** Today indigo `#4f46e5` is the main button, links, tabs, switches and
-   badges. In the new design near-black is the main action, and blue means link, selected or focus.
+2. **Separate choice from focus.** Near-black marks the main action and the values people
+   picked. Blue identifies links, active modes, navigation and keyboard focus.
 3. **Nothing appears twice.** A page name, a status or an error shows once.
 4. **Familiar beats clever.** Where GitHub, Linear, Supabase or Tailscale already have a known
    pattern, use it.
@@ -39,8 +42,8 @@ and its finish line, so a person or an agent can pick one up without reading the
 - Change tokens and shared components before pages. The code is already disciplined about this:
   feature code has almost no raw palette classes. Keep it that way, and never paste a hex value from
   this doc into a page.
-- Keep behavior, permissions, API calls and keyboard shortcuts. A page PR moves and restyles; it does
-  not add a feature unless its section says so.
+- Stage 3 page PRs change presentation only. Keep behavior, permissions, API calls and
+  keyboard shortcuts. Review any feature shown in a mockup or page proposal separately.
 - New text goes in all five locales: `en-US`, `zh-CN`, `ja-JP`, `es-ES`, `vi-VN`.
 - The pictures are targets for layout and hierarchy, with made-up data. **Where a picture and this
   text disagree, the text wins.**
@@ -60,8 +63,8 @@ and its finish line, so a person or an agent can pick one up without reading the
 | **F2** | [Plan review](#f2-plan-review) | D, E | `routes/project/plan-detail/` |
 | **F3** | [Deploy](#f3-deploy) | F2 | `plan-detail/components/deploy/` |
 | **F4** | [Releases](#f4-releases) | F1; F3 for the detail page | `ProjectReleaseDashboardPage.tsx`, `plan-detail/components/release/` |
-| **F5** | [Home](#f5-home) | D, E | `LandingPage.tsx`, `ProjectHomePage.tsx` |
-| **F6** | [SQL Editor](#f6-sql-editor) | D | `modules/sql-editor/components/` |
+| **F5** | [Home](#f5-home) | D, E | `LandingPage.tsx`, `ProjectHomePage.tsx`, `workspace-setup-guide/`, `LandingAgentComposer.tsx` |
+| **F6** | [SQL Editor](#f6-sql-editor) (Stage 3.5 presentation implemented; catalog masking mark deferred) | D | `modules/sql-editor/components/` |
 | **F7** | [Add instance](#f7-add-instance) | D, E | `components/instance/` |
 | **F8** | [Audit logs](#f8-audit-logs) | F1 | `AuditLogTable.tsx` |
 | **F9** | [Sign in](#f9-sign-in) | D | `routes/auth/` |
@@ -92,8 +95,8 @@ cycle, so that no release ships half of the new look. Pages can follow at any pa
 **Night with soft states.** Primary actions use white labels on Night (`#0b110f`),
 changing to `#2d3535` on hover and press. Disabled actions use `#5a6369` on
 `#f1f3f5` at full opacity. Selected modes use Ocean on `#e9eef9` (`#dbe6fa`
-on hover) so they don't compete with the primary action. Cobalt remains the focus
-and check color. Dark and custom SQL Editor themes derive these pairs from their
+on hover) so they don't compete with the primary action. Checked boxes use Night;
+focus keeps Cobalt. Dark and custom SQL Editor themes derive these pairs from their
 own palettes without adding stored tokens.
 
 ### The palette
@@ -101,9 +104,10 @@ own palettes without adding stored tokens.
 | Family | Values | Job in the product |
 | --- | --- | --- |
 | Night (near-black) | `#0b110f` `#2d3535` | Titles, main button, body text |
-| Quiet gray | `#5a6369` | All secondary text: captions, placeholders, icons, sidebar |
-| Slate (blue-gray) | `#f5f6ff` `#e9eef9` `#dbe0ea` `#cfd5e0` | Soft fills, selected rows, borders |
-| **Cobalt and Ocean (blue, the one theme color)** | `#2b66ff` `#1c49be` | Focus, checked, current tab · link text |
+| Quiet gray | `#5a6369` | Secondary text: captions, placeholders, icons, sidebar group labels |
+| Neutral choice | `#0b110f` `#f0f1f1` `#e7e7e7` | Choice mark, selected surface, selected table row on hover |
+| Slate (blue-gray) | `#f5f6ff` `#e9eef9` `#dbe0ea` `#cfd5e0` | Soft fills, active modes, borders |
+| **Cobalt and Ocean (blue, the one theme color)** | `#2b66ff` `#1c49be` | Focus, current tab, link text |
 | Green | `#2f660a` | Done, passed |
 | Amber | `#95450f` | Needs a look |
 | Red | `#b8261e` | Failed, high risk, destructive |
@@ -135,11 +139,11 @@ Keep the token names and replace the values in the `:root` block of
 --color-control-light-hover: 45 53 53;   /* #2d3535  was #52525b */
 --color-control-placeholder: 90 99 105;  /* #5a6369  was #a1a1aa */
 
---color-control-bg: 245 246 255;         /* #f5f6ff  was #f3f4f6 */
---color-control-bg-hover: 233 238 249;   /* #e9eef9  was #e5e7eb */
---color-link-hover: 233 238 249;         /* #e9eef9  was #e5e7eb, a background */
---color-block-border: 219 224 234;       /* #dbe0ea  was #e5e7eb */
---color-control-border: 207 213 224;     /* #cfd5e0  was #d1d5db */
+--color-control-bg: 246 247 248;         /* #f6f7f8  was #f3f4f6 */
+--color-control-bg-hover: 236 238 240;   /* #eceef0  was #e5e7eb */
+--color-link-hover: 236 238 240;         /* #eceef0  was #e5e7eb, a background */
+--color-block-border: 226 229 233;       /* #e2e5e9  was #e5e7eb */
+--color-control-border: 207 212 220;     /* #cfd4dc  was #d1d5db */
 --color-control-outline: 117 127 140;    /* #757f8c  essential boundaries */
 
 --color-info: 28 73 190;                 /* #1c49be  was #2563eb */
@@ -165,8 +169,8 @@ are derived here to match.
    and disabled pairs. In the light theme, `primary` and `primary-hover` reference `main`
    and `main-hover`. Dark SQL Editor themes use a light fill with a dark label.
    Default `ghost` uses `text-control hover:bg-control-bg`.
-2. **Link text uses Ocean, not Cobalt.** Cobalt is only 4.1:1 on a selected row. `text-accent`
-   uses `--color-link`, which defaults to Ocean. Fills, borders and rings keep Cobalt. In SQL Editor,
+2. **Link text uses Ocean, not Cobalt.** Cobalt is only 4.1:1 on `#e9eef9`. `text-accent`
+   uses `--color-link`, which defaults to Ocean. Focus rings keep Cobalt. In SQL Editor,
    the theme picks the more legible accent shade and adjusts it if necessary for contrast on
    plain, tinted and selected rows. Link and button label colors are computed at render time,
    not stored as new tokens in saved themes. Links that change color
@@ -194,7 +198,14 @@ A saved theme would not have it.
 
 ### After the swap, look at every `bg-accent`
 
-Keep accent on checked boxes, progress dots and drag handles. Mode toggles and expiration
+**Selected values.** Use `choice` and `choice-text` for on switches, checked or mixed
+checkboxes, radios and multi-select checks. The mark follows the theme's primary fill,
+adjusted for contrast. Use a subtle `choice-bg` behind selected multi-select options,
+choice cards and table rows. Reinforce it with a card border or a 3px leading row line;
+on row hover use `choice-hover`. Moving keyboard focus keeps the mark visible. The
+component illustrations below show layout; use these tokens for selection colors.
+
+Keep accent on focus, single-select checks, progress dots and drag handles. Mode toggles and expiration
 chips on the Members page use the shared `selected` appearance. Segmented controls use the
 same opaque selection tint so the underlying border doesn't darken their background.
 
@@ -221,8 +232,8 @@ visible alongside focus, and mark selection with a line or check as well as tint
 White on `#2b66ff` is 4.7. Status text on its own 10% tint, as in a badge, is at least 5.3. Today's
 placeholder is 2.6 and warning text is 2.2.
 
-**Contract:** use `primary` for actions, `main` for text, `selected` for
-active modes and `accent` for focus, checks and links.
+**Contract:** use `primary` for actions, `main` for text, `choice` for selected
+values and `selected` for active modes. Keep focus and links in the accent family.
 
 **Done when:** `git grep -i 4f46e5 -- frontend/src` finds only the cases above that keep it on
 purpose, and the SQL Editor has been checked in the default light theme, the dark theme, Solarized
@@ -259,8 +270,8 @@ are free to ship (OFL).
 | --- | --- | --- |
 | Title of a plan or release | 24 / 32 | 600 |
 | Section title, issue title | 16 / 24 | 600, or 500 in a list |
-| Body, row title, page name in the top bar | 14 / 20 | 400, 500, or 600 for the page name |
-| Button, field, sidebar, secondary | 13 / 20 | 400 or 500 |
+| Body, row title, navigation, page name in the top bar | 14 / 20 | 400, 500 for the current destination, 600 for the page name |
+| Button, field, secondary | 13 / 20 | 400 or 500 |
 | Caption, badge, table header | 12 / 16 | 400 or 500 |
 | Code, SQL, results | 13 / 20 mono | 400 |
 
@@ -284,10 +295,9 @@ Redefine the two steps the code already uses, in `@theme`. No class names change
 --radius-sm: 6px;  /* was 4px: panels, tables, menus */
 ```
 
-`rounded-lg` stays 8px, and dialogs move to it in D. Two small things use `rounded-sm` and would look
-too round at 6px: [`checkbox.tsx`](../../frontend/src/components/ui/checkbox.tsx) and
-[`tooltip.tsx`](../../frontend/src/components/ui/tooltip.tsx), with its copy in
-`AgentTooltip.tsx`. Move them to `rounded-xs`.
+`rounded-lg` stays 8px, and dialogs move to it in D. Keep
+[`checkbox.tsx`](../../frontend/src/components/ui/checkbox.tsx) and both standard and
+Agent [tooltips](#tooltip) at `rounded-xs` (4px).
 
 ### Control height
 
@@ -306,6 +316,11 @@ too round at 6px: [`checkbox.tsx`](../../frontend/src/components/ui/checkbox.tsx
 - About 60 places in 34 files use `h-9` directly. Check each one. Most sit beside a control and must
   become `h-8`; some are unrelated.
 - Keep the 44px minimum touch area on coarse pointers where it exists today.
+  For bordered, filled, or compact icon buttons, keep the canonical visual
+  height (28px/32px) and expand only the invisible tap area with
+  `touch-ui:hit-area` (with enough gap so adjacent hit areas do not overlap),
+  reserving visible 44px rows for full-width borderless navigation or menu
+  items.
 
 ### 13px text
 
@@ -324,9 +339,9 @@ const twMerge = extendTailwindMerge({ extend: { theme: { text: ["compact"] } } }
 
 ### Spacing
 
-No new values. Page padding is 24px at the sides, 8px between controls and 24px between sections.
-List pages are at most 1280px wide, Plan and Deploy 1200px, Add instance 1120px, and the Home column
-768px. Only menus, popovers and dialogs have a shadow.
+Use 16px side insets below 1024px and 24px from 1024px up. Leave 8px between sibling
+controls and 24px between form groups. Apply [page spacing](#dashboard-layouts) once.
+Only menus, popovers and dialogs have a shadow.
 
 **Contract:** in "Controls", the `md` row and every mention of 36px, including the Copy and Agent
 tables. In "Typography", add the 13 / 20 role. In "Borders, Corners", allow `rounded-lg` on dialogs,
@@ -337,21 +352,206 @@ with the matching exception in `check-ui-guideline.mjs`.
 
 ## 6. Shared components (D)
 
+### Button and IconButton
+
+**Choose emphasis by what the action does.** In Edit Labels, the plus adds a label to the
+draft. Update saves the draft. Use an outlined [IconButton](../../frontend/src/components/ui/icon-button.tsx)
+beside the fields and a solid [Button](../../frontend/src/components/ui/button.tsx) for Update.
+The plus matches the fields' height without competing with Update. Keep Cancel quiet.
+
+**An icon identifies the action, not its priority.** Reuse the same leading icon for
+the same page command across workspace and project views. For example, use Plus for
+creation and granting access, Download for Export and Pencil for Edit. Setup,
+navigation steps and confirmations stay text-only. Follow the
+[page command mapping](../agents/frontend-ux.md#buttons-and-icon-buttons).
+The button sets the icon size and label gap; a feature badge takes the icon's place.
+
+While saving, show progress in the space reserved for Update. Keep the footer in place and
+prevent a second submission. On failure, keep the draft and make it possible to try again.
+
+![Edit Labels: a square Add label action beside the fields and an Update button that keeps its width while saving](product-ui-redesign/button-actions.webp)
+
+**Choose the label by what people can recognize.** In a repeated row, an arrow can mean
+move up or down. Name the target too, for example "Move step 2 up". Keep visible verbs for
+commands such as Run and Copy all. A play icon and a row limit alone don't name the action.
+
+**A new-tab button has one target.** In a compact square, use one recognizable
+destination icon, not a second external-link glyph. On hover or keyboard focus, show
+the destination and new-tab hint. When there is room for a label, use the words
+followed by one small `arrow-up-right`, without a leading destination icon.
+Keep the accessible name and new-tab description in both cases.
+
+![SQL Editor: labeled header link, compact terminal with focus tooltip and Project Home command](product-ui-redesign/button-new-tab.webp)
+
+**A split button has two targets.** Run executes the query; its arrow opens query settings.
+If the query cannot run but settings are still available, disable only Run. Copy all and its
+format menu use the same layout with quieter emphasis. Keep the command and arrow together
+when the toolbar wraps.
+
+![Approval step actions with equal square targets and SQL Editor split buttons for Run, query settings and Copy all](product-ui-redesign/button-tools.webp)
+
+See the [button guidelines](../agents/frontend-ux.md#buttons-and-icon-buttons) for appearance,
+accessible names, focus and pending states.
+
+### Tooltip
+
+Keep the current dark, compact tooltip. Choose where the information belongs by asking
+what someone needs to do with it.
+
+**Read a hint.** An icon button shows its name on hover or keyboard focus. Copy still
+copies on the first click or tap. In Roles, don't repeat a description that already fits.
+Only a clipped description needs a tooltip on hover or focus. On a phone, let the
+description wrap so reading it doesn't depend on hover.
+
+![Tooltip mockup: Copy resource ID on keyboard focus, a fully visible role description, a clipped description with a tooltip and wrapped descriptions on mobile](product-ui-redesign/tooltip-hints.webp)
+
+**Follow a link.** A link inside a hover hint is hard to reach without a mouse. In
+Project settings, make the approval indicator beside **Allow request role** a separate
+button that opens a [Popover](../../frontend/src/components/ui/popover.tsx). The warning
+remains visible when closed. Opening it takes a click, tap or keypress, but the
+**View approval flow** link stays available as the pointer or focus moves into the
+popover. Inspecting the status never toggles the switch.
+
+![Popover mockup: a separate approval indicator opens a status explanation and View approval flow link beside the project setting](product-ui-redesign/tooltip-popover.webp)
+
+**Unblock an action.** In Groups, **Create** is disabled until a workspace domain is set.
+Show the reason beside the action and a **Configure** link for people who can change the
+setting. Let the message take another line on narrow screens. The extra space is
+worth it here: without the message, there's no visible next step. Remove the message
+when the prerequisite is met.
+
+![Disabled action mockup: Groups shows the workspace domain requirement and Configure link without hovering over Create](product-ui-redesign/tooltip-disabled.webp)
+
+See the [tooltip guidelines](../agents/frontend-ux.md#tooltips) for focus, dismissal,
+overflow and touch behavior.
+
+### Component reference
+
 ![Components](product-ui-redesign/components.webp)
+
+### Select and Combobox
+
+Choose by how people find a value, then decide how many values they can pick. Both controls
+support single and multiple selection.
+
+| How people choose | One value | Multiple values |
+| --- | --- | --- |
+| Scan a familiar list with [`Select`](../../frontend/src/components/ui/select.tsx) | Export format | Columns to mask in a short list |
+| Search by name or context with [`Combobox`](../../frontend/src/components/ui/combobox.tsx) | A database to query | Databases to deploy to |
+
+**One value.** The field shows the selected value. A checkmark at the end of the row marks
+the current choice. Picking another value replaces it and closes the list. Typing in the
+Combobox filters the list without changing the selection.
+
+![Single-selection mockup: an export format Select and a searchable database Combobox with one checked option each](product-ui-redesign/select-single.webp)
+
+**Multiple values.** Keep the list open so people can pick several items. Show a checkbox
+at the start of each row and a removable chip for each selection. In the mockup below,
+`west / inventory` stays selected while the user searches for `orders`.
+
+**Keep the target recognizable.** Two instances can both have a database named `orders`.
+Show `east / orders` and `west / orders` in the list and in the field, even when the search
+only returns one of them. Removing a chip must never require guessing which target it represents.
+
+![Multi-selection mockup: checked columns and database chips that distinguish east and west instances and retain a selection outside the search results](product-ui-redesign/select-multiple.webp)
+
+See the [selection guidelines](../agents/frontend-ux.md#select-and-combobox) for keyboard
+behavior, long labels and loading states.
+
+### Alerts
+
+**Explain what happened in words.** Keep the text neutral. Use the icon, pale fill
+and border to distinguish information, warnings and errors. Don't rely on color
+to explain the outcome. A sync in progress is information. An unconfirmed save
+is a warning to verify the result, not proof that the save failed. A confirmed
+failure is an error.
+
+**Choose how to announce it separately.** A project-bound instance notice is a
+note to read while exploring the page. A sync update is a polite status message.
+A new failure that needs immediate attention is an alert. The same database
+guidance can be a status after sync and a note when opened from the setup guide.
+Changing the announcement shouldn't move the message or its actions.
+
+![Global masking guidance as a note and database sync as a status, with actions inside both alerts at 390px](product-ui-redesign/alerts.webp)
+
+**Keep recovery with the message.** Use a frame for standalone notices and any
+message with commands. Put Refresh or Retry below the copy. For list recovery
+only, a single Retry can sit beside the message and wrap below it on a phone. A
+caption is for short, local feedback without a command. Offer Dismiss only
+when the notice can safely go away; closing it doesn't retry the operation.
+
+See the [Alert guideline](../agents/frontend-ux.md#alerts-and-recovery-messages)
+for roles, layout and action order.
+
+### Badge and Icon
+
+**A badge describes its neighbor.** In Roles, `System` tells you where the role came from.
+In Users, `You` identifies your account. Both are neutral, like a count beside a heading.
+The group name opens the group, so it looks and behaves like a link, not another badge.
+On a narrow screen, move the description below the role and its badge so they don't overlap.
+
+**Name the state.** Use a tinted badge for an outcome and an outlined warning for a step
+someone must take. A manual step is not a failure. Keep the words even when there's an
+icon. Reserve the accent tint for the current item, not every piece of metadata.
+
+![Badge mockup: System stays with the role at two widths, You is distinct from a group link, and status labels distinguish outcomes from a manual step](product-ui-redesign/status-badges.webp)
+
+**Category or resource?** A database outline means Databases. The engine logo beside
+`orders` tells you it's PostgreSQL. Keep the database name visible even if there's no logo.
+
+**Make risk recognizable without color.** In Review, show the level in words beside its icon.
+Use a neutral shield for low risk, an amber triangle for moderate risk and a red octagon
+for high risk. Keep the same shapes when [Issues](#f1-issues) hides the second line.
+Two triangles that differ only in color lose the distinction. This changes how we show a
+known level, not which issues get a risk marker or how risk is calculated.
+
+![Icon mockup: a category icon and engine logos, with matching risk shapes in Review and compact Issues rows, also shown without color](product-ui-redesign/status-icons.webp)
+
+See the [badge and icon guidelines](../agents/frontend-ux.md#badges-and-icons) for sizing,
+keyboard behavior and accessible names. Production colors and round issue labels remain
+[open decisions](#9-decisions-still-open).
+
+### Tabs
+
+**Keep the current section in sight.** Use 14px labels. The selected tab has semibold
+main text and a 2px cobalt line. Keyboard focus gets its own inset ring: moving focus
+doesn't have to change the panel. When the labels fit, show no extra controls.
+
+**Sections: More.** On a database, reduce the gaps first so Settings can still fit.
+When there are too many sections, as in MCP setup on a phone, put only the hidden
+choices in **More (n)**. Selecting one brings its label into the row in place of the
+last visible choice. Keep the other labels in their original order. More is never
+the selected tab.
+
+![MCP setup at 390px with Other selected and the five hidden tools in More](product-ui-redesign/tabs-sections.webp)
+
+**Sequences: chevrons.** The order of environments, deployment stages, open queries
+and results matters. Keep them together in one scrollable row. Show a chevron only
+where there's more to see. Scrolling lets you inspect neighboring tabs without
+changing the current one. Keep Reorder and Create outside the strip, on the right
+when there's room and above it on phones. Preserve document close buttons, drag
+handles, status markers and unsaved-change prompts.
+
+![Environments at 390px with a right chevron at the start and a left chevron at the end](product-ui-redesign/tabs-ordered.webp)
+
+Use the [Tabs guideline](../agents/frontend-ux.md#tabs) to choose the pattern by
+what the tabs represent, not the width of the screen.
+
+### Component changes
 
 | Component | Change |
 | --- | --- |
-| [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. The mockups' tints are slightly brighter than 10%, and that isn't worth new tokens. |
-| [`alert.tsx`](../../frontend/src/components/ui/alert.tsx) | `info` and `error` text becomes neutral (`text-main`), as `warning` already is. Color stays on the icon, the border and the pale fill. No shadow. |
+| [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. See [Badge and Icon](#badge-and-icon) for when to use each. |
+| [`alert.tsx`](../../frontend/src/components/ui/alert.tsx) | Neutral `text-main` on all variants. Keep color on the icon, border and pale fill. No shadow. See [Alerts](#alerts) for announcements and recovery. |
 | [`segmented-control.tsx`](../../frontend/src/components/ui/segmented-control.tsx) | Selected is white on a `control-bg-hover` track with a `control-border` ring and `text-main`, not solid accent. |
-| [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with the 2px accent line it has now. |
+| [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with a 2px indicator. Use [More for sections and chevrons for sequences](#tabs). |
 | [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |
 | `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
-| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | The off track is `control-light`, so it can be seen. |
-| [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Borderless, with a bot icon and the word "Agent". With a border it looked like one more step above Deploy. |
-| [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own icon wherever one instance or database is named. Keep the line icon for the category, such as the Databases menu item. |
+| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Outline the off track and thumb. Use a solid `choice` track when on. See [Switch patterns](#switch-patterns) for placement. |
+| [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Keep the neutral outline with the bot icon and "Agent". On narrow screens, keep the outline and use the icon alone. See [Agent controls](../agents/frontend-ux.md#agent-controls). |
+| [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own logo for a named instance or database. See [Badge and Icon](#badge-and-icon) for the category and resource examples. |
 
-Buttons, checkboxes, radios, focus rings, fields, selects and menus pick up their new look from A and
+Buttons, checkboxes, radios, focus rings, fields and menus pick up their new look from A and
 C. Compare them with the picture, and change them only where they differ.
 
 **One filter row for lists.** Issues, Releases and Audit logs share a table header that holds a status
@@ -359,105 +559,381 @@ switch and filter menus, and turns into bulk actions when rows are ticked. Build
 [`AdvancedSearch.tsx`](../../frontend/src/components/AdvancedSearch.tsx), whose search scopes already
 map to API filters. Put it in `src/components/`.
 
+### Checkbox and RadioGroup
+
+When people need to see the options together, ask whether choosing one rules out the others.
+Use [Checkbox](../../frontend/src/components/ui/checkbox.tsx) for independent choices and
+[RadioGroup](../../frontend/src/components/ui/radio-group.tsx) for mutually exclusive ones.
+
+**Checkbox.** Each password requirement can be selected independently. A single checkbox can
+also acknowledge a consequence before submission. Name the consequence, not just the action.
+Keep the box beside the first line so a wrapped label still points to the right control.
+
+In the Projects table, one of three selectable projects is selected. The header shows a
+minus, not an empty box. Selecting it adds the other two projects; selecting it again clears
+the three. The unavailable project never counts toward the total. The same rule applies to
+a parent in a database, schema and table tree, within that parent's scope.
+
+![Checkbox mockup: independent password requirements, a deployment acknowledgment and a partially selected Projects table](product-ui-redesign/choice-checkbox.webp)
+
+**RadioGroup.** Keep the radio visible in all three layouts. Change the layout according to
+what people need to compare, not the number of options.
+
+| Layout | When to use it | Example |
+| --- | --- | --- |
+| Inline | Short labels make the difference clear. | Connect using a service name or SID |
+| Stacked | Each choice needs an explanation. | Default landing page |
+| Choice cards | People need to compare consequential outcomes side by side. | MCP access policy |
+
+On a card, the radio marks the current choice even when keyboard focus moves away. The whole
+card selects that option. When space is tight, stack the cards without hiding the descriptions
+or changing the selection.
+
+![RadioGroup mockup: inline connection options, stacked landing pages and three access policy cards with Read-only selected](product-ui-redesign/choice-radio.webp)
+
+See the [choice control guidelines](../agents/frontend-ux.md#choice-controls) for interaction,
+labeling and selection scope.
+
+### Component checks
+
 **Leftovers.** The `.btn-*` classes in `tailwind.css` have no users in `src`. Confirm and delete them.
 
-**Contract:** "Agent Controls" (the dashboard header entry is no longer outlined) and "Table
-Measurements" (header fill, no stripes).
+**Contract:** "Agent Controls" (keep the dashboard header entry outlined), "Table
+Measurements" (header fill, no stripes) and "Switch Patterns" (forms and settings lists).
 
 **Done when:** every component matches the picture in its default, hover, focus, disabled and error
 states, and the SQL Editor's dark themes still read well.
 
+### Switch patterns
+
+Use the same switch in both patterns. Choose the layout by what surrounds the setting, not by
+screen width.
+
+- **Control pattern (default).** In a form, put the switch immediately before its label. The
+  switch stays close to its label even in a wide form, and labels of different lengths do not
+  move the switches.
+- **Layout pattern (settings list).** For a list of independent preferences, put the title and
+  description at the start of each row and align the switches in one column at the end.
+  Dividers between rows help the eye follow a short title to its switch across a wide list.
+  The list owns the columns and dividers, not the switch.
+
+![Mockup: the same SQL Editor settings with switches before their labels and at the end of divided rows](product-ui-redesign/switch-patterns.webp)
+
+Keep the same order on narrow screens. Check that a wrapped title keeps its switch aligned
+with the first line. See the [switch guidelines](../agents/frontend-ux.md#switch-patterns)
+for spacing and accessible labels.
+
+### Input and Textarea
+
+Use [Input](../../frontend/src/components/ui/input.tsx) for one line and
+[Textarea](../../frontend/src/components/ui/textarea.tsx) when line breaks matter.
+Use one continuous focus edge for both controls. Pointer focus has a 1px border
+and a subtle 2px halo. Keyboard navigation adds 1px directly against the border,
+without a gap or layout shift. Editing shortcuts such as paste don't change the
+focus treatment. In a composite field, only the outer frame highlights when typing.
+
+**Can I edit this value?** An editable field uses the form surface. A read-only value
+has a subtle fill but keeps its full text contrast. People can still focus it and copy
+the value. Dim the control only when it is disabled. Explain why an unavailable field
+cannot be used if the surrounding form doesn't make that clear.
+
+![Role title and description in editable, read-only and disabled states](product-ui-redesign/field-states.webp)
+
+**What should I enter?** Keep the label visible while typing. In the role editor, put
+the error under the missing title, not on the description or in a toast. Keep the draft
+description and its character count visible. A description starts with room for a
+paragraph and can be resized vertically.
+
+**How much space do I need?** A reason for requesting access often fits in two lines.
+Start there and grow as the text wraps, up to six lines. A longer reason then scrolls
+inside the field. Keep the prompt above the answer so it doesn't disappear on the
+first keystroke.
+
+![Role title validation and description limit beside a short access reason that grows as more text is entered](product-ui-redesign/field-usage.webp)
+
+See the [field guidelines](../agents/frontend-ux.md#input-and-textarea) for label and
+error associations, character limits and multiline sizing.
+
 ## 7. Left sidebar and top bar (E)
 
-Today a bar across the whole page holds the logo, the workspace and project switchers, and five
-buttons, with a gray sidebar under it. In the new layout the sidebar runs the full height and owns
-navigation. The top bar sits beside it and belongs to the page.
+**Stage 2.3 proposal.** Both project Issues and workspace My Issues start with a visible
+desktop sidebar. As in the [Issues prototype](https://claude.ai/artifact/E5b4YFHx1NU8E4RBYbFoBb#play-432a65983b8f),
+choose **Hide sidebar** beside the logo to hide the whole column, then **Show sidebar** at the
+far left of the top bar to bring it back. The hidden view is a user preference, not a page
+layout. The two buttons exchange keyboard focus. Phones use a separate drawer.
+
+**Stage 2.3 refinements.** Keep the project name visible even when the sidebar is hidden,
+as specified in the [original design](https://github.com/bytebase/bytebase/pull/22415).
+Keep SQL Editor beside Agent in both states. Allow project groups to collapse, use 14px labels
+in 30px desktop rows and keep My Issues visible above the account rather than inside its menu.
+The Stage 2.3 mockups illustrate sidebar geometry. For project and workspace switching,
+use the [interaction contract](#shared-scope-picker) below. It follows the
+[project switcher prototype](https://claude.ai/artifact/9KPD1rcJhCsuhAAEtcdX6L#page-dcb81aee8d83)
+with one workspace destination in the account menu instead of separate admin shortcuts.
+
+![Project Issues at 1440px: full-height project navigation, visible My Issues shortcut and a page-specific top bar](product-ui-redesign/navigation-project.webp)
 
 ### Sidebar
 
-208px wide, `bg-sidebar` (`#fcfcfd`), one `block-border` line on the right, padding 14px 10px. Add
-`sidebar` to `colors` in `tailwind.config.js`. From top to bottom:
+Keep the existing 208px desktop width. Run the sidebar the full height beside the top bar and
+page. Use `bg-sidebar`, one `block-border` line on the right and 10px side insets. From top to bottom:
 
-1. The logo, or the workspace's own logo, and a button that hides the sidebar (`panel-left-close`).
-2. One switcher that shows the project with the workspace under it, or the workspace with "All
-   projects" under it. It opens the menus that
-   [`HeaderBreadcrumb.tsx`](../../frontend/src/components/header/HeaderBreadcrumb.tsx) has today. The
-   phone menu already does this with `MobileSidebarSwitchers`, so start there.
-3. The items below.
-4. The account, with today's
-   [`ProfileMenuTrigger`](../../frontend/src/components/header/ProfileMenuTrigger.tsx) menu. Show a
-   person here, not the custom logo, which would then appear twice.
+1. Link the logo to the current project Home. In workspace navigation, return
+   to the project visited in this tab after verifying access in this workspace.
+   Fall back to the project chooser if none is available. Keep the hide button
+   separate. The editor logo is not a link.
+2. Reserve the row directly below the logo in both the desktop sidebar and the
+   mobile drawer (34px desktop, 44px phone). In project navigation show the
+   bordered, single-line [project switcher](#shared-scope-picker) with the
+   project name and up/down chevrons. In workspace navigation show a bordered
+   **Back to `<project>`** link when this tab has a verified last-visited
+   project; otherwise show the project switcher with **Select project**. Omit
+   this row on the dedicated project chooser.
+   The first destination below it is the house icon and the workspace name
+   (links to /landing) or **Home** (links to the project). This keeps both
+   rows in place when changing context. Truncate long names visually and
+   expose the full name and Workspace home description on the link.
+3. Scroll the destinations independently. Keep the switcher and footer in reach on short screens.
+4. Pin the person's avatar, name and workspace at the bottom with the existing
+   [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include
+   **My Issues** in the account menu (opening in a new tab from SQL Editor) and
+   Want help on the Free plan. On /issues, keep the project sidebar when a
+   verified project is retained while keeping the page cross-project. Opening an
+   issue adopts its owning project. Use workspace navigation if no project is
+   available. **Issues** near the top only covers the current project.
 
 | State | Look |
 | --- | --- |
-| Item | 28px high, 13 / 20 medium, `control-light` text, 16px line icon, 8px gap, `rounded-xs` |
+| Desktop destination | 30px minimum height, 14 / 20 regular, `text-control`, 16px line icon, 8px gap, `rounded-xs` |
 | Hover | `link-hover` fill |
-| Current page | `link-hover` fill, `text-main`, semibold |
-| Group name | 12 / 16 medium, `control-light`, no icon |
+| Current page | `link-hover` fill, `text-main`, medium |
+| Group | Same geometry as a destination. Trailing chevron right when closed, down when open. |
+| Child | Indent to the group label. No second icon column. |
 
 | Project | Lucide icon | | Workspace | Lucide icon |
 | --- | --- | --- | --- | --- |
-| Home | `house` | | Home | `house` |
-| Issues | `circle-dot` | | My Issues | `circle-dot` |
-| SQL Editor ↗ | `square-terminal` | | SQL Editor ↗ | `square-terminal` |
-| **CI/CD** | | | **Resources** | |
-| Plans | `list-checks` | | Projects | `gallery-horizontal-end` |
-| Releases | `package` | | Instances | `layers` |
-| SQL Review | `file-check` | | Databases | `database` |
-| **Database** | | | Environments | `square-stack` |
-| Instances | `layers` | | **Administration** | |
-| Databases | `database` | | IAM & Admin › | `users` |
-| Groups | `boxes` | | CI/CD › | `workflow` |
-| Sync Schema | `git-compare-arrows` | | Data Access › | `shield-check` |
-| **Data Access** | | | Integration › | `link` |
-| Access Grants | `key-round` | | Settings › | `settings` |
-| Masking Exemptions | `eye-off` | | | |
-| **Manage** | | | | |
-| Members | `users` | | | |
-| Service Accounts | `user-cog` | | | |
-| Workload Identities | `fingerprint` | | | |
-| Webhooks | `webhook` | | | |
-| Audit Logs | `scroll-text` | | | |
-| Settings | `settings` | | | |
+| Home | `house` | | Workspace name | `house` |
+| Issues | `circle-dot` | | **Resources** | `boxes` |
+| **CI/CD** | `workflow` | | **IAM & Admin** | `users` |
+| **Database** | `database` | | **CI/CD** | `workflow` |
+| **Data Access** | `shield-check` | | **Data Access** | `shield-check` |
+| **Manage** | `users` | | **Integration** | `link` |
+| | | | **Settings** | `settings` |
 
-- In a project, groups are always open. In the workspace, a row with › opens as it does today, and its
-  children have no icon.
-- Every rule that hides an item stays, such as `hide`, `isDefault` and the Cloud-only cases. A group
-  with nothing in it is not shown.
-- **Every link to the SQL Editor opens a new browser tab** and shows the ↗ icon, from any page.
-  `SQLEditorButton` already has `openInNewTab`. Make that the only behavior, except inside the editor.
-- Remember whether the sidebar is hidden, with a key in `src/utils/storage-keys.ts`. On phones the
-  sidebar stays in the sheet it uses now.
-- My Issues gets the normal sidebar. Remove the `issues` variant from `DashboardBodyShell` and
-  `BodyLayout`.
+**Expand by default, then follow the user.** On desktop and phone, expand every visible
+group that has no saved choice. This makes destinations discoverable on the first visit,
+including newly added groups. The entire group row toggles it, not just the chevron.
+
+In workspaces, Resources contains Projects, Instances, Databases and Environments. The
+other groups keep their destinations. There is no Administration heading. In projects,
+CI/CD contains Plans, Releases and SQL Review; Database contains Instances, Databases,
+Groups and Sync Schema; Data Access contains Access Grants and Masking Exemptions; Manage
+contains Members, Service Accounts, Workload Identities, Webhooks, Audit Logs and Settings.
+Keep My Issues in the project footer.
+
+**Remember each choice.** On a manual toggle, immediately save that group's expanded
+state in `localStorage`. Use stable group IDs, scoped to the user, workspace and project
+when applicable. The sidebar and drawer share these choices in the same browser. Keep
+desktop sidebar visibility separate. If storage is unavailable, honor changes in memory.
+
+**Location is not expansion.** Refresh, navigation, deep links and opening the drawer
+never override saved choices. On Databases, collapse Database: the page stays open,
+the child link disappears and the closed group gets a subtle highlight and an accessible
+description identifying the current page. Keep the right-pointing chevron and
+`aria-expanded="false"`. Only a visible current link gets `aria-current="page"`.
+Reopening Database is a user action, not a side effect of returning to Databases.
+
+![First visit and saved collapse on project Databases at 1440px and workspace General at 390px](product-ui-redesign/navigation-expansion.webp)
+
+Keep the existing route and permission checks, default-project exclusions and Cloud-specific
+visibility. Omit empty groups. A GitOps plan still highlights Releases, not Plans.
+
+![Workspace My Issues at 1440px: all groups start open and the destination list scrolls independently](product-ui-redesign/navigation-workspace.webp)
+
+### Shared scope picker
+
+**Project selection.** Both dashboard triggers open the same popup without
+leaving the page. In workspace context, no project is checked, even after
+visiting a project. Dismissing the popup keeps the page, draft and scroll
+position intact. Navigate only when a project is selected. When the sidebar
+is hidden, keep the project name in the project page's top bar. In SQL Editor,
+keep the trigger beside the logo.
+The [switcher](../../frontend/src/components/header/HeaderBreadcrumb.tsx) opens a
+272px popup constrained to the viewport. Focus project search on open. Keep the
+search and footer visible while results scroll.
+
+- List accessible recent projects first in visit order, then the remaining projects
+  by title. Show each once, with a check on the active project. Use a single line
+  with an inline monospace ID only to distinguish identical titles or explain an
+  ID-only search match. Preserve access to truncated names.
+- Search the entire accessible directory by title or ID. Load subsequent pages
+  on scroll or with Load more. Preserve earlier results if loading more fails.
+  If the first directory page fails, explain that only recent projects are shown
+  above the verified recents and keep those projects selectable.
+  Support Retry, Clear, arrows, Enter and Escape. Use 32px rows on desktop
+  and at least 44px touch targets on phones.
+- Selecting a project opens its Home in the dashboard or its SQL Editor in
+  the editor. Pin **New project** below the dashboard list when permitted.
+  In the editor pin **SQL Editor home** instead. Leave its directory table intact.
+
+**Entry.** Keep onboarding, explicit links, the default editor preference and last
+meaningful visit. When there is no destination, show **Choose a project to open**
+with the same search, results and permitted creation action. Record sidebar visits
+and project Home after the destination opens and permission checks pass.
+Remove stale visits to unavailable projects, including their subpages.
+
+**Workspace access.** Under the person's details in the account menu, show
+**Current workspace** and the workspace name. The name itself links to
+workspace Home (/landing) in the same dashboard tab or, with an external
+arrow, in a new tab from SQL Editor. On workspace Home or without basic
+workspace access, show the name as plain text. Let long names wrap. Keep
+administrative destinations in the workspace sidebar with their normal
+route permissions.
+
+With multiple memberships, **Switch workspace** replaces the
+menu in place with Back and a checked workspace list. Focus Back. Escape, Back or
+choosing the current workspace restores the menu and focus to the switch action.
+Keep all account actions reachable by scrolling on short screens. An MFA challenge
+opens a dialog for an authentication or recovery code. Keep the source page
+mounted until the switch succeeds; cancellation or a failed request preserves
+the current URL and draft. Offer retry for a failed request. Only a completed
+switch reloads the other tabs. When restoring a destination, skip unavailable
+recent projects and ignore uncompleted navigations and transient visit entries.
+
+- **Dashboard.** Honor the current page's leave guard before changing the session.
+  Cancel keeps the draft and URL. Confirm switches once, then returns to the new
+  workspace's last accessible project or shows the chooser.
+- **SQL Editor.** If any worksheet has unsaved changes, including SQL in a local draft,
+  warn and block switching to another project or workspace in the same tab. Do not offer
+  to discard SQL. Keep the URL, session, selection, tabs and drafts intact.
+  A successful workspace switch opens the destination SQL Editor home.
+  Choosing **SQL Editor home** opens editor Home and preserves the current project's
+  worksheets. Returning to that project is allowed. Ctrl/Cmd-click on a project or
+  **SQL Editor home** opens a new tab without replacing the current session.
 
 ### Top bar
 
-At least 52px high, 24px side padding, one line underneath. On the left is the page name; on the right
-is Agent.
+Keep the dashboard top bar visible while the page scrolls. Align the location with the
+page content and the bottom divider with the sidebar logo row. Use a 44px minimum height
+on desktop and 52px below 768px. Let the bar grow for wrapped names.
+
+Keep **SQL Editor** immediately before **Agent** on every dashboard route, including both
+Home pages. Do not repeat SQL Editor in the sidebar or phone drawer. Agent opens the
+existing panel without leaving the page; the Home composer is not a replacement for it.
+
+| Viewport | SQL Editor | Agent |
+| --- | --- | --- |
+| 1024px and wider | Quiet `SQL Editor ↗` link | Outlined bot and label |
+| 768–1023px | Outlined terminal only, 28px square | Outlined bot only, 28px square |
+| Below 768px | Same terminal, 44px target | Same bot, 44px target |
 
 | Page | Left side |
 | --- | --- |
 | List | Its name once, 14px semibold, the same words as its sidebar item. No big title on the page. |
 | Page inside a list | `Instances / Add instance`, with the first part a link |
-| Plan or release | `Plans / #109`. The plan's title is the large heading on the page. |
-| Home, SQL Editor | No visible name. Keep an `h1` with `sr-only`. |
+| Regular plan | `Plans / #109`. Keep the plan title on the page. |
+| Draft plan | `Plans / Create Plan` |
+| Release or GitOps plan | `Releases / #117`. Link to Releases, matching the sidebar. Use the displayed plan's number for a GitOps plan, even when opened from a release. |
+| Home | Show the workspace or project name. On Project Home, place the resource path beside the name, wrapping below it on narrow screens. When the sidebar is hidden, the project picker is the Project Home heading. |
+| SQL Editor | Keep the editor's own header and navigation. |
 
-**The project is always visible.** When the sidebar is hidden, and on phones, the project name comes
-first in the top bar: `Orders / Plans / #109`, or `Orders / Issues` on a list. While the sidebar is
-open, its switcher already shows the project, so the top bar doesn't repeat it.
+**One page title.** The dashboard top bar owns the destination heading. Start the page
+with its description, metadata, controls or first section, not a second title or back link.
+For example, `MCP` leads straight into the integration description and Access policy;
+Project Home keeps the project name and ID in the header only. Keep a distinct resource title when
+the bar only identifies it by number or ID, as on plan and issue details.
 
-Today's header has two things the mockups don't show: **Want help** (Free plan) and, inside a project,
-**My Issues**. Put both in the account menu.
+**Hidden sidebar.** Remember the desktop preference. Hide the entire column rather than leaving
+an icon strip. Put `panel-left-open` first in the top bar. In a project, follow it with the
+project switcher and location, e.g. `Sample Project / Issues` or `Sample Project / Plans / #116`.
+Don't repeat the project when the sidebar is visible. Let long names wrap rather than pushing
+the destination or controls off screen.
 
-Announcement banners and the setup guide keep their places.
+**SQL Editor.** Use [SQLEditorButton](../../frontend/src/components/SQLEditorButton.tsx)
+for the header and contextual commands such as Query a database. Open a new browser tab
+from outside the editor and follow the [new-tab pattern](#button-and-iconbutton). Preserve the
+project, database and worksheet behavior of the originating link. Check the post-sync action
+in [ProjectDatabasesPage](../../frontend/src/routes/project/ProjectDatabasesPage.tsx) and the
+landing-page prompt in [GeneralSection](../../frontend/src/routes/workspace/general/GeneralSection.tsx)
+as well as the navigation links. Leave banners and the setup guide in place.
 
-**Contract:** "Product Character" already bans oversized headings. Add the table above to it.
+![Desktop controls: hidden sidebar, plan and release breadcrumbs, project picker and account menu](product-ui-redesign/navigation-controls.webp)
 
-**Done when:** every destination in today's header and sidebars can still be reached at 1440px and
-390px, the keyboard order is sidebar, top bar, page, and the header, sidebar and shell unit tests and
-the E2E suite pass. This changes how people get around, so check the PR against section 2 of the
+### Phone drawer
+
+Below 768px, keep the existing left sheet. Use a menu button instead of the desktop toggle.
+At 390px the sheet is 304px wide, leaving a visible dismissal area. Allow at least 44px per
+destination. Let the destination list scroll rather than shrinking rows to fit all groups.
+
+- On drawer open, scroll only the list to the current link or, if hidden, to its collapsed
+  group heading. Do not expand the group or move the underlying page.
+- Pin the switcher and account as on desktop. The logo keeps its desktop destination.
+  Opening or closing the drawer never changes the desktop preference.
+
+![At 390px: project location with the drawer closed, project drawer on Issues and workspace drawer on General](product-ui-redesign/navigation-mobile.webp)
+
+**Review before implementation.** Compare both scopes and SQL Editor at 1440px and 390px.
+Check the two logo behaviors, single and multiple workspaces and canceled switches. Start
+with empty storage, collapse the current group, reload, follow a deep link, switch scopes
+and return. Verify that only an explicit toggle changes the saved choice. Follow the
+[dashboard navigation contract](../agents/frontend-ux.md#dashboard-navigation) and verify the
+header, both sidebars, route transitions and keyboard focus in the browser. See section 2 of the
 [pre-PR checklist](../pre-pr-checklist.md).
+
+## Dashboard layouts
+
+Stage 2.4 aligns the content inside the navigation shell. It does not redesign individual
+pages or change the SQL Editor. The shell owns the destination title. Keep resource names
+such as a plan title below the breadcrumb, but don't repeat Home names or the project path.
+
+### Use the available pane
+
+Subtract the sidebar, docked panels and scrollbar before applying the page insets.
+Hiding the sidebar should return its full width to the user. For example, at 1440px,
+Issues has 1184px with the 208px sidebar and 1392px without it. At 390px it has 358px.
+
+| Surface | Layout and rationale |
+| --- | --- |
+| Workspace and Project Home | Keep the shell fluid and center Home content as described in [F5](#f5-home). |
+| My Issues and project Issues | Let long titles and status information use the pane. Align filters, rows and pagination without a second inset. |
+| Plan and deployment details | Keep the full width for SQL, tasks and file comparisons. Align the sticky title, metadata and phase area. Narrow the marker gutter on phones. |
+| Operational tables | Scroll wide columns locally. Keep the create action aligned to the trailing edge when filters wrap. Center loading and empty states in the visible area. Align recovery alerts with the toolbar. Leave one 16px gap above the pager. |
+| Resource lists and details | Open a resource from its name without changing selection. Restore database filters on Back. Distinguish a new project from a filtered empty result or a failed read. Stack Sync Schema targets above the preview on narrow panes. |
+| Add instance | Center the form and actions in the same 1024px maximum width, including insets. At 1440px, 976px of content leaves room for three engine choices per row without wrapping longer names such as OceanBase (MySQL). |
+
+Add instance keeps its own form scroller. Let the grid use fewer columns as the
+available space shrinks. Account for the same scrollbar space in the form and action
+row, including when help is open. At 390px, show one engine per row and align the
+first field and Cancel at x=16. Do not introduce a second page scrollbar.
+
+### Resource history and access reviews
+
+The dashboard header identifies the history record. In the body, keep the
+database name and the Changelog or Revisions tab as return links. Preserve
+the database scope and show the exact timestamp.
+
+Use the same account controls in workspace and project administration.
+Name row actions for their target and link identity providers by name.
+In grant and revoke flows, identify the scope beside the affected accounts.
+Review bulk changes against the original selection. For revocation, preview
+three accounts and offer "Show N more" for the rest. Keep the scope, consequence
+and actions visible while scrolling through the expanded list.
+For a service key reset,
+identify the account and explain when the old key stops working. Keep secrets
+out of the review and never repeat a reset to retry copying.
+See [confirmation popovers](../agents/frontend-ux.md#contextual-confirmation-popovers).
+
+### Settings and save recovery
+
+Padded sections own the spacing around their divider. Don't add a parent gap between
+them. Align Update with the fields and show actions only for pending edits or a save
+in progress. Preserve the draft after a failed save. Show one alert above the actions,
+identify unsaved sections on partial failure, and ask the user to verify uncertain
+outcomes before retrying. Do not cover Update with a second notification.
+
+Allow for wrapped feedback and actions. If the message would crowd out the controls,
+let it scroll with the form. Keep the last field and its error reachable by keyboard.
+See [layout acceptance checks](../agents/frontend-ux.md#dashboard-layouts).
 
 ## 8. Pages (F1 to F9)
 
@@ -563,29 +1039,69 @@ AI is off.
 
 ### F5. Home
 
-| With Agent | Without AI | New workspace |
-| --- | --- | --- |
-| ![Home](product-ui-redesign/home.webp) | ![Home without AI](product-ui-redesign/home-without-ai.webp) | ![Home, new workspace](product-ui-redesign/home-new-workspace.webp) |
+Stage 3.1 centers an 800px content group in the existing dashboard pane.
+Use the full inset width on phones. Keep the shared header, scroller and
+[Home UX contract](../agents/frontend-ux.md#home-and-onboarding).
+See the [full-page comparisons](https://docs.google.com/document/d/13tOzRnGCyFws3642QPIB54XE6wbU9CTSNqnnA3mYrgE/edit).
 
-**Files:** [`LandingPage.tsx`](../../frontend/src/routes/workspace/LandingPage.tsx),
-`ProjectHomePage.tsx`, `LandingAgentComposer.tsx`, `modules/workspace-setup-guide/`.
+#### Workspace Home
 
-- One column, 768px. The question box comes first, with three visible suggestions. It holds only the
-  text and Send; `@` picks a project or database, so there is no picker in it.
-- **Needs you** comes next: failed deploys, approvals waiting for me, plans ready to deploy. Then
-  **Jump back in** replaces Quick links. On the workspace Home, every row in both lists names its
-  project, which the pictures leave out.
-- Without AI, the same two lists lead the page, and setting up AI is one quiet line for people who can
-  do it.
-- A new workspace shows only Getting started, once, with all three steps visible.
+[Workspace Home](../../frontend/src/routes/workspace/LandingPage.tsx) leads
+with a question and the existing composer where supported. Keep starter
+prompts, scope and Send inside. Neither Home page shows a composer or
+AI setup notice in self-hosted releases, regardless of settings access.
+Keep AI settings and the global Agent entry point separate from Home.
 
-**New work, so plan it on its own:** Home doesn't load issues or deploys today. Ship the layout first
-and Needs you second. If one request can't provide it, start with approvals waiting for me, which the
-issue filter already supports.
+[Getting started](../../frontend/src/modules/workspace-setup-guide/WorkspaceHomeGettingStarted.tsx)
+shows the resolved journey inline with progress and one current action.
+Preserve the bottom guide, blocked steps, completion and dismissal.
 
-**Don't change:** who sees the question box (`isSaaSOrDev`). See [decision 2](#9-decisions-still-open).
+**Awaiting your approval** previews up to three open issues for the current
+approver, newest update first. Show the project for each. View all goes to
+My Issues with its existing default filter. This bounded preview is not a
+deployment or risk feed. Hide it when empty and offer retry on failure.
+
+**Jump back in** opens the last accessible project at the saved path. Omit
+it without a resolved destination. Preserve ordered, customizable shortcut
+tiles with 12px gaps. Keep Customize available with no selections.
+
+#### Project Home
+
+[Project Home](../../frontend/src/routes/project/ProjectHomePage.tsx) keeps
+the optional compact composer. Split the existing issue queries into the
+project's pending approvals and the user's other open issues. Show up to three
+per section, with timestamps and permission-aware links. Give reviews priority
+when an issue is in both sets. Keep successful results during partial failures.
+
+Place Databases between the previews. Align permitted Query and Change actions
+with that heading and wrap them underneath on phones. Preserve SQL Editor
+entry and the default project's restrictions. Show eligible next steps last,
+or first after the composer when both lists are confirmed empty. Never infer
+an empty project from unavailable or failed discovery. Archived projects
+retain their read-only notice.
+
+#### SQL Editor Home
+
+[SQL Editor Home](../../frontend/src/modules/sql-editor/components/Welcome.tsx)
+shares the 800px Home column, not the dashboard's issue feed. Keep the editor
+shell and landing preference. At the root, put the task heading inside the
+optional composer section, followed by the searchable project directory.
+Without a composer, start with Projects. On self-hosted releases, omit setup
+prompts on both views; keep the Agent shortcut when already configured.
+
+In a project, lead with the name, resource ID and optional composer. Stack
+Databases, Recent queries and eligible access grants. Place **New query**
+beside **Find database** rather than above the composer. New query starts a
+fresh worksheet; Find database browses the project's databases. Keep setup
+permission-aware and distinguish empty results from loading or failure.
+Stack database and instance names in narrow rows. Below 800px, keep
+**Open saved query** with recent queries while the sidebar is hidden.
 
 ### F6. SQL Editor
+
+**Stage 3.5** covers the editor workbench, separate from [Home](#sql-editor-home). Keep the
+[entry contract](../agents/frontend-ux.md#sql-editor-entry); a new worksheet
+or database picker flow requires separate product review.
 
 ![SQL Editor](product-ui-redesign/sql-editor.webp)
 
@@ -624,39 +1140,61 @@ before removing it.
 **Files:** `components/instance/`, mainly `InstanceFormBody.tsx`, `DataSourceForm.tsx`,
 `InstanceFormButtons.tsx`, `ConnectionRecovery.tsx`, `CreateDataSourceExample.tsx`.
 
-- Labels above fields, two fields to a row, in one framed form.
-- Rare options (SSH tunnel, parameters, labels, databases to sync) fold into one line that shows their
-  current values. TLS stays visible, because it's a security choice.
-- The SQL that creates the database user sits beside the form.
-- The button says **Add instance**.
-- A failed connection shows one message inside the form, in plain words, with the field at fault in
-  red and the fix as a button. No pop-up as well. For an error we don't recognize, show the raw text.
+- Frame the form in a bordered card (`rounded-sm border-block-border`) with
+  internal section dividers and an attached tinted footer bar (`Cancel` on
+  the left; outlined `Test connection` with plug icon and solid `Add
+  instance` on the right). Use top-aligned labels in two-column rows on
+  desktop (`>= 560px` container width) and single-column stacked rows on
+  narrow screens.
+- Start with the collapsed `Engine` selector paired beside PostgreSQL
+  **Hosted on** choices (`Any host or cloud`, `Neon`). Expand the engine grid
+  on request, up to three columns on desktop and one on phones.
+- Pair **Name** (with editable ID below) and **Environment** (with rule
+  hint below) in **Name and environment**. In **Connection**, pair
+  **Authentication** + **TLS** (when TLS is disabled), **Host** + **Port**,
+  and **Username** + **Password** (for plain password auth). Complex auth,
+  TLS, IAM, and secret-manager fieldsets take full width.
+- Show **Before you connect** in a sticky right-hand panel on desktop
+  (`>= 960px` container width) with the SQL grant snippet, bottom `Copy` bar,
+  and guide link. Below `960px`, fold it into an inline **Setup guide**
+  disclosure at the Connection heading. Omit both for engines without
+  examples or during Neon discovery.
+- Summarize **More options** with live key-value defaults (`Databases to sync
+  All`, `Connection database Default`, `SSH tunnel Off`, `Labels None`,
+  `Parameters None`) and an outlined **Show** / **Hide** toggle.
+- On a failed connection test, show an inline `Host not found` error under
+  the red-bordered `Host` input for direct DNS lookup failures, and a single
+  error alert (`variant="error"`) before **More options** with plain-English
+  diagnosis, recovery actions (`Set up SSH tunnel`, `Ask Agent`, `Connection
+  guide`), and `Show full error` below the actions. Preserve explicit
+  confirmation before creating after a failed preflight.
 
 **Keep:** the order of engine, name, connection; all engines; Neon import; pasting a connection URL;
-secret managers; Ask Agent. The contract's "Dense Horizontal Forms" section describes today's layout,
-so update it here.
+secret managers; Ask Agent. Follow the [creation guidelines](../agents/frontend-ux.md#add-instance)
+without changing the edit workflow or Neon import.
 
 ### F8. Audit logs
 
+**Stage 3.9 implemented.**
+
 ![Audit logs](product-ui-redesign/audit-logs.webp)
 
-**Files:** [`AuditLogTable.tsx`](../../frontend/src/components/AuditLogTable.tsx), used by the project
+**Files:** [`AuditLogTable.tsx`](../../frontend/src/components/AuditLogTable.tsx),
+[`audit-log-format.ts`](../../frontend/src/components/audit-log-format.ts), used by the project
 and workspace pages.
 
-- Five columns: time, actor, action, target, result. Everything else is in the row, which opens in
-  place.
+- Five columns on project audit logs: time, actor, action, target, result (plus a Project column on
+  the workspace page). Everything else is in the row, which opens in place with a metadata strip
+  (Method, Target + resource link, IP address, Latency) and side-by-side Request and Response JSON
+  cards with Copy buttons.
 - The target reads `Plan: Record shipment carrier` with the ID or instance below in small text.
 - **Never fetch a resource to draw a row.** The title comes only from that event's own request or
   response, so it's the name the resource had at the time. Never borrow it from another row, because
-  the resource may have been renamed in between. Without a recorded title, show `Plan: 101`. The
-  picture shows titles on more rows than this allows.
+  the resource may have been renamed in between. Without a recorded title, show `Plan: 101`.
 - The action comes from the method name: `CreatePlan` becomes "Create plan". No list to maintain.
-- A row of menus replaces the filter box. **Denied** is the only colored result.
-
-**Check first:** the API filters by exact method, resource, actor and severity. It can't filter by
-"failed".
-
-**Not drawn yet:** the workspace page mixes projects, so it also needs a Project column and menu.
+- A row of filter menus (Timeframe, Action, Actor, Level, plus Project on workspace) replaces the
+  search box, using only filters the API supports (no unsupported "failed" filter). **Denied** and
+  **Failed** are the only colored results; **OK** stays neutral.
 
 ### F9. Sign in
 
@@ -665,13 +1203,19 @@ and workspace pages.
 | ![Sign in](product-ui-redesign/sign-in.webp) | ![Sign in, custom logo](product-ui-redesign/sign-in-custom-logo.webp) |
 
 **Files:** `SigninPage.tsx`, `SignupPage.tsx` and the other pages in `routes/auth/`,
-`SplashLayout.tsx`.
+`SplashLayout.tsx`, `AuthCard.tsx`, `AuthFooter.tsx`.
 
-- Standard: the form on the left, all on one left edge, and the website's headline and tiles on the
-  right. On phones the artwork goes away.
-- With a custom logo: their logo over a plain centered form. No Bytebase headline, artwork or "New to
-  Bytebase?". The logo decides, not the plan.
-- Languages move into one menu.
+- Standard: a centered framed white card (`bg-background`, `border-block-border`) on a soft tinted
+  canvas (`bg-control-bg`, not pure white), with the logo inside the card above the heading, SSO
+  providers, divider, email/password form, and "New to Bytebase? Sign up". No right-side
+  illustration artwork for now.
+- With a custom logo: the same centered framed white card on `bg-control-bg` with the workspace's
+  logo inside the card; omit "New to Bytebase?" and the Bytebase copyright line. The logo decides,
+  not the plan.
+- Languages move into one dropdown menu below the card in normal document flow.
+- Other auth routes (`SignupPage`, `PasswordForgotPage`, `PasswordResetPage`, `MultiFactorPage`,
+  `OAuthCallbackPage`) share the same tinted canvas and framed card; `WorkspaceSetupPage` keeps its
+  two-column wizard layout.
 
 **Keep:** every provider in its current order, show password, forgot password and sign up.
 
@@ -684,7 +1228,7 @@ Each one blocks only the work in the last column.
 | 1 | What color is production by default? Environment colors are stored, and today's default is saved as `#4f46e5`, so existing workspaces hold it. | For an environment whose color is empty or still `#4f46e5`: violet `#681b92` when it is marked as protected, neutral otherwise. Never touch a color an admin picked. | Violet badges. Everything else in A can land. |
 | 2 | Should Home show Agent to self-hosted workspaces that set up AI? It's limited to Cloud on purpose today. | Yes, but as a product decision in its own PR. | That case in F5 |
 | 3 | Are issue labels round, so a team's own labels look different from Bytebase's status? The contract bans round text badges. | Yes, with one named component as the exception in `check-ui-guideline.mjs`. | Labels in F1 and F2 |
-| 4 | Does the copyright line go away on a sign-in page with a custom logo? | Yes | One line in F9 |
+| 4 | Does the copyright line go away on a sign-in page with a custom logo? | Yes (decided in F9) | Implemented in F9 |
 | 5 | Does Admin mode belong in the ⋯ menu, or on the toolbar with its name? | ⋯ menu, as drawn | F6 |
 | 6 | Does the SQL Editor keep the green dot for a live connection? | Show it only when the connection drops. | F6 |
 

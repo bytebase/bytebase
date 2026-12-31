@@ -137,7 +137,7 @@ function LockedSteps({
             key={choice.key}
             appearance="outline"
             data-choice={choice.key}
-            className="h-auto min-h-9 rounded-full border-dashed py-1.5 whitespace-normal"
+            className="h-auto min-h-8 rounded-full border-dashed py-1.5 whitespace-normal"
             onClick={() => goToSetupField(choice.key)}
           >
             {choice.problem ? (
@@ -460,7 +460,7 @@ function FileBlock({
         </CopyButton>
       </div>
       <div className="relative">
-        <pre className="overflow-x-auto bg-control-bg p-3 font-mono text-xs whitespace-pre text-main">
+        <pre className="overflow-x-auto bg-control-bg p-3 font-mono text-compact whitespace-pre text-main">
           {parts.map((part) => (
             <span key={part.start}>
               {part.start > 0 && (

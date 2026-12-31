@@ -2,6 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { router } from "@/app/router";
+import { IdentityProviderSchema, IdentityProviderType } from "@/types/proto-es/v1/idp_service_pb";
 import { useAppStore } from "@/stores/app";
 import { WorkspaceProfileSettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 import {
@@ -15,7 +17,7 @@ import type { SectionHandle } from "./general/useSettingSection";
 import { EmailInput } from "./profile/EmailInput";
 
 vi.mock("@/app/router", () => ({
-  router: {},
+  router: { push: vi.fn(), resolve: ({params}: {params:{idpId:string}}) => ({href: `/idps/${params.idpId}`}) },
   useCurrentRoute: () => ({ query: {} }),
 }));
 
@@ -45,15 +47,19 @@ afterEach(() => {
   useAppStore.setState(defaults, true);
 });
 
-test("Cloud offers only the two built-in OAuth providers", async () => {
+test("the SSO name is a link to the row destination without double navigation", async () => {
+  const provider = create(IdentityProviderSchema, {
+    name: "idps/example", title: "Example provider", type: IdentityProviderType.OAUTH2,
+  });
+  useAppStore.setState({ identityProvidersByName: { [provider.name]: provider } });
   render(<IDPsPage />);
-  await screen.findByText("No data");
-  fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  const select = await screen.findByRole("combobox");
-  expect(screen.queryByRole("radio")).toBeNull();
-  fireEvent.click(select);
-  expect((await screen.findAllByRole("option")).map((item) => item.textContent))
-    .toEqual(["Google", "GitHub"]);
+  const link = await screen.findByRole("link", { name: provider.title });
+  expect(link).toHaveAttribute("href", "/idps/example");
+  fireEvent.click(link);
+  expect(router.push).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("example"));
+  expect(router.push).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(router.push).mock.calls[0]).toEqual(vi.mocked(router.push).mock.calls[1]);
 });
 
 test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
@@ -79,8 +85,26 @@ test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
     const options = await screen.findAllByRole("radio");
     expect(options).toHaveLength(3);
     expect(options[1].hasAttribute("data-disabled")).toBe(plan === PlanType.TEAM);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("combobox"));
+    for (const name of ["Google", "GitHub"]) {
+      expect(await screen.findByRole("option", { name })).not.toHaveAttribute("data-disabled");
+    }
+    const custom = screen.getByRole("option", { name: "Custom" });
+    expect(custom.hasAttribute("data-disabled")).toBe(plan === PlanType.TEAM);
   }
 );
+
+test("allows both expiration controls and the domain input to fit narrow forms", () => {
+  render(<SecuritySection title="Security" onDirtyChange={vi.fn()} />);
+  const durations = screen.getAllByRole("spinbutton");
+  expect(durations).toHaveLength(2);
+  for (const input of durations) {
+    expect(input.parentElement).toHaveClass("max-w-full");
+    expect(input.parentElement?.parentElement).toHaveClass("flex-wrap");
+  }
+  expect(screen.getByRole("textbox")).toHaveClass("min-w-0");
+});
 
 test("Cloud can remove the last group domain even with a hidden stale member restriction", async () => {
   const updateWorkspaceProfile = vi.fn();
@@ -91,6 +115,7 @@ test("Cloud can remove the last group domain even with a hidden stale member res
   fireEvent.click(within(screen.getByText("example.com")).getByRole("button"));
   await section.current!.update();
   expect(updateWorkspaceProfile).toHaveBeenCalledWith({
+    report: { byCaller: true },
     payload: { domains: [], enforceIdentityDomain: false },
     updateMask: expect.objectContaining({
       paths: expect.arrayContaining([

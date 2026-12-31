@@ -477,6 +477,7 @@ export function IssueDetailStatementSection({
       {isSheetOversize && (
         <Alert
           variant="warning"
+          role="note"
           description={t("issue.statement-from-sheet-warning")}
           actions={
             sheetName ? (

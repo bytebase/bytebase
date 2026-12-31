@@ -42,7 +42,7 @@ Just-in-time access lets members request access grants in the project: time-boxe
 
 The tool shows the user the change and asks them to confirm in a form. It changes the setting only when they accept; declining or cancelling changes nothing. A client that cannot show the form gets the project's settings link, to change it in the Bytebase console instead. Do not ask in chat first: the form is the question.
 
-Changing it needs bb.projects.update, as in the console. This is the only way to change it over MCP; call_api refuses ProjectService/UpdateProject.`
+Changing it needs bb.projects.update, as in the console.`
 
 func (s *Server) registerSetJustInTimeAccessTool() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -66,6 +66,8 @@ func (c *justInTimeChange) confirmedResource() string { return c.project }
 func (c *justInTimeChange) confirmedRequest() proto.Message {
 	return &v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: c.project}}
 }
+
+func (c *justInTimeChange) requestToCheck() any { return c.body() }
 
 func (c *justInTimeChange) state() string {
 	if c.enabled {
@@ -125,29 +127,52 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
 	}
-	digest := sha256.Sum256(body)
+	message, err := s.describeJustInTimeChange(ctx, change)
+	if err != nil {
+		return formatToolError(err), nil, nil
+	}
+	digest := sha256.Sum256(append(append(body, 0), message...))
 	if reply, answered := s.signedReply(ctx, req, change, digest[:]); answered {
 		result, output := s.setJustInTimeAccessOnAnswer(ctx, change, reply, link)
 		return result, output, nil
 	}
 
 	action := "Turn " + change.state()
-	return s.askToConfirm(ctx, change, digest[:], describeJustInTimeChange(ctx, change),
+	return s.askToConfirm(ctx, change, digest[:], message,
 		confirmChoice{action: action}, unasked), nil, nil
 }
 
-// describeJustInTimeChange builds the confirmation message. A project ID is at
-// most 63 characters, so its line wraps at most once and the message always
-// fits a form. The ID enters through %q, so it cannot pose as a line of the
-// message.
-func describeJustInTimeChange(ctx context.Context, change *justInTimeChange) string {
+// describeJustInTimeChange builds the confirmation message, which says when
+// turning it on lets requests through with no approver.
+func (s *Server) describeJustInTimeChange(ctx context.Context, change *justInTimeChange) (string, error) {
+	var warning string
+	if change.enabled {
+		var err error
+		if warning, err = s.accessGrantedAtOnce(ctx, getWorkspaceID(ctx)); err != nil {
+			return "", errors.Wrap(err, "failed to read the approval rules")
+		}
+	}
+	return justInTimeMessage(ctx, change, warning), nil
+}
+
+// justInTimeMessage gives each part a row of the four a form shows. A project
+// ID has at most 63 characters, so the longest fits its row without the noun.
+// It enters through %q, so it cannot pose as a line of the message.
+func justInTimeMessage(ctx context.Context, change *justInTimeChange, warning string) string {
 	question := fmt.Sprintf("Turn %s just-in-time access", change.state())
 	projectID, _ := common.GetProjectID(change.project)
+	project := fmt.Sprintf("Project %q", projectID)
+	if len(project) > messageLineWidth {
+		project = fmt.Sprintf("In %q", projectID)
+	}
 	effect := "Active grants that have not expired apply again at once."
 	if !change.enabled {
 		effect = "Grants here stop applying (not revoked), and new requests are refused."
 	}
-	lines := fitMessage(questionLines(ctx, question, ""), []formChange{{text: fmt.Sprintf("Project %q", projectID), effect: true}}, effect)
+	lines := append(questionLines(ctx, question, ""), project, effect)
+	if warning != "" {
+		lines = append(lines, warning)
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -175,6 +200,7 @@ func (s *Server) setJustInTimeAccessOnAnswer(ctx context.Context, change *justIn
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.project,
+		Actions:   []auth.MCPAction{auth.MCPActionManageDataPolicies},
 	})
 	resp, err := s.apiRequest(confirmedCtx, change.confirmedProcedure(), change.body())
 	if err != nil {

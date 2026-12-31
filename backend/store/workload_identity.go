@@ -58,6 +58,10 @@ type UpdateWorkloadIdentityMessage struct {
 	Name   *string
 	Delete *bool
 	Config *storepb.WorkloadIdentityConfig
+
+	// ValidateReplaced, when set, sees the stored identity, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *WorkloadIdentityMessage) error
 }
 
 // GetWorkloadIdentityByEmail gets a workload identity by email without workspace filter.
@@ -257,37 +261,34 @@ func (s *Store) UpdateWorkloadIdentity(ctx context.Context, wi *WorkloadIdentity
 		return wi, nil
 	}
 
-	sqlStr, args, err := qb.Q().Space(`UPDATE workload_identity SET ? WHERE email = ? AND workspace = ?
+	q := qb.Q().Space(`UPDATE workload_identity SET ? WHERE email = ? AND workspace = ?
 		RETURNING deleted, email, name, workspace, project, config, created_at`,
-		set, wi.Email, wi.Workspace).ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
-	}
+		set, wi.Email, wi.Workspace)
+	current := qb.Q().Space("SELECT deleted, email, name, workspace, project, config, created_at FROM workload_identity WHERE email = ? AND workspace = ?", wi.Email, wi.Workspace)
 
-	var updated WorkloadIdentityMessage
-	var project sql.NullString
-	var configBytes []byte
-	if err := s.GetDB().QueryRowContext(ctx, sqlStr, args...).Scan(
-		&updated.MemberDeleted,
-		&updated.Email,
-		&updated.Name,
-		&updated.Workspace,
-		&project,
-		&configBytes,
-		&updated.CreatedAt,
-	); err != nil {
-		return nil, err
-	}
-	if project.Valid {
-		updated.Project = &project.String
-	}
-	var config storepb.WorkloadIdentityConfig
-	if err := common.ProtojsonUnmarshaler.Unmarshal(configBytes, &config); err != nil {
-		return nil, err
-	}
-	updated.Config = &config
-
-	return &updated, nil
+	return replaceRow(ctx, s, current, q, func(row *sql.Row) (*WorkloadIdentityMessage, error) {
+		identity := &WorkloadIdentityMessage{Config: &storepb.WorkloadIdentityConfig{}}
+		var project sql.NullString
+		var configBytes []byte
+		if err := row.Scan(
+			&identity.MemberDeleted,
+			&identity.Email,
+			&identity.Name,
+			&identity.Workspace,
+			&project,
+			&configBytes,
+			&identity.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if project.Valid {
+			identity.Project = &project.String
+		}
+		if err := common.ProtojsonUnmarshaler.Unmarshal(configBytes, identity.Config); err != nil {
+			return nil, err
+		}
+		return identity, nil
+	}, patch.ValidateReplaced)
 }
 
 // DeleteWorkloadIdentity soft-deletes a workload identity.

@@ -69,6 +69,10 @@ vi.mock("@/types/proto-es/v1/auth_service_pb", async (importOriginal) => {
   };
 });
 
+vi.mock("@/components/BytebaseLogo", () => ({
+  BytebaseLogo: () => null,
+}));
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
   initReactI18next: { type: "3rdParty", init: () => {} },

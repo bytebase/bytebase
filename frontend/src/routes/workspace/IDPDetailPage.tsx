@@ -29,7 +29,6 @@ import {
   WorkspacePageInfo,
   WorkspacePageLayout,
 } from "@/components/WorkspacePageLayout";
-import { useServerState } from "@/hooks/useAppState";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -53,13 +52,11 @@ import {
   OAuth2IdentityProviderConfigSchema,
   OIDCIdentityProviderConfigSchema,
 } from "@/types/proto-es/v1/idp_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   hasWorkspacePermissionV2,
   identityProviderTypeToString,
 } from "@/utils";
 import { TestConnectionButton } from "./IdpTestConnection";
-import { useIdentityFeatureVisible } from "./identityFeatures";
 import { wouldRemoveLastSignInPath } from "./identityProviderDeletion";
 
 // ============================================================
@@ -111,7 +108,6 @@ function DeleteConfirmDialog({
 
 function ProviderConfigForm({
   providerType,
-  fixedOAuthEndpoints,
   configForOAuth2,
   configForOIDC,
   configForLDAP,
@@ -123,7 +119,6 @@ function ProviderConfigForm({
   onUpdateScopes,
 }: {
   providerType: IdentityProviderType;
-  fixedOAuthEndpoints: boolean;
   configForOAuth2: OAuth2IdentityProviderConfig;
   configForOIDC: OIDCIdentityProviderConfig;
   configForLDAP: LDAPIdentityProviderConfig;
@@ -185,7 +180,6 @@ function ProviderConfigForm({
           </label>
           <Input
             value={configForOAuth2.authUrl}
-            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, authUrl: e.target.value })
             }
@@ -203,7 +197,6 @@ function ProviderConfigForm({
           </label>
           <Input
             value={configForOAuth2.tokenUrl}
-            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, tokenUrl: e.target.value })
             }
@@ -221,7 +214,6 @@ function ProviderConfigForm({
           </label>
           <Input
             value={configForOAuth2.userInfoUrl}
-            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({
                 ...configForOAuth2,
@@ -256,6 +248,7 @@ function ProviderConfigForm({
             <span className="text-error">*</span>
           </label>
           <RadioGroup
+            aria-label={t("settings.sso.form.authentication-style")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForOAuth2.authStyle)}
             onValueChange={(value) =>
@@ -267,31 +260,15 @@ function ProviderConfigForm({
           >
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_PARAMS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-parameters-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-parameters")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-parameters-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-parameters")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_HEADER)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-header-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-header")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-header-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-header")}
             </RadioGroupItem>
           </RadioGroup>
         </div>
@@ -396,6 +373,7 @@ function ProviderConfigForm({
             <span className="text-error">*</span>
           </label>
           <RadioGroup
+            aria-label={t("settings.sso.form.authentication-style")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForOIDC.authStyle)}
             onValueChange={(value) =>
@@ -407,31 +385,15 @@ function ProviderConfigForm({
           >
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_PARAMS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-parameters-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-parameters")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-parameters-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-parameters")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_HEADER)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-header-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-header")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-header-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-header")}
             </RadioGroupItem>
           </RadioGroup>
         </div>
@@ -575,6 +537,7 @@ function ProviderConfigForm({
             <span className="text-error">*</span>
           </label>
           <RadioGroup
+            aria-label={t("settings.sso.form.security-protocol")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForLDAP.securityProtocol)}
             onValueChange={(value) =>
@@ -590,45 +553,23 @@ function ProviderConfigForm({
               value={String(
                 LDAPIdentityProviderConfig_SecurityProtocol.START_TLS
               )}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.starttls-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.starttls")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.starttls-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.starttls")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(LDAPIdentityProviderConfig_SecurityProtocol.LDAPS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.ldaps-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.ldaps")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.ldaps-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.ldaps")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(
                 LDAPIdentityProviderConfig_SecurityProtocol.SECURITY_PROTOCOL_UNSPECIFIED
               )}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.none-description")}
             >
-              <div>
-                <div className="font-medium">{t("settings.sso.form.none")}</div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.none-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.none")}
             </RadioGroupItem>
           </RadioGroup>
         </div>
@@ -831,10 +772,6 @@ function extractConfigState(idp: IdentityProvider) {
 
 export function IDPDetailPage() {
   const { t } = useTranslation();
-  const { isSaaSMode } = useServerState();
-  const showEnterpriseSSO = useIdentityFeatureVisible(
-    PlanFeature.FEATURE_ENTERPRISE_SSO
-  );
   const fetchIdentityProvider = useAppStore(
     (state) => state.fetchIdentityProvider
   );
@@ -1110,7 +1047,7 @@ export function IDPDetailPage() {
     )
       return false;
     if (!info?.restriction) throw new Error(t("auth.sign-in.load-failed"));
-    if (wouldRemoveLastSignInPath(info, targetName, isSaaSMode)) {
+    if (wouldRemoveLastSignInPath(info, targetName)) {
       setShowDeleteConfirm(false);
       setShowSignInBlocker(true);
       return false;
@@ -1246,7 +1183,7 @@ export function IDPDetailPage() {
   if (isLoading) {
     return (
       <div className="w-full h-64 flex items-center justify-center">
-        <div className="animate-spin rounded-full size-8 border-b-2 border-accent" />
+        <div className="animate-spin rounded-full size-8 border-b-2 border-control" />
       </div>
     );
   }
@@ -1321,7 +1258,7 @@ export function IDPDetailPage() {
             >
               <Input
                 value={localIdp.domain}
-                disabled={!allowEdit || !showEnterpriseSSO}
+                disabled={!allowEdit}
                 onChange={(e) =>
                   setLocalIdp({ ...localIdp, domain: e.target.value })
                 }
@@ -1338,7 +1275,6 @@ export function IDPDetailPage() {
         >
           <ProviderConfigForm
             providerType={localIdp.type}
-            fixedOAuthEndpoints={!showEnterpriseSSO}
             configForOAuth2={configForOAuth2}
             configForOIDC={configForOIDC}
             configForLDAP={configForLDAP}

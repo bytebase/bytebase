@@ -53,7 +53,7 @@ export function TextSearchControl({
     <div
       className={cn(
         "h-8 min-w-0 flex-1 flex items-center overflow-hidden rounded-xs",
-        "border border-control-border bg-transparent text-main transition-colors",
+        "field-group border border-control-outline bg-transparent text-main transition-colors",
         className
       )}
     >
@@ -62,7 +62,7 @@ export function TextSearchControl({
         ref={inputRef}
         size="sm"
         aria-label={searchLabel}
-        className="h-7 min-w-0 flex-1 border-0 px-2 text-sm focus:ring-0"
+        className="h-7 min-w-0 flex-1 border-0 px-2 text-sm"
         placeholder={searchLabel}
         value={query}
         autoComplete="off"

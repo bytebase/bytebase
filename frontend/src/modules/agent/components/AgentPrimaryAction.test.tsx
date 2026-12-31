@@ -25,7 +25,7 @@ afterEach(() => {
 
 function expectResponseCommand(action: Element) {
   expect(action).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5");
-  expect(action).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2");
+  expect(action).not.toHaveClass("h-7", "h-8", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-2");
 }
 
 function expectTrailingIcon(action: Element, iconClass: string) {
@@ -86,8 +86,8 @@ describe("AgentPrimaryAction", () => {
     const container = render(<AlertActions>{control}</AlertActions>);
     const action = container.querySelector("button, a")!;
     expectResponseCommand(action);
-    expect(action).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(action).not.toHaveClass("bg-accent/10", "bg-control-bg", "bg-background", "text-accent");
+    expect(action).toHaveClass("border", "border-control-border", "bg-background", "text-control");
+    expect(action).not.toHaveClass("bg-accent/10", "bg-control-bg", "bg-transparent", "text-accent");
     expect(action).not.toHaveAttribute("data-agent-primary-action");
     expect(action).toHaveAttribute("data-agent-secondary-action");
     expectTrailingIcon(action, "lucide-eye");
@@ -98,7 +98,7 @@ describe("AgentPrimaryAction", () => {
     const container = render(<AgentPrimaryAction actionKind="retry" onClick={click}>Retry</AgentPrimaryAction>);
     const button = container.querySelector("button")!;
     expectResponseCommand(button);
-    expect(button).toHaveClass("border", "bg-transparent", "text-control");
+    expect(button).toHaveClass("border", "bg-background", "text-control");
     expect(button).not.toHaveClass("bg-accent/10", "text-accent");
     expectTrailingIcon(button, "lucide-refresh-cw");
     act(() => button.click());
@@ -190,7 +190,7 @@ describe("AgentPrimaryAction", () => {
     const container = render(<AgentPrimaryActionLink actionKind="retry" to="/settings/global-masking">Retry</AgentPrimaryActionLink>);
     const link = container.querySelector("a")!;
     expectResponseCommand(link);
-    expect(link).toHaveClass("border", "bg-transparent", "text-control");
+    expect(link).toHaveClass("border", "bg-background", "text-control");
     expect(link).not.toHaveClass("bg-accent/10", "text-accent");
     expectTrailingIcon(link, "lucide-refresh-cw");
     act(() => link.click());

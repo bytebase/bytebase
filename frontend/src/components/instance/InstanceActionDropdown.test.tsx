@@ -45,8 +45,8 @@ vi.mock("./permission", () => ({
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({
-    t: (key: string, values?: { project?: string }) =>
-      values?.project ? `${key}: ${values.project}` : key,
+    t: (key: string, values?: { project?: string; name?: string }) =>
+      values?.name ? `${key}: ${values.name}` : values?.project ? `${key}: ${values.project}` : key,
   }),
 }));
 
@@ -133,8 +133,7 @@ describe("InstanceActionDropdown", () => {
   test("offers permanent delete for an active instance", async () => {
     const menu = await renderMenu(State.ACTIVE);
 
-    expect(screen.getByRole("button", { name: "common.more" })).toHaveClass("size-8");
-    expect(screen.getByRole("button", { name: "common.more" })).not.toHaveClass("h-7");
+    expect(screen.getByRole("button", { name: "common.more-actions-for: Production (instances/prod)" })).toHaveAttribute("aria-expanded","true");
     expect(menu.text()).toContain("common.archive");
     expect(menu.text()).toContain("common.delete");
 
@@ -150,11 +149,9 @@ describe("InstanceActionDropdown", () => {
     act(() => menu.root.unmount());
   });
 
-  test("retains the compact dashboard menu trigger footprint", async () => {
-    const menu = await renderMenu(State.ACTIVE, undefined, { compact: true });
-
-    expect(screen.getByRole("button", { name: "common.more" })).toHaveClass("size-6");
-    expect(screen.getByRole("button", { name: "common.more" })).not.toHaveClass("size-8", "h-7");
+  test("identifies the project instance in the compact menu", async () => {
+    const menu = await renderMenu(State.ACTIVE, create(ProjectSchema, {name:"projects/app"}), { compact: true });
+    expect(screen.getByRole("button", { name: "common.more-actions-for: Production (projects/app/instances/prod)" })).toHaveAttribute("aria-expanded","true");
 
     act(() => menu.root.unmount());
   });
@@ -301,7 +298,7 @@ describe("InstanceActionDropdown", () => {
       expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
       expect(screen.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
       expect(screen.getByRole("button", { name: "common.cancel" })).toBeDisabled();
-      const more = screen.getByRole("button", { name: "common.more" });
+      const more = screen.getByRole("button", { name: /common.more-actions-for/ });
       expect(more).toBeDisabled();
       await act(async () => {
         more.click();
@@ -329,7 +326,7 @@ describe("InstanceActionDropdown", () => {
         await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
         if (force) await act(async () => screen.getByRole("checkbox").click());
         const confirm = screen.getByRole("button", { name: "common.archive" });
-        const more = screen.getByRole("button", { name: "common.more" });
+        const more = screen.getByRole("button", { name: /common.more-actions-for/ });
         await act(async () => {
           confirm.click();
           more.click();
@@ -346,7 +343,7 @@ describe("InstanceActionDropdown", () => {
         await act(async () => finish());
         expect(onArchived).toHaveBeenCalledOnce();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "common.more" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: /common.more-actions-for/ })).toBeEnabled();
       } finally {
         act(() => menu.root.unmount());
       }
@@ -382,7 +379,7 @@ describe("InstanceActionDropdown", () => {
       expect(screen.getByRole("dialog")).toHaveTextContent("common.failed");
       expect(screen.getByRole("alert")).toHaveTextContent("blocked");
       expect(screen.getByRole("button", { name: "common.archive" })).toBeEnabled();
-      expect(screen.getByRole("button", { name: "common.more" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /common.more-actions-for/ })).toBeEnabled();
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(mocks.archiveInstance).toHaveBeenCalledTimes(2);
     } finally {

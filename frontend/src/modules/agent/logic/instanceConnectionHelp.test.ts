@@ -49,6 +49,7 @@ vi.mock("./chatContext", () => ({
 import {
   buildInstanceConnectionHelpPrompt,
   openAgentWithPrompt,
+  sanitizeFailureMessage,
 } from "./instanceConnectionHelp";
 
 describe("instanceConnectionHelp", () => {
@@ -58,6 +59,28 @@ describe("instanceConnectionHelp", () => {
     mocks.getCurrentChatContext.mockReturnValue("projects/sample");
     mocks.app.workspace = { name: "workspaces/default" };
     mocks.route = { fullPath: "/projects/sample/instances/create" };
+  });
+
+  test.each([
+    "-----BEGIN PRIVATE KEY-----\nprivate value",
+    "-----BEGIN CERTIFICATE-----\nprivate value\n-----END CERT",
+    '{"password":"private value","access_token":"private token"}',
+    '{"credentials":{"key":"private value"',
+    String.raw`{\"password\":\"private value\"}`,
+    '"password":"private value"',
+    'password="escaped \\"private value"',
+  ])("does not expose sensitive driver diagnostics: %s", (config) => {
+    const failureMessage = "Driver rejected config: " + config;
+    const prompt = buildInstanceConnectionHelpPrompt({
+      engine: "PostgreSQL",
+      stage: "connection test",
+      failureMessage,
+    });
+    for (const result of [sanitizeFailureMessage(failureMessage), prompt]) {
+      expect(result).toContain("Driver rejected config:");
+      expect(result).not.toContain("private value");
+      expect(result).not.toContain("private token");
+    }
   });
 
   test("includes sanitized error details and tells the agent not to ask for them again", () => {

@@ -544,7 +544,6 @@ type Instance struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Title        string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
 	Engine       Engine                 `protobuf:"varint,2,opt,name=engine,proto3,enum=bytebase.store.Engine" json:"engine,omitempty"`
-	Activation   bool                   `protobuf:"varint,3,opt,name=activation,proto3" json:"activation,omitempty"`
 	Version      string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
 	ExternalLink string                 `protobuf:"bytes,5,opt,name=external_link,json=externalLink,proto3" json:"external_link,omitempty"`
 	DataSources  []*DataSource          `protobuf:"bytes,6,rep,name=data_sources,json=dataSources,proto3" json:"data_sources,omitempty"`
@@ -615,13 +614,6 @@ func (x *Instance) GetEngine() Engine {
 		return x.Engine
 	}
 	return Engine_ENGINE_UNSPECIFIED
-}
-
-func (x *Instance) GetActivation() bool {
-	if x != nil {
-		return x.Activation
-	}
-	return false
 }
 
 func (x *Instance) GetVersion() string {
@@ -2064,13 +2056,10 @@ const file_store_instance_proto_rawDesc = "" +
 	"\n" +
 	"\x14store/instance.proto\x12\x0ebytebase.store\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x12store/common.proto\"-\n" +
 	"\rSyncDatabases\x12\x1c\n" +
-	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\xf7\x06\n" +
+	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\xe9\x06\n" +
 	"\bInstance\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12.\n" +
-	"\x06engine\x18\x02 \x01(\x0e2\x16.bytebase.store.EngineR\x06engine\x12\x1e\n" +
-	"\n" +
-	"activation\x18\x03 \x01(\bR\n" +
-	"activation\x12\x18\n" +
+	"\x06engine\x18\x02 \x01(\x0e2\x16.bytebase.store.EngineR\x06engine\x12\x18\n" +
 	"\aversion\x18\x04 \x01(\tR\aversion\x12#\n" +
 	"\rexternal_link\x18\x05 \x01(\tR\fexternalLink\x12=\n" +
 	"\fdata_sources\x18\x06 \x03(\v2\x1a.bytebase.store.DataSourceR\vdataSources\x12>\n" +
@@ -2087,7 +2076,8 @@ const file_store_instance_proto_rawDesc = "" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x1b\n" +
-	"\x19_mysql_foreign_key_checksJ\x04\b\b\x10\t\"\xce\x01\n" +
+	"\x19_mysql_foreign_key_checksJ\x04\b\x03\x10\x04J\x04\b\b\x10\tR\n" +
+	"activation\"\xce\x01\n" +
 	"\fInstanceRole\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x10connection_limit\x18\x02 \x01(\x05H\x00R\x0fconnectionLimit\x88\x01\x01\x12$\n" +

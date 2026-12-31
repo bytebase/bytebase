@@ -6,10 +6,12 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 // the reason it cannot be picked, when there is one.
 export function DatabaseSelectOption({
   database,
+  instanceLabel,
   keyword,
   disabledReason,
 }: {
   readonly database: Database;
+  readonly instanceLabel?: string;
   readonly keyword: string;
   readonly disabledReason?: string;
 }) {
@@ -18,6 +20,7 @@ export function DatabaseSelectOption({
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <DatabaseTargetDisplay
           database={database}
+          instanceLabel={instanceLabel}
           keyword={keyword}
           showEnvironment
         />

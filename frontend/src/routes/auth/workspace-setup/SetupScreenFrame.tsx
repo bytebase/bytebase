@@ -2,7 +2,6 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Separator } from "@/components/ui/separator";
 import { StepIndicator } from "@/components/ui/step-indicator";
-import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { type SetupScreen, setupScreens } from "./draft";
 
@@ -92,11 +91,3 @@ export function SetupNote({
     </p>
   );
 }
-
-export const choiceCardClassName = (selected: boolean) =>
-  cn(
-    "items-start rounded-sm border px-4 py-3",
-    selected
-      ? "border-accent bg-accent/5"
-      : "border-control-border hover:bg-control-bg"
-  );

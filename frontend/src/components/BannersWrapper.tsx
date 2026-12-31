@@ -31,6 +31,10 @@ import { isDev, urlfy } from "@/utils";
 
 const LICENSE_EXPIRATION_THRESHOLD = 7;
 
+const isExpiringSoon = (daysBeforeExpire: number | undefined) =>
+  daysBeforeExpire !== undefined &&
+  daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD;
+
 function planFeatureFromKey(key: string): PlanFeature {
   const feature = PlanFeature[key as keyof typeof PlanFeature];
   return typeof feature === "number"
@@ -50,11 +54,11 @@ function BannerDismissButton({
       type="button"
       appearance="secondary"
       size="sm"
-      className="text-accent-text hover:bg-accent-text/10 hover:text-accent-text"
+      className="text-control-light hover:bg-control-bg-hover hover:text-main"
       onClick={onClick}
     >
       <span className="sr-only">{label}</span>
-      <X className="size-5" />
+      <X className="size-4" />
     </Button>
   );
 }
@@ -69,19 +73,20 @@ function BannerExternalUrl() {
   if (!show) return null;
 
   return (
-    <div className="bg-accent">
-      <div className="mx-auto px-3 py-3">
-        <div className="flex flex-wrap items-center justify-between">
-          <div className="flex w-0 flex-1 items-center">
+    <div className="border-b border-info/25 bg-info/10 text-main">
+      <div className="mx-auto px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex w-0 flex-1 items-center gap-2">
+            <AlertCircle className="size-4 shrink-0 text-info" />
             <p
-              className="ml-3 truncate font-medium text-accent-text"
+              className="truncate text-sm font-medium text-main"
               title={t("banner.external-url")}
             >
               {t("banner.external-url")}
             </p>
           </div>
           {hasPermission ? (
-            <div className="order-3 mt-2 w-full shrink-0 sm:order-2 sm:mt-0 sm:w-auto">
+            <div className="order-3 mt-1 w-full shrink-0 sm:order-2 sm:mt-0 sm:w-auto">
               <RouterLink
                 to={{
                   name: SETTING_ROUTE_WORKSPACE_GENERAL,
@@ -91,18 +96,17 @@ function BannerExternalUrl() {
                   },
                 }}
                 className={buttonVariants({
-                  appearance: "secondary",
-                  size: "lg",
-                  className:
-                    "max-w-full bg-background pr-2 text-accent shadow-xs hover:bg-control-bg",
+                  appearance: "outline",
+                  size: "sm",
+                  className: "max-w-full",
                 })}
               >
                 {t("common.configure-now")}
-                <Wrench className="size-5" />
+                <Wrench className="size-4" />
               </RouterLink>
             </div>
           ) : null}
-          <div className="order-2 -mr-1 shrink-0 sm:order-3 sm:ml-3">
+          <div className="order-2 -mr-1 shrink-0 sm:order-3 sm:ml-2">
             <BannerDismissButton
               label={t("common.dismiss")}
               onClick={() => setShow(false)}
@@ -127,7 +131,7 @@ function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
     if (isExpired) {
       return t("banner.license-expired", { expireAt, plan });
     }
-    if (daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD) {
+    if (isExpiringSoon(daysBeforeExpire)) {
       return t("banner.license-expires", {
         days: daysBeforeExpire,
         expireAt,
@@ -140,18 +144,17 @@ function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
   if (!content) return null;
 
   return (
-    <div className="bg-info">
-      <div className="mx-auto px-3 py-1">
+    <div className="border-b border-info/25 bg-info/10 text-main">
+      <div className="mx-auto px-3 py-1.5">
         <div className="flex flex-wrap items-center justify-center gap-x-2">
-          <p className="ml-3 truncate text-sm font-medium text-accent-text">
-            {content}
-          </p>
+          <AlertCircle className="size-4 shrink-0 text-info" />
+          <p className="truncate text-sm font-medium text-main">{content}</p>
           <RouterLink
             to={{ name: SETTING_ROUTE_WORKSPACE_SUBSCRIPTION }}
-            className="flex cursor-pointer items-center justify-center py-1 text-sm font-medium text-accent-text underline hover:opacity-80"
+            className="flex cursor-pointer items-center justify-center py-0.5 text-sm font-medium text-accent underline hover:text-main"
           >
             {t("subscription.purchase.update")}
-            <ShoppingCart className="ml-1 size-5 text-accent-text" />
+            <ShoppingCart className="ml-1 size-4" />
           </RouterLink>
         </div>
       </div>
@@ -315,7 +318,7 @@ export function BannersWrapper() {
   const shouldShowSubscriptionBanner =
     !isTrialing &&
     currentPlan !== PlanType.FREE &&
-    (isExpired || daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD);
+    (isExpired || isExpiringSoon(daysBeforeExpire));
   const shouldShowExternalUrlBanner = !isDev() && needConfigureExternalUrl;
 
   return (

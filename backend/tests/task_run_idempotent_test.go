@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -38,21 +38,21 @@ func TestBatchRunTasks_Idempotent(t *testing.T) {
 		},
 	}
 
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Specs: []*v1pb.Plan_Spec{spec},
 		},
-	}))
+	})
 	a.NoError(err)
-	plan := planResp.Msg
+	plan := planResp
 
 	// Create a rollout
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
-	rollout := rolloutResp.Msg
+	rollout := rolloutResp
 
 	// Get the tasks from the rollout
 	a.GreaterOrEqual(len(rollout.Stages), 1, "rollout should have at least one stage")
@@ -74,11 +74,11 @@ func TestBatchRunTasks_Idempotent(t *testing.T) {
 
 	for range 5 {
 		go func() {
-			_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+			_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 				Parent:  stage.Name,
 				Tasks:   taskNames,
 				RunTime: runTime,
-			}))
+			})
 			results <- result{err: err}
 		}()
 	}
@@ -91,35 +91,35 @@ func TestBatchRunTasks_Idempotent(t *testing.T) {
 
 	// Verify no duplicate task runs were created despite concurrent requests
 	for _, taskName := range taskNames {
-		taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+		taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 			Parent: taskName,
-		}))
+		})
 		a.NoError(err)
-		a.Equal(1, len(taskRunsResp.Msg.TaskRuns), "task %s should have exactly one task run after concurrent calls", taskName)
+		a.Equal(1, len(taskRunsResp.TaskRuns), "task %s should have exactly one task run after concurrent calls", taskName)
 	}
 
 	// Test 2: Sequential double-click (simulates user accidentally clicking twice)
-	_, err = ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+	_, err = ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 		Parent:  stage.Name,
 		Tasks:   taskNames,
 		RunTime: runTime,
-	}))
+	})
 	a.NoError(err, "sequential BatchRunTasks call should succeed")
 
 	// Verify still exactly one task run per task
 	for _, taskName := range taskNames {
-		taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+		taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 			Parent: taskName,
-		}))
+		})
 		a.NoError(err)
-		a.Equal(1, len(taskRunsResp.Msg.TaskRuns), "task %s should still have exactly one task run after sequential call", taskName)
+		a.Equal(1, len(taskRunsResp.TaskRuns), "task %s should still have exactly one task run after sequential call", taskName)
 	}
 
-	_, err = ctl.rolloutServiceClient.BatchSkipTasks(ctx, connect.NewRequest(&v1pb.BatchSkipTasksRequest{
+	_, err = ctl.rolloutServiceClient.BatchSkipTasks(ctx, &v1pb.BatchSkipTasksRequest{
 		Parent: stage.Name,
 		Tasks:  taskNames,
 		Reason: "must not skip pending tasks",
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
@@ -133,7 +133,7 @@ func TestBatchRunTasks_ConcurrentSkipCannotBothWin(t *testing.T) {
 
 	database := ctl.createTestDatabase(ctx, t)
 	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{
 			Id: uuid.NewString(),
@@ -144,13 +144,13 @@ func TestBatchRunTasks_ConcurrentSkipCannotBothWin(t *testing.T) {
 				},
 			},
 		}}},
-	}))
+	})
 	a.NoError(err)
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
-		Parent: planResp.Msg.Name,
-	}))
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
+		Parent: planResp.Name,
+	})
 	a.NoError(err)
-	stage := rolloutResp.Msg.Stages[0]
+	stage := rolloutResp.Stages[0]
 	task := stage.Tasks[0]
 
 	db, err := sql.Open("pgx", ctl.profile.PgURL)
@@ -184,11 +184,11 @@ func TestBatchRunTasks_ConcurrentSkipCannotBothWin(t *testing.T) {
 
 	runResult := make(chan error, 1)
 	go func() {
-		_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+		_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 			Parent:  stage.Name,
 			Tasks:   []string{task.Name},
 			RunTime: timestamppb.New(time.Now().Add(time.Hour)),
-		}))
+		})
 		runResult <- err
 	}()
 	a.Eventually(func() bool {
@@ -207,11 +207,11 @@ func TestBatchRunTasks_ConcurrentSkipCannotBothWin(t *testing.T) {
 
 	skipResult := make(chan error, 1)
 	go func() {
-		_, err := ctl.rolloutServiceClient.BatchSkipTasks(ctx, connect.NewRequest(&v1pb.BatchSkipTasksRequest{
+		_, err := ctl.rolloutServiceClient.BatchSkipTasks(ctx, &v1pb.BatchSkipTasksRequest{
 			Parent: stage.Name,
 			Tasks:  []string{task.Name},
 			Reason: "concurrent skip",
-		}))
+		})
 		skipResult <- err
 	}()
 	a.Eventually(func() bool {
@@ -242,16 +242,16 @@ func TestBatchRunTasks_ConcurrentSkipCannotBothWin(t *testing.T) {
 	a.Error(skipErr)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(skipErr))
 
-	rolloutAfter, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
-		Name: rolloutResp.Msg.Name,
-	}))
+	rolloutAfter, err := ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{
+		Name: rolloutResp.Name,
+	})
 	a.NoError(err)
-	a.Equal(v1pb.Task_PENDING, rolloutAfter.Msg.Stages[0].Tasks[0].Status)
-	taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+	a.Equal(v1pb.Task_PENDING, rolloutAfter.Stages[0].Tasks[0].Status)
+	taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 		Parent: task.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Len(taskRunsResp.Msg.TaskRuns, 1)
+	a.Len(taskRunsResp.TaskRuns, 1)
 }
 
 func TestBatchRunTasks_RejectsSkippedTasks(t *testing.T) {
@@ -264,7 +264,7 @@ func TestBatchRunTasks_RejectsSkippedTasks(t *testing.T) {
 
 	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{
 			Id: uuid.NewString(),
@@ -275,46 +275,46 @@ func TestBatchRunTasks_RejectsSkippedTasks(t *testing.T) {
 				},
 			},
 		}}},
-	}))
+	})
 	a.NoError(err)
 
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
-		Parent: planResp.Msg.Name,
-	}))
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
+		Parent: planResp.Name,
+	})
 	a.NoError(err)
-	stage := rolloutResp.Msg.Stages[0]
+	stage := rolloutResp.Stages[0]
 	task := stage.Tasks[0]
 
-	_, err = ctl.rolloutServiceClient.BatchSkipTasks(ctx, connect.NewRequest(&v1pb.BatchSkipTasksRequest{
+	_, err = ctl.rolloutServiceClient.BatchSkipTasks(ctx, &v1pb.BatchSkipTasksRequest{
 		Parent: stage.Name,
 		Tasks:  []string{task.Name},
 		Reason: "not needed",
-	}))
+	})
 	a.NoError(err)
 
-	_, err = ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+	_, err = ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 		Parent: stage.Name,
 		Tasks:  []string{task.Name},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 
-	_, err = ctl.rolloutServiceClient.BatchSkipTasks(ctx, connect.NewRequest(&v1pb.BatchSkipTasksRequest{
+	_, err = ctl.rolloutServiceClient.BatchSkipTasks(ctx, &v1pb.BatchSkipTasksRequest{
 		Parent: stage.Name,
 		Tasks:  []string{task.Name},
 		Reason: "replacement reason",
-	}))
+	})
 	a.NoError(err)
-	rolloutResp, err = ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
-		Name: rolloutResp.Msg.Name,
-	}))
+	rolloutResp, err = ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{
+		Name: rolloutResp.Name,
+	})
 	a.NoError(err)
-	a.Equal(v1pb.Task_SKIPPED, rolloutResp.Msg.Stages[0].Tasks[0].Status)
-	a.Equal("not needed", rolloutResp.Msg.Stages[0].Tasks[0].SkippedReason)
+	a.Equal(v1pb.Task_SKIPPED, rolloutResp.Stages[0].Tasks[0].Status)
+	a.Equal("not needed", rolloutResp.Stages[0].Tasks[0].SkippedReason)
 
-	taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+	taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 		Parent: task.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Empty(taskRunsResp.Msg.TaskRuns)
+	a.Empty(taskRunsResp.TaskRuns)
 }

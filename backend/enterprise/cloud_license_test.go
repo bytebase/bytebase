@@ -232,7 +232,7 @@ func TestLegacyLicenseClaims(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 23, policy.UserLimit)
 			require.Equal(t, 17, policy.InstanceLimit)
-			require.Equal(t, 3, policy.ActivatedInstanceLimit)
+			require.True(t, policy.ScheduledInstanceSync())
 		}
 	}
 }

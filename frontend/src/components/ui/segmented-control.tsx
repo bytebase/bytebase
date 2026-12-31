@@ -4,7 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { type ControlSize, controlMinHeightStyle } from "./styles.stylex";
+import { type ControlSize, segmentStyle } from "./styles.stylex";
 
 export interface SegmentedControlOption<T extends string> {
   value: T;
@@ -47,31 +47,31 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       className={cn(
-        "inline-flex max-w-full flex-wrap gap-px self-start rounded-xs border border-control-border bg-control-border",
+        "inline-flex max-w-full flex-wrap gap-1 self-start rounded-sm bg-control-bg-hover p-0.5",
         className
       )}
     >
       {options.map((option) => {
         const selected = option.value === value;
         const optionDisabled = disabled || option.disabled;
-        const stylexProps = stylex.props(controlMinHeightStyle(size));
+        const stylexProps = stylex.props(segmentStyle(size));
         const segment = (
           <label
             key={option.value}
             className={cn(
-              "relative inline-flex flex-auto items-center justify-center transition-colors focus-within:outline-hidden focus-within:ring-2 focus-within:ring-accent focus-within:ring-inset",
+              "relative inline-flex min-w-0 flex-auto items-center justify-center rounded-xs transition-colors",
+              "has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indicator",
               stylexProps.className,
               selected
                 ? cn(
-                    "bg-selected text-selected-text",
+                    "bg-background text-main",
                     appearance === "solid"
-                      ? "inset-ring inset-ring-selected-text"
-                      : "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-selected-text",
-                    !optionDisabled && "hover:bg-selected-hover"
+                      ? "inset-ring inset-ring-control-border"
+                      : "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-primary"
                   )
                 : cn(
-                    "bg-background text-control",
-                    !optionDisabled && "hover:bg-control-bg"
+                    "bg-transparent text-control-light",
+                    !optionDisabled && "hover:text-main"
                   ),
               optionDisabled
                 ? "cursor-not-allowed opacity-50"
@@ -90,7 +90,7 @@ export function SegmentedControl<T extends string>({
             />
             <span
               className={cn(
-                "pointer-events-none select-none",
+                "pointer-events-none select-none wrap-anywhere",
                 optionDisabled && "cursor-not-allowed"
               )}
             >

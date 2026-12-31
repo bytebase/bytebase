@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import type { LucideIcon } from "lucide-react";
+import { isValidElement, type ReactElement } from "react";
 import { cn } from "@/lib/utils";
 import { Button, type ButtonProps } from "./button";
 import {
@@ -7,10 +8,12 @@ import {
   controlSize,
   iconButtonSizeStyle,
 } from "./styles.stylex";
+import { Tooltip } from "./tooltip";
 
 type IconButtonProps = Omit<ButtonProps, "children" | "size"> & {
-  icon: LucideIcon;
+  icon: LucideIcon | ReactElement;
   iconClassName?: string;
+  tooltip?: boolean;
   size?: ControlSize;
   "aria-label": string;
 };
@@ -18,6 +21,7 @@ type IconButtonProps = Omit<ButtonProps, "children" | "size"> & {
 export function IconButton({
   icon: Icon,
   iconClassName,
+  tooltip,
   size = "sm",
   appearance = "secondary",
   className,
@@ -25,7 +29,8 @@ export function IconButton({
   ...props
 }: IconButtonProps) {
   const sizeProps = stylex.props(iconButtonSizeStyle(size));
-  return (
+  const { iconSize } = controlSize[size];
+  const button = (
     <Button
       {...props}
       size={size}
@@ -33,11 +38,30 @@ export function IconButton({
       className={cn(sizeProps.className, className)}
       style={{ ...sizeProps.style, ...style }}
     >
-      <Icon
-        size={controlSize[size].iconSize}
-        className={cn("shrink-0", iconClassName)}
-        aria-hidden="true"
-      />
+      {isValidElement(Icon) ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "inline-flex shrink-0 items-center justify-center",
+            iconClassName
+          )}
+          style={{ width: iconSize, height: iconSize }}
+        >
+          {Icon}
+        </span>
+      ) : (
+        <Icon
+          size={iconSize}
+          className={cn("shrink-0", iconClassName)}
+          aria-hidden="true"
+        />
+      )}
     </Button>
+  );
+  if (!tooltip) return button;
+  return (
+    <Tooltip content={props["aria-label"]} render={button}>
+      {null}
+    </Tooltip>
   );
 }

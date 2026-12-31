@@ -2,6 +2,7 @@ import { clone } from "@bufbuild/protobuf";
 import { isEqual } from "lodash-es";
 import { EllipsisVertical, Info } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import {
@@ -25,7 +26,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FormField } from "@/components/ui/form";
+import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -34,10 +36,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip } from "@/components/ui/tooltip";
 import { WebhookTypeIcon } from "@/components/WebhookTypeIcon";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -53,6 +56,7 @@ import type {
 import { WebhookSchema } from "@/types/proto-es/v1/project_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { extractProjectWebhookID, hasProjectPermissionV2 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import { findAddedWebhook } from "./webhookCreation";
 
 interface Props {
@@ -84,6 +88,13 @@ export function ProjectWebhookForm({
     clone(WebhookSchema, webhook)
   );
   const [loading, setLoading] = useState(false);
+  const [failure, setFailure] = useState<{
+    draft: Webhook;
+    message: string;
+    title?: string;
+  }>();
+  const error = failure?.draft === state ? failure : undefined;
+  const [createdDraft, setCreatedDraft] = useState<Webhook>();
   const [deleteTarget, setDeleteTarget] = useState<{
     projectName: string;
     webhook: Webhook;
@@ -110,6 +121,7 @@ export function ProjectWebhookForm({
   // Sync state when webhook prop changes (e.g. navigating to a different webhook)
   useEffect(() => {
     setState(clone(WebhookSchema, webhook));
+    setCreatedDraft(undefined);
   }, [webhook]);
 
   // Fetch IM setting on mount
@@ -203,6 +215,9 @@ export function ProjectWebhookForm({
     [webhook, state]
   );
 
+  const alreadyCreated = create && isEqual(state, createdDraft);
+  useUnsavedChangesGuard(valueChanged && !alreadyCreated);
+
   const allowCreate = useMemo(
     () =>
       state.title.trim() !== "" &&
@@ -247,25 +262,27 @@ export function ProjectWebhookForm({
 
   const withLoading = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T | void> => {
+      setFailure(undefined);
       setLoading(true);
       try {
         return await fn();
       } catch (error: unknown) {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: (error as { message?: string })?.message ?? String(error),
+        setFailure({
+          draft: state,
+          message: getErrorDetail(error) || t("common.failed"),
         });
       } finally {
         setLoading(false);
       }
     },
-    []
+    [state, t]
   );
 
   const createWebhook = useCallback(() => {
     withLoading(async () => {
-      const updatedProject = await createProjectWebhook(project.name, state);
+      const updatedProject = await createProjectWebhook(project.name, state, {
+        byCaller: true,
+      });
       useAppStore
         .getState()
         .updateProjectCache({ ...project, ...updatedProject });
@@ -285,6 +302,8 @@ export function ProjectWebhookForm({
         updatedProject.webhooks,
         state
       );
+      // The router checks the leave guard synchronously, before batched updates render.
+      flushSync(() => setCreatedDraft(state));
       router.push(
         createdWebhook
           ? {
@@ -308,7 +327,9 @@ export function ProjectWebhookForm({
       if (!isEqual(state.notificationTypes, webhook.notificationTypes))
         updateMask.push("notification_type");
 
-      const updatedProject = await updateProjectWebhook(state, updateMask);
+      const updatedProject = await updateProjectWebhook(state, updateMask, {
+        byCaller: true,
+      });
       useAppStore
         .getState()
         .updateProjectCache({ ...project, ...updatedProject });
@@ -364,14 +385,14 @@ export function ProjectWebhookForm({
 
   const testWebhook = useCallback(() => {
     withLoading(async () => {
-      const result = await testProjectWebhook(project, state);
+      const result = await testProjectWebhook(project, state, {
+        byCaller: true,
+      });
       if (result.error) {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
+        setFailure({
+          draft: state,
           title: t("project.webhook.fail-tested-title"),
-          description: result.error,
-          manualHide: true,
+          message: result.error,
         });
       } else {
         pushNotification({
@@ -384,24 +405,16 @@ export function ProjectWebhookForm({
   }, [project, state, testProjectWebhook, t, withLoading]);
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex-1 mb-6 px-4">
-        {/* Title */}
-        {create ? (
+    <div className="flex h-full flex-col">
+      <div className="flex-1 px-4 pt-4 pb-8 sm:px-6">
+        {!create && (
           <>
-            <div className="text-2xl font-semibold text-main pt-4">
-              {t("project.webhook.self")}
-            </div>
-            <hr className="my-4" />
-          </>
-        ) : (
-          <>
-            <div className="flex flex-row justify-between items-center pt-4">
-              <div className="flex flex-row gap-x-2 items-center">
+            <div className="flex flex-row items-center justify-between">
+              <div className="flex flex-row items-center gap-x-2">
                 <WebhookTypeIcon type={webhook.type} className="size-6" />
-                <h3 className="text-2xl font-semibold text-main">
+                <h1 className="text-2xl font-semibold text-main">
                   {webhook.title}
-                </h3>
+                </h1>
               </div>
               {allowEdit && (
                 <DetailDropdown
@@ -422,247 +435,285 @@ export function ProjectWebhookForm({
                 />
               )}
             </div>
-            <hr className="my-4" />
+            <Separator className="mt-4" />
           </>
         )}
 
         {/* Missing external URL warning */}
-        <ExternalUrlAlert className="mb-6" />
+        <ExternalUrlAlert className="mt-4" />
 
-        <div className="flex flex-col gap-y-4">
-          {/* Destination type selector (create only) */}
-          {create && (
-            <FormField title={t("project.webhook.destination")}>
-              <label className="sr-only" htmlFor="webhook-destination">
-                {t("project.webhook.destination")}{" "}
-                <span className="text-error">*</span>
-              </label>
-              <Select
-                value={String(state.type)}
-                onValueChange={(value) => {
-                  if (value) updateField("type", Number(value));
-                }}
-              >
-                <SelectTrigger id="webhook-destination" className="w-full">
-                  <SelectValue>
-                    {
-                      webhookTypeItemList.find(
-                        (item) => item.type === state.type
-                      )?.name
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {webhookTypeItemList.map((item) => (
-                    <SelectItem key={item.type} value={String(item.type)}>
-                      <span className="flex items-center gap-x-2">
-                        <WebhookTypeIcon type={item.type} className="size-4" />
-                        {item.name}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-          )}
-
-          {/* Name */}
-          <FormField
-            title={
-              <>
-                {t("common.name")} <span className="text-error">*</span>
-              </>
-            }
-          >
-            <Input
-              className="w-full"
-              placeholder={`${selectedWebhook?.name ?? "My"} Webhook`}
-              value={state.title}
-              onChange={(e) => updateField("title", e.target.value)}
-              disabled={!allowEdit}
-            />
-          </FormField>
-
-          {/* URL */}
-          <FormField
-            title={
-              <>
-                {t("project.webhook.webhook-url")}{" "}
-                <span className="text-error">*</span>
-              </>
-            }
-            description={
-              <>
-                {t("project.webhook.creation.desc", {
-                  destination: selectedWebhook?.name,
-                })}{" "}
-                <a
-                  href={selectedWebhook?.docUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="normal-link"
-                >
-                  {t("project.webhook.creation.view-doc", {
-                    destination: selectedWebhook?.name,
-                  })}
-                </a>
-                .
-              </>
-            }
-          >
-            <Input
-              className="w-full"
-              placeholder={selectedWebhook?.urlPlaceholder}
-              value={state.url}
-              onChange={(e) => updateField("url", e.target.value)}
-              disabled={!allowEdit}
-            />
-            {urlHidden && (
-              <div className="mt-1 text-sm text-control-light">
-                {t("project.webhook.url-hidden")}
-              </div>
-            )}
-          </FormField>
-
-          {/* Triggering activities */}
-          <div>
-            <div className="text-md leading-6 font-medium text-main">
-              {t("project.webhook.triggering-activity")}{" "}
-              <span className="text-error">*</span>
-            </div>
-            <div className="flex flex-col gap-y-4 mt-2">
-              {webhookActivityItemList.map((item) => (
-                <div key={item.activity}>
-                  <div className="flex items-center gap-x-1">
-                    <label className="flex items-center gap-x-2 cursor-pointer">
-                      <Checkbox
-                        checked={isEventOn(item.activity)}
-                        onCheckedChange={(checked) =>
-                          toggleEvent(item.activity, checked)
+        <div className="divide-y divide-block-border" inert={loading}>
+          <FormSection title={t("common.general")}>
+            <FormFieldGroup className="max-w-xl">
+              {/* Destination type selector (create only) */}
+              {create && (
+                <FormField title={t("project.webhook.destination")}>
+                  <label className="sr-only" htmlFor="webhook-destination">
+                    {t("project.webhook.destination")}{" "}
+                    <span className="text-error">*</span>
+                  </label>
+                  <Select
+                    disabled={!allowEdit}
+                    value={String(state.type)}
+                    onValueChange={(value) => {
+                      if (value) updateField("type", Number(value));
+                    }}
+                  >
+                    <SelectTrigger id="webhook-destination" className="w-full">
+                      <SelectValue>
+                        {
+                          webhookTypeItemList.find(
+                            (item) => item.type === state.type
+                          )?.name
                         }
-                      />
-                      <span className="text-sm">{item.title}</span>
-                    </label>
-                    {webhookSupportDirectMessage &&
-                      item.supportDirectMessage && (
-                        <Tooltip
-                          content={t(
-                            "project.webhook.activity-support-direct-message"
-                          )}
-                        >
-                          <Info className="size-4 text-control-light" />
-                        </Tooltip>
-                      )}
-                  </div>
-                  <div className="text-sm text-control-light ml-6">
-                    {item.label}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {webhookTypeItemList.map((item) => (
+                        <SelectItem key={item.type} value={String(item.type)}>
+                          <span className="flex items-center gap-x-2">
+                            <WebhookTypeIcon
+                              type={item.type}
+                              className="size-4"
+                            />
+                            {item.name}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormField>
+              )}
 
-          {/* Direct messages */}
-          {webhookSupportDirectMessage && (
-            <div>
-              <div className="text-md leading-6 font-medium text-main">
-                {t("project.webhook.direct-messages")}
-              </div>
-              <Alert
-                role="note"
-                variant="info"
-                className="my-2"
+              {/* Name */}
+              <FormField
+                title={
+                  <>
+                    {t("common.name")} <span className="text-error">*</span>
+                  </>
+                }
+              >
+                <Input
+                  className="w-full"
+                  placeholder={`${selectedWebhook?.name ?? "My"} Webhook`}
+                  value={state.title}
+                  onChange={(e) => updateField("title", e.target.value)}
+                  disabled={!allowEdit}
+                />
+              </FormField>
+
+              {/* URL */}
+              <FormField
+                title={
+                  <>
+                    {t("project.webhook.webhook-url")}{" "}
+                    <span className="text-error">*</span>
+                  </>
+                }
                 description={
-                  imApp
-                    ? t("project.webhook.direct-messages-tip")
-                    : t("project.webhook.direct-messages-warning")
+                  <>
+                    {t("project.webhook.creation.desc", {
+                      destination: selectedWebhook?.name,
+                    })}{" "}
+                    <a
+                      href={selectedWebhook?.docUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="normal-link"
+                    >
+                      {t("project.webhook.creation.view-doc", {
+                        destination: selectedWebhook?.name,
+                      })}
+                    </a>
+                    .
+                  </>
                 }
-                actions={
-                  !imApp ? (
-                    <AlertActions>
-                      <RouterLink
-                        to={{ name: WORKSPACE_ROUTE_IM }}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={alertActionLinkClassName()}
-                      >
-                        {t("common.configure-now")}
-                      </RouterLink>
-                    </AlertActions>
-                  ) : undefined
-                }
-              />
-              <span className="text-sm text-control-light">
-                {t("project.webhook.direct-messages-description")}
-                <ul className="list-disc pl-4">
-                  {webhookActivityItemList
-                    .filter((item) => item.supportDirectMessage)
-                    .map((item) => (
-                      <li key={item.activity}>{item.title}</li>
-                    ))}
-                </ul>
-              </span>
-              <div className="flex items-center mt-2">
-                <label className="flex items-center gap-x-2 cursor-pointer">
-                  <Switch
-                    checked={state.directMessage}
-                    disabled={!activitySupportDirectMessage}
-                    onCheckedChange={(checked) =>
-                      updateField("directMessage", checked)
-                    }
-                  />
-                  <span className="text-sm">
-                    {t("project.webhook.enable-direct-messages")}
-                  </span>
-                </label>
-              </div>
-            </div>
-          )}
+              >
+                <Input
+                  className="w-full"
+                  placeholder={selectedWebhook?.urlPlaceholder}
+                  value={state.url}
+                  onChange={(e) => updateField("url", e.target.value)}
+                  disabled={!allowEdit}
+                />
+                {urlHidden && (
+                  <div className="mt-1 text-sm text-control-light">
+                    {t("project.webhook.url-hidden")}
+                  </div>
+                )}
+              </FormField>
+            </FormFieldGroup>
+          </FormSection>
 
-          {/* Test webhook */}
-          <div className="mt-4">
-            <Button
-              appearance="outline"
-              disabled={(!state.url && !urlHidden) || loading}
-              onClick={testWebhook}
-            >
-              {t("project.webhook.test-webhook")}
-            </Button>
-          </div>
+          <FormSection
+            title={
+              <>
+                {t("project.webhook.triggering-activity")}{" "}
+                <span className="text-error">*</span>
+              </>
+            }
+          >
+            <FormFieldGroup className="max-w-xl">
+              <div className="flex flex-col gap-y-4">
+                {webhookActivityItemList.map((item) => (
+                  <div key={item.activity}>
+                    <div className="flex items-center gap-x-1">
+                      <label className="flex items-center gap-x-2 cursor-pointer">
+                        <Checkbox
+                          disabled={!allowEdit}
+                          checked={isEventOn(item.activity)}
+                          onCheckedChange={(checked) =>
+                            toggleEvent(item.activity, checked)
+                          }
+                        />
+                        <span className="text-sm">{item.title}</span>
+                      </label>
+                      {webhookSupportDirectMessage &&
+                        item.supportDirectMessage && (
+                          <HelpPopover
+                            label={item.title}
+                            icon={Info}
+                            content={t(
+                              "project.webhook.activity-support-direct-message"
+                            )}
+                          />
+                        )}
+                    </div>
+                    <div className="text-sm text-control-light ml-6">
+                      {item.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Direct messages */}
+              {webhookSupportDirectMessage && (
+                <>
+                  <Separator />
+                  <div className="flex flex-col gap-y-2">
+                    <div className="text-sm font-medium text-main">
+                      {t("project.webhook.direct-messages")}
+                    </div>
+                    <Alert
+                      role="note"
+                      variant="info"
+                      description={
+                        imApp
+                          ? t("project.webhook.direct-messages-tip")
+                          : t("project.webhook.direct-messages-warning")
+                      }
+                      actions={
+                        !imApp ? (
+                          <AlertActions>
+                            <RouterLink
+                              to={{ name: WORKSPACE_ROUTE_IM }}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={alertActionLinkClassName()}
+                            >
+                              {t("common.configure-now")}
+                            </RouterLink>
+                          </AlertActions>
+                        ) : undefined
+                      }
+                    />
+                    <span className="text-sm text-control-light">
+                      {t("project.webhook.direct-messages-description")}
+                      <ul className="list-disc pl-4">
+                        {webhookActivityItemList
+                          .filter((item) => item.supportDirectMessage)
+                          .map((item) => (
+                            <li key={item.activity}>{item.title}</li>
+                          ))}
+                      </ul>
+                    </span>
+                    <div className="flex items-center pt-1">
+                      <label className="flex items-center gap-x-2 cursor-pointer">
+                        <Switch
+                          checked={state.directMessage}
+                          disabled={!allowEdit || !activitySupportDirectMessage}
+                          onCheckedChange={(checked) =>
+                            updateField("directMessage", checked)
+                          }
+                        />
+                        <span className="text-sm">
+                          {t("project.webhook.enable-direct-messages")}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                </>
+              )}
+            </FormFieldGroup>
+          </FormSection>
         </div>
       </div>
 
       {/* Footer */}
-      <StickyActionFooter
-        left={
-          create ? (
-            <Button appearance="outline" onClick={cancel}>
-              {t("common.cancel")}
-            </Button>
-          ) : valueChanged ? (
-            <Button appearance="outline" onClick={discardChanges}>
-              {t("common.discard-changes")}
-            </Button>
-          ) : undefined
-        }
-        right={
-          allowEdit &&
-          (create ? (
-            <Button disabled={!allowCreate || loading} onClick={createWebhook}>
-              {t("common.create")}
-            </Button>
-          ) : (
-            <Button
-              disabled={
-                loading || !valueChanged || state.notificationTypes.length === 0
-              }
-              onClick={updateWebhook}
-            >
-              {t("common.update")}
-            </Button>
-          ))
-        }
-      />
+      {allowEdit && (
+        <div className="sticky bottom-0 z-10 bg-background">
+          {error && (
+            <div className="max-h-[30dvh] overflow-y-auto px-(--page-inset) py-2">
+              <Alert
+                variant="error"
+                title={error.title}
+                description={error.message}
+              />
+            </div>
+          )}
+          <StickyActionFooter
+            left={
+              create ? (
+                <Button
+                  appearance="outline"
+                  disabled={loading}
+                  onClick={cancel}
+                >
+                  {t("common.cancel")}
+                </Button>
+              ) : valueChanged ? (
+                <Button
+                  appearance="outline"
+                  disabled={loading}
+                  onClick={discardChanges}
+                >
+                  {t("common.discard-changes")}
+                </Button>
+              ) : undefined
+            }
+            right={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  appearance="outline"
+                  disabled={(!state.url && !urlHidden) || loading}
+                  onClick={testWebhook}
+                >
+                  {t("project.webhook.test-webhook")}
+                </Button>
+                {create ? (
+                  <Button
+                    disabled={!allowCreate || alreadyCreated || loading}
+                    onClick={createWebhook}
+                  >
+                    {t("common.create")}
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={
+                      loading ||
+                      !valueChanged ||
+                      state.notificationTypes.length === 0
+                    }
+                    onClick={updateWebhook}
+                  >
+                    {t("common.update")}
+                  </Button>
+                )}
+              </div>
+            }
+          />
+        </div>
+      )}
 
       <ConfirmationPopover
         failureTitle={t("common.failed")}

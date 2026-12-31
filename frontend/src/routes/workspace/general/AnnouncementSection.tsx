@@ -4,8 +4,8 @@ import { cloneDeep, isEqual } from "lodash-es";
 import {
   forwardRef,
   useCallback,
-  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -47,7 +47,7 @@ import {
 } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hexToColor } from "@/utils";
-import type { SectionHandle } from "./useSettingSection";
+import { type SectionHandle, saveProfile } from "./useSettingSection";
 
 interface AnnouncementSectionProps {
   title: string;
@@ -112,7 +112,8 @@ export const AnnouncementSection = forwardRef<
   }, [getRawAnnouncement]);
 
   const update = useCallback(async () => {
-    await useAppStore.getState().updateWorkspaceProfile({
+    await saveProfile({
+      report: { byCaller: true },
       payload: {
         announcement: create(AnnouncementSchema, {
           text: state.text,
@@ -145,7 +146,7 @@ export const AnnouncementSection = forwardRef<
     setState((s) => ({ ...s, theme: { ...ANNOUNCEMENT_PRESETS[option] } }));
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange();
   }, [state, onDirtyChange]);
 

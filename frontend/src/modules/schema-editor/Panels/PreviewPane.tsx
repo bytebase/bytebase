@@ -163,7 +163,7 @@ export function PreviewPane({ db, database, schema, table }: Props) {
           )}
           {error ? (
             <Alert variant="error" className="m-2 w-auto">
-              <pre className="whitespace-pre-wrap">{error}</pre>
+              <pre className="text-compact whitespace-pre-wrap">{error}</pre>
             </Alert>
           ) : (
             <ReadonlyMonaco

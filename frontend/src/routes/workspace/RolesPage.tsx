@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, sortBy, uniq } from "lodash-es";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureAttention } from "@/components/FeatureAttention";
@@ -18,7 +18,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
+import {
+  FormCharacterCount,
+  FormError,
+  FormField,
+  FormFieldFeedback,
+  FormFieldGroup,
+  FormLabel,
+  FormTitle,
+} from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -38,7 +48,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { BlockTooltip } from "@/components/ui/tooltip";
 import {
   WorkspacePageInfo,
   WorkspacePageLayout,
@@ -389,6 +398,9 @@ function RoleSheet({
   const upsertRole = useAppStore((state) => state.upsertRole);
   const roleList = useAppStore((state) => state.roleList);
 
+  const titleLimit = 200;
+  const descriptionLimit = 1000;
+  const [titleTouched, setTitleTouched] = useState(false);
   const [editRole, setEditRole] = useState<Role>(
     create(RoleSchema, { permissions: [...BASIC_WORKSPACE_PERMISSIONS] })
   );
@@ -414,9 +426,12 @@ function RoleSheet({
 
   const canCreate = hasWorkspacePermissionV2("bb.roles.create");
   const canUpdate = hasWorkspacePermissionV2("bb.roles.update");
+  const readOnly = isBuiltin || (mode === "EDIT" && !canUpdate);
+  const missingTitle = !editRole.title.trim();
+  const titleError = !readOnly && titleTouched && missingTitle;
   const allowSave = useMemo(() => {
     if (!dirty) return false;
-    if (!editRole.title || editRole.title.length === 0) return false;
+    if (missingTitle) return false;
     if (mode === "ADD") {
       if (!resourceId) return false;
       if (!resourceIdValid) return false;
@@ -425,7 +440,7 @@ function RoleSheet({
     return true;
   }, [
     dirty,
-    editRole.title,
+    missingTitle,
     editRole.permissions,
     mode,
     resourceId,
@@ -456,6 +471,7 @@ function RoleSheet({
       if (!cloned.title) {
         cloned.title = extractRoleResourceName(cloned.name);
       }
+      setTitleTouched(false);
       setEditRole(cloned);
       setResourceId(extractRoleResourceName(cloned.name));
       setResourceIdValid(true);
@@ -466,6 +482,7 @@ function RoleSheet({
   }, [role]);
 
   const handleTitleChange = (title: string) => {
+    setTitleTouched(true);
     setEditRole((prev) => {
       const next = cloneDeep(prev);
       next.title = title;
@@ -551,22 +568,52 @@ function RoleSheet({
           <FormFieldGroup>
             {/* Title */}
             <FormField>
-              <FormTitle id="role-sheet-title-title">
+              <FormLabel htmlFor="role-sheet-title">
                 {t("role.title")}
-                <span className="ml-0.5 text-error">*</span>
-              </FormTitle>
+                {!readOnly && (
+                  <span aria-hidden="true" className="ml-0.5 text-error">
+                    *
+                  </span>
+                )}
+              </FormLabel>
               <Input
                 id="role-sheet-title"
-                aria-labelledby="role-sheet-title-title"
-                value={editRole.title}
-                onChange={(e) => handleTitleChange(e.target.value)}
-                placeholder={t("role.setting.title-placeholder")}
-                maxLength={200}
-                disabled={isBuiltin}
-                className={
-                  dirty && editRole.title?.length === 0 ? "border-error" : ""
+                required={!readOnly}
+                readOnly={readOnly}
+                aria-invalid={titleError || undefined}
+                aria-describedby={
+                  readOnly
+                    ? undefined
+                    : titleError
+                      ? "role-sheet-title-error role-sheet-title-count"
+                      : "role-sheet-title-count"
                 }
+                value={
+                  isBuiltin
+                    ? displayRoleTitleFromList(editRole.name, roleList)
+                    : editRole.title
+                }
+                onChange={(e) => handleTitleChange(e.target.value)}
+                onBlur={() => setTitleTouched(true)}
+                placeholder={
+                  readOnly ? undefined : t("role.setting.title-placeholder")
+                }
+                maxLength={titleLimit}
               />
+              {!readOnly && (
+                <FormFieldFeedback>
+                  {titleError && (
+                    <FormError id="role-sheet-title-error">
+                      {t("role.setting.title-required")}
+                    </FormError>
+                  )}
+                  <FormCharacterCount
+                    id="role-sheet-title-count"
+                    value={editRole.title}
+                    limit={titleLimit}
+                  />
+                </FormFieldFeedback>
+              )}
 
               {/* Resource ID — inline below title */}
               {mode === "ADD" && (
@@ -574,7 +621,7 @@ function RoleSheet({
                   ref={resourceIdFieldRef}
                   value={resourceId}
                   resourceName={t("role.self")}
-                  resourceTitle={editRole.title}
+                  resourceTitle={editRole.title.trim()}
                   suffix
                   validate={validateResourceId}
                   onChange={handleResourceIdChange}
@@ -592,19 +639,33 @@ function RoleSheet({
 
             {/* Description */}
             <FormField>
-              <FormTitle id="role-sheet-description-title">
+              <FormLabel htmlFor="role-sheet-description">
                 {t("common.description")}
-              </FormTitle>
+              </FormLabel>
               <Textarea
                 id="role-sheet-description"
-                aria-labelledby="role-sheet-description-title"
-                value={editRole.description}
+                aria-describedby={
+                  readOnly ? undefined : "role-sheet-description-count"
+                }
+                value={
+                  isBuiltin
+                    ? (displayRoleDescriptionFromList(
+                        editRole.name,
+                        roleList
+                      ) ?? "")
+                    : editRole.description
+                }
                 onChange={(e) => handleDescriptionChange(e.target.value)}
-                placeholder={t("role.setting.description-placeholder")}
-                maxLength={1000}
-                disabled={isBuiltin}
-                className="min-h-[80px]"
+                maxLength={descriptionLimit}
+                readOnly={readOnly}
               />
+              {!readOnly && (
+                <FormCharacterCount
+                  id="role-sheet-description-count"
+                  value={editRole.description}
+                  limit={descriptionLimit}
+                />
+              )}
             </FormField>
 
             {/* Permissions */}
@@ -613,9 +674,13 @@ function RoleSheet({
                 <div className="flex items-center justify-between gap-x-4">
                   <span>
                     {t("common.permissions")}
-                    <span className="ml-0.5 text-error">*</span>
+                    {!readOnly && (
+                      <span aria-hidden="true" className="ml-0.5 text-error">
+                        *
+                      </span>
+                    )}
                   </span>
-                  {!isBuiltin && (
+                  {!readOnly && (
                     <Button
                       appearance="outline"
                       size="sm"
@@ -627,7 +692,7 @@ function RoleSheet({
                   )}
                 </div>
               </FormTitle>
-              {missedBasicPermissions.length > 0 && !isBuiltin && (
+              {missedBasicPermissions.length > 0 && !readOnly && (
                 <Alert
                   variant="error"
                   title={t("common.missing-permission")}
@@ -658,13 +723,13 @@ function RoleSheet({
               <PermissionTransfer
                 value={editRole.permissions}
                 onChange={handlePermissionsChange}
-                disabled={isBuiltin}
+                disabled={readOnly}
               />
             </FormField>
           </FormFieldGroup>
         </SheetBody>
 
-        {!isBuiltin && (
+        {!readOnly && (
           <SheetFooter>
             <Button appearance="outline" onClick={onClose}>
               {t("common.cancel")}
@@ -682,7 +747,7 @@ function RoleSheet({
 
         {loading && (
           <div className="absolute inset-0 z-10 bg-background/50 flex items-center justify-center">
-            <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+            <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
           </div>
         )}
 
@@ -717,11 +782,12 @@ export function RolesPage() {
   const [deleteResources, setDeleteResources] = useState<string[]>([]);
 
   const hasCustomRoleFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
+    s.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)
   );
 
   const canCreate = hasWorkspacePermissionV2("bb.roles.create");
   const canDelete = hasWorkspacePermissionV2("bb.roles.delete");
+  const canUpdate = hasWorkspacePermissionV2("bb.roles.update");
 
   const roleList = useAppStore((state) => state.roleList);
 
@@ -824,8 +890,8 @@ export function RolesPage() {
             <FeatureBadge
               feature={PlanFeature.FEATURE_CUSTOM_ROLES}
               clickable={false}
-              className="mr-1 inline-flex text-inherit"
-              fallback={<Plus className="h-4 w-4 mr-1" />}
+              className="inline-flex text-inherit"
+              fallback={<Plus className="size-4" />}
             />
             {t("common.create")}
           </Button>
@@ -835,13 +901,13 @@ export function RolesPage() {
       {/* Roles Table */}
       {ready ? (
         <div className="border rounded-sm overflow-hidden">
-          <Table className="table-fixed">
-            <colgroup>
+          <Table className="table-fixed max-sm:block">
+            <colgroup className="max-sm:hidden">
               <col className="w-1/3" />
               <col />
               <col className="w-24" />
             </colgroup>
-            <TableHeader>
+            <TableHeader className="max-sm:sr-only">
               <TableRow className="bg-control-bg">
                 <TableHead className="whitespace-nowrap">
                   {t("role.title")}
@@ -852,52 +918,62 @@ export function RolesPage() {
                 <TableHead className="text-right whitespace-nowrap" />
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="max-sm:block">
               {filteredRoleList.map((role) => (
-                <TableRow key={role.name}>
-                  <TableCell className="whitespace-nowrap">
-                    <span>{displayRoleTitleFromList(role.name, roleList)}</span>
-                    {!isCustomRole(role.name) && (
-                      <Badge variant="secondary" className="ml-2 text-xs">
-                        {t("common.system")}
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-control-light overflow-hidden">
-                    <BlockTooltip
-                      content={displayRoleDescriptionFromList(
-                        role.name,
-                        roleList
-                      )}
-                    >
-                      <span className="block truncate">
-                        {displayRoleDescriptionFromList(role.name, roleList)}
+                <TableRow
+                  key={role.name}
+                  className="max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto]"
+                >
+                  <TableCell className="max-sm:pb-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
+                      <span>
+                        {displayRoleTitleFromList(role.name, roleList)}
                       </span>
-                    </BlockTooltip>
+                      {!isCustomRole(role.name) && (
+                        <Badge>{t("common.system")}</Badge>
+                      )}
+                    </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="text-control-light overflow-hidden max-sm:col-span-full max-sm:row-start-2 max-sm:pt-0">
+                    <EllipsisText
+                      className="max-sm:whitespace-normal max-sm:wrap-anywhere"
+                      text={
+                        displayRoleDescriptionFromList(role.name, roleList) ??
+                        ""
+                      }
+                    />
+                  </TableCell>
+                  <TableCell className="max-sm:col-start-2 max-sm:row-start-1 max-sm:pb-1 max-sm:pl-0">
                     {isCustomRole(role.name) && (
                       <div className="flex justify-end gap-x-2">
                         {canDelete && (
-                          <Button
-                            appearance="secondary"
-                            size="sm"
+                          <IconButton
+                            icon={Trash2}
+                            tooltip
+                            aria-label={t("common.delete-target", {
+                              name: role.title || role.name,
+                            })}
                             className="text-error hover:text-error"
                             onClick={(event) => {
                               setDeleteAnchor(event.currentTarget);
                               handleDeleteRole(role);
                             }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          />
                         )}
-                        <Button
-                          appearance="secondary"
-                          size="sm"
+                        <IconButton
+                          icon={canUpdate ? Pencil : Eye}
+                          tooltip
+                          aria-label={
+                            canUpdate
+                              ? t("common.edit-target", {
+                                  name: role.title || role.name,
+                                })
+                              : t("common.view-target", {
+                                  name: role.title || role.name,
+                                })
+                          }
                           onClick={() => editRole(role)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
+                        />
                       </div>
                     )}
                   </TableCell>
@@ -908,7 +984,7 @@ export function RolesPage() {
         </div>
       ) : (
         <div className="flex items-center justify-center h-32">
-          <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+          <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
         </div>
       )}
 

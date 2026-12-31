@@ -31,10 +31,10 @@ vi.mock("@/modules/sql-editor/hooks/useSqlEditorAgentOverlay", () => ({
 const mocks = vi.hoisted(() => ({
   breadcrumbProps: undefined as
     | {
+        onOpenChange?: (open: boolean) => void;
         projectId?: string;
         currentProjectName?: string;
         projectSwitchExcludeDefaultProject?: boolean;
-        onBeforeSwitchWorkspace?: () => boolean;
         onSelectWorkspace?: (
           workspaceName: string,
           event: { ctrlKey?: boolean; metaKey?: boolean }
@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
     | undefined,
   maybeSwitchProject: vi.fn().mockResolvedValue(undefined),
   record: vi.fn(),
+  profileSwitch: undefined as ((name:string,event:{ctrlKey:boolean;metaKey:boolean})=>void)|undefined,
   switchWorkspace: vi.fn().mockResolvedValue(undefined),
   assignLocation: vi.fn(),
   push: vi.fn(),
@@ -132,6 +133,7 @@ vi.mock("@/hooks/useAppState", () => ({
   useRecentVisit: () => ({
     record: mocks.record,
   }),
+  useWorkspaceList: () => [],
   useSwitchWorkspace: () => mocks.switchWorkspace,
   useWorkspace: () => ({
     name: "workspaces/default",
@@ -296,14 +298,22 @@ vi.mock("@/components/header/HeaderBreadcrumb", () => ({
 
 vi.mock("@/components/header/ProfileMenuTrigger", () => ({
   ProfileMenuTrigger: ({
+    onSwitchWorkspace,
     children,
     onOpenChange,
   }: {
     children?: ReactNode;
+    onSwitchWorkspace: typeof mocks.profileSwitch;
     onOpenChange?: (open: boolean) => void;
     size?: string;
     link?: boolean;
-  }) => <button type="button" data-testid="sql-editor-profile" onClick={() => onOpenChange?.(true)}>{children}</button>,
+  }) => {
+    mocks.profileSwitch = (name, event) => {
+      onSwitchWorkspace?.(name, event);
+      onOpenChange?.(false);
+    };
+    return <button type="button" data-testid="sql-editor-profile" onClick={() => onOpenChange?.(true)}>{children}</button>;
+  },
 }));
 
 let SQLEditorHeader: typeof import("./SQLEditorHeader").SQLEditorHeader;
@@ -380,7 +390,7 @@ beforeEach(async () => {
   mocks.loadWorkspacePermissionState.mockResolvedValue(undefined);
   mocks.themeDark = true;
   window.alert = vi.fn();
-  window.open = vi.fn();
+  window.open = vi.fn(() => window);
   Object.defineProperty(globalThis, "location", {
     writable: true,
     value: { ...globalThis.location, assign: mocks.assignLocation },
@@ -499,7 +509,7 @@ describe("SQLEditorHeader", () => {
       false
     );
     expect(mocks.loadWorkspacePermissionState).toHaveBeenCalled();
-    expect(mocks.breadcrumbProps?.onBeforeSwitchWorkspace?.()).toBe(true);
+    expect(mocks.profileSwitch).toEqual(expect.any(Function));
     expect(mocks.breadcrumbProps?.onSelectWorkspace).toEqual(expect.any(Function));
     expect(window.alert).not.toHaveBeenCalled();
 
@@ -512,7 +522,8 @@ describe("SQLEditorHeader", () => {
     const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
     render();
 
-    expect(mocks.breadcrumbProps?.onBeforeSwitchWorkspace?.()).toBe(false);
+    mocks.profileSwitch?.("workspaces/other", {ctrlKey:false,metaKey:false});
+    expect(mocks.switchWorkspace).not.toHaveBeenCalled();
     expect(window.alert).toHaveBeenCalledWith("You have unsaved changes.");
 
     unmount();
@@ -618,55 +629,13 @@ describe("SQLEditorHeader", () => {
     unmount();
   });
 
-  test("keeps a compact accessible Workspace Home control available below the desktop breakpoint", () => {
+  test("does not duplicate the workspace action outside the picker", () => {
     const { container, render, unmount } = renderIntoContainer(<SQLEditorHeader />);
     render();
-    const button = within(container).getByRole("button", { name: "Workspace" });
-    expect(button.textContent).toBe("");
-    expect(button.querySelector("svg")).not.toBeNull();
-    expect(button.classList.contains("shrink-0")).toBe(true);
-    expect(button.parentElement?.classList.contains("md:hidden")).toBe(true);
-    expect(button.parentElement?.classList.contains("shrink-0")).toBe(true);
+    expect(within(container).queryByRole("button", { name: "Workspace" })).toBeNull();
+    expect(mocks.breadcrumbProps?.onSelectWorkspace).toEqual(expect.any(Function));
     unmount();
   });
-
-  test.each(["none", "ctrlKey", "metaKey"] as const)(
-    "opens Workspace Home from its mobile control with %s without changing retained SQL",
-    (modifier) => {
-      const draft = {
-        status: "DIRTY" as const,
-        statement: "SELECT 42;",
-        savedQuery: "",
-      };
-      mocks.openTmpTabList = [{ id: "tab-1" }];
-      mocks.tabsById = new Map([["tab-1", draft]]);
-      const { container, render, unmount } = renderIntoContainer(<SQLEditorHeader />);
-      render();
-      const button = within(container).getByRole("button", { name: "Workspace" });
-      act(() => {
-        button.dispatchEvent(new MouseEvent("click", {
-          bubbles: true,
-          ...(modifier === "none" ? {} : { [modifier]: true }),
-        }));
-      });
-      expect(mocks.record).toHaveBeenCalledWith("/sql-editor");
-      if (modifier === "none") {
-        expect(mocks.push).toHaveBeenCalledWith({ fullPath: "/sql-editor" });
-        expect(window.open).not.toHaveBeenCalled();
-      } else {
-        expect(window.open).toHaveBeenCalledWith("/sql-editor", "_blank");
-        expect(mocks.push).not.toHaveBeenCalled();
-      }
-      expect(mocks.switchWorkspace).not.toHaveBeenCalled();
-      expect(mocks.assignLocation).not.toHaveBeenCalled();
-      expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
-      expect(mocks.project).toBe("projects/recent-project");
-      expect(mocks.openTmpTabList).toEqual([{ id: "tab-1" }]);
-      expect(mocks.tabsById.get("tab-1")).toEqual(draft);
-      expect(window.alert).not.toHaveBeenCalled();
-      unmount();
-    }
-  );
 
   test.each(["ctrlKey", "metaKey"] as const)(
     "opens workspace Home in a new tab with %s",
@@ -686,6 +655,21 @@ describe("SQLEditorHeader", () => {
       unmount();
     }
   );
+
+  test("does not record a visit or switch projects when the browser blocks new tabs", () => {
+    window.open = vi.fn(() => null);
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    act(() => {
+      mocks.breadcrumbProps?.onSelectWorkspace?.("workspaces/default", { metaKey: true });
+      mocks.breadcrumbProps?.onSelectProject?.({ name: "projects/other-project" }, { ctrlKey: true });
+    });
+    expect(window.open).toHaveBeenCalledTimes(2);
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    unmount();
+  });
 
   test("displays no selected project on workspace Home while retaining the editor project", () => {
     mocks.route = { name: "sql-editor.home", query: {} };
@@ -762,12 +746,43 @@ describe("SQLEditorHeader", () => {
     unmount();
   });
 
+  test("yields the Agent while the project picker is open", () => {
+    const view = renderIntoContainer(<SQLEditorHeader />);
+    view.render();
+    act(() => mocks.breadcrumbProps?.onOpenChange?.(true));
+    expect(overlay).toHaveBeenLastCalledWith(true);
+    act(() => mocks.breadcrumbProps?.onOpenChange?.(false));
+    expect(overlay).toHaveBeenLastCalledWith(false);
+    view.unmount();
+  });
+
+  test.each(["verification", "failure"])("keeps the Agent minimized through workspace %s until cancel", async (outcome) => {
+    if (outcome === "verification") mocks.switchWorkspace.mockResolvedValueOnce("challenge");
+    else mocks.switchWorkspace.mockRejectedValueOnce(new Error("Switch failed"));
+    const view = renderIntoContainer(<SQLEditorHeader />);
+    view.render();
+    try {
+      act(() => within(view.container).getByTestId("sql-editor-profile").click());
+      overlay.mockClear();
+      await act(async () => {
+        mocks.profileSwitch?.("workspaces/other", { ctrlKey: false, metaKey: false });
+      });
+      const dialog = within(document.body).getByRole("dialog");
+      expect(overlay).toHaveBeenCalledWith(true);
+      expect(overlay).not.toHaveBeenCalledWith(false);
+      await act(async () => within(dialog).getByRole("button", { name: "common.cancel" }).click());
+      expect(overlay).toHaveBeenLastCalledWith(false);
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("keeps SQL Editor when switching workspace", async () => {
     const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
     render();
 
     await act(async () => {
-      mocks.breadcrumbProps?.onSelectWorkspace?.("workspaces/other", {
+      mocks.profileSwitch?.("workspaces/other", {
         ctrlKey: false,
         metaKey: false,
       });
@@ -779,7 +794,7 @@ describe("SQLEditorHeader", () => {
     expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.switchWorkspace).toHaveBeenCalledWith(
       "workspaces/other",
-      "/sql-editor"
+      "/sql-editor", false, undefined
     );
     expect(mocks.assignLocation).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();

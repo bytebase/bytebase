@@ -9,7 +9,6 @@ interface TooltipProps {
   readonly children: ReactNode;
   readonly side?: "top" | "bottom" | "left" | "right";
   readonly delayDuration?: number;
-  readonly closeOnClick?: boolean;
   readonly popupClassName?: string;
   readonly layer?: LayerFamily;
   readonly open?: boolean;
@@ -30,7 +29,6 @@ export function Tooltip({
   children,
   side = "top",
   delayDuration = 100,
-  closeOnClick,
   popupClassName,
   layer = "overlay",
   open,
@@ -49,7 +47,6 @@ export function Tooltip({
     <BaseTooltip.Root open={open} onOpenChange={onOpenChange}>
       <BaseTooltip.Trigger
         delay={delayDuration}
-        closeOnClick={closeOnClick}
         render={render ?? <span className="inline-flex" />}
       >
         {children}
@@ -61,9 +58,11 @@ export function Tooltip({
           className={LAYER_SURFACE_CLASS}
         >
           <BaseTooltip.Popup
+            role="tooltip"
             className={cn(
-              "max-w-56 rounded-sm bg-main px-2.5 py-1.5 text-xs text-main-text shadow-md",
-              popupClassName
+              "max-w-[min(14rem,calc(100vw-1rem))] rounded-xs bg-main px-2.5 py-1.5 text-xs text-main-text",
+              popupClassName,
+              "wrap-anywhere max-h-[var(--available-height)] overflow-y-auto"
             )}
           >
             {content}

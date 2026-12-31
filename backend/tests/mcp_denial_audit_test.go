@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -27,19 +26,19 @@ func TestMCPPolicyDenialsReachTheAuditPage(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
 
 	searchMCP := func(filter string) []*v1pb.AuditLog {
-		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
-			Parent:  workspace.Msg.Name,
+		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
+			Parent:  workspace.Name,
 			Filter:  filter,
 			OrderBy: "create_time desc",
-		}))
+		})
 		a.NoError(err)
-		return resp.Msg.AuditLogs
+		return resp.AuditLogs
 	}
 
 	// A session that connects first, so the denial below is the ceiling and

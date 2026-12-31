@@ -21,12 +21,10 @@ import {
   INSTANCE_ROUTE_DASHBOARD,
   PROJECT_V1_ROUTE_DASHBOARD,
   SETTING_ROUTE_WORKSPACE_GENERAL,
+  WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
   WORKSPACE_ROUTE_SQL_REVIEW,
 } from "@/app/router/handles";
-import {
-  AI_ASSISTANT_PRODUCT_INTRO,
-  PRODUCT_INTRO_QUERY_KEY,
-} from "@/lib/productIntro";
+import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
 import { storageKeyQuickAccess } from "@/utils/storage-keys";
 import { LandingPage } from "./LandingPage";
 
@@ -44,6 +42,10 @@ const mocks = vi.hoisted(() => ({
   openAgent: vi.fn(),
   push: vi.fn(),
   queueUserMessage: vi.fn(),
+  listIssues: vi.fn(),
+  hasWorkspacePermission: vi.fn(),
+  hasProjectPermission: vi.fn(),
+  loadProjectIamPolicy: vi.fn(),
   searchProjects: vi.fn(),
   listInstances: vi.fn(),
   listDatabases: vi.fn(),
@@ -221,6 +223,14 @@ vi.mock("@/stores/app", () => ({
   useAppStore: Object.assign(
     (selector: (state: object) => unknown) =>
       selector({
+        listIssues: mocks.listIssues,
+        hasWorkspacePermission: mocks.hasWorkspacePermission,
+        hasProjectPermission: mocks.hasProjectPermission,
+        loadProjectIamPolicy: mocks.loadProjectIamPolicy,
+        projectsByName: {
+          "projects/orders": { name: "projects/orders", title: "Orders" },
+          "projects/billing": { name: "projects/billing", title: "Billing" },
+        },
         serverInfo: { aiEnabled: mocks.aiEnabled },
       }),
     {
@@ -251,6 +261,10 @@ beforeEach(() => {
   mocks.openAgent.mockClear();
   mocks.queueUserMessage.mockClear();
   mocks.push.mockClear();
+  mocks.listIssues.mockReset().mockResolvedValue({ issues: [] });
+  mocks.hasWorkspacePermission.mockReset().mockReturnValue(false);
+  mocks.hasProjectPermission.mockReset().mockReturnValue(false);
+  mocks.loadProjectIamPolicy.mockReset().mockResolvedValue(undefined);
   mocks.searchProjects.mockReset();
   mocks.listInstances.mockReset();
   mocks.listDatabases.mockReset();
@@ -272,6 +286,18 @@ describe("LandingPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "project.home.customize" }));
       return screen.findByRole("dialog", { name: "landing.quick-link.manage" });
     };
+
+    test("omits SSO from SaaS quick links even when previously selected", async () => {
+      mocks.isSaaSMode = true;
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
+      ]);
+      expect(screen.queryByText("settings.sidebar.sso")).toBeNull();
+      expect(
+        within(sheet).queryByRole("checkbox", { name: "settings.sidebar.sso" })
+      ).toBeNull();
+    });
 
     test("names selected and available checkboxes and persists keyboard selection changes", async () => {
       const sheet = await openCustomization([
@@ -955,32 +981,131 @@ describe("LandingPage", () => {
     );
   });
 
-  test("guides an eligible workspace admin to AI configuration", () => {
+  test.each([false, true, undefined])(
+    "self-hosted admins see neither composer nor setup when AI is %s",
+    (value) => {
+      mocks.dev = false;
+      mocks.aiEnabled = value;
+      render(<LandingPage />);
+      expect(
+        screen.queryByRole("textbox", { name: "landing.ai-placeholder" })
+      ).toBeNull();
+      expect(screen.queryByText("landing.task-heading")).toBeNull();
+      expect(screen.queryByText("landing.ai-setup.title")).toBeNull();
+      expect(screen.queryByText("landing.ai-setup.action")).toBeNull();
+    }
+  );
+
+  test("pending approvals are scoped to the viewer across projects even without AI", async () => {
+    mocks.dev = false;
     mocks.aiEnabled = false;
-    const { rerender } = render(<LandingPage />);
-
-    expect(
-      screen.queryByRole("textbox", { name: "landing.ai-placeholder" })
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "agent.send" })).not.toBeInTheDocument();
-    expect(screen.getByText("landing.ai-setup.description")).toBeVisible();
-    const configure = screen.getByRole("link", { name: "landing.ai-setup.action" });
-    const notice = screen.getByRole("region", { name: "landing.ai-setup.title" });
-    expect(notice).toHaveClass("bg-info/10", "border-info/40");
-    expect(notice.querySelector(":scope > svg")).toHaveClass("size-5", "lucide-info");
-    expect(notice.querySelector('[data-slot="alert-footer"]')).toContainElement(configure);
-    expect(configure).toHaveClass("border-control-border", "bg-background", "min-h-7", "whitespace-normal");
-    expect(configure).not.toHaveClass("bg-primary");
-    expect(JSON.parse(configure.getAttribute("data-route")!)).toEqual({
-      name: SETTING_ROUTE_WORKSPACE_GENERAL,
-      hash: "#ai-assistant",
-      query: { [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO },
+    mocks.listIssues.mockResolvedValue({
+      issues: [
+        {
+          name: "projects/orders/issues/22",
+          title: "Approve orders",
+          status: IssueStatus.OPEN,
+        },
+      ],
     });
+    render(<LandingPage />);
+    const approvals = await screen.findByRole("region", {
+      name: "landing.awaiting-approval",
+    });
+    expect(within(approvals).getByText("Orders")).toBeVisible();
+    expect(within(approvals).getByRole("link", { name: /Approve orders/ })).toBeVisible();
+    expect(mocks.loadProjectIamPolicy).not.toHaveBeenCalled();
+    expect(mocks.listIssues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageSize: 3,
+        find: expect.objectContaining({
+          project: "projects/-",
+          currentApprover: "users/creator",
+          statusList: [IssueStatus.OPEN],
+          approvalStatus: ApprovalStatus.PENDING,
+        }),
+      })
+    );
+  });
 
-    mocks.aiEnabled = true;
-    rerender(<LandingPage />);
-    expect(screen.queryByRole("link", { name: "landing.ai-setup.action" })).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "landing.ai-placeholder" })).toBeVisible();
+  test.each(["bb.plans.get", "bb.planCheckRuns.get", "bb.taskRuns.list"])(
+    "only disables links to plans in projects missing %s",
+    async (missing) => {
+      mocks.listIssues.mockResolvedValue({
+        issues: [
+          {
+            name: "projects/orders/issues/1",
+            title: "Change orders",
+            plan: "projects/orders/plans/1",
+            status: IssueStatus.OPEN,
+          },
+          {
+            name: "projects/billing/issues/2",
+            title: "Change billing",
+            plan: "projects/billing/plans/2",
+            status: IssueStatus.OPEN,
+          },
+          {
+            name: "projects/orders/issues/3",
+            title: "Access orders",
+            status: IssueStatus.OPEN,
+          },
+        ],
+      });
+      const { rerender } = render(<LandingPage />);
+      const approvals = within(await screen.findByRole("region", {
+        name: "landing.awaiting-approval",
+      }));
+      expect(approvals.getByText("Change orders").closest("a")).toBeNull();
+      expect(approvals.getByText("Change billing").closest("a")).toBeNull();
+      expect(approvals.getByRole("link", { name: /Access orders/ })).toBeVisible();
+      await waitFor(() => {
+        expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith(
+          "projects/orders",
+          true
+        );
+        expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith(
+          "projects/billing",
+          true
+        );
+      });
+
+      mocks.hasProjectPermission.mockImplementation(
+        (project: { name: string }, permission: string) =>
+          project.name !== "projects/orders" || permission !== missing
+      );
+      rerender(<LandingPage />);
+      expect(approvals.getByText("Change orders").closest("a")).toBeNull();
+      expect(approvals.getByRole("link", { name: /Change billing/ })).toBeVisible();
+      expect(mocks.loadProjectIamPolicy).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  test("workspace-wide plan access needs no project policy requests", async () => {
+    mocks.hasWorkspacePermission.mockReturnValue(true);
+    mocks.listIssues.mockResolvedValue({
+      issues: [{
+        name: "projects/orders/issues/1",
+        title: "Change orders",
+        plan: "projects/orders/plans/1",
+        status: IssueStatus.OPEN,
+      }],
+    });
+    render(<LandingPage />);
+    expect(await screen.findByRole("link", { name: /Change orders/ })).toBeVisible();
+    expect(mocks.loadProjectIamPolicy).not.toHaveBeenCalled();
+  });
+
+  test("retries a failed approvals preview and hides empty results", async () => {
+    mocks.listIssues.mockRejectedValueOnce(new Error("offline"));
+    render(<LandingPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "common.retry" })
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("landing.awaiting-approval")).toBeNull()
+    );
+    expect(mocks.listIssues).toHaveBeenCalledTimes(2);
   });
 
   test.each([
@@ -1017,19 +1142,19 @@ describe("LandingPage", () => {
     );
   });
 
-  test("keeps Last visit beside the shortcuts title", async () => {
+  test("shows Last visit as a separate return destination", async () => {
     mocks.lastVisitProjectPath = "/projects/project-sample";
     render(<LandingPage />);
-
-    const title = screen.getByRole("heading", {
-      name: "landing.quick-link.yours",
-    });
-    await waitFor(() =>
-      expect(
-        within(title.parentElement!).getByRole("link", {
-          name: "landing.last-visit: Sample project",
-        })
-      ).toBeVisible()
+    const link = await screen.findByRole("link", { name: /Sample project/ });
+    expect(link).toHaveAttribute(
+      "data-route",
+      JSON.stringify({ path: mocks.lastVisitProjectPath })
+    );
+    expect(link.closest("section")).toContainElement(
+      screen.getByText("landing.resume")
+    );
+    expect(link.closest("section")).not.toContainElement(
+      screen.getByText("landing.quick-link.yours")
     );
   });
 });

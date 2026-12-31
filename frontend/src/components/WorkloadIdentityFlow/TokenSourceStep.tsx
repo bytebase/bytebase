@@ -100,35 +100,21 @@ export function TokenSourceStep(props: TokenSourceStepProps) {
             providers.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"
           )}
         >
-          {providers.map((provider) => {
-            const selected = providerType === provider.value;
-            return (
-              <RadioGroupItem
-                key={provider.value}
-                value={String(provider.value)}
-                // The card is the visible control; the radio keeps the group's
-                // semantics and keyboard handling.
-                radioClassName="sr-only"
-                contentClassName="flex w-full flex-col items-center gap-y-1 text-center"
-                className={cn(
-                  "justify-center rounded-sm border px-3 py-4",
-                  "has-[[role=radio]:focus-visible]:ring-2 has-[[role=radio]:focus-visible]:ring-accent",
-                  selected
-                    ? "border-accent bg-accent/5 ring-1 ring-accent ring-inset"
-                    : "border-control-border hover:bg-control-bg",
-                  props.providerLocked && !selected && "opacity-50"
-                )}
-              >
-                <span className="mb-1 flex size-10 items-center justify-center rounded-sm bg-control-bg">
+          {providers.map((provider) => (
+            <RadioGroupItem
+              key={provider.value}
+              value={String(provider.value)}
+              card
+              description={provider.subtitle}
+            >
+              <span className="flex items-start gap-2">
+                <span className="shrink-0" aria-hidden>
                   {provider.icon}
                 </span>
-                <span className="font-medium text-main">{provider.title}</span>
-                <span className="text-xs text-control-light">
-                  {provider.subtitle}
-                </span>
-              </RadioGroupItem>
-            );
-          })}
+                {provider.title}
+              </span>
+            </RadioGroupItem>
+          ))}
         </RadioGroup>
         {errors.provider && <FormError>{errors.provider}</FormError>}
       </div>

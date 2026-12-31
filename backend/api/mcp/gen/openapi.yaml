@@ -12,6 +12,8 @@ paths:
       description: |-
         Chat sends a conversation with tool definitions to the configured AI provider
          and returns the AI response.
+         Permissions required: None (caller must be an end user, not a service
+         account or workload identity)
       operationId: bytebase.v1.AIService.Chat
       parameters:
         - name: Connect-Protocol-Version
@@ -50,7 +52,9 @@ paths:
       tags:
         - bytebase.v1.AccessGrantService
       summary: ActivateAccessGrant
-      description: Activates a pending access grant.
+      description: |-
+        Activates a revoked access grant again. Its request must have been approved,
+         and it must not have expired. An active grant is returned unchanged.
       operationId: bytebase.v1.AccessGrantService.ActivateAccessGrant
       parameters:
         - name: Connect-Protocol-Version
@@ -610,6 +614,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.RefreshResponse'
+  /bytebase.v1.AuthService/ReportActivity:
+    post:
+      tags:
+        - bytebase.v1.AuthService
+      summary: ReportActivity
+      description: |-
+        Reports that a person is using the browser session, which restarts its
+         inactivity timeout. No other request does. It does nothing for a token
+         without a browser session.
+         Permissions required: None
+      operationId: bytebase.v1.AuthService.ReportActivity
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.ReportActivityRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.protobuf.Empty'
   /bytebase.v1.AuthService/RequestPasswordReset:
     post:
       tags:
@@ -9629,12 +9676,6 @@ components:
           title: unlicensed_features
           description: List of features that are not licensed.
           readOnly: true
-        activatedInstanceCount:
-          type: integer
-          title: activated_instance_count
-          format: int32
-          description: The number of activated database instances.
-          readOnly: true
         totalInstanceCount:
           type: integer
           title: total_instance_count
@@ -12256,6 +12297,13 @@ components:
       description: |-
         One proof that the caller currently controls a credential on the account.
          Exactly one field must be set; enforced in the handler.
+    bytebase.v1.CredentialType:
+      type: string
+      title: CredentialType
+      enum:
+        - CREDENTIAL_TYPE_UNSPECIFIED
+        - END_USER_CREDENTIAL
+      description: Type of credential an RPC accepts.
     bytebase.v1.DataClassificationSetting:
       type: object
       properties:
@@ -14334,6 +14382,21 @@ components:
           type: string
           title: comment
           description: The comment is the comment of a foreign table.
+        createOptions:
+          type: string
+          title: create_options
+          description: |-
+            The create_options is the statement that creates the external table, for
+             an engine whose other fields do not state the table. Hive and Databricks
+             specific field.
+        partitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: partitions
+          description: |-
+            The partitions is the list of partitions of an external table. Hive
+             specific field.
       title: ExternalTableMetadata
       additionalProperties: false
     bytebase.v1.FeatureGroup:
@@ -15684,6 +15747,13 @@ components:
           description: |-
             Whether the primary key or unique constraint the index backs is INITIALLY
              DEFERRED. PostgreSQL specific field.
+        constraintComment:
+          type: string
+          title: constraint_comment
+          description: |-
+            The comment on the primary key or unique constraint the index backs, where
+             the engine keeps it apart from the comment on the index. CockroachDB
+             specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -15734,10 +15804,6 @@ components:
           description: |-
             (OPTIONAL) The environment resource.
              Format: environments/prod where prod is the environment resource ID.
-        activation:
-          type: boolean
-          title: activation
-          description: Whether the instance is activated for use.
         roles:
           type: array
           items:
@@ -15802,8 +15868,7 @@ components:
           description: |-
             The instance to register, with the same meaning as in CreateInstance.
              The source determines engine, vendor, and data_sources, which must be
-             unset. The workspace license determines activation, so a supplied value
-             is ignored.
+             unset.
         username:
           type: string
           title: username
@@ -15903,10 +15968,6 @@ components:
             $ref: '#/components/schemas/bytebase.v1.DataSource'
           title: data_sources
           description: Data source configurations for the instance.
-        activation:
-          type: boolean
-          title: activation
-          description: Whether the instance is activated.
         name:
           type: string
           title: name
@@ -16986,7 +17047,6 @@ components:
       title: ListInstanceDatabaseRequest
       required:
         - name
-        - instance
       additionalProperties: false
     bytebase.v1.ListInstanceDatabaseResponse:
       type: object
@@ -18313,14 +18373,10 @@ components:
         - ENDS_SESSION
         - ENDS_MEMBERSHIP
         - MINTS_CREDENTIAL_FOR_OTHERS
-        - REWRITES_SESSION_BOUNDARY
-        - DRIVES_THE_APPROVAL_DECISION
-        - ADMINISTERS_THE_WORKSPACE
         - READS_OTHER_USERS_SQL
         - OPENS_AN_ADMIN_CONNECTION
         - SENDS_DATA_TO_A_THIRD_PARTY
-        - RETURNS_A_STORED_SECRET
-        - REDRAWS_GOVERNANCE_BOUNDARY
+        - MANAGES_BILLING
       description: |-
         Why an MCP session may not call an RPC. The mechanism, not the wording: each
          value names what its methods actually do, and the serving side turns that
@@ -18329,16 +18385,9 @@ components:
          — so a method changing what it does changes its reason here.
 
          One enum covers both refused classes, and every value belongs to exactly one
-         of them: values 1-8 name a mechanism that breaks the MCP boundary, which is
-         what FORBIDDEN means, and values 9-14 name a scope decision this phase took,
-         which is what EXCLUDED means. The distinction is real and lives on the class
-         annotation — a FORBIDDEN mechanism is a durable never, an EXCLUDED scope
-         decision is what a future admin-capable ceiling would argue with, one
-         population at a time. Splitting it across two enums as well only made the
-         nonsense states representable: a method could carry both, or carry the kind
-         that contradicts its class. Neither is expressible now, and the one check
-         left — the reason belongs to the class it is used on — is a table the gate
-         already keeps for the wording.
+         of them: values 1-6 name a mechanism that breaks the MCP boundary, which is
+         what FORBIDDEN means, and the others name a scope decision, which is what
+         EXCLUDED means. CI checks that a reason belongs to the class it is used on.
     bytebase.v1.MCPMethodClass:
       type: string
       title: MCPMethodClass
@@ -19577,12 +19626,6 @@ components:
             $ref: '#/components/schemas/bytebase.v1.PlanLimitConfig'
           title: plans
           description: Declaration order controls the order of purchase offers only.
-        instanceFeatures:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
-          title: instance_features
-          description: Features that can require activation of the target instance.
         featureGroups:
           type: object
           title: feature_groups
@@ -19713,12 +19756,6 @@ components:
           title: audit_log_retention_days
           format: int32
           description: Audit log visibility in days. Zero means no access, -1 means unlimited.
-        requiresInstanceActivation:
-          type: boolean
-          title: requires_instance_activation
-          description: |-
-            Whether instance features require assignment when activation capacity
-             is lower than registration capacity.
         offer:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanOffer'
@@ -19732,10 +19769,10 @@ components:
             $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: upgrade_targets
           description: Eligible feature upgrades in preference order, independent of checkout.
-        activateAllInstances:
+        scheduledInstanceSync:
           type: boolean
-          title: activate_all_instances
-          description: Every registration is active, regardless of the stored activation bit.
+          title: scheduled_instance_sync
+          description: Whether Bytebase syncs instances on a schedule.
       title: PlanLimitConfig
       additionalProperties: false
       description: Defaults for one plan before license overrides.
@@ -20526,6 +20563,13 @@ components:
           title: command_error
         - type: object
           properties:
+            maskingRefusal:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.QueryResult.MaskingRefusal'
+              title: masking_refusal
+          title: masking_refusal
+        - type: object
+          properties:
             permissionDenied:
               allOf:
                 - $ref: '#/components/schemas/bytebase.v1.PermissionDeniedDetail'
@@ -20552,6 +20596,8 @@ components:
               - required:
                   - commandError
               - required:
+                  - maskingRefusal
+              - required:
                   - permissionDenied
               - required:
                   - postgresError
@@ -20561,6 +20607,8 @@ components:
               oneOf:
                 - required:
                     - commandError
+                - required:
+                    - maskingRefusal
                 - required:
                     - permissionDenied
                 - required:
@@ -20646,6 +20694,49 @@ components:
         - DDL
         - DML
         - NON_READ_ONLY
+    bytebase.v1.QueryResult.MaskingRefusal:
+      type: object
+      properties:
+        reason:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.QueryResult.MaskingRefusal.Reason'
+          title: reason
+        objects:
+          type: array
+          items:
+            type: string
+          title: objects
+          description: |-
+            The masked columns the conditions use, or the tables and views whose
+             columns cannot be traced: dot-separated names to show, not to parse.
+             Empty when Bytebase cannot name them, and always for document databases,
+             where the error of the result names the field.
+        databases:
+          type: array
+          items:
+            type: string
+          title: databases
+          description: |-
+            The databases an access grant for the statement must target: the one it
+             runs on, then the others it names in the same project. This is not every
+             database it reads: those of other projects and those Bytebase does not
+             manage are left out. Empty when no grant can cover the statement as it
+             ran: a grant takes read-only statements alone, and one that ran after
+             others of its script may read something else by itself.
+             Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+      title: MaskingRefusal
+      additionalProperties: false
+      description: |-
+        Data masking refuses the statement, since the rows its conditions select
+         would tell about masked values. An access grant that unmasks lifts it,
+         unless databases is empty.
+    bytebase.v1.QueryResult.MaskingRefusal.Reason:
+      type: string
+      title: Reason
+      enum:
+        - REASON_UNSPECIFIED
+        - MASKED_CONDITION
+        - UNTRACED_COLUMNS
     bytebase.v1.QueryResult.Message:
       type: object
       properties:
@@ -21087,6 +21178,10 @@ components:
       title: RemoveWebhookRequest
       required:
         - webhook
+      additionalProperties: false
+    bytebase.v1.ReportActivityRequest:
+      type: object
+      title: ReportActivityRequest
       additionalProperties: false
     bytebase.v1.RequestIssueRequest:
       type: object
@@ -21619,6 +21714,56 @@ components:
           readOnly: true
       title: RotateDirectorySyncTokenResponse
       additionalProperties: false
+    bytebase.v1.RowPolicyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the policy.
+        table:
+          type: string
+          title: table
+          description: |-
+            The table is the table the policy is on, or empty for every table of the
+             database (ON db.*).
+        restrictive:
+          type: boolean
+          title: restrictive
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+        usingExpression:
+          type: string
+          title: using_expression
+          description: |-
+            The condition a row meets to be read, or empty for a policy that states
+             none.
+        applyToAll:
+          type: boolean
+          title: apply_to_all
+          description: |-
+            Whether the policy applies to every user and role but except_roles (TO
+             ALL). False for a policy that applies to roles alone.
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+          description: |-
+            The users and roles the policy applies to. Empty when apply_to_all is set,
+             and for a policy that applies to nobody.
+        exceptRoles:
+          type: array
+          items:
+            type: string
+          title: except_roles
+          description: |-
+            The users and roles a policy that applies to all leaves out (TO ALL
+             EXCEPT).
+      title: RowPolicyMetadata
+      additionalProperties: false
+      description: |-
+        RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
+         table its users and roles read.
     bytebase.v1.RowValue:
       type: object
       anyOf:
@@ -22559,6 +22704,15 @@ components:
             The user_defined_types is the list of user-defined types in a schema:
              alias types and table types. A column or parameter of one names the type.
              SQL Server specific field.
+        rowPolicies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RowPolicyMetadata'
+          title: row_policies
+          description: |-
+            The row_policies is the list of row policies on the tables of a schema. A
+             policy can name a table the database does not have, or every table, so it
+             belongs to the schema and not to a table. ClickHouse specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -22942,6 +23096,12 @@ components:
              - order_by = "title"
              - order_by = "title desc"
              - order_by = "title asc"
+        mcpOnly:
+          type: boolean
+          title: mcp_only
+          description: |-
+            Return only projects the workspace allows MCP to reach. The MCP mode does
+             not change the result.
       title: SearchProjectsRequest
       additionalProperties: false
     bytebase.v1.SearchProjectsResponse:
@@ -23284,6 +23444,19 @@ components:
           type: boolean
           title: unlogged
           description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
+        nodeCacheSize:
+          type: string
+          title: node_cache_size
+          description: |-
+            The node_cache_size is how many values each node, rather than each
+             session, caches (PER NODE CACHE). Empty when the sequence states none.
+             CockroachDB specific field.
+        virtual:
+          type: boolean
+          title: virtual
+          description: |-
+            Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
+             rather than counting. CockroachDB specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -23953,8 +24126,8 @@ components:
           title: active_instances
           format: int32
           description: |-
-            Licensed activation limit, not the number of instances currently activated.
-             Zero means no activation slots; a negative value means unlimited.
+            Licensed instance count written in the license. It limits nothing: the
+             console shows it until a license that sold it separately is renewed.
           readOnly: true
         expiresTime:
           allOf:
@@ -23998,15 +24171,7 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: features
-          description: Features included in the subscription, before any per-instance checks.
-        instanceFeatures:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
-          title: instance_features
-          description: |-
-            Catalog-wide list of features subject to instance activation. Membership
-             here does not grant access: the feature must also appear in features.
+          description: Features included in the subscription, for every registered instance.
         maximumSeatCount:
           type: integer
           title: maximum_seat_count
@@ -24017,13 +24182,6 @@ components:
           title: maximum_instance_count
           format: int32
           description: Maximum number of instances the workspace can register.
-        maximumActiveInstanceCount:
-          type: integer
-          title: maximum_active_instance_count
-          format: int32
-          description: |-
-            Maximum number of activated instances. This can be lower than the
-             registration limit when licenses are assigned to individual instances.
         auditLogRetentionDays:
           type: integer
           title: audit_log_retention_days
@@ -24037,12 +24195,10 @@ components:
           description: |-
             Suggested upgrades for features missing from this workspace. A missing
              entry means there is no upgrade to suggest, not that access was granted.
-        requiresInstanceActivation:
+        scheduledInstanceSync:
           type: boolean
-          title: requires_instance_activation
-          description: |-
-            When true, an included instance feature also requires an activated target.
-             False means the plan skips this check or every registrable instance is covered.
+          title: scheduled_instance_sync
+          description: Whether Bytebase syncs instances on a schedule.
       title: SubscriptionEntitlements
       additionalProperties: false
       description: |-
@@ -24481,17 +24637,23 @@ components:
         rowLevelSecurity:
           type: boolean
           title: row_level_security
-          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
         forceRowLevelSecurity:
           type: boolean
           title: force_row_level_security
-          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+          description: |-
+            Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL and CockroachDB
+             specific field.
         policies:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
           title: policies
-          description: The row-level security policies on the table. PostgreSQL specific field.
+          description: |-
+            The row-level security policies on the table. PostgreSQL and CockroachDB
+             specific field.
         applicationPeriod:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PeriodMetadata'
@@ -24539,6 +24701,29 @@ components:
           description: |-
             The inherits is the list of tables a table inherits from with INHERITS,
              in the order the table names them. PostgreSQL specific field.
+        locality:
+          type: string
+          title: locality
+          description: |-
+            The locality is the LOCALITY of a table of a multi-region database,
+             without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
+             REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
+             CockroachDB specific field.
+        uniqueConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.UniqueConstraintMetadata'
+          title: unique_constraints
+          description: |-
+            The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
+             which no index of the table backs. CockroachDB specific field.
+        partitionAllBy:
+          type: string
+          title: partition_all_by
+          description: |-
+            The partition_all_by is the PARTITION ALL BY clause, which partitions the
+             table and every index of it. Empty for a table whose PARTITION BY
+             partitions its primary key alone. CockroachDB specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -24681,6 +24866,14 @@ components:
             The NOT NULL constraints of a partition. On a column the list leaves out,
              the partition holds its parent's NOT NULL constraint, if any, under the
              parent's name. PostgreSQL 18 and later.
+        definition:
+          type: string
+          title: definition
+          description: |-
+            The definition is the statements that give the table this partition, for
+             an engine whose table statement does not state its partitions, separated by
+             a semicolon and a blank line. Empty for a partition without a statement,
+             the one a null value lives in. Hive specific field.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -25780,7 +25973,9 @@ components:
         error:
           type: string
           title: error
-          description: The result of the test, empty if the test is successful.
+          description: |-
+            The result of the test, empty if the test is successful. It can quote the
+             webhook's URL, which is a credential.
       title: TestWebhookResponse
       additionalProperties: false
     bytebase.v1.TriggerMetadata:
@@ -25910,6 +26105,38 @@ components:
         - name
       additionalProperties: false
       description: Request message for restoring a deleted workload identity.
+    bytebase.v1.UniqueConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the constraint.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns are the columns of the constraint.
+        predicate:
+          type: string
+          title: predicate
+          description: The condition of the rows the constraint covers, or empty for all.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the rows that existed when the constraint was added were not
+             validated (NOT VALID).
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of the constraint.
+      title: UniqueConstraintMetadata
+      additionalProperties: false
+      description: |-
+        UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
+         UNIQUE WITHOUT INDEX.
     bytebase.v1.UpdateDataSourceRequest:
       type: object
       properties:
@@ -27083,7 +27310,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: maximum_request_expiration
-          description: The max expiration duration for data access requests.
+          description: The max expiration duration for data access requests. 0 means no limit. Negative values are rejected.
         domains:
           type: array
           items:
@@ -27111,7 +27338,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: inactive_session_timeout
-          description: The session expiration time if not activity detected for the user. Value <= 0 means no limit.
+          description: The session expiration time if not activity detected for the user. 0 means no limit. Otherwise at least 15 minutes.
         enableAuditLogStdout:
           type: boolean
           title: enable_audit_log_stdout
@@ -27145,7 +27372,8 @@ components:
           format: int64
           description: |-
             The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-             The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+             The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected.
+             It cannot be changed on Bytebase Cloud, which ignores it and always uses the default.
         queryTimeout:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
@@ -27175,7 +27403,7 @@ components:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: maximum_role_expiration
           description: |-
-            The max expiration duration for request role.
+            The max expiration duration for request role. 0 means no limit. Negative values are rejected.
              Deprecated: use just-in-time access request flows instead.
         directorySyncTokenConfigured:
           type: boolean
@@ -27192,7 +27420,8 @@ components:
           description: |-
             The number of days to keep the executed statements in the logs of
              finished task runs. Older ones are deleted permanently, including those
-             logged before this was set. 0 keeps them forever.
+             logged before this was set. 0 keeps them forever. It cannot be changed on
+             Bytebase Cloud, which ignores it and keeps them for 90 days.
       title: WorkspaceProfileSetting
       additionalProperties: false
     bytebase.v1.WorkspaceProfileSetting.PasswordRestriction:

@@ -109,7 +109,7 @@ let BannersWrapper: typeof import("./BannersWrapper").BannersWrapper;
 
 const defaultSubscriptionState = {
   currentPlan: PlanType.FREE,
-  daysBeforeExpire: -1,
+  daysBeforeExpire: undefined,
   expireAt: "",
   isExpired: false,
   isTrialing: false,
@@ -199,6 +199,17 @@ describe("BannersWrapper", () => {
     unmount();
   });
 
+  test("does not treat a self-hosted license without an expiry date as expiring", () => {
+    mocks.useServerState.mockReturnValue({ isSaaSMode: false });
+    mocks.useSubscriptionState.mockReturnValue({
+      ...defaultSubscriptionState,
+      currentPlan: PlanType.ENTERPRISE,
+    });
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container.textContent).toBe("");
+    unmount();
+  });
+
   test("does not treat a Cloud subscription without an expiry date as expiring", () => {
     mocks.useServerState.mockReturnValue({ isSaaSMode: true });
     mocks.useSubscriptionState.mockReturnValue({
@@ -227,10 +238,10 @@ describe("BannersWrapper", () => {
     );
     const configureButtonClasses =
       configureButton?.className.split(/\s+/) ?? [];
-    expect(configureButtonClasses).toContain("h-10");
+    expect(configureButtonClasses).toContain("h-7");
     expect(configureButtonClasses).toContain("bg-background");
     expect(configureButtonClasses).toContain("hover:bg-control-bg");
-    expect(configureButtonClasses).toContain("text-accent");
+    expect(configureButtonClasses).toContain("border-control-border");
     expect(configureButtonClasses).not.toContain("h-auto");
     expect(configureButtonClasses).not.toContain("bg-white");
     expect(configureButtonClasses).not.toContain("bg-accent");

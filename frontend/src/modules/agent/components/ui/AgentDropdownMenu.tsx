@@ -1,6 +1,10 @@
 import { Menu as BaseMenu } from "@base-ui/react/menu";
 import type { ComponentProps } from "react";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "@/components/ui/layer";
+import {
+  menuRowStateClassName,
+  overlaySurfaceClassName,
+} from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 export function AgentDropdownMenu({
@@ -33,11 +37,7 @@ export function AgentDropdownMenuContent({
         <BaseMenu.Popup
           ref={ref}
           data-agent-dropdown-menu-content
-          className={cn(
-            "min-w-[10rem] overflow-hidden rounded-sm border border-control-border bg-background py-1 shadow-md",
-            "focus:outline-hidden",
-            className
-          )}
+          className={cn("min-w-[10rem]", overlaySurfaceClassName, className)}
           {...props}
         >
           {children}
@@ -59,8 +59,7 @@ export function AgentDropdownMenuItem({
       className={cn(
         "relative flex cursor-pointer items-center gap-x-2 px-3 py-2 text-sm select-none",
         "hover:bg-control-bg focus:bg-control-bg outline-hidden",
-        "data-highlighted:bg-control-bg",
-        "data-disabled:pointer-events-none data-disabled:opacity-50",
+        menuRowStateClassName,
         className
       )}
       {...props}

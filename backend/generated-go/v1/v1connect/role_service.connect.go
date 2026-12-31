@@ -5,239 +5,259 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// RoleServiceName is the fully-qualified name of the RoleService service.
 	RoleServiceName = "bytebase.v1.RoleService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// RoleServiceListRolesProcedure is the fully-qualified name of the RoleService's ListRoles RPC.
+	// RoleServiceListRolesProcedure is the procedure name of the RoleService's ListRoles RPC.
 	RoleServiceListRolesProcedure = "/bytebase.v1.RoleService/ListRoles"
-	// RoleServiceGetRoleProcedure is the fully-qualified name of the RoleService's GetRole RPC.
+	// RoleServiceGetRoleProcedure is the procedure name of the RoleService's GetRole RPC.
 	RoleServiceGetRoleProcedure = "/bytebase.v1.RoleService/GetRole"
-	// RoleServiceCreateRoleProcedure is the fully-qualified name of the RoleService's CreateRole RPC.
+	// RoleServiceCreateRoleProcedure is the procedure name of the RoleService's CreateRole RPC.
 	RoleServiceCreateRoleProcedure = "/bytebase.v1.RoleService/CreateRole"
-	// RoleServiceUpdateRoleProcedure is the fully-qualified name of the RoleService's UpdateRole RPC.
+	// RoleServiceUpdateRoleProcedure is the procedure name of the RoleService's UpdateRole RPC.
 	RoleServiceUpdateRoleProcedure = "/bytebase.v1.RoleService/UpdateRole"
-	// RoleServiceDeleteRoleProcedure is the fully-qualified name of the RoleService's DeleteRole RPC.
+	// RoleServiceDeleteRoleProcedure is the procedure name of the RoleService's DeleteRole RPC.
 	RoleServiceDeleteRoleProcedure = "/bytebase.v1.RoleService/DeleteRole"
+)
+
+var (
+	roleServiceListRolesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_role_service_proto.Services().ByName("RoleService").Methods().ByName("ListRoles"),
+			Procedure:  RoleServiceListRolesProcedure,
+		}
+	})
+	roleServiceGetRoleSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_role_service_proto.Services().ByName("RoleService").Methods().ByName("GetRole"),
+			Procedure:  RoleServiceGetRoleProcedure,
+		}
+	})
+	roleServiceCreateRoleSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_role_service_proto.Services().ByName("RoleService").Methods().ByName("CreateRole"),
+			Procedure:  RoleServiceCreateRoleProcedure,
+		}
+	})
+	roleServiceUpdateRoleSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_role_service_proto.Services().ByName("RoleService").Methods().ByName("UpdateRole"),
+			Procedure:  RoleServiceUpdateRoleProcedure,
+		}
+	})
+	roleServiceDeleteRoleSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_role_service_proto.Services().ByName("RoleService").Methods().ByName("DeleteRole"),
+			Procedure:  RoleServiceDeleteRoleProcedure,
+		}
+	})
 )
 
 // RoleServiceClient is a client for the bytebase.v1.RoleService service.
 type RoleServiceClient interface {
 	// Lists roles in the workspace.
 	// Permissions required: bb.roles.list
-	ListRoles(context.Context, *connect.Request[v1.ListRolesRequest]) (*connect.Response[v1.ListRolesResponse], error)
+	ListRoles(context.Context, *v1.ListRolesRequest) (*v1.ListRolesResponse, error)
 	// Retrieves a role by name.
 	// Permissions required: bb.roles.get
-	GetRole(context.Context, *connect.Request[v1.GetRoleRequest]) (*connect.Response[v1.Role], error)
+	GetRole(context.Context, *v1.GetRoleRequest) (*v1.Role, error)
 	// Creates a new custom role.
 	// Permissions required: bb.roles.create
-	CreateRole(context.Context, *connect.Request[v1.CreateRoleRequest]) (*connect.Response[v1.Role], error)
+	CreateRole(context.Context, *v1.CreateRoleRequest) (*v1.Role, error)
 	// Updates a role's properties.
 	// Permissions required: bb.roles.update
 	// When allow_missing=true, also requires: bb.roles.create
-	UpdateRole(context.Context, *connect.Request[v1.UpdateRoleRequest]) (*connect.Response[v1.Role], error)
+	UpdateRole(context.Context, *v1.UpdateRoleRequest) (*v1.Role, error)
 	// Deletes a custom role.
 	// Permissions required: bb.roles.delete
-	DeleteRole(context.Context, *connect.Request[v1.DeleteRoleRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteRole(context.Context, *v1.DeleteRoleRequest) (*emptypb.Empty, error)
 }
 
-// NewRoleServiceClient constructs a client for the bytebase.v1.RoleService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewRoleServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) RoleServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	roleServiceMethods := v1.File_v1_role_service_proto.Services().ByName("RoleService").Methods()
-	return &roleServiceClient{
-		listRoles: connect.NewClient[v1.ListRolesRequest, v1.ListRolesResponse](
-			httpClient,
-			baseURL+RoleServiceListRolesProcedure,
-			connect.WithSchema(roleServiceMethods.ByName("ListRoles")),
-			connect.WithClientOptions(opts...),
-		),
-		getRole: connect.NewClient[v1.GetRoleRequest, v1.Role](
-			httpClient,
-			baseURL+RoleServiceGetRoleProcedure,
-			connect.WithSchema(roleServiceMethods.ByName("GetRole")),
-			connect.WithClientOptions(opts...),
-		),
-		createRole: connect.NewClient[v1.CreateRoleRequest, v1.Role](
-			httpClient,
-			baseURL+RoleServiceCreateRoleProcedure,
-			connect.WithSchema(roleServiceMethods.ByName("CreateRole")),
-			connect.WithClientOptions(opts...),
-		),
-		updateRole: connect.NewClient[v1.UpdateRoleRequest, v1.Role](
-			httpClient,
-			baseURL+RoleServiceUpdateRoleProcedure,
-			connect.WithSchema(roleServiceMethods.ByName("UpdateRole")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteRole: connect.NewClient[v1.DeleteRoleRequest, emptypb.Empty](
-			httpClient,
-			baseURL+RoleServiceDeleteRoleProcedure,
-			connect.WithSchema(roleServiceMethods.ByName("DeleteRole")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// roleServiceClient implements RoleServiceClient.
-type roleServiceClient struct {
-	listRoles  *connect.Client[v1.ListRolesRequest, v1.ListRolesResponse]
-	getRole    *connect.Client[v1.GetRoleRequest, v1.Role]
-	createRole *connect.Client[v1.CreateRoleRequest, v1.Role]
-	updateRole *connect.Client[v1.UpdateRoleRequest, v1.Role]
-	deleteRole *connect.Client[v1.DeleteRoleRequest, emptypb.Empty]
-}
-
-// ListRoles calls bytebase.v1.RoleService.ListRoles.
-func (c *roleServiceClient) ListRoles(ctx context.Context, req *connect.Request[v1.ListRolesRequest]) (*connect.Response[v1.ListRolesResponse], error) {
-	return c.listRoles.CallUnary(ctx, req)
-}
-
-// GetRole calls bytebase.v1.RoleService.GetRole.
-func (c *roleServiceClient) GetRole(ctx context.Context, req *connect.Request[v1.GetRoleRequest]) (*connect.Response[v1.Role], error) {
-	return c.getRole.CallUnary(ctx, req)
-}
-
-// CreateRole calls bytebase.v1.RoleService.CreateRole.
-func (c *roleServiceClient) CreateRole(ctx context.Context, req *connect.Request[v1.CreateRoleRequest]) (*connect.Response[v1.Role], error) {
-	return c.createRole.CallUnary(ctx, req)
-}
-
-// UpdateRole calls bytebase.v1.RoleService.UpdateRole.
-func (c *roleServiceClient) UpdateRole(ctx context.Context, req *connect.Request[v1.UpdateRoleRequest]) (*connect.Response[v1.Role], error) {
-	return c.updateRole.CallUnary(ctx, req)
-}
-
-// DeleteRole calls bytebase.v1.RoleService.DeleteRole.
-func (c *roleServiceClient) DeleteRole(ctx context.Context, req *connect.Request[v1.DeleteRoleRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteRole.CallUnary(ctx, req)
+// NewRoleServiceClient constructs a client for the bytebase.v1.RoleService service. Multiple
+// service clients may share a single connect.Client.
+func NewRoleServiceClient(client *connect.Client) RoleServiceClient {
+	return &roleServiceClient{client: client}
 }
 
 // RoleServiceHandler is an implementation of the bytebase.v1.RoleService service.
 type RoleServiceHandler interface {
 	// Lists roles in the workspace.
 	// Permissions required: bb.roles.list
-	ListRoles(context.Context, *connect.Request[v1.ListRolesRequest]) (*connect.Response[v1.ListRolesResponse], error)
+	ListRoles(context.Context, *v1.ListRolesRequest) (*v1.ListRolesResponse, error)
 	// Retrieves a role by name.
 	// Permissions required: bb.roles.get
-	GetRole(context.Context, *connect.Request[v1.GetRoleRequest]) (*connect.Response[v1.Role], error)
+	GetRole(context.Context, *v1.GetRoleRequest) (*v1.Role, error)
 	// Creates a new custom role.
 	// Permissions required: bb.roles.create
-	CreateRole(context.Context, *connect.Request[v1.CreateRoleRequest]) (*connect.Response[v1.Role], error)
+	CreateRole(context.Context, *v1.CreateRoleRequest) (*v1.Role, error)
 	// Updates a role's properties.
 	// Permissions required: bb.roles.update
 	// When allow_missing=true, also requires: bb.roles.create
-	UpdateRole(context.Context, *connect.Request[v1.UpdateRoleRequest]) (*connect.Response[v1.Role], error)
+	UpdateRole(context.Context, *v1.UpdateRoleRequest) (*v1.Role, error)
 	// Deletes a custom role.
 	// Permissions required: bb.roles.delete
-	DeleteRole(context.Context, *connect.Request[v1.DeleteRoleRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteRole(context.Context, *v1.DeleteRoleRequest) (*emptypb.Empty, error)
 }
 
-// NewRoleServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewRoleServiceHandler(svc RoleServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	roleServiceMethods := v1.File_v1_role_service_proto.Services().ByName("RoleService").Methods()
-	roleServiceListRolesHandler := connect.NewUnaryHandler(
-		RoleServiceListRolesProcedure,
-		svc.ListRoles,
-		connect.WithSchema(roleServiceMethods.ByName("ListRoles")),
-		connect.WithHandlerOptions(opts...),
+// RegisterRoleServiceHandler registers svc as the bytebase.v1.RoleService implementation on server.
+func RegisterRoleServiceHandler(server *connect.Server, svc RoleServiceHandler) {
+	adapter := roleServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: roleServiceListRolesSpec(), Handler: adapter.listRoles},
+		connect.Method{Spec: roleServiceGetRoleSpec(), Handler: adapter.getRole},
+		connect.Method{Spec: roleServiceCreateRoleSpec(), Handler: adapter.createRole},
+		connect.Method{Spec: roleServiceUpdateRoleSpec(), Handler: adapter.updateRole},
+		connect.Method{Spec: roleServiceDeleteRoleSpec(), Handler: adapter.deleteRole},
 	)
-	roleServiceGetRoleHandler := connect.NewUnaryHandler(
-		RoleServiceGetRoleProcedure,
-		svc.GetRole,
-		connect.WithSchema(roleServiceMethods.ByName("GetRole")),
-		connect.WithHandlerOptions(opts...),
-	)
-	roleServiceCreateRoleHandler := connect.NewUnaryHandler(
-		RoleServiceCreateRoleProcedure,
-		svc.CreateRole,
-		connect.WithSchema(roleServiceMethods.ByName("CreateRole")),
-		connect.WithHandlerOptions(opts...),
-	)
-	roleServiceUpdateRoleHandler := connect.NewUnaryHandler(
-		RoleServiceUpdateRoleProcedure,
-		svc.UpdateRole,
-		connect.WithSchema(roleServiceMethods.ByName("UpdateRole")),
-		connect.WithHandlerOptions(opts...),
-	)
-	roleServiceDeleteRoleHandler := connect.NewUnaryHandler(
-		RoleServiceDeleteRoleProcedure,
-		svc.DeleteRole,
-		connect.WithSchema(roleServiceMethods.ByName("DeleteRole")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.RoleService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case RoleServiceListRolesProcedure:
-			roleServiceListRolesHandler.ServeHTTP(w, r)
-		case RoleServiceGetRoleProcedure:
-			roleServiceGetRoleHandler.ServeHTTP(w, r)
-		case RoleServiceCreateRoleProcedure:
-			roleServiceCreateRoleHandler.ServeHTTP(w, r)
-		case RoleServiceUpdateRoleProcedure:
-			roleServiceUpdateRoleHandler.ServeHTTP(w, r)
-		case RoleServiceDeleteRoleProcedure:
-			roleServiceDeleteRoleHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedRoleServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRoleServiceHandler struct{}
 
-func (UnimplementedRoleServiceHandler) ListRoles(context.Context, *connect.Request[v1.ListRolesRequest]) (*connect.Response[v1.ListRolesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RoleService.ListRoles is not implemented"))
+func (UnimplementedRoleServiceHandler) ListRoles(context.Context, *v1.ListRolesRequest) (*v1.ListRolesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RoleService.ListRoles is not implemented")
 }
 
-func (UnimplementedRoleServiceHandler) GetRole(context.Context, *connect.Request[v1.GetRoleRequest]) (*connect.Response[v1.Role], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RoleService.GetRole is not implemented"))
+func (UnimplementedRoleServiceHandler) GetRole(context.Context, *v1.GetRoleRequest) (*v1.Role, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RoleService.GetRole is not implemented")
 }
 
-func (UnimplementedRoleServiceHandler) CreateRole(context.Context, *connect.Request[v1.CreateRoleRequest]) (*connect.Response[v1.Role], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RoleService.CreateRole is not implemented"))
+func (UnimplementedRoleServiceHandler) CreateRole(context.Context, *v1.CreateRoleRequest) (*v1.Role, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RoleService.CreateRole is not implemented")
 }
 
-func (UnimplementedRoleServiceHandler) UpdateRole(context.Context, *connect.Request[v1.UpdateRoleRequest]) (*connect.Response[v1.Role], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RoleService.UpdateRole is not implemented"))
+func (UnimplementedRoleServiceHandler) UpdateRole(context.Context, *v1.UpdateRoleRequest) (*v1.Role, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RoleService.UpdateRole is not implemented")
 }
 
-func (UnimplementedRoleServiceHandler) DeleteRole(context.Context, *connect.Request[v1.DeleteRoleRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RoleService.DeleteRole is not implemented"))
+func (UnimplementedRoleServiceHandler) DeleteRole(context.Context, *v1.DeleteRoleRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RoleService.DeleteRole is not implemented")
+}
+
+type roleServiceClient struct {
+	client *connect.Client
+}
+
+func (c *roleServiceClient) ListRoles(ctx context.Context, req *v1.ListRolesRequest) (*v1.ListRolesResponse, error) {
+	var res v1.ListRolesResponse
+	if err := c.client.CallUnary(ctx, roleServiceListRolesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roleServiceClient) GetRole(ctx context.Context, req *v1.GetRoleRequest) (*v1.Role, error) {
+	var res v1.Role
+	if err := c.client.CallUnary(ctx, roleServiceGetRoleSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roleServiceClient) CreateRole(ctx context.Context, req *v1.CreateRoleRequest) (*v1.Role, error) {
+	var res v1.Role
+	if err := c.client.CallUnary(ctx, roleServiceCreateRoleSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roleServiceClient) UpdateRole(ctx context.Context, req *v1.UpdateRoleRequest) (*v1.Role, error) {
+	var res v1.Role
+	if err := c.client.CallUnary(ctx, roleServiceUpdateRoleSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roleServiceClient) DeleteRole(ctx context.Context, req *v1.DeleteRoleRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, roleServiceDeleteRoleSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type roleServiceHandler struct{ svc RoleServiceHandler }
+
+func (h roleServiceHandler) listRoles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListRolesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListRoles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roleServiceHandler) getRole(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetRoleRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetRole(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roleServiceHandler) createRole(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateRoleRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateRole(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roleServiceHandler) updateRole(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateRoleRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateRole(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roleServiceHandler) deleteRole(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteRoleRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteRole(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

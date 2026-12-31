@@ -5,617 +5,726 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// InstanceServiceName is the fully-qualified name of the InstanceService service.
 	InstanceServiceName = "bytebase.v1.InstanceService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// InstanceServiceGetInstanceProcedure is the fully-qualified name of the InstanceService's
-	// GetInstance RPC.
+	// InstanceServiceGetInstanceProcedure is the procedure name of the InstanceService's GetInstance
+	// RPC.
 	InstanceServiceGetInstanceProcedure = "/bytebase.v1.InstanceService/GetInstance"
-	// InstanceServiceListInstancesProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceListInstancesProcedure is the procedure name of the InstanceService's
 	// ListInstances RPC.
 	InstanceServiceListInstancesProcedure = "/bytebase.v1.InstanceService/ListInstances"
-	// InstanceServiceCreateInstanceProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceCreateInstanceProcedure is the procedure name of the InstanceService's
 	// CreateInstance RPC.
 	InstanceServiceCreateInstanceProcedure = "/bytebase.v1.InstanceService/CreateInstance"
-	// InstanceServiceDiscoverNeonBranchesProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceDiscoverNeonBranchesProcedure is the procedure name of the InstanceService's
 	// DiscoverNeonBranches RPC.
 	InstanceServiceDiscoverNeonBranchesProcedure = "/bytebase.v1.InstanceService/DiscoverNeonBranches"
-	// InstanceServiceImportInstancesProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceImportInstancesProcedure is the procedure name of the InstanceService's
 	// ImportInstances RPC.
 	InstanceServiceImportInstancesProcedure = "/bytebase.v1.InstanceService/ImportInstances"
-	// InstanceServicePrepareSampleProjectInstanceProcedure is the fully-qualified name of the
+	// InstanceServicePrepareSampleProjectInstanceProcedure is the procedure name of the
 	// InstanceService's PrepareSampleProjectInstance RPC.
 	InstanceServicePrepareSampleProjectInstanceProcedure = "/bytebase.v1.InstanceService/PrepareSampleProjectInstance"
-	// InstanceServiceUpdateInstanceProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceUpdateInstanceProcedure is the procedure name of the InstanceService's
 	// UpdateInstance RPC.
 	InstanceServiceUpdateInstanceProcedure = "/bytebase.v1.InstanceService/UpdateInstance"
-	// InstanceServiceDeleteInstanceProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceDeleteInstanceProcedure is the procedure name of the InstanceService's
 	// DeleteInstance RPC.
 	InstanceServiceDeleteInstanceProcedure = "/bytebase.v1.InstanceService/DeleteInstance"
-	// InstanceServiceUndeleteInstanceProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceUndeleteInstanceProcedure is the procedure name of the InstanceService's
 	// UndeleteInstance RPC.
 	InstanceServiceUndeleteInstanceProcedure = "/bytebase.v1.InstanceService/UndeleteInstance"
-	// InstanceServiceSyncInstanceProcedure is the fully-qualified name of the InstanceService's
-	// SyncInstance RPC.
+	// InstanceServiceSyncInstanceProcedure is the procedure name of the InstanceService's SyncInstance
+	// RPC.
 	InstanceServiceSyncInstanceProcedure = "/bytebase.v1.InstanceService/SyncInstance"
-	// InstanceServiceListInstanceDatabaseProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceListInstanceDatabaseProcedure is the procedure name of the InstanceService's
 	// ListInstanceDatabase RPC.
 	InstanceServiceListInstanceDatabaseProcedure = "/bytebase.v1.InstanceService/ListInstanceDatabase"
-	// InstanceServiceBatchSyncInstancesProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceBatchSyncInstancesProcedure is the procedure name of the InstanceService's
 	// BatchSyncInstances RPC.
 	InstanceServiceBatchSyncInstancesProcedure = "/bytebase.v1.InstanceService/BatchSyncInstances"
-	// InstanceServiceBatchUpdateInstancesProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceBatchUpdateInstancesProcedure is the procedure name of the InstanceService's
 	// BatchUpdateInstances RPC.
 	InstanceServiceBatchUpdateInstancesProcedure = "/bytebase.v1.InstanceService/BatchUpdateInstances"
-	// InstanceServiceAddDataSourceProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceAddDataSourceProcedure is the procedure name of the InstanceService's
 	// AddDataSource RPC.
 	InstanceServiceAddDataSourceProcedure = "/bytebase.v1.InstanceService/AddDataSource"
-	// InstanceServiceRemoveDataSourceProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceRemoveDataSourceProcedure is the procedure name of the InstanceService's
 	// RemoveDataSource RPC.
 	InstanceServiceRemoveDataSourceProcedure = "/bytebase.v1.InstanceService/RemoveDataSource"
-	// InstanceServiceUpdateDataSourceProcedure is the fully-qualified name of the InstanceService's
+	// InstanceServiceUpdateDataSourceProcedure is the procedure name of the InstanceService's
 	// UpdateDataSource RPC.
 	InstanceServiceUpdateDataSourceProcedure = "/bytebase.v1.InstanceService/UpdateDataSource"
+)
+
+var (
+	instanceServiceGetInstanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("GetInstance"),
+			Procedure:  InstanceServiceGetInstanceProcedure,
+		}
+	})
+	instanceServiceListInstancesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("ListInstances"),
+			Procedure:  InstanceServiceListInstancesProcedure,
+		}
+	})
+	instanceServiceCreateInstanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("CreateInstance"),
+			Procedure:  InstanceServiceCreateInstanceProcedure,
+		}
+	})
+	instanceServiceDiscoverNeonBranchesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("DiscoverNeonBranches"),
+			Procedure:  InstanceServiceDiscoverNeonBranchesProcedure,
+		}
+	})
+	instanceServiceImportInstancesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("ImportInstances"),
+			Procedure:  InstanceServiceImportInstancesProcedure,
+		}
+	})
+	instanceServicePrepareSampleProjectInstanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("PrepareSampleProjectInstance"),
+			Procedure:  InstanceServicePrepareSampleProjectInstanceProcedure,
+		}
+	})
+	instanceServiceUpdateInstanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("UpdateInstance"),
+			Procedure:  InstanceServiceUpdateInstanceProcedure,
+		}
+	})
+	instanceServiceDeleteInstanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("DeleteInstance"),
+			Procedure:  InstanceServiceDeleteInstanceProcedure,
+		}
+	})
+	instanceServiceUndeleteInstanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("UndeleteInstance"),
+			Procedure:  InstanceServiceUndeleteInstanceProcedure,
+		}
+	})
+	instanceServiceSyncInstanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("SyncInstance"),
+			Procedure:  InstanceServiceSyncInstanceProcedure,
+		}
+	})
+	instanceServiceListInstanceDatabaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("ListInstanceDatabase"),
+			Procedure:  InstanceServiceListInstanceDatabaseProcedure,
+		}
+	})
+	instanceServiceBatchSyncInstancesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("BatchSyncInstances"),
+			Procedure:  InstanceServiceBatchSyncInstancesProcedure,
+		}
+	})
+	instanceServiceBatchUpdateInstancesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("BatchUpdateInstances"),
+			Procedure:  InstanceServiceBatchUpdateInstancesProcedure,
+		}
+	})
+	instanceServiceAddDataSourceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("AddDataSource"),
+			Procedure:  InstanceServiceAddDataSourceProcedure,
+		}
+	})
+	instanceServiceRemoveDataSourceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("RemoveDataSource"),
+			Procedure:  InstanceServiceRemoveDataSourceProcedure,
+		}
+	})
+	instanceServiceUpdateDataSourceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods().ByName("UpdateDataSource"),
+			Procedure:  InstanceServiceUpdateDataSourceProcedure,
+		}
+	})
 )
 
 // InstanceServiceClient is a client for the bytebase.v1.InstanceService service.
 type InstanceServiceClient interface {
 	// Gets a database instance by name.
 	// Permissions required: bb.instances.get
-	GetInstance(context.Context, *connect.Request[v1.GetInstanceRequest]) (*connect.Response[v1.Instance], error)
+	GetInstance(context.Context, *v1.GetInstanceRequest) (*v1.Instance, error)
 	// Lists database instances, optionally within a project.
 	// Permissions required: bb.instances.list
-	ListInstances(context.Context, *connect.Request[v1.ListInstancesRequest]) (*connect.Response[v1.ListInstancesResponse], error)
+	ListInstances(context.Context, *v1.ListInstancesRequest) (*v1.ListInstancesResponse, error)
 	// Creates a new database instance.
 	// Permissions required: bb.instances.create
-	CreateInstance(context.Context, *connect.Request[v1.CreateInstanceRequest]) (*connect.Response[v1.Instance], error)
+	CreateInstance(context.Context, *v1.CreateInstanceRequest) (*v1.Instance, error)
 	// Discovers each Neon project's default branch without persisting the management API key.
 	// Permissions required: bb.instances.create
-	DiscoverNeonBranches(context.Context, *connect.Request[v1.DiscoverNeonBranchesRequest]) (*connect.Response[v1.DiscoverNeonBranchesResponse], error)
+	DiscoverNeonBranches(context.Context, *v1.DiscoverNeonBranchesRequest) (*v1.DiscoverNeonBranchesResponse, error)
 	// Registers instances resolved from a vendor's control plane. Synchronous;
 	// entries succeed or fail independently and successes are not rolled back.
 	// Registration does not wait for instance synchronization.
 	// Permissions required: bb.instances.create
-	ImportInstances(context.Context, *connect.Request[v1.ImportInstancesRequest]) (*connect.Response[v1.ImportInstancesResponse], error)
+	ImportInstances(context.Context, *v1.ImportInstancesRequest) (*v1.ImportInstancesResponse, error)
 	// Prepares a Sample Project Instance for a project.
 	// Permissions required: bb.instances.create
-	PrepareSampleProjectInstance(context.Context, *connect.Request[v1.PrepareSampleProjectInstanceRequest]) (*connect.Response[v1.Instance], error)
+	PrepareSampleProjectInstance(context.Context, *v1.PrepareSampleProjectInstanceRequest) (*v1.Instance, error)
 	// Updates a database instance.
 	// Permissions required: bb.instances.update
-	UpdateInstance(context.Context, *connect.Request[v1.UpdateInstanceRequest]) (*connect.Response[v1.Instance], error)
+	UpdateInstance(context.Context, *v1.UpdateInstanceRequest) (*v1.Instance, error)
 	// Deletes or soft-deletes a database instance.
 	// Soft-delete requests fail with FAILED_PRECONDITION while any task run
 	// targeting the instance is pending, available, or running.
 	// Permissions required: bb.instances.delete
-	DeleteInstance(context.Context, *connect.Request[v1.DeleteInstanceRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteInstance(context.Context, *v1.DeleteInstanceRequest) (*emptypb.Empty, error)
 	// Restores a soft-deleted database instance.
 	// Restore requests fail with FAILED_PRECONDITION while any task run targeting
 	// the instance is pending, available, or running.
 	// Permissions required: bb.instances.undelete
-	UndeleteInstance(context.Context, *connect.Request[v1.UndeleteInstanceRequest]) (*connect.Response[v1.Instance], error)
+	UndeleteInstance(context.Context, *v1.UndeleteInstanceRequest) (*v1.Instance, error)
 	// Syncs database schemas and metadata from an instance.
 	// Permissions required: bb.instances.sync
-	SyncInstance(context.Context, *connect.Request[v1.SyncInstanceRequest]) (*connect.Response[v1.SyncInstanceResponse], error)
+	SyncInstance(context.Context, *v1.SyncInstanceRequest) (*v1.SyncInstanceResponse, error)
 	// Lists all databases within an instance without creating them.
 	// Permissions required: bb.instances.get
-	ListInstanceDatabase(context.Context, *connect.Request[v1.ListInstanceDatabaseRequest]) (*connect.Response[v1.ListInstanceDatabaseResponse], error)
+	ListInstanceDatabase(context.Context, *v1.ListInstanceDatabaseRequest) (*v1.ListInstanceDatabaseResponse, error)
 	// Syncs multiple instances in a single request.
 	// Permissions required: bb.instances.sync
-	BatchSyncInstances(context.Context, *connect.Request[v1.BatchSyncInstancesRequest]) (*connect.Response[v1.BatchSyncInstancesResponse], error)
+	BatchSyncInstances(context.Context, *v1.BatchSyncInstancesRequest) (*v1.BatchSyncInstancesResponse, error)
 	// Updates multiple instances in a single request.
 	// Permissions required: bb.instances.update
-	BatchUpdateInstances(context.Context, *connect.Request[v1.BatchUpdateInstancesRequest]) (*connect.Response[v1.BatchUpdateInstancesResponse], error)
+	BatchUpdateInstances(context.Context, *v1.BatchUpdateInstancesRequest) (*v1.BatchUpdateInstancesResponse, error)
 	// Adds a read-only data source to an instance.
 	// Permissions required: bb.instances.update
-	AddDataSource(context.Context, *connect.Request[v1.AddDataSourceRequest]) (*connect.Response[v1.Instance], error)
+	AddDataSource(context.Context, *v1.AddDataSourceRequest) (*v1.Instance, error)
 	// Removes a read-only data source from an instance.
 	// Permissions required: bb.instances.update
-	RemoveDataSource(context.Context, *connect.Request[v1.RemoveDataSourceRequest]) (*connect.Response[v1.Instance], error)
+	RemoveDataSource(context.Context, *v1.RemoveDataSourceRequest) (*v1.Instance, error)
 	// Updates a data source configuration.
 	// Permissions required: bb.instances.update
-	UpdateDataSource(context.Context, *connect.Request[v1.UpdateDataSourceRequest]) (*connect.Response[v1.Instance], error)
+	UpdateDataSource(context.Context, *v1.UpdateDataSourceRequest) (*v1.Instance, error)
 }
 
-// NewInstanceServiceClient constructs a client for the bytebase.v1.InstanceService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewInstanceServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) InstanceServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	instanceServiceMethods := v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods()
-	return &instanceServiceClient{
-		getInstance: connect.NewClient[v1.GetInstanceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServiceGetInstanceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("GetInstance")),
-			connect.WithClientOptions(opts...),
-		),
-		listInstances: connect.NewClient[v1.ListInstancesRequest, v1.ListInstancesResponse](
-			httpClient,
-			baseURL+InstanceServiceListInstancesProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("ListInstances")),
-			connect.WithClientOptions(opts...),
-		),
-		createInstance: connect.NewClient[v1.CreateInstanceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServiceCreateInstanceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("CreateInstance")),
-			connect.WithClientOptions(opts...),
-		),
-		discoverNeonBranches: connect.NewClient[v1.DiscoverNeonBranchesRequest, v1.DiscoverNeonBranchesResponse](
-			httpClient,
-			baseURL+InstanceServiceDiscoverNeonBranchesProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("DiscoverNeonBranches")),
-			connect.WithClientOptions(opts...),
-		),
-		importInstances: connect.NewClient[v1.ImportInstancesRequest, v1.ImportInstancesResponse](
-			httpClient,
-			baseURL+InstanceServiceImportInstancesProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("ImportInstances")),
-			connect.WithClientOptions(opts...),
-		),
-		prepareSampleProjectInstance: connect.NewClient[v1.PrepareSampleProjectInstanceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServicePrepareSampleProjectInstanceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("PrepareSampleProjectInstance")),
-			connect.WithClientOptions(opts...),
-		),
-		updateInstance: connect.NewClient[v1.UpdateInstanceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServiceUpdateInstanceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("UpdateInstance")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteInstance: connect.NewClient[v1.DeleteInstanceRequest, emptypb.Empty](
-			httpClient,
-			baseURL+InstanceServiceDeleteInstanceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("DeleteInstance")),
-			connect.WithClientOptions(opts...),
-		),
-		undeleteInstance: connect.NewClient[v1.UndeleteInstanceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServiceUndeleteInstanceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("UndeleteInstance")),
-			connect.WithClientOptions(opts...),
-		),
-		syncInstance: connect.NewClient[v1.SyncInstanceRequest, v1.SyncInstanceResponse](
-			httpClient,
-			baseURL+InstanceServiceSyncInstanceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("SyncInstance")),
-			connect.WithClientOptions(opts...),
-		),
-		listInstanceDatabase: connect.NewClient[v1.ListInstanceDatabaseRequest, v1.ListInstanceDatabaseResponse](
-			httpClient,
-			baseURL+InstanceServiceListInstanceDatabaseProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("ListInstanceDatabase")),
-			connect.WithClientOptions(opts...),
-		),
-		batchSyncInstances: connect.NewClient[v1.BatchSyncInstancesRequest, v1.BatchSyncInstancesResponse](
-			httpClient,
-			baseURL+InstanceServiceBatchSyncInstancesProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("BatchSyncInstances")),
-			connect.WithClientOptions(opts...),
-		),
-		batchUpdateInstances: connect.NewClient[v1.BatchUpdateInstancesRequest, v1.BatchUpdateInstancesResponse](
-			httpClient,
-			baseURL+InstanceServiceBatchUpdateInstancesProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("BatchUpdateInstances")),
-			connect.WithClientOptions(opts...),
-		),
-		addDataSource: connect.NewClient[v1.AddDataSourceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServiceAddDataSourceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("AddDataSource")),
-			connect.WithClientOptions(opts...),
-		),
-		removeDataSource: connect.NewClient[v1.RemoveDataSourceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServiceRemoveDataSourceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("RemoveDataSource")),
-			connect.WithClientOptions(opts...),
-		),
-		updateDataSource: connect.NewClient[v1.UpdateDataSourceRequest, v1.Instance](
-			httpClient,
-			baseURL+InstanceServiceUpdateDataSourceProcedure,
-			connect.WithSchema(instanceServiceMethods.ByName("UpdateDataSource")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// instanceServiceClient implements InstanceServiceClient.
-type instanceServiceClient struct {
-	getInstance                  *connect.Client[v1.GetInstanceRequest, v1.Instance]
-	listInstances                *connect.Client[v1.ListInstancesRequest, v1.ListInstancesResponse]
-	createInstance               *connect.Client[v1.CreateInstanceRequest, v1.Instance]
-	discoverNeonBranches         *connect.Client[v1.DiscoverNeonBranchesRequest, v1.DiscoverNeonBranchesResponse]
-	importInstances              *connect.Client[v1.ImportInstancesRequest, v1.ImportInstancesResponse]
-	prepareSampleProjectInstance *connect.Client[v1.PrepareSampleProjectInstanceRequest, v1.Instance]
-	updateInstance               *connect.Client[v1.UpdateInstanceRequest, v1.Instance]
-	deleteInstance               *connect.Client[v1.DeleteInstanceRequest, emptypb.Empty]
-	undeleteInstance             *connect.Client[v1.UndeleteInstanceRequest, v1.Instance]
-	syncInstance                 *connect.Client[v1.SyncInstanceRequest, v1.SyncInstanceResponse]
-	listInstanceDatabase         *connect.Client[v1.ListInstanceDatabaseRequest, v1.ListInstanceDatabaseResponse]
-	batchSyncInstances           *connect.Client[v1.BatchSyncInstancesRequest, v1.BatchSyncInstancesResponse]
-	batchUpdateInstances         *connect.Client[v1.BatchUpdateInstancesRequest, v1.BatchUpdateInstancesResponse]
-	addDataSource                *connect.Client[v1.AddDataSourceRequest, v1.Instance]
-	removeDataSource             *connect.Client[v1.RemoveDataSourceRequest, v1.Instance]
-	updateDataSource             *connect.Client[v1.UpdateDataSourceRequest, v1.Instance]
-}
-
-// GetInstance calls bytebase.v1.InstanceService.GetInstance.
-func (c *instanceServiceClient) GetInstance(ctx context.Context, req *connect.Request[v1.GetInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.getInstance.CallUnary(ctx, req)
-}
-
-// ListInstances calls bytebase.v1.InstanceService.ListInstances.
-func (c *instanceServiceClient) ListInstances(ctx context.Context, req *connect.Request[v1.ListInstancesRequest]) (*connect.Response[v1.ListInstancesResponse], error) {
-	return c.listInstances.CallUnary(ctx, req)
-}
-
-// CreateInstance calls bytebase.v1.InstanceService.CreateInstance.
-func (c *instanceServiceClient) CreateInstance(ctx context.Context, req *connect.Request[v1.CreateInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.createInstance.CallUnary(ctx, req)
-}
-
-// DiscoverNeonBranches calls bytebase.v1.InstanceService.DiscoverNeonBranches.
-func (c *instanceServiceClient) DiscoverNeonBranches(ctx context.Context, req *connect.Request[v1.DiscoverNeonBranchesRequest]) (*connect.Response[v1.DiscoverNeonBranchesResponse], error) {
-	return c.discoverNeonBranches.CallUnary(ctx, req)
-}
-
-// ImportInstances calls bytebase.v1.InstanceService.ImportInstances.
-func (c *instanceServiceClient) ImportInstances(ctx context.Context, req *connect.Request[v1.ImportInstancesRequest]) (*connect.Response[v1.ImportInstancesResponse], error) {
-	return c.importInstances.CallUnary(ctx, req)
-}
-
-// PrepareSampleProjectInstance calls bytebase.v1.InstanceService.PrepareSampleProjectInstance.
-func (c *instanceServiceClient) PrepareSampleProjectInstance(ctx context.Context, req *connect.Request[v1.PrepareSampleProjectInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.prepareSampleProjectInstance.CallUnary(ctx, req)
-}
-
-// UpdateInstance calls bytebase.v1.InstanceService.UpdateInstance.
-func (c *instanceServiceClient) UpdateInstance(ctx context.Context, req *connect.Request[v1.UpdateInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.updateInstance.CallUnary(ctx, req)
-}
-
-// DeleteInstance calls bytebase.v1.InstanceService.DeleteInstance.
-func (c *instanceServiceClient) DeleteInstance(ctx context.Context, req *connect.Request[v1.DeleteInstanceRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteInstance.CallUnary(ctx, req)
-}
-
-// UndeleteInstance calls bytebase.v1.InstanceService.UndeleteInstance.
-func (c *instanceServiceClient) UndeleteInstance(ctx context.Context, req *connect.Request[v1.UndeleteInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.undeleteInstance.CallUnary(ctx, req)
-}
-
-// SyncInstance calls bytebase.v1.InstanceService.SyncInstance.
-func (c *instanceServiceClient) SyncInstance(ctx context.Context, req *connect.Request[v1.SyncInstanceRequest]) (*connect.Response[v1.SyncInstanceResponse], error) {
-	return c.syncInstance.CallUnary(ctx, req)
-}
-
-// ListInstanceDatabase calls bytebase.v1.InstanceService.ListInstanceDatabase.
-func (c *instanceServiceClient) ListInstanceDatabase(ctx context.Context, req *connect.Request[v1.ListInstanceDatabaseRequest]) (*connect.Response[v1.ListInstanceDatabaseResponse], error) {
-	return c.listInstanceDatabase.CallUnary(ctx, req)
-}
-
-// BatchSyncInstances calls bytebase.v1.InstanceService.BatchSyncInstances.
-func (c *instanceServiceClient) BatchSyncInstances(ctx context.Context, req *connect.Request[v1.BatchSyncInstancesRequest]) (*connect.Response[v1.BatchSyncInstancesResponse], error) {
-	return c.batchSyncInstances.CallUnary(ctx, req)
-}
-
-// BatchUpdateInstances calls bytebase.v1.InstanceService.BatchUpdateInstances.
-func (c *instanceServiceClient) BatchUpdateInstances(ctx context.Context, req *connect.Request[v1.BatchUpdateInstancesRequest]) (*connect.Response[v1.BatchUpdateInstancesResponse], error) {
-	return c.batchUpdateInstances.CallUnary(ctx, req)
-}
-
-// AddDataSource calls bytebase.v1.InstanceService.AddDataSource.
-func (c *instanceServiceClient) AddDataSource(ctx context.Context, req *connect.Request[v1.AddDataSourceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.addDataSource.CallUnary(ctx, req)
-}
-
-// RemoveDataSource calls bytebase.v1.InstanceService.RemoveDataSource.
-func (c *instanceServiceClient) RemoveDataSource(ctx context.Context, req *connect.Request[v1.RemoveDataSourceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.removeDataSource.CallUnary(ctx, req)
-}
-
-// UpdateDataSource calls bytebase.v1.InstanceService.UpdateDataSource.
-func (c *instanceServiceClient) UpdateDataSource(ctx context.Context, req *connect.Request[v1.UpdateDataSourceRequest]) (*connect.Response[v1.Instance], error) {
-	return c.updateDataSource.CallUnary(ctx, req)
+// NewInstanceServiceClient constructs a client for the bytebase.v1.InstanceService service.
+// Multiple service clients may share a single connect.Client.
+func NewInstanceServiceClient(client *connect.Client) InstanceServiceClient {
+	return &instanceServiceClient{client: client}
 }
 
 // InstanceServiceHandler is an implementation of the bytebase.v1.InstanceService service.
 type InstanceServiceHandler interface {
 	// Gets a database instance by name.
 	// Permissions required: bb.instances.get
-	GetInstance(context.Context, *connect.Request[v1.GetInstanceRequest]) (*connect.Response[v1.Instance], error)
+	GetInstance(context.Context, *v1.GetInstanceRequest) (*v1.Instance, error)
 	// Lists database instances, optionally within a project.
 	// Permissions required: bb.instances.list
-	ListInstances(context.Context, *connect.Request[v1.ListInstancesRequest]) (*connect.Response[v1.ListInstancesResponse], error)
+	ListInstances(context.Context, *v1.ListInstancesRequest) (*v1.ListInstancesResponse, error)
 	// Creates a new database instance.
 	// Permissions required: bb.instances.create
-	CreateInstance(context.Context, *connect.Request[v1.CreateInstanceRequest]) (*connect.Response[v1.Instance], error)
+	CreateInstance(context.Context, *v1.CreateInstanceRequest) (*v1.Instance, error)
 	// Discovers each Neon project's default branch without persisting the management API key.
 	// Permissions required: bb.instances.create
-	DiscoverNeonBranches(context.Context, *connect.Request[v1.DiscoverNeonBranchesRequest]) (*connect.Response[v1.DiscoverNeonBranchesResponse], error)
+	DiscoverNeonBranches(context.Context, *v1.DiscoverNeonBranchesRequest) (*v1.DiscoverNeonBranchesResponse, error)
 	// Registers instances resolved from a vendor's control plane. Synchronous;
 	// entries succeed or fail independently and successes are not rolled back.
 	// Registration does not wait for instance synchronization.
 	// Permissions required: bb.instances.create
-	ImportInstances(context.Context, *connect.Request[v1.ImportInstancesRequest]) (*connect.Response[v1.ImportInstancesResponse], error)
+	ImportInstances(context.Context, *v1.ImportInstancesRequest) (*v1.ImportInstancesResponse, error)
 	// Prepares a Sample Project Instance for a project.
 	// Permissions required: bb.instances.create
-	PrepareSampleProjectInstance(context.Context, *connect.Request[v1.PrepareSampleProjectInstanceRequest]) (*connect.Response[v1.Instance], error)
+	PrepareSampleProjectInstance(context.Context, *v1.PrepareSampleProjectInstanceRequest) (*v1.Instance, error)
 	// Updates a database instance.
 	// Permissions required: bb.instances.update
-	UpdateInstance(context.Context, *connect.Request[v1.UpdateInstanceRequest]) (*connect.Response[v1.Instance], error)
+	UpdateInstance(context.Context, *v1.UpdateInstanceRequest) (*v1.Instance, error)
 	// Deletes or soft-deletes a database instance.
 	// Soft-delete requests fail with FAILED_PRECONDITION while any task run
 	// targeting the instance is pending, available, or running.
 	// Permissions required: bb.instances.delete
-	DeleteInstance(context.Context, *connect.Request[v1.DeleteInstanceRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteInstance(context.Context, *v1.DeleteInstanceRequest) (*emptypb.Empty, error)
 	// Restores a soft-deleted database instance.
 	// Restore requests fail with FAILED_PRECONDITION while any task run targeting
 	// the instance is pending, available, or running.
 	// Permissions required: bb.instances.undelete
-	UndeleteInstance(context.Context, *connect.Request[v1.UndeleteInstanceRequest]) (*connect.Response[v1.Instance], error)
+	UndeleteInstance(context.Context, *v1.UndeleteInstanceRequest) (*v1.Instance, error)
 	// Syncs database schemas and metadata from an instance.
 	// Permissions required: bb.instances.sync
-	SyncInstance(context.Context, *connect.Request[v1.SyncInstanceRequest]) (*connect.Response[v1.SyncInstanceResponse], error)
+	SyncInstance(context.Context, *v1.SyncInstanceRequest) (*v1.SyncInstanceResponse, error)
 	// Lists all databases within an instance without creating them.
 	// Permissions required: bb.instances.get
-	ListInstanceDatabase(context.Context, *connect.Request[v1.ListInstanceDatabaseRequest]) (*connect.Response[v1.ListInstanceDatabaseResponse], error)
+	ListInstanceDatabase(context.Context, *v1.ListInstanceDatabaseRequest) (*v1.ListInstanceDatabaseResponse, error)
 	// Syncs multiple instances in a single request.
 	// Permissions required: bb.instances.sync
-	BatchSyncInstances(context.Context, *connect.Request[v1.BatchSyncInstancesRequest]) (*connect.Response[v1.BatchSyncInstancesResponse], error)
+	BatchSyncInstances(context.Context, *v1.BatchSyncInstancesRequest) (*v1.BatchSyncInstancesResponse, error)
 	// Updates multiple instances in a single request.
 	// Permissions required: bb.instances.update
-	BatchUpdateInstances(context.Context, *connect.Request[v1.BatchUpdateInstancesRequest]) (*connect.Response[v1.BatchUpdateInstancesResponse], error)
+	BatchUpdateInstances(context.Context, *v1.BatchUpdateInstancesRequest) (*v1.BatchUpdateInstancesResponse, error)
 	// Adds a read-only data source to an instance.
 	// Permissions required: bb.instances.update
-	AddDataSource(context.Context, *connect.Request[v1.AddDataSourceRequest]) (*connect.Response[v1.Instance], error)
+	AddDataSource(context.Context, *v1.AddDataSourceRequest) (*v1.Instance, error)
 	// Removes a read-only data source from an instance.
 	// Permissions required: bb.instances.update
-	RemoveDataSource(context.Context, *connect.Request[v1.RemoveDataSourceRequest]) (*connect.Response[v1.Instance], error)
+	RemoveDataSource(context.Context, *v1.RemoveDataSourceRequest) (*v1.Instance, error)
 	// Updates a data source configuration.
 	// Permissions required: bb.instances.update
-	UpdateDataSource(context.Context, *connect.Request[v1.UpdateDataSourceRequest]) (*connect.Response[v1.Instance], error)
+	UpdateDataSource(context.Context, *v1.UpdateDataSourceRequest) (*v1.Instance, error)
 }
 
-// NewInstanceServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewInstanceServiceHandler(svc InstanceServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	instanceServiceMethods := v1.File_v1_instance_service_proto.Services().ByName("InstanceService").Methods()
-	instanceServiceGetInstanceHandler := connect.NewUnaryHandler(
-		InstanceServiceGetInstanceProcedure,
-		svc.GetInstance,
-		connect.WithSchema(instanceServiceMethods.ByName("GetInstance")),
-		connect.WithHandlerOptions(opts...),
+// RegisterInstanceServiceHandler registers svc as the bytebase.v1.InstanceService implementation on
+// server.
+func RegisterInstanceServiceHandler(server *connect.Server, svc InstanceServiceHandler) {
+	adapter := instanceServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: instanceServiceGetInstanceSpec(), Handler: adapter.getInstance},
+		connect.Method{Spec: instanceServiceListInstancesSpec(), Handler: adapter.listInstances},
+		connect.Method{Spec: instanceServiceCreateInstanceSpec(), Handler: adapter.createInstance},
+		connect.Method{Spec: instanceServiceDiscoverNeonBranchesSpec(), Handler: adapter.discoverNeonBranches},
+		connect.Method{Spec: instanceServiceImportInstancesSpec(), Handler: adapter.importInstances},
+		connect.Method{Spec: instanceServicePrepareSampleProjectInstanceSpec(), Handler: adapter.prepareSampleProjectInstance},
+		connect.Method{Spec: instanceServiceUpdateInstanceSpec(), Handler: adapter.updateInstance},
+		connect.Method{Spec: instanceServiceDeleteInstanceSpec(), Handler: adapter.deleteInstance},
+		connect.Method{Spec: instanceServiceUndeleteInstanceSpec(), Handler: adapter.undeleteInstance},
+		connect.Method{Spec: instanceServiceSyncInstanceSpec(), Handler: adapter.syncInstance},
+		connect.Method{Spec: instanceServiceListInstanceDatabaseSpec(), Handler: adapter.listInstanceDatabase},
+		connect.Method{Spec: instanceServiceBatchSyncInstancesSpec(), Handler: adapter.batchSyncInstances},
+		connect.Method{Spec: instanceServiceBatchUpdateInstancesSpec(), Handler: adapter.batchUpdateInstances},
+		connect.Method{Spec: instanceServiceAddDataSourceSpec(), Handler: adapter.addDataSource},
+		connect.Method{Spec: instanceServiceRemoveDataSourceSpec(), Handler: adapter.removeDataSource},
+		connect.Method{Spec: instanceServiceUpdateDataSourceSpec(), Handler: adapter.updateDataSource},
 	)
-	instanceServiceListInstancesHandler := connect.NewUnaryHandler(
-		InstanceServiceListInstancesProcedure,
-		svc.ListInstances,
-		connect.WithSchema(instanceServiceMethods.ByName("ListInstances")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceCreateInstanceHandler := connect.NewUnaryHandler(
-		InstanceServiceCreateInstanceProcedure,
-		svc.CreateInstance,
-		connect.WithSchema(instanceServiceMethods.ByName("CreateInstance")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceDiscoverNeonBranchesHandler := connect.NewUnaryHandler(
-		InstanceServiceDiscoverNeonBranchesProcedure,
-		svc.DiscoverNeonBranches,
-		connect.WithSchema(instanceServiceMethods.ByName("DiscoverNeonBranches")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceImportInstancesHandler := connect.NewUnaryHandler(
-		InstanceServiceImportInstancesProcedure,
-		svc.ImportInstances,
-		connect.WithSchema(instanceServiceMethods.ByName("ImportInstances")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServicePrepareSampleProjectInstanceHandler := connect.NewUnaryHandler(
-		InstanceServicePrepareSampleProjectInstanceProcedure,
-		svc.PrepareSampleProjectInstance,
-		connect.WithSchema(instanceServiceMethods.ByName("PrepareSampleProjectInstance")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceUpdateInstanceHandler := connect.NewUnaryHandler(
-		InstanceServiceUpdateInstanceProcedure,
-		svc.UpdateInstance,
-		connect.WithSchema(instanceServiceMethods.ByName("UpdateInstance")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceDeleteInstanceHandler := connect.NewUnaryHandler(
-		InstanceServiceDeleteInstanceProcedure,
-		svc.DeleteInstance,
-		connect.WithSchema(instanceServiceMethods.ByName("DeleteInstance")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceUndeleteInstanceHandler := connect.NewUnaryHandler(
-		InstanceServiceUndeleteInstanceProcedure,
-		svc.UndeleteInstance,
-		connect.WithSchema(instanceServiceMethods.ByName("UndeleteInstance")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceSyncInstanceHandler := connect.NewUnaryHandler(
-		InstanceServiceSyncInstanceProcedure,
-		svc.SyncInstance,
-		connect.WithSchema(instanceServiceMethods.ByName("SyncInstance")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceListInstanceDatabaseHandler := connect.NewUnaryHandler(
-		InstanceServiceListInstanceDatabaseProcedure,
-		svc.ListInstanceDatabase,
-		connect.WithSchema(instanceServiceMethods.ByName("ListInstanceDatabase")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceBatchSyncInstancesHandler := connect.NewUnaryHandler(
-		InstanceServiceBatchSyncInstancesProcedure,
-		svc.BatchSyncInstances,
-		connect.WithSchema(instanceServiceMethods.ByName("BatchSyncInstances")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceBatchUpdateInstancesHandler := connect.NewUnaryHandler(
-		InstanceServiceBatchUpdateInstancesProcedure,
-		svc.BatchUpdateInstances,
-		connect.WithSchema(instanceServiceMethods.ByName("BatchUpdateInstances")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceAddDataSourceHandler := connect.NewUnaryHandler(
-		InstanceServiceAddDataSourceProcedure,
-		svc.AddDataSource,
-		connect.WithSchema(instanceServiceMethods.ByName("AddDataSource")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceRemoveDataSourceHandler := connect.NewUnaryHandler(
-		InstanceServiceRemoveDataSourceProcedure,
-		svc.RemoveDataSource,
-		connect.WithSchema(instanceServiceMethods.ByName("RemoveDataSource")),
-		connect.WithHandlerOptions(opts...),
-	)
-	instanceServiceUpdateDataSourceHandler := connect.NewUnaryHandler(
-		InstanceServiceUpdateDataSourceProcedure,
-		svc.UpdateDataSource,
-		connect.WithSchema(instanceServiceMethods.ByName("UpdateDataSource")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.InstanceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case InstanceServiceGetInstanceProcedure:
-			instanceServiceGetInstanceHandler.ServeHTTP(w, r)
-		case InstanceServiceListInstancesProcedure:
-			instanceServiceListInstancesHandler.ServeHTTP(w, r)
-		case InstanceServiceCreateInstanceProcedure:
-			instanceServiceCreateInstanceHandler.ServeHTTP(w, r)
-		case InstanceServiceDiscoverNeonBranchesProcedure:
-			instanceServiceDiscoverNeonBranchesHandler.ServeHTTP(w, r)
-		case InstanceServiceImportInstancesProcedure:
-			instanceServiceImportInstancesHandler.ServeHTTP(w, r)
-		case InstanceServicePrepareSampleProjectInstanceProcedure:
-			instanceServicePrepareSampleProjectInstanceHandler.ServeHTTP(w, r)
-		case InstanceServiceUpdateInstanceProcedure:
-			instanceServiceUpdateInstanceHandler.ServeHTTP(w, r)
-		case InstanceServiceDeleteInstanceProcedure:
-			instanceServiceDeleteInstanceHandler.ServeHTTP(w, r)
-		case InstanceServiceUndeleteInstanceProcedure:
-			instanceServiceUndeleteInstanceHandler.ServeHTTP(w, r)
-		case InstanceServiceSyncInstanceProcedure:
-			instanceServiceSyncInstanceHandler.ServeHTTP(w, r)
-		case InstanceServiceListInstanceDatabaseProcedure:
-			instanceServiceListInstanceDatabaseHandler.ServeHTTP(w, r)
-		case InstanceServiceBatchSyncInstancesProcedure:
-			instanceServiceBatchSyncInstancesHandler.ServeHTTP(w, r)
-		case InstanceServiceBatchUpdateInstancesProcedure:
-			instanceServiceBatchUpdateInstancesHandler.ServeHTTP(w, r)
-		case InstanceServiceAddDataSourceProcedure:
-			instanceServiceAddDataSourceHandler.ServeHTTP(w, r)
-		case InstanceServiceRemoveDataSourceProcedure:
-			instanceServiceRemoveDataSourceHandler.ServeHTTP(w, r)
-		case InstanceServiceUpdateDataSourceProcedure:
-			instanceServiceUpdateDataSourceHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedInstanceServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedInstanceServiceHandler struct{}
 
-func (UnimplementedInstanceServiceHandler) GetInstance(context.Context, *connect.Request[v1.GetInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.GetInstance is not implemented"))
+func (UnimplementedInstanceServiceHandler) GetInstance(context.Context, *v1.GetInstanceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.GetInstance is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) ListInstances(context.Context, *connect.Request[v1.ListInstancesRequest]) (*connect.Response[v1.ListInstancesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.ListInstances is not implemented"))
+func (UnimplementedInstanceServiceHandler) ListInstances(context.Context, *v1.ListInstancesRequest) (*v1.ListInstancesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.ListInstances is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) CreateInstance(context.Context, *connect.Request[v1.CreateInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.CreateInstance is not implemented"))
+func (UnimplementedInstanceServiceHandler) CreateInstance(context.Context, *v1.CreateInstanceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.CreateInstance is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) DiscoverNeonBranches(context.Context, *connect.Request[v1.DiscoverNeonBranchesRequest]) (*connect.Response[v1.DiscoverNeonBranchesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.DiscoverNeonBranches is not implemented"))
+func (UnimplementedInstanceServiceHandler) DiscoverNeonBranches(context.Context, *v1.DiscoverNeonBranchesRequest) (*v1.DiscoverNeonBranchesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.DiscoverNeonBranches is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) ImportInstances(context.Context, *connect.Request[v1.ImportInstancesRequest]) (*connect.Response[v1.ImportInstancesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.ImportInstances is not implemented"))
+func (UnimplementedInstanceServiceHandler) ImportInstances(context.Context, *v1.ImportInstancesRequest) (*v1.ImportInstancesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.ImportInstances is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) PrepareSampleProjectInstance(context.Context, *connect.Request[v1.PrepareSampleProjectInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.PrepareSampleProjectInstance is not implemented"))
+func (UnimplementedInstanceServiceHandler) PrepareSampleProjectInstance(context.Context, *v1.PrepareSampleProjectInstanceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.PrepareSampleProjectInstance is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) UpdateInstance(context.Context, *connect.Request[v1.UpdateInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.UpdateInstance is not implemented"))
+func (UnimplementedInstanceServiceHandler) UpdateInstance(context.Context, *v1.UpdateInstanceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.UpdateInstance is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) DeleteInstance(context.Context, *connect.Request[v1.DeleteInstanceRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.DeleteInstance is not implemented"))
+func (UnimplementedInstanceServiceHandler) DeleteInstance(context.Context, *v1.DeleteInstanceRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.DeleteInstance is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) UndeleteInstance(context.Context, *connect.Request[v1.UndeleteInstanceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.UndeleteInstance is not implemented"))
+func (UnimplementedInstanceServiceHandler) UndeleteInstance(context.Context, *v1.UndeleteInstanceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.UndeleteInstance is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) SyncInstance(context.Context, *connect.Request[v1.SyncInstanceRequest]) (*connect.Response[v1.SyncInstanceResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.SyncInstance is not implemented"))
+func (UnimplementedInstanceServiceHandler) SyncInstance(context.Context, *v1.SyncInstanceRequest) (*v1.SyncInstanceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.SyncInstance is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) ListInstanceDatabase(context.Context, *connect.Request[v1.ListInstanceDatabaseRequest]) (*connect.Response[v1.ListInstanceDatabaseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.ListInstanceDatabase is not implemented"))
+func (UnimplementedInstanceServiceHandler) ListInstanceDatabase(context.Context, *v1.ListInstanceDatabaseRequest) (*v1.ListInstanceDatabaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.ListInstanceDatabase is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) BatchSyncInstances(context.Context, *connect.Request[v1.BatchSyncInstancesRequest]) (*connect.Response[v1.BatchSyncInstancesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.BatchSyncInstances is not implemented"))
+func (UnimplementedInstanceServiceHandler) BatchSyncInstances(context.Context, *v1.BatchSyncInstancesRequest) (*v1.BatchSyncInstancesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.BatchSyncInstances is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) BatchUpdateInstances(context.Context, *connect.Request[v1.BatchUpdateInstancesRequest]) (*connect.Response[v1.BatchUpdateInstancesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.BatchUpdateInstances is not implemented"))
+func (UnimplementedInstanceServiceHandler) BatchUpdateInstances(context.Context, *v1.BatchUpdateInstancesRequest) (*v1.BatchUpdateInstancesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.BatchUpdateInstances is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) AddDataSource(context.Context, *connect.Request[v1.AddDataSourceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.AddDataSource is not implemented"))
+func (UnimplementedInstanceServiceHandler) AddDataSource(context.Context, *v1.AddDataSourceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.AddDataSource is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) RemoveDataSource(context.Context, *connect.Request[v1.RemoveDataSourceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.RemoveDataSource is not implemented"))
+func (UnimplementedInstanceServiceHandler) RemoveDataSource(context.Context, *v1.RemoveDataSourceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.RemoveDataSource is not implemented")
 }
 
-func (UnimplementedInstanceServiceHandler) UpdateDataSource(context.Context, *connect.Request[v1.UpdateDataSourceRequest]) (*connect.Response[v1.Instance], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.InstanceService.UpdateDataSource is not implemented"))
+func (UnimplementedInstanceServiceHandler) UpdateDataSource(context.Context, *v1.UpdateDataSourceRequest) (*v1.Instance, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.InstanceService.UpdateDataSource is not implemented")
+}
+
+type instanceServiceClient struct {
+	client *connect.Client
+}
+
+func (c *instanceServiceClient) GetInstance(ctx context.Context, req *v1.GetInstanceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServiceGetInstanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) ListInstances(ctx context.Context, req *v1.ListInstancesRequest) (*v1.ListInstancesResponse, error) {
+	var res v1.ListInstancesResponse
+	if err := c.client.CallUnary(ctx, instanceServiceListInstancesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) CreateInstance(ctx context.Context, req *v1.CreateInstanceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServiceCreateInstanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) DiscoverNeonBranches(ctx context.Context, req *v1.DiscoverNeonBranchesRequest) (*v1.DiscoverNeonBranchesResponse, error) {
+	var res v1.DiscoverNeonBranchesResponse
+	if err := c.client.CallUnary(ctx, instanceServiceDiscoverNeonBranchesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) ImportInstances(ctx context.Context, req *v1.ImportInstancesRequest) (*v1.ImportInstancesResponse, error) {
+	var res v1.ImportInstancesResponse
+	if err := c.client.CallUnary(ctx, instanceServiceImportInstancesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) PrepareSampleProjectInstance(ctx context.Context, req *v1.PrepareSampleProjectInstanceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServicePrepareSampleProjectInstanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) UpdateInstance(ctx context.Context, req *v1.UpdateInstanceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServiceUpdateInstanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) DeleteInstance(ctx context.Context, req *v1.DeleteInstanceRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, instanceServiceDeleteInstanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) UndeleteInstance(ctx context.Context, req *v1.UndeleteInstanceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServiceUndeleteInstanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) SyncInstance(ctx context.Context, req *v1.SyncInstanceRequest) (*v1.SyncInstanceResponse, error) {
+	var res v1.SyncInstanceResponse
+	if err := c.client.CallUnary(ctx, instanceServiceSyncInstanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) ListInstanceDatabase(ctx context.Context, req *v1.ListInstanceDatabaseRequest) (*v1.ListInstanceDatabaseResponse, error) {
+	var res v1.ListInstanceDatabaseResponse
+	if err := c.client.CallUnary(ctx, instanceServiceListInstanceDatabaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) BatchSyncInstances(ctx context.Context, req *v1.BatchSyncInstancesRequest) (*v1.BatchSyncInstancesResponse, error) {
+	var res v1.BatchSyncInstancesResponse
+	if err := c.client.CallUnary(ctx, instanceServiceBatchSyncInstancesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) BatchUpdateInstances(ctx context.Context, req *v1.BatchUpdateInstancesRequest) (*v1.BatchUpdateInstancesResponse, error) {
+	var res v1.BatchUpdateInstancesResponse
+	if err := c.client.CallUnary(ctx, instanceServiceBatchUpdateInstancesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) AddDataSource(ctx context.Context, req *v1.AddDataSourceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServiceAddDataSourceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) RemoveDataSource(ctx context.Context, req *v1.RemoveDataSourceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServiceRemoveDataSourceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *instanceServiceClient) UpdateDataSource(ctx context.Context, req *v1.UpdateDataSourceRequest) (*v1.Instance, error) {
+	var res v1.Instance
+	if err := c.client.CallUnary(ctx, instanceServiceUpdateDataSourceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type instanceServiceHandler struct{ svc InstanceServiceHandler }
+
+func (h instanceServiceHandler) getInstance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetInstanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetInstance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) listInstances(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListInstancesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListInstances(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) createInstance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateInstanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateInstance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) discoverNeonBranches(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DiscoverNeonBranchesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DiscoverNeonBranches(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) importInstances(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ImportInstancesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ImportInstances(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) prepareSampleProjectInstance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PrepareSampleProjectInstanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PrepareSampleProjectInstance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) updateInstance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateInstanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateInstance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) deleteInstance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteInstanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteInstance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) undeleteInstance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndeleteInstanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UndeleteInstance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) syncInstance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SyncInstanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SyncInstance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) listInstanceDatabase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListInstanceDatabaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListInstanceDatabase(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) batchSyncInstances(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchSyncInstancesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchSyncInstances(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) batchUpdateInstances(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchUpdateInstancesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchUpdateInstances(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) addDataSource(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AddDataSourceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AddDataSource(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) removeDataSource(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveDataSourceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveDataSource(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h instanceServiceHandler) updateDataSource(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateDataSourceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateDataSource(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

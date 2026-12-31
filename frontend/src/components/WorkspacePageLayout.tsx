@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { Alert, type AlertProps } from "./ui/alert";
+import { pageStyles } from "./ui/styles.stylex";
 
 const styles = stylex.create({
   root: {
@@ -12,9 +13,6 @@ const styles = stylex.create({
     rowGap: 16,
     width: "100%",
   },
-  pagePadding: {
-    paddingInline: 16,
-  },
   horizontalOverflow: {
     overflowX: "visible",
   },
@@ -22,14 +20,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   footer: {
-    marginInline: 8,
     marginTop: 16,
-  },
-  toolbar: {
-    alignItems: "center",
-    columnGap: 8,
-    display: "flex",
-    justifyContent: "space-between",
   },
   toolbarStart: {
     justifyContent: "flex-start",
@@ -45,19 +36,22 @@ const styles = stylex.create({
 type WorkspacePageLayoutProps = ComponentProps<"div"> & {
   allowHorizontalOverflow?: boolean;
   padding?: "page" | "flush";
+  paddedSections?: boolean;
 };
 
 function WorkspacePageLayout({
   className,
   allowHorizontalOverflow = false,
   padding = "page",
+  paddedSections = false,
   ref,
   style,
   ...props
 }: WorkspacePageLayoutProps) {
   const stylexProps = stylex.props(
     styles.root,
-    padding === "page" && styles.pagePadding,
+    paddedSections && pageStyles.paddedSections,
+    padding === "page" && pageStyles.padding,
     allowHorizontalOverflow && styles.horizontalOverflow
   );
   return (
@@ -83,7 +77,7 @@ function WorkspacePageToolbar({
   ...props
 }: WorkspacePageToolbarProps) {
   const stylexProps = stylex.props(
-    styles.toolbar,
+    pageStyles.toolbar,
     align === "start" && styles.toolbarStart,
     align === "end" && styles.toolbarEnd,
     align === "between" && styles.toolbarBetween
@@ -118,12 +112,13 @@ function WorkspacePageContent({
 }
 
 function WorkspacePageFooter({
+  nested = true,
   className,
   ref,
   style,
   ...props
-}: ComponentProps<"div">) {
-  const stylexProps = stylex.props(styles.footer);
+}: ComponentProps<"div"> & { nested?: boolean }) {
+  const stylexProps = stylex.props(nested && styles.footer);
   return (
     <div
       ref={ref}

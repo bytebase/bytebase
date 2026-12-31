@@ -66,7 +66,7 @@ vi.mock("@/stores/app", () => ({
     getState: () => ({
       setSettingByName: mocks.cache,
       hasWorkspacePermission: () => mocks.allowed,
-      hasInstanceFeature: () => mocks.feature,
+      hasFeature: () => mocks.feature,
     }),
   },
 }));

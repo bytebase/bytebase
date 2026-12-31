@@ -39,9 +39,7 @@ export const AllSearchScopeIdList = [
 ] as const;
 
 export type SearchScopeId =
-  | (typeof AllSearchScopeIdList)[number]
-  | CommonFilterScopeId
-  | string;
+  (typeof AllSearchScopeIdList)[number] | CommonFilterScopeId | string;
 
 export type SearchScope = {
   id: SearchScopeId;

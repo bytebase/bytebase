@@ -5,125 +5,224 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// IssueServiceName is the fully-qualified name of the IssueService service.
 	IssueServiceName = "bytebase.v1.IssueService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// IssueServiceGetIssueProcedure is the fully-qualified name of the IssueService's GetIssue RPC.
+	// IssueServiceGetIssueProcedure is the procedure name of the IssueService's GetIssue RPC.
 	IssueServiceGetIssueProcedure = "/bytebase.v1.IssueService/GetIssue"
-	// IssueServiceCreateIssueProcedure is the fully-qualified name of the IssueService's CreateIssue
-	// RPC.
+	// IssueServiceCreateIssueProcedure is the procedure name of the IssueService's CreateIssue RPC.
 	IssueServiceCreateIssueProcedure = "/bytebase.v1.IssueService/CreateIssue"
-	// IssueServiceListIssuesProcedure is the fully-qualified name of the IssueService's ListIssues RPC.
+	// IssueServiceListIssuesProcedure is the procedure name of the IssueService's ListIssues RPC.
 	IssueServiceListIssuesProcedure = "/bytebase.v1.IssueService/ListIssues"
-	// IssueServiceSearchIssuesProcedure is the fully-qualified name of the IssueService's SearchIssues
-	// RPC.
+	// IssueServiceSearchIssuesProcedure is the procedure name of the IssueService's SearchIssues RPC.
 	IssueServiceSearchIssuesProcedure = "/bytebase.v1.IssueService/SearchIssues"
-	// IssueServiceUpdateIssueProcedure is the fully-qualified name of the IssueService's UpdateIssue
-	// RPC.
+	// IssueServiceUpdateIssueProcedure is the procedure name of the IssueService's UpdateIssue RPC.
 	IssueServiceUpdateIssueProcedure = "/bytebase.v1.IssueService/UpdateIssue"
-	// IssueServiceListIssueCommentsProcedure is the fully-qualified name of the IssueService's
+	// IssueServiceListIssueCommentsProcedure is the procedure name of the IssueService's
 	// ListIssueComments RPC.
 	IssueServiceListIssueCommentsProcedure = "/bytebase.v1.IssueService/ListIssueComments"
-	// IssueServiceGetIssueCommentProcedure is the fully-qualified name of the IssueService's
-	// GetIssueComment RPC.
+	// IssueServiceGetIssueCommentProcedure is the procedure name of the IssueService's GetIssueComment
+	// RPC.
 	IssueServiceGetIssueCommentProcedure = "/bytebase.v1.IssueService/GetIssueComment"
-	// IssueServiceCreateIssueCommentProcedure is the fully-qualified name of the IssueService's
+	// IssueServiceCreateIssueCommentProcedure is the procedure name of the IssueService's
 	// CreateIssueComment RPC.
 	IssueServiceCreateIssueCommentProcedure = "/bytebase.v1.IssueService/CreateIssueComment"
-	// IssueServiceUpdateIssueCommentProcedure is the fully-qualified name of the IssueService's
+	// IssueServiceUpdateIssueCommentProcedure is the procedure name of the IssueService's
 	// UpdateIssueComment RPC.
 	IssueServiceUpdateIssueCommentProcedure = "/bytebase.v1.IssueService/UpdateIssueComment"
-	// IssueServiceBatchUpdateIssuesStatusProcedure is the fully-qualified name of the IssueService's
+	// IssueServiceBatchUpdateIssuesStatusProcedure is the procedure name of the IssueService's
 	// BatchUpdateIssuesStatus RPC.
 	IssueServiceBatchUpdateIssuesStatusProcedure = "/bytebase.v1.IssueService/BatchUpdateIssuesStatus"
-	// IssueServiceApproveIssueProcedure is the fully-qualified name of the IssueService's ApproveIssue
-	// RPC.
+	// IssueServiceApproveIssueProcedure is the procedure name of the IssueService's ApproveIssue RPC.
 	IssueServiceApproveIssueProcedure = "/bytebase.v1.IssueService/ApproveIssue"
-	// IssueServiceRejectIssueProcedure is the fully-qualified name of the IssueService's RejectIssue
-	// RPC.
+	// IssueServiceRejectIssueProcedure is the procedure name of the IssueService's RejectIssue RPC.
 	IssueServiceRejectIssueProcedure = "/bytebase.v1.IssueService/RejectIssue"
-	// IssueServiceRequestIssueProcedure is the fully-qualified name of the IssueService's RequestIssue
-	// RPC.
+	// IssueServiceRequestIssueProcedure is the procedure name of the IssueService's RequestIssue RPC.
 	IssueServiceRequestIssueProcedure = "/bytebase.v1.IssueService/RequestIssue"
-	// IssueServiceRetryIssueApprovalProcedure is the fully-qualified name of the IssueService's
+	// IssueServiceRetryIssueApprovalProcedure is the procedure name of the IssueService's
 	// RetryIssueApproval RPC.
 	IssueServiceRetryIssueApprovalProcedure = "/bytebase.v1.IssueService/RetryIssueApproval"
-	// IssueServiceGetReviewRunProcedure is the fully-qualified name of the IssueService's GetReviewRun
-	// RPC.
+	// IssueServiceGetReviewRunProcedure is the procedure name of the IssueService's GetReviewRun RPC.
 	IssueServiceGetReviewRunProcedure = "/bytebase.v1.IssueService/GetReviewRun"
-	// IssueServiceRunReviewProcedure is the fully-qualified name of the IssueService's RunReview RPC.
+	// IssueServiceRunReviewProcedure is the procedure name of the IssueService's RunReview RPC.
 	IssueServiceRunReviewProcedure = "/bytebase.v1.IssueService/RunReview"
+)
+
+var (
+	issueServiceGetIssueSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("GetIssue"),
+			Procedure:  IssueServiceGetIssueProcedure,
+		}
+	})
+	issueServiceCreateIssueSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("CreateIssue"),
+			Procedure:  IssueServiceCreateIssueProcedure,
+		}
+	})
+	issueServiceListIssuesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("ListIssues"),
+			Procedure:  IssueServiceListIssuesProcedure,
+		}
+	})
+	issueServiceSearchIssuesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("SearchIssues"),
+			Procedure:  IssueServiceSearchIssuesProcedure,
+		}
+	})
+	issueServiceUpdateIssueSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("UpdateIssue"),
+			Procedure:  IssueServiceUpdateIssueProcedure,
+		}
+	})
+	issueServiceListIssueCommentsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("ListIssueComments"),
+			Procedure:  IssueServiceListIssueCommentsProcedure,
+		}
+	})
+	issueServiceGetIssueCommentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("GetIssueComment"),
+			Procedure:  IssueServiceGetIssueCommentProcedure,
+		}
+	})
+	issueServiceCreateIssueCommentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("CreateIssueComment"),
+			Procedure:  IssueServiceCreateIssueCommentProcedure,
+		}
+	})
+	issueServiceUpdateIssueCommentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("UpdateIssueComment"),
+			Procedure:  IssueServiceUpdateIssueCommentProcedure,
+		}
+	})
+	issueServiceBatchUpdateIssuesStatusSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("BatchUpdateIssuesStatus"),
+			Procedure:  IssueServiceBatchUpdateIssuesStatusProcedure,
+		}
+	})
+	issueServiceApproveIssueSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("ApproveIssue"),
+			Procedure:  IssueServiceApproveIssueProcedure,
+		}
+	})
+	issueServiceRejectIssueSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("RejectIssue"),
+			Procedure:  IssueServiceRejectIssueProcedure,
+		}
+	})
+	issueServiceRequestIssueSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("RequestIssue"),
+			Procedure:  IssueServiceRequestIssueProcedure,
+		}
+	})
+	issueServiceRetryIssueApprovalSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("RetryIssueApproval"),
+			Procedure:  IssueServiceRetryIssueApprovalProcedure,
+		}
+	})
+	issueServiceGetReviewRunSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("GetReviewRun"),
+			Procedure:  IssueServiceGetReviewRunProcedure,
+		}
+	})
+	issueServiceRunReviewSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods().ByName("RunReview"),
+			Procedure:  IssueServiceRunReviewProcedure,
+		}
+	})
 )
 
 // IssueServiceClient is a client for the bytebase.v1.IssueService service.
 type IssueServiceClient interface {
 	// Retrieves an issue by name.
 	// Permissions required: bb.issues.get
-	GetIssue(context.Context, *connect.Request[v1.GetIssueRequest]) (*connect.Response[v1.Issue], error)
+	GetIssue(context.Context, *v1.GetIssueRequest) (*v1.Issue, error)
 	// Creates a new issue for database changes or tasks.
 	// Permissions required: bb.issues.create
-	CreateIssue(context.Context, *connect.Request[v1.CreateIssueRequest]) (*connect.Response[v1.Issue], error)
+	CreateIssue(context.Context, *v1.CreateIssueRequest) (*v1.Issue, error)
 	// Lists issues in a project.
 	// Permissions required: bb.issues.list
-	ListIssues(context.Context, *connect.Request[v1.ListIssuesRequest]) (*connect.Response[v1.ListIssuesResponse], error)
+	ListIssues(context.Context, *v1.ListIssuesRequest) (*v1.ListIssuesResponse, error)
 	// Search for issues that the caller has the bb.issues.get permission on and also satisfy the specified filter & query.
 	// Permissions required: bb.issues.get
-	SearchIssues(context.Context, *connect.Request[v1.SearchIssuesRequest]) (*connect.Response[v1.SearchIssuesResponse], error)
+	SearchIssues(context.Context, *v1.SearchIssuesRequest) (*v1.SearchIssuesResponse, error)
 	// Updates an issue's properties such as title, description, or labels.
 	// Permissions required: bb.issues.update
-	UpdateIssue(context.Context, *connect.Request[v1.UpdateIssueRequest]) (*connect.Response[v1.Issue], error)
+	UpdateIssue(context.Context, *v1.UpdateIssueRequest) (*v1.Issue, error)
 	// Lists comments on an issue.
 	// Permissions required: bb.issueComments.list
-	ListIssueComments(context.Context, *connect.Request[v1.ListIssueCommentsRequest]) (*connect.Response[v1.ListIssueCommentsResponse], error)
+	ListIssueComments(context.Context, *v1.ListIssueCommentsRequest) (*v1.ListIssueCommentsResponse, error)
 	// Gets a comment on an issue: an event, a root comment or a reply.
 	// The web address of a comment is its plan's page followed by
 	// #issueComments/{issueComment}; the plan's issue field and that fragment,
 	// joined by a slash, are the comment's name.
 	// Permissions required: bb.issueComments.list
-	GetIssueComment(context.Context, *connect.Request[v1.GetIssueCommentRequest]) (*connect.Response[v1.IssueComment], error)
+	GetIssueComment(context.Context, *v1.GetIssueCommentRequest) (*v1.IssueComment, error)
 	// Adds a comment to an issue.
 	// Permissions required: bb.issueComments.create
-	CreateIssueComment(context.Context, *connect.Request[v1.CreateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error)
+	CreateIssueComment(context.Context, *v1.CreateIssueCommentRequest) (*v1.IssueComment, error)
 	// Updates an existing issue comment.
 	// Permissions required: bb.issueComments.update
-	UpdateIssueComment(context.Context, *connect.Request[v1.UpdateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error)
+	UpdateIssueComment(context.Context, *v1.UpdateIssueCommentRequest) (*v1.IssueComment, error)
 	// Updates the status of multiple issues in a single operation.
 	// Permissions required: bb.issues.update
-	BatchUpdateIssuesStatus(context.Context, *connect.Request[v1.BatchUpdateIssuesStatusRequest]) (*connect.Response[v1.BatchUpdateIssuesStatusResponse], error)
+	BatchUpdateIssuesStatus(context.Context, *v1.BatchUpdateIssuesStatusRequest) (*v1.BatchUpdateIssuesStatusResponse, error)
 	// Approves an issue. Access determined by approval flow configuration - caller must be a designated approver for the current approval step.
 	// Permissions required: None (determined by approval flow)
-	ApproveIssue(context.Context, *connect.Request[v1.ApproveIssueRequest]) (*connect.Response[v1.Issue], error)
+	ApproveIssue(context.Context, *v1.ApproveIssueRequest) (*v1.Issue, error)
 	// Rejects an issue. Access determined by approval flow configuration - caller must be a designated approver for the current approval step.
 	// Permissions required: None (determined by approval flow)
-	RejectIssue(context.Context, *connect.Request[v1.RejectIssueRequest]) (*connect.Response[v1.Issue], error)
+	RejectIssue(context.Context, *v1.RejectIssueRequest) (*v1.Issue, error)
 	// Requests changes on an issue. Access determined by approval flow configuration - caller must be a designated approver for the current approval step.
 	// Permissions required: None (determined by approval flow)
-	RequestIssue(context.Context, *connect.Request[v1.RequestIssueRequest]) (*connect.Response[v1.Issue], error)
+	RequestIssue(context.Context, *v1.RequestIssueRequest) (*v1.Issue, error)
 	// Re-runs approval-template finding for an issue stuck in CHECKING.
 	// Useful when the synchronous post-create finding errored (e.g. against
 	// a malformed workspace approval rule) and the operator has since
@@ -133,12 +232,12 @@ type IssueServiceClient interface {
 	// approval-finding has already completed.
 	// Permissions required: None (caller must be the issue creator;
 	// mirrors RequestIssue's authorization model).
-	RetryIssueApproval(context.Context, *connect.Request[v1.RetryIssueApprovalRequest]) (*connect.Response[v1.Issue], error)
+	RetryIssueApproval(context.Context, *v1.RetryIssueApprovalRequest) (*v1.Issue, error)
 	// Gets the review run of an issue. The run carries the execution state
 	// only; review results are issue comments. An issue the review has never
 	// run on is NOT_FOUND.
 	// Permissions required: bb.reviewRuns.get
-	GetReviewRun(context.Context, *connect.Request[v1.GetReviewRunRequest]) (*connect.Response[v1.ReviewRun], error)
+	GetReviewRun(context.Context, *v1.GetReviewRunRequest) (*v1.ReviewRun, error)
 	// Starts the review of an issue. It replaces the current run
 	// unconditionally: an execution in flight is superseded (its completion is
 	// fenced off), and the returned run is RUNNING.
@@ -147,263 +246,59 @@ type IssueServiceClient interface {
 	// GetReviewRun reads it back.
 	// The audit log is the only record of who triggered a run.
 	// Permissions required: bb.reviewRuns.run
-	RunReview(context.Context, *connect.Request[v1.RunReviewRequest]) (*connect.Response[v1.ReviewRun], error)
+	RunReview(context.Context, *v1.RunReviewRequest) (*v1.ReviewRun, error)
 }
 
-// NewIssueServiceClient constructs a client for the bytebase.v1.IssueService service. By default,
-// it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and
-// sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC()
-// or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewIssueServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) IssueServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	issueServiceMethods := v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods()
-	return &issueServiceClient{
-		getIssue: connect.NewClient[v1.GetIssueRequest, v1.Issue](
-			httpClient,
-			baseURL+IssueServiceGetIssueProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("GetIssue")),
-			connect.WithClientOptions(opts...),
-		),
-		createIssue: connect.NewClient[v1.CreateIssueRequest, v1.Issue](
-			httpClient,
-			baseURL+IssueServiceCreateIssueProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("CreateIssue")),
-			connect.WithClientOptions(opts...),
-		),
-		listIssues: connect.NewClient[v1.ListIssuesRequest, v1.ListIssuesResponse](
-			httpClient,
-			baseURL+IssueServiceListIssuesProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("ListIssues")),
-			connect.WithClientOptions(opts...),
-		),
-		searchIssues: connect.NewClient[v1.SearchIssuesRequest, v1.SearchIssuesResponse](
-			httpClient,
-			baseURL+IssueServiceSearchIssuesProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("SearchIssues")),
-			connect.WithClientOptions(opts...),
-		),
-		updateIssue: connect.NewClient[v1.UpdateIssueRequest, v1.Issue](
-			httpClient,
-			baseURL+IssueServiceUpdateIssueProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("UpdateIssue")),
-			connect.WithClientOptions(opts...),
-		),
-		listIssueComments: connect.NewClient[v1.ListIssueCommentsRequest, v1.ListIssueCommentsResponse](
-			httpClient,
-			baseURL+IssueServiceListIssueCommentsProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("ListIssueComments")),
-			connect.WithClientOptions(opts...),
-		),
-		getIssueComment: connect.NewClient[v1.GetIssueCommentRequest, v1.IssueComment](
-			httpClient,
-			baseURL+IssueServiceGetIssueCommentProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("GetIssueComment")),
-			connect.WithClientOptions(opts...),
-		),
-		createIssueComment: connect.NewClient[v1.CreateIssueCommentRequest, v1.IssueComment](
-			httpClient,
-			baseURL+IssueServiceCreateIssueCommentProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("CreateIssueComment")),
-			connect.WithClientOptions(opts...),
-		),
-		updateIssueComment: connect.NewClient[v1.UpdateIssueCommentRequest, v1.IssueComment](
-			httpClient,
-			baseURL+IssueServiceUpdateIssueCommentProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("UpdateIssueComment")),
-			connect.WithClientOptions(opts...),
-		),
-		batchUpdateIssuesStatus: connect.NewClient[v1.BatchUpdateIssuesStatusRequest, v1.BatchUpdateIssuesStatusResponse](
-			httpClient,
-			baseURL+IssueServiceBatchUpdateIssuesStatusProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("BatchUpdateIssuesStatus")),
-			connect.WithClientOptions(opts...),
-		),
-		approveIssue: connect.NewClient[v1.ApproveIssueRequest, v1.Issue](
-			httpClient,
-			baseURL+IssueServiceApproveIssueProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("ApproveIssue")),
-			connect.WithClientOptions(opts...),
-		),
-		rejectIssue: connect.NewClient[v1.RejectIssueRequest, v1.Issue](
-			httpClient,
-			baseURL+IssueServiceRejectIssueProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("RejectIssue")),
-			connect.WithClientOptions(opts...),
-		),
-		requestIssue: connect.NewClient[v1.RequestIssueRequest, v1.Issue](
-			httpClient,
-			baseURL+IssueServiceRequestIssueProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("RequestIssue")),
-			connect.WithClientOptions(opts...),
-		),
-		retryIssueApproval: connect.NewClient[v1.RetryIssueApprovalRequest, v1.Issue](
-			httpClient,
-			baseURL+IssueServiceRetryIssueApprovalProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("RetryIssueApproval")),
-			connect.WithClientOptions(opts...),
-		),
-		getReviewRun: connect.NewClient[v1.GetReviewRunRequest, v1.ReviewRun](
-			httpClient,
-			baseURL+IssueServiceGetReviewRunProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("GetReviewRun")),
-			connect.WithClientOptions(opts...),
-		),
-		runReview: connect.NewClient[v1.RunReviewRequest, v1.ReviewRun](
-			httpClient,
-			baseURL+IssueServiceRunReviewProcedure,
-			connect.WithSchema(issueServiceMethods.ByName("RunReview")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// issueServiceClient implements IssueServiceClient.
-type issueServiceClient struct {
-	getIssue                *connect.Client[v1.GetIssueRequest, v1.Issue]
-	createIssue             *connect.Client[v1.CreateIssueRequest, v1.Issue]
-	listIssues              *connect.Client[v1.ListIssuesRequest, v1.ListIssuesResponse]
-	searchIssues            *connect.Client[v1.SearchIssuesRequest, v1.SearchIssuesResponse]
-	updateIssue             *connect.Client[v1.UpdateIssueRequest, v1.Issue]
-	listIssueComments       *connect.Client[v1.ListIssueCommentsRequest, v1.ListIssueCommentsResponse]
-	getIssueComment         *connect.Client[v1.GetIssueCommentRequest, v1.IssueComment]
-	createIssueComment      *connect.Client[v1.CreateIssueCommentRequest, v1.IssueComment]
-	updateIssueComment      *connect.Client[v1.UpdateIssueCommentRequest, v1.IssueComment]
-	batchUpdateIssuesStatus *connect.Client[v1.BatchUpdateIssuesStatusRequest, v1.BatchUpdateIssuesStatusResponse]
-	approveIssue            *connect.Client[v1.ApproveIssueRequest, v1.Issue]
-	rejectIssue             *connect.Client[v1.RejectIssueRequest, v1.Issue]
-	requestIssue            *connect.Client[v1.RequestIssueRequest, v1.Issue]
-	retryIssueApproval      *connect.Client[v1.RetryIssueApprovalRequest, v1.Issue]
-	getReviewRun            *connect.Client[v1.GetReviewRunRequest, v1.ReviewRun]
-	runReview               *connect.Client[v1.RunReviewRequest, v1.ReviewRun]
-}
-
-// GetIssue calls bytebase.v1.IssueService.GetIssue.
-func (c *issueServiceClient) GetIssue(ctx context.Context, req *connect.Request[v1.GetIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return c.getIssue.CallUnary(ctx, req)
-}
-
-// CreateIssue calls bytebase.v1.IssueService.CreateIssue.
-func (c *issueServiceClient) CreateIssue(ctx context.Context, req *connect.Request[v1.CreateIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return c.createIssue.CallUnary(ctx, req)
-}
-
-// ListIssues calls bytebase.v1.IssueService.ListIssues.
-func (c *issueServiceClient) ListIssues(ctx context.Context, req *connect.Request[v1.ListIssuesRequest]) (*connect.Response[v1.ListIssuesResponse], error) {
-	return c.listIssues.CallUnary(ctx, req)
-}
-
-// SearchIssues calls bytebase.v1.IssueService.SearchIssues.
-func (c *issueServiceClient) SearchIssues(ctx context.Context, req *connect.Request[v1.SearchIssuesRequest]) (*connect.Response[v1.SearchIssuesResponse], error) {
-	return c.searchIssues.CallUnary(ctx, req)
-}
-
-// UpdateIssue calls bytebase.v1.IssueService.UpdateIssue.
-func (c *issueServiceClient) UpdateIssue(ctx context.Context, req *connect.Request[v1.UpdateIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return c.updateIssue.CallUnary(ctx, req)
-}
-
-// ListIssueComments calls bytebase.v1.IssueService.ListIssueComments.
-func (c *issueServiceClient) ListIssueComments(ctx context.Context, req *connect.Request[v1.ListIssueCommentsRequest]) (*connect.Response[v1.ListIssueCommentsResponse], error) {
-	return c.listIssueComments.CallUnary(ctx, req)
-}
-
-// GetIssueComment calls bytebase.v1.IssueService.GetIssueComment.
-func (c *issueServiceClient) GetIssueComment(ctx context.Context, req *connect.Request[v1.GetIssueCommentRequest]) (*connect.Response[v1.IssueComment], error) {
-	return c.getIssueComment.CallUnary(ctx, req)
-}
-
-// CreateIssueComment calls bytebase.v1.IssueService.CreateIssueComment.
-func (c *issueServiceClient) CreateIssueComment(ctx context.Context, req *connect.Request[v1.CreateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error) {
-	return c.createIssueComment.CallUnary(ctx, req)
-}
-
-// UpdateIssueComment calls bytebase.v1.IssueService.UpdateIssueComment.
-func (c *issueServiceClient) UpdateIssueComment(ctx context.Context, req *connect.Request[v1.UpdateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error) {
-	return c.updateIssueComment.CallUnary(ctx, req)
-}
-
-// BatchUpdateIssuesStatus calls bytebase.v1.IssueService.BatchUpdateIssuesStatus.
-func (c *issueServiceClient) BatchUpdateIssuesStatus(ctx context.Context, req *connect.Request[v1.BatchUpdateIssuesStatusRequest]) (*connect.Response[v1.BatchUpdateIssuesStatusResponse], error) {
-	return c.batchUpdateIssuesStatus.CallUnary(ctx, req)
-}
-
-// ApproveIssue calls bytebase.v1.IssueService.ApproveIssue.
-func (c *issueServiceClient) ApproveIssue(ctx context.Context, req *connect.Request[v1.ApproveIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return c.approveIssue.CallUnary(ctx, req)
-}
-
-// RejectIssue calls bytebase.v1.IssueService.RejectIssue.
-func (c *issueServiceClient) RejectIssue(ctx context.Context, req *connect.Request[v1.RejectIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return c.rejectIssue.CallUnary(ctx, req)
-}
-
-// RequestIssue calls bytebase.v1.IssueService.RequestIssue.
-func (c *issueServiceClient) RequestIssue(ctx context.Context, req *connect.Request[v1.RequestIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return c.requestIssue.CallUnary(ctx, req)
-}
-
-// RetryIssueApproval calls bytebase.v1.IssueService.RetryIssueApproval.
-func (c *issueServiceClient) RetryIssueApproval(ctx context.Context, req *connect.Request[v1.RetryIssueApprovalRequest]) (*connect.Response[v1.Issue], error) {
-	return c.retryIssueApproval.CallUnary(ctx, req)
-}
-
-// GetReviewRun calls bytebase.v1.IssueService.GetReviewRun.
-func (c *issueServiceClient) GetReviewRun(ctx context.Context, req *connect.Request[v1.GetReviewRunRequest]) (*connect.Response[v1.ReviewRun], error) {
-	return c.getReviewRun.CallUnary(ctx, req)
-}
-
-// RunReview calls bytebase.v1.IssueService.RunReview.
-func (c *issueServiceClient) RunReview(ctx context.Context, req *connect.Request[v1.RunReviewRequest]) (*connect.Response[v1.ReviewRun], error) {
-	return c.runReview.CallUnary(ctx, req)
+// NewIssueServiceClient constructs a client for the bytebase.v1.IssueService service. Multiple
+// service clients may share a single connect.Client.
+func NewIssueServiceClient(client *connect.Client) IssueServiceClient {
+	return &issueServiceClient{client: client}
 }
 
 // IssueServiceHandler is an implementation of the bytebase.v1.IssueService service.
 type IssueServiceHandler interface {
 	// Retrieves an issue by name.
 	// Permissions required: bb.issues.get
-	GetIssue(context.Context, *connect.Request[v1.GetIssueRequest]) (*connect.Response[v1.Issue], error)
+	GetIssue(context.Context, *v1.GetIssueRequest) (*v1.Issue, error)
 	// Creates a new issue for database changes or tasks.
 	// Permissions required: bb.issues.create
-	CreateIssue(context.Context, *connect.Request[v1.CreateIssueRequest]) (*connect.Response[v1.Issue], error)
+	CreateIssue(context.Context, *v1.CreateIssueRequest) (*v1.Issue, error)
 	// Lists issues in a project.
 	// Permissions required: bb.issues.list
-	ListIssues(context.Context, *connect.Request[v1.ListIssuesRequest]) (*connect.Response[v1.ListIssuesResponse], error)
+	ListIssues(context.Context, *v1.ListIssuesRequest) (*v1.ListIssuesResponse, error)
 	// Search for issues that the caller has the bb.issues.get permission on and also satisfy the specified filter & query.
 	// Permissions required: bb.issues.get
-	SearchIssues(context.Context, *connect.Request[v1.SearchIssuesRequest]) (*connect.Response[v1.SearchIssuesResponse], error)
+	SearchIssues(context.Context, *v1.SearchIssuesRequest) (*v1.SearchIssuesResponse, error)
 	// Updates an issue's properties such as title, description, or labels.
 	// Permissions required: bb.issues.update
-	UpdateIssue(context.Context, *connect.Request[v1.UpdateIssueRequest]) (*connect.Response[v1.Issue], error)
+	UpdateIssue(context.Context, *v1.UpdateIssueRequest) (*v1.Issue, error)
 	// Lists comments on an issue.
 	// Permissions required: bb.issueComments.list
-	ListIssueComments(context.Context, *connect.Request[v1.ListIssueCommentsRequest]) (*connect.Response[v1.ListIssueCommentsResponse], error)
+	ListIssueComments(context.Context, *v1.ListIssueCommentsRequest) (*v1.ListIssueCommentsResponse, error)
 	// Gets a comment on an issue: an event, a root comment or a reply.
 	// The web address of a comment is its plan's page followed by
 	// #issueComments/{issueComment}; the plan's issue field and that fragment,
 	// joined by a slash, are the comment's name.
 	// Permissions required: bb.issueComments.list
-	GetIssueComment(context.Context, *connect.Request[v1.GetIssueCommentRequest]) (*connect.Response[v1.IssueComment], error)
+	GetIssueComment(context.Context, *v1.GetIssueCommentRequest) (*v1.IssueComment, error)
 	// Adds a comment to an issue.
 	// Permissions required: bb.issueComments.create
-	CreateIssueComment(context.Context, *connect.Request[v1.CreateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error)
+	CreateIssueComment(context.Context, *v1.CreateIssueCommentRequest) (*v1.IssueComment, error)
 	// Updates an existing issue comment.
 	// Permissions required: bb.issueComments.update
-	UpdateIssueComment(context.Context, *connect.Request[v1.UpdateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error)
+	UpdateIssueComment(context.Context, *v1.UpdateIssueCommentRequest) (*v1.IssueComment, error)
 	// Updates the status of multiple issues in a single operation.
 	// Permissions required: bb.issues.update
-	BatchUpdateIssuesStatus(context.Context, *connect.Request[v1.BatchUpdateIssuesStatusRequest]) (*connect.Response[v1.BatchUpdateIssuesStatusResponse], error)
+	BatchUpdateIssuesStatus(context.Context, *v1.BatchUpdateIssuesStatusRequest) (*v1.BatchUpdateIssuesStatusResponse, error)
 	// Approves an issue. Access determined by approval flow configuration - caller must be a designated approver for the current approval step.
 	// Permissions required: None (determined by approval flow)
-	ApproveIssue(context.Context, *connect.Request[v1.ApproveIssueRequest]) (*connect.Response[v1.Issue], error)
+	ApproveIssue(context.Context, *v1.ApproveIssueRequest) (*v1.Issue, error)
 	// Rejects an issue. Access determined by approval flow configuration - caller must be a designated approver for the current approval step.
 	// Permissions required: None (determined by approval flow)
-	RejectIssue(context.Context, *connect.Request[v1.RejectIssueRequest]) (*connect.Response[v1.Issue], error)
+	RejectIssue(context.Context, *v1.RejectIssueRequest) (*v1.Issue, error)
 	// Requests changes on an issue. Access determined by approval flow configuration - caller must be a designated approver for the current approval step.
 	// Permissions required: None (determined by approval flow)
-	RequestIssue(context.Context, *connect.Request[v1.RequestIssueRequest]) (*connect.Response[v1.Issue], error)
+	RequestIssue(context.Context, *v1.RequestIssueRequest) (*v1.Issue, error)
 	// Re-runs approval-template finding for an issue stuck in CHECKING.
 	// Useful when the synchronous post-create finding errored (e.g. against
 	// a malformed workspace approval rule) and the operator has since
@@ -413,12 +308,12 @@ type IssueServiceHandler interface {
 	// approval-finding has already completed.
 	// Permissions required: None (caller must be the issue creator;
 	// mirrors RequestIssue's authorization model).
-	RetryIssueApproval(context.Context, *connect.Request[v1.RetryIssueApprovalRequest]) (*connect.Response[v1.Issue], error)
+	RetryIssueApproval(context.Context, *v1.RetryIssueApprovalRequest) (*v1.Issue, error)
 	// Gets the review run of an issue. The run carries the execution state
 	// only; review results are issue comments. An issue the review has never
 	// run on is NOT_FOUND.
 	// Permissions required: bb.reviewRuns.get
-	GetReviewRun(context.Context, *connect.Request[v1.GetReviewRunRequest]) (*connect.Response[v1.ReviewRun], error)
+	GetReviewRun(context.Context, *v1.GetReviewRunRequest) (*v1.ReviewRun, error)
 	// Starts the review of an issue. It replaces the current run
 	// unconditionally: an execution in flight is superseded (its completion is
 	// fenced off), and the returned run is RUNNING.
@@ -427,215 +322,422 @@ type IssueServiceHandler interface {
 	// GetReviewRun reads it back.
 	// The audit log is the only record of who triggered a run.
 	// Permissions required: bb.reviewRuns.run
-	RunReview(context.Context, *connect.Request[v1.RunReviewRequest]) (*connect.Response[v1.ReviewRun], error)
+	RunReview(context.Context, *v1.RunReviewRequest) (*v1.ReviewRun, error)
 }
 
-// NewIssueServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewIssueServiceHandler(svc IssueServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	issueServiceMethods := v1.File_v1_issue_service_proto.Services().ByName("IssueService").Methods()
-	issueServiceGetIssueHandler := connect.NewUnaryHandler(
-		IssueServiceGetIssueProcedure,
-		svc.GetIssue,
-		connect.WithSchema(issueServiceMethods.ByName("GetIssue")),
-		connect.WithHandlerOptions(opts...),
+// RegisterIssueServiceHandler registers svc as the bytebase.v1.IssueService implementation on
+// server.
+func RegisterIssueServiceHandler(server *connect.Server, svc IssueServiceHandler) {
+	adapter := issueServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: issueServiceGetIssueSpec(), Handler: adapter.getIssue},
+		connect.Method{Spec: issueServiceCreateIssueSpec(), Handler: adapter.createIssue},
+		connect.Method{Spec: issueServiceListIssuesSpec(), Handler: adapter.listIssues},
+		connect.Method{Spec: issueServiceSearchIssuesSpec(), Handler: adapter.searchIssues},
+		connect.Method{Spec: issueServiceUpdateIssueSpec(), Handler: adapter.updateIssue},
+		connect.Method{Spec: issueServiceListIssueCommentsSpec(), Handler: adapter.listIssueComments},
+		connect.Method{Spec: issueServiceGetIssueCommentSpec(), Handler: adapter.getIssueComment},
+		connect.Method{Spec: issueServiceCreateIssueCommentSpec(), Handler: adapter.createIssueComment},
+		connect.Method{Spec: issueServiceUpdateIssueCommentSpec(), Handler: adapter.updateIssueComment},
+		connect.Method{Spec: issueServiceBatchUpdateIssuesStatusSpec(), Handler: adapter.batchUpdateIssuesStatus},
+		connect.Method{Spec: issueServiceApproveIssueSpec(), Handler: adapter.approveIssue},
+		connect.Method{Spec: issueServiceRejectIssueSpec(), Handler: adapter.rejectIssue},
+		connect.Method{Spec: issueServiceRequestIssueSpec(), Handler: adapter.requestIssue},
+		connect.Method{Spec: issueServiceRetryIssueApprovalSpec(), Handler: adapter.retryIssueApproval},
+		connect.Method{Spec: issueServiceGetReviewRunSpec(), Handler: adapter.getReviewRun},
+		connect.Method{Spec: issueServiceRunReviewSpec(), Handler: adapter.runReview},
 	)
-	issueServiceCreateIssueHandler := connect.NewUnaryHandler(
-		IssueServiceCreateIssueProcedure,
-		svc.CreateIssue,
-		connect.WithSchema(issueServiceMethods.ByName("CreateIssue")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceListIssuesHandler := connect.NewUnaryHandler(
-		IssueServiceListIssuesProcedure,
-		svc.ListIssues,
-		connect.WithSchema(issueServiceMethods.ByName("ListIssues")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceSearchIssuesHandler := connect.NewUnaryHandler(
-		IssueServiceSearchIssuesProcedure,
-		svc.SearchIssues,
-		connect.WithSchema(issueServiceMethods.ByName("SearchIssues")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceUpdateIssueHandler := connect.NewUnaryHandler(
-		IssueServiceUpdateIssueProcedure,
-		svc.UpdateIssue,
-		connect.WithSchema(issueServiceMethods.ByName("UpdateIssue")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceListIssueCommentsHandler := connect.NewUnaryHandler(
-		IssueServiceListIssueCommentsProcedure,
-		svc.ListIssueComments,
-		connect.WithSchema(issueServiceMethods.ByName("ListIssueComments")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceGetIssueCommentHandler := connect.NewUnaryHandler(
-		IssueServiceGetIssueCommentProcedure,
-		svc.GetIssueComment,
-		connect.WithSchema(issueServiceMethods.ByName("GetIssueComment")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceCreateIssueCommentHandler := connect.NewUnaryHandler(
-		IssueServiceCreateIssueCommentProcedure,
-		svc.CreateIssueComment,
-		connect.WithSchema(issueServiceMethods.ByName("CreateIssueComment")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceUpdateIssueCommentHandler := connect.NewUnaryHandler(
-		IssueServiceUpdateIssueCommentProcedure,
-		svc.UpdateIssueComment,
-		connect.WithSchema(issueServiceMethods.ByName("UpdateIssueComment")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceBatchUpdateIssuesStatusHandler := connect.NewUnaryHandler(
-		IssueServiceBatchUpdateIssuesStatusProcedure,
-		svc.BatchUpdateIssuesStatus,
-		connect.WithSchema(issueServiceMethods.ByName("BatchUpdateIssuesStatus")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceApproveIssueHandler := connect.NewUnaryHandler(
-		IssueServiceApproveIssueProcedure,
-		svc.ApproveIssue,
-		connect.WithSchema(issueServiceMethods.ByName("ApproveIssue")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceRejectIssueHandler := connect.NewUnaryHandler(
-		IssueServiceRejectIssueProcedure,
-		svc.RejectIssue,
-		connect.WithSchema(issueServiceMethods.ByName("RejectIssue")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceRequestIssueHandler := connect.NewUnaryHandler(
-		IssueServiceRequestIssueProcedure,
-		svc.RequestIssue,
-		connect.WithSchema(issueServiceMethods.ByName("RequestIssue")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceRetryIssueApprovalHandler := connect.NewUnaryHandler(
-		IssueServiceRetryIssueApprovalProcedure,
-		svc.RetryIssueApproval,
-		connect.WithSchema(issueServiceMethods.ByName("RetryIssueApproval")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceGetReviewRunHandler := connect.NewUnaryHandler(
-		IssueServiceGetReviewRunProcedure,
-		svc.GetReviewRun,
-		connect.WithSchema(issueServiceMethods.ByName("GetReviewRun")),
-		connect.WithHandlerOptions(opts...),
-	)
-	issueServiceRunReviewHandler := connect.NewUnaryHandler(
-		IssueServiceRunReviewProcedure,
-		svc.RunReview,
-		connect.WithSchema(issueServiceMethods.ByName("RunReview")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.IssueService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case IssueServiceGetIssueProcedure:
-			issueServiceGetIssueHandler.ServeHTTP(w, r)
-		case IssueServiceCreateIssueProcedure:
-			issueServiceCreateIssueHandler.ServeHTTP(w, r)
-		case IssueServiceListIssuesProcedure:
-			issueServiceListIssuesHandler.ServeHTTP(w, r)
-		case IssueServiceSearchIssuesProcedure:
-			issueServiceSearchIssuesHandler.ServeHTTP(w, r)
-		case IssueServiceUpdateIssueProcedure:
-			issueServiceUpdateIssueHandler.ServeHTTP(w, r)
-		case IssueServiceListIssueCommentsProcedure:
-			issueServiceListIssueCommentsHandler.ServeHTTP(w, r)
-		case IssueServiceGetIssueCommentProcedure:
-			issueServiceGetIssueCommentHandler.ServeHTTP(w, r)
-		case IssueServiceCreateIssueCommentProcedure:
-			issueServiceCreateIssueCommentHandler.ServeHTTP(w, r)
-		case IssueServiceUpdateIssueCommentProcedure:
-			issueServiceUpdateIssueCommentHandler.ServeHTTP(w, r)
-		case IssueServiceBatchUpdateIssuesStatusProcedure:
-			issueServiceBatchUpdateIssuesStatusHandler.ServeHTTP(w, r)
-		case IssueServiceApproveIssueProcedure:
-			issueServiceApproveIssueHandler.ServeHTTP(w, r)
-		case IssueServiceRejectIssueProcedure:
-			issueServiceRejectIssueHandler.ServeHTTP(w, r)
-		case IssueServiceRequestIssueProcedure:
-			issueServiceRequestIssueHandler.ServeHTTP(w, r)
-		case IssueServiceRetryIssueApprovalProcedure:
-			issueServiceRetryIssueApprovalHandler.ServeHTTP(w, r)
-		case IssueServiceGetReviewRunProcedure:
-			issueServiceGetReviewRunHandler.ServeHTTP(w, r)
-		case IssueServiceRunReviewProcedure:
-			issueServiceRunReviewHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedIssueServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedIssueServiceHandler struct{}
 
-func (UnimplementedIssueServiceHandler) GetIssue(context.Context, *connect.Request[v1.GetIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.GetIssue is not implemented"))
+func (UnimplementedIssueServiceHandler) GetIssue(context.Context, *v1.GetIssueRequest) (*v1.Issue, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.GetIssue is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) CreateIssue(context.Context, *connect.Request[v1.CreateIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.CreateIssue is not implemented"))
+func (UnimplementedIssueServiceHandler) CreateIssue(context.Context, *v1.CreateIssueRequest) (*v1.Issue, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.CreateIssue is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) ListIssues(context.Context, *connect.Request[v1.ListIssuesRequest]) (*connect.Response[v1.ListIssuesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.ListIssues is not implemented"))
+func (UnimplementedIssueServiceHandler) ListIssues(context.Context, *v1.ListIssuesRequest) (*v1.ListIssuesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.ListIssues is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) SearchIssues(context.Context, *connect.Request[v1.SearchIssuesRequest]) (*connect.Response[v1.SearchIssuesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.SearchIssues is not implemented"))
+func (UnimplementedIssueServiceHandler) SearchIssues(context.Context, *v1.SearchIssuesRequest) (*v1.SearchIssuesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.SearchIssues is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) UpdateIssue(context.Context, *connect.Request[v1.UpdateIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.UpdateIssue is not implemented"))
+func (UnimplementedIssueServiceHandler) UpdateIssue(context.Context, *v1.UpdateIssueRequest) (*v1.Issue, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.UpdateIssue is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) ListIssueComments(context.Context, *connect.Request[v1.ListIssueCommentsRequest]) (*connect.Response[v1.ListIssueCommentsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.ListIssueComments is not implemented"))
+func (UnimplementedIssueServiceHandler) ListIssueComments(context.Context, *v1.ListIssueCommentsRequest) (*v1.ListIssueCommentsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.ListIssueComments is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) GetIssueComment(context.Context, *connect.Request[v1.GetIssueCommentRequest]) (*connect.Response[v1.IssueComment], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.GetIssueComment is not implemented"))
+func (UnimplementedIssueServiceHandler) GetIssueComment(context.Context, *v1.GetIssueCommentRequest) (*v1.IssueComment, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.GetIssueComment is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) CreateIssueComment(context.Context, *connect.Request[v1.CreateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.CreateIssueComment is not implemented"))
+func (UnimplementedIssueServiceHandler) CreateIssueComment(context.Context, *v1.CreateIssueCommentRequest) (*v1.IssueComment, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.CreateIssueComment is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) UpdateIssueComment(context.Context, *connect.Request[v1.UpdateIssueCommentRequest]) (*connect.Response[v1.IssueComment], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.UpdateIssueComment is not implemented"))
+func (UnimplementedIssueServiceHandler) UpdateIssueComment(context.Context, *v1.UpdateIssueCommentRequest) (*v1.IssueComment, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.UpdateIssueComment is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) BatchUpdateIssuesStatus(context.Context, *connect.Request[v1.BatchUpdateIssuesStatusRequest]) (*connect.Response[v1.BatchUpdateIssuesStatusResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.BatchUpdateIssuesStatus is not implemented"))
+func (UnimplementedIssueServiceHandler) BatchUpdateIssuesStatus(context.Context, *v1.BatchUpdateIssuesStatusRequest) (*v1.BatchUpdateIssuesStatusResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.BatchUpdateIssuesStatus is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) ApproveIssue(context.Context, *connect.Request[v1.ApproveIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.ApproveIssue is not implemented"))
+func (UnimplementedIssueServiceHandler) ApproveIssue(context.Context, *v1.ApproveIssueRequest) (*v1.Issue, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.ApproveIssue is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) RejectIssue(context.Context, *connect.Request[v1.RejectIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.RejectIssue is not implemented"))
+func (UnimplementedIssueServiceHandler) RejectIssue(context.Context, *v1.RejectIssueRequest) (*v1.Issue, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.RejectIssue is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) RequestIssue(context.Context, *connect.Request[v1.RequestIssueRequest]) (*connect.Response[v1.Issue], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.RequestIssue is not implemented"))
+func (UnimplementedIssueServiceHandler) RequestIssue(context.Context, *v1.RequestIssueRequest) (*v1.Issue, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.RequestIssue is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) RetryIssueApproval(context.Context, *connect.Request[v1.RetryIssueApprovalRequest]) (*connect.Response[v1.Issue], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.RetryIssueApproval is not implemented"))
+func (UnimplementedIssueServiceHandler) RetryIssueApproval(context.Context, *v1.RetryIssueApprovalRequest) (*v1.Issue, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.RetryIssueApproval is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) GetReviewRun(context.Context, *connect.Request[v1.GetReviewRunRequest]) (*connect.Response[v1.ReviewRun], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.GetReviewRun is not implemented"))
+func (UnimplementedIssueServiceHandler) GetReviewRun(context.Context, *v1.GetReviewRunRequest) (*v1.ReviewRun, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.GetReviewRun is not implemented")
 }
 
-func (UnimplementedIssueServiceHandler) RunReview(context.Context, *connect.Request[v1.RunReviewRequest]) (*connect.Response[v1.ReviewRun], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.IssueService.RunReview is not implemented"))
+func (UnimplementedIssueServiceHandler) RunReview(context.Context, *v1.RunReviewRequest) (*v1.ReviewRun, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.IssueService.RunReview is not implemented")
+}
+
+type issueServiceClient struct {
+	client *connect.Client
+}
+
+func (c *issueServiceClient) GetIssue(ctx context.Context, req *v1.GetIssueRequest) (*v1.Issue, error) {
+	var res v1.Issue
+	if err := c.client.CallUnary(ctx, issueServiceGetIssueSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) CreateIssue(ctx context.Context, req *v1.CreateIssueRequest) (*v1.Issue, error) {
+	var res v1.Issue
+	if err := c.client.CallUnary(ctx, issueServiceCreateIssueSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) ListIssues(ctx context.Context, req *v1.ListIssuesRequest) (*v1.ListIssuesResponse, error) {
+	var res v1.ListIssuesResponse
+	if err := c.client.CallUnary(ctx, issueServiceListIssuesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) SearchIssues(ctx context.Context, req *v1.SearchIssuesRequest) (*v1.SearchIssuesResponse, error) {
+	var res v1.SearchIssuesResponse
+	if err := c.client.CallUnary(ctx, issueServiceSearchIssuesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) UpdateIssue(ctx context.Context, req *v1.UpdateIssueRequest) (*v1.Issue, error) {
+	var res v1.Issue
+	if err := c.client.CallUnary(ctx, issueServiceUpdateIssueSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) ListIssueComments(ctx context.Context, req *v1.ListIssueCommentsRequest) (*v1.ListIssueCommentsResponse, error) {
+	var res v1.ListIssueCommentsResponse
+	if err := c.client.CallUnary(ctx, issueServiceListIssueCommentsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) GetIssueComment(ctx context.Context, req *v1.GetIssueCommentRequest) (*v1.IssueComment, error) {
+	var res v1.IssueComment
+	if err := c.client.CallUnary(ctx, issueServiceGetIssueCommentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) CreateIssueComment(ctx context.Context, req *v1.CreateIssueCommentRequest) (*v1.IssueComment, error) {
+	var res v1.IssueComment
+	if err := c.client.CallUnary(ctx, issueServiceCreateIssueCommentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) UpdateIssueComment(ctx context.Context, req *v1.UpdateIssueCommentRequest) (*v1.IssueComment, error) {
+	var res v1.IssueComment
+	if err := c.client.CallUnary(ctx, issueServiceUpdateIssueCommentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) BatchUpdateIssuesStatus(ctx context.Context, req *v1.BatchUpdateIssuesStatusRequest) (*v1.BatchUpdateIssuesStatusResponse, error) {
+	var res v1.BatchUpdateIssuesStatusResponse
+	if err := c.client.CallUnary(ctx, issueServiceBatchUpdateIssuesStatusSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) ApproveIssue(ctx context.Context, req *v1.ApproveIssueRequest) (*v1.Issue, error) {
+	var res v1.Issue
+	if err := c.client.CallUnary(ctx, issueServiceApproveIssueSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) RejectIssue(ctx context.Context, req *v1.RejectIssueRequest) (*v1.Issue, error) {
+	var res v1.Issue
+	if err := c.client.CallUnary(ctx, issueServiceRejectIssueSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) RequestIssue(ctx context.Context, req *v1.RequestIssueRequest) (*v1.Issue, error) {
+	var res v1.Issue
+	if err := c.client.CallUnary(ctx, issueServiceRequestIssueSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) RetryIssueApproval(ctx context.Context, req *v1.RetryIssueApprovalRequest) (*v1.Issue, error) {
+	var res v1.Issue
+	if err := c.client.CallUnary(ctx, issueServiceRetryIssueApprovalSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) GetReviewRun(ctx context.Context, req *v1.GetReviewRunRequest) (*v1.ReviewRun, error) {
+	var res v1.ReviewRun
+	if err := c.client.CallUnary(ctx, issueServiceGetReviewRunSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *issueServiceClient) RunReview(ctx context.Context, req *v1.RunReviewRequest) (*v1.ReviewRun, error) {
+	var res v1.ReviewRun
+	if err := c.client.CallUnary(ctx, issueServiceRunReviewSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type issueServiceHandler struct{ svc IssueServiceHandler }
+
+func (h issueServiceHandler) getIssue(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetIssueRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetIssue(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) createIssue(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateIssueRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateIssue(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) listIssues(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListIssuesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListIssues(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) searchIssues(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchIssuesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchIssues(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) updateIssue(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateIssueRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateIssue(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) listIssueComments(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListIssueCommentsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListIssueComments(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) getIssueComment(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetIssueCommentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetIssueComment(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) createIssueComment(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateIssueCommentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateIssueComment(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) updateIssueComment(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateIssueCommentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateIssueComment(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) batchUpdateIssuesStatus(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchUpdateIssuesStatusRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchUpdateIssuesStatus(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) approveIssue(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ApproveIssueRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ApproveIssue(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) rejectIssue(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RejectIssueRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RejectIssue(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) requestIssue(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RequestIssueRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RequestIssue(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) retryIssueApproval(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RetryIssueApprovalRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RetryIssueApproval(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) getReviewRun(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetReviewRunRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetReviewRun(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h issueServiceHandler) runReview(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RunReviewRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RunReview(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

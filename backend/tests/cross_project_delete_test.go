@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -38,30 +37,30 @@ func TestCollisionDeleteProjectCascade(t *testing.T) {
 
 	// Project purge is an explicit archive-then-purge lifecycle.
 	_, err := ctl.projectServiceClient.DeleteProject(ctx,
-		connect.NewRequest(&v1pb.DeleteProjectRequest{Name: fixture.ProjectA.Name}))
+		&v1pb.DeleteProjectRequest{Name: fixture.ProjectA.Name})
 	a.NoError(err)
 	_, err = ctl.projectServiceClient.DeleteProject(ctx,
-		connect.NewRequest(&v1pb.DeleteProjectRequest{
+		&v1pb.DeleteProjectRequest{
 			Name:  fixture.ProjectA.Name,
 			Purge: true,
-		}))
+		})
 	a.NoError(err)
 
 	// Positive check: project A itself must actually be gone. Without this,
 	// a regression that turned DeleteProject into a no-op would still pass
 	// the project-B-unchanged check below.
 	_, err = ctl.projectServiceClient.GetProject(ctx,
-		connect.NewRequest(&v1pb.GetProjectRequest{Name: fixture.ProjectA.Name}))
+		&v1pb.GetProjectRequest{Name: fixture.ProjectA.Name})
 	a.Error(err, "project A should be gone after purge; GetProject should fail")
 	auditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx,
-		connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		&v1pb.SearchAuditLogsRequest{
 			Parent: "projects/-",
 			Filter: `method == "/bytebase.v1.ProjectService/DeleteProject"`,
-		}))
+		})
 	a.NoError(err)
-	a.NotEmpty(auditLogs.Msg.AuditLogs, "project audit logs must survive project purge under retention policy")
+	a.NotEmpty(auditLogs.AuditLogs, "project audit logs must survive project purge under retention policy")
 	foundProjectAudit := false
-	for _, auditLog := range auditLogs.Msg.AuditLogs {
+	for _, auditLog := range auditLogs.AuditLogs {
 		if auditLog.Resource == fixture.ProjectA.Name {
 			foundProjectAudit = true
 			break
@@ -167,16 +166,16 @@ func purgeInstance(ctx context.Context, t *testing.T, ctl *controller, name stri
 	t.Helper()
 	a := require.New(t)
 	_, err := ctl.instanceServiceClient.DeleteInstance(ctx,
-		connect.NewRequest(&v1pb.DeleteInstanceRequest{
+		&v1pb.DeleteInstanceRequest{
 			Name:  name,
 			Force: true,
-		}))
+		})
 	a.NoError(err, "soft-delete instance %s", name)
 	_, err = ctl.instanceServiceClient.DeleteInstance(ctx,
-		connect.NewRequest(&v1pb.DeleteInstanceRequest{
+		&v1pb.DeleteInstanceRequest{
 			Name:  name,
 			Purge: true,
-		}))
+		})
 	a.NoError(err, "purge instance %s", name)
 }
 

@@ -1,11 +1,9 @@
-import { create } from "@bufbuild/protobuf";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import dynamicEn from "@/locales/dynamic/en-US.json";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types/common";
-import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
 import {
   PlanFeature,
   PlanType,
@@ -24,8 +22,6 @@ const mocks = vi.hoisted(() => ({
     subscriptionUnavailable: vi.fn(),
     loadSubscription: vi.fn(),
     hasFeature: vi.fn(),
-    instanceMissingLicense: vi.fn(),
-    hasUnifiedInstanceLicense: vi.fn(),
     getMinimumRequiredPlan: vi.fn(),
   },
   hasWorkspacePermissionV2: vi.fn(() => true),
@@ -54,10 +50,6 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/hooks/useAppState", () => ({
   useServerState: mocks.useServerState,
-}));
-
-vi.mock("@/components/InstanceAssignmentSheet", () => ({
-  InstanceAssignmentSheet: () => null,
 }));
 
 vi.mock("@/app/router", async (importOriginal) => ({
@@ -105,15 +97,10 @@ beforeEach(async () => {
     t: (key: string) => key,
   });
   mocks.useServerState.mockReset();
-  mocks.useServerState.mockReturnValue({
-    totalInstanceCount: 0,
-    activatedInstanceCount: 0,
-  });
+  mocks.useServerState.mockReturnValue({ isSaaSMode: false });
   mocks.access.subscriptionUnavailable.mockReturnValue(false);
   mocks.access.loadSubscription.mockReset();
   mocks.access.hasFeature.mockReturnValue(false);
-  mocks.access.instanceMissingLicense.mockReturnValue(false);
-  mocks.access.hasUnifiedInstanceLicense.mockReturnValue(false);
   mocks.access.getMinimumRequiredPlan.mockReturnValue(PlanType.TEAM);
   mocks.hasWorkspacePermissionV2.mockReset();
   mocks.hasWorkspacePermissionV2.mockReturnValue(true);
@@ -283,63 +270,6 @@ describe("FeatureAttention", () => {
     unmount();
   });
 
-  test("keeps a missing instance license informational with its assignment action", () => {
-    mocks.access.hasFeature.mockReturnValue(true);
-    mocks.access.instanceMissingLicense.mockReturnValue(true);
-    mocks.access.getMinimumRequiredPlan.mockReturnValue(
-      PlanType.PLAN_TYPE_UNSPECIFIED
-    );
-    const { container, render, unmount } = renderIntoContainer(
-      <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
-    );
-
-    render();
-
-    const alert = container.querySelector('[role="alert"]');
-    expect(alert?.classList.contains("bg-info/10")).toBe(true);
-    expect(alert?.querySelector("svg.lucide-info")).toBeTruthy();
-    expect(container.textContent).toContain(
-      "subscription.instance-assignment.missing-license-attention"
-    );
-    expect(container.querySelector("button")?.textContent).toBe(
-      "subscription.instance-assignment.assign-license"
-    );
-
-    unmount();
-  });
-
-  test.each([
-    { activation: undefined, show: true },
-    { activation: true, show: false },
-    { activation: false, show: true },
-  ])("scopes the assignment notice to activation=$activation", ({
-    activation,
-    show,
-  }) => {
-    mocks.useServerState.mockReturnValue({
-      totalInstanceCount: 2,
-      activatedInstanceCount: 1,
-    });
-    mocks.access.hasFeature.mockReturnValue(true);
-    mocks.access.instanceMissingLicense.mockImplementation(
-      (_feature, instance) => instance?.activation === false
-    );
-    const instance = activation === undefined
-      ? undefined
-      : create(InstanceSchema, { activation });
-    const { container, render, unmount } = renderIntoContainer(
-      <FeatureAttention
-        feature={PlanFeature.FEATURE_DATA_MASKING}
-        instance={instance}
-      />
-    );
-    render();
-    expect(container.querySelector("button")?.textContent).toBe(
-      show ? "subscription.instance-assignment.assign-license" : undefined
-    );
-    unmount();
-  });
-
   test("compact names only what the plan requires, with a short action", () => {
     mocks.useTranslation.mockReturnValue({
       t: (key: string) => translateFromDynamicEn(key),
@@ -351,7 +281,7 @@ describe("FeatureAttention", () => {
 
     render();
 
-    const alert = container.querySelector('[role="alert"]');
+    const alert = container.querySelector('[role="note"]');
     expect(alert).toBeTruthy();
     expect(alert?.classList.contains("bg-info/10")).toBe(true);
     expect(alert?.querySelector("svg.lucide-info")).toBeTruthy();
@@ -401,7 +331,7 @@ describe("FeatureAttention", () => {
 
       render();
 
-      expect(container.querySelector('[role="alert"]')).toBeTruthy();
+      expect(container.querySelector(compact ? '[role="note"]' : '[role="alert"]')).toBeTruthy();
       expect(container.querySelector("button")).toBeNull();
 
       unmount();
@@ -440,28 +370,4 @@ describe("FeatureAttention", () => {
     unmount();
   });
 
-  test("does not show assignment attention in unified instance license mode", () => {
-    mocks.useServerState.mockReturnValue({
-      totalInstanceCount: 2,
-      activatedInstanceCount: 1,
-    });
-    mocks.access.hasFeature.mockReturnValue(true);
-    mocks.access.hasUnifiedInstanceLicense.mockReturnValue(true);
-    const { container, render, unmount } = renderIntoContainer(
-      <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
-    );
-
-    render();
-
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(
-      [...container.querySelectorAll("button")].some((button) =>
-        button.textContent?.includes(
-          "subscription.instance-assignment.assign-license"
-        )
-      )
-    ).toBe(false);
-
-    unmount();
-  });
 });

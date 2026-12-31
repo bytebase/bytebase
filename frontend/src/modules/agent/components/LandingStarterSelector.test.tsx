@@ -74,7 +74,7 @@ describe("LandingStarterSelector", () => {
       expect(overflow).not.toHaveClass("h-6", "px-1.5");
       expect(overflow?.querySelector("svg")).toHaveAttribute("width", "16");
       expect(overflow?.querySelector("svg")).toHaveAttribute("height", "16");
-      expect(view.container.querySelector('[data-starter-id="project-propose-change"]')).not.toHaveClass("min-h-9", "px-3");
+      expect(view.container.querySelector('[data-starter-id="project-propose-change"]')).not.toHaveClass("min-h-8", "px-3");
     } finally {
       view.unmount();
     }

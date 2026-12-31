@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -27,7 +26,7 @@ func TestWorkloadIdentityCallsCarryFederatedIdentity(t *testing.T) {
 	a.NoError(err)
 
 	identityID := generateRandomString("wi")
-	identity, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{
+	identity, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, &v1pb.CreateWorkloadIdentityRequest{
 		Parent:             workspace,
 		WorkloadIdentityId: identityID,
 		WorkloadIdentity: &v1pb.WorkloadIdentity{
@@ -39,9 +38,9 @@ func TestWorkloadIdentityCallsCarryFederatedIdentity(t *testing.T) {
 				SubjectPattern:   "repo:my-org/*",
 			},
 		},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, workspace, common.WorkloadIdentityBindingPrefix+identity.Msg.Email, "roles/workspaceAdmin")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, workspace, common.WorkloadIdentityBindingPrefix+identity.Email, "roles/workspaceAdmin")
 	a.NoError(err)
 
 	metadataDB, err := sql.Open("pgx", ctl.profile.PgURL)
@@ -55,14 +54,14 @@ func TestWorkloadIdentityCallsCarryFederatedIdentity(t *testing.T) {
 		Issuer:  "https://token.actions.githubusercontent.com",
 		Subject: "repo:my-org/" + identityID + ":ref:refs/heads/main",
 	}
-	identityToken, err := auth.GenerateWorkloadIdentityToken(identity.Msg.Email, workspaceID, federated, authSecret)
+	identityToken, err := auth.GenerateWorkloadIdentityToken(identity.Email, workspaceID, federated, authSecret)
 	a.NoError(err)
 
 	rename := func(title string) {
-		_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+		_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 			Project:    &v1pb.Project{Name: ctl.project.Name, Title: title},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-		}))
+		})
 		a.NoError(err)
 	}
 	adminToken := ctl.authInterceptor.token
@@ -72,18 +71,18 @@ func TestWorkloadIdentityCallsCarryFederatedIdentity(t *testing.T) {
 	rename("renamed by the admin")
 
 	search := func(filter string) []*v1pb.AuditLog {
-		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 			Parent: ctl.project.Name,
 			Filter: filter,
-		}))
+		})
 		a.NoError(err)
-		return resp.Msg.AuditLogs
+		return resp.AuditLogs
 	}
 
 	federatedRows := search(`federated_subject == "` + federated.Subject + `"`)
 	a.Len(federatedRows, 1)
 	a.Equal("/bytebase.v1.ProjectService/UpdateProject", federatedRows[0].Method)
-	a.Equal(common.FormatWorkloadIdentityEmail(identity.Msg.Email), federatedRows[0].Actor)
+	a.Equal(common.FormatWorkloadIdentityEmail(identity.Email), federatedRows[0].Actor)
 	a.Equal(federated.Issuer, federatedRows[0].GetFederatedIdentity().GetIssuer())
 	a.Equal(federated.Subject, federatedRows[0].GetFederatedIdentity().GetSubject())
 

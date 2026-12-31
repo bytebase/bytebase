@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/stretchr/testify/require"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	dorisdriver "github.com/bytebase/omni/doris/driver"
 	odriver "github.com/bytebase/omni/driver"
@@ -19,7 +21,6 @@ import (
 	oceanbasedriver "github.com/bytebase/omni/oceanbase/driver"
 	starrocksdriver "github.com/bytebase/omni/starrocks/driver"
 	tidbdriver "github.com/bytebase/omni/tidb/driver"
-	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"

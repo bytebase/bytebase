@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_DATABASE_GROUP_DETAIL } from "@/app/router/handles";
+import { ListEmpty } from "@/components/ListFeedback";
+import { ResourceTableName } from "@/components/ResourceTableName";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -11,6 +13,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Table,
   TableBody,
@@ -19,13 +23,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
+import { Tooltip } from "@/components/ui/tooltip";
+
 import { getProjectNameAndDatabaseGroupName } from "@/stores";
 import type { DatabaseGroup } from "@/types/proto-es/v1/database_group_service_pb";
 
 type Props = {
   readonly databaseGroupList: DatabaseGroup[];
   readonly loading?: boolean;
+  readonly onClear?: () => void;
   readonly showSelection?: boolean;
   readonly showExternalLink?: boolean;
   readonly showActions?: boolean;
@@ -48,6 +54,7 @@ type Props = {
  */
 export function DatabaseGroupDataTable({
   databaseGroupList,
+  onClear,
   loading,
   showSelection,
   showExternalLink,
@@ -135,7 +142,7 @@ export function DatabaseGroupDataTable({
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow className="bg-control-bg/50">
+              <TableRow>
                 {showSelection && <TableHead className="w-10" />}
                 <TableHead className="w-64">{t("common.name")}</TableHead>
                 <TableHead>{t("database.expression")}</TableHead>
@@ -151,7 +158,7 @@ export function DatabaseGroupDataTable({
                     className="py-8 text-center text-control-placeholder"
                   >
                     <div className="flex items-center justify-center gap-x-2">
-                      <div className="animate-spin h-4 w-4 border-2 border-accent border-t-transparent rounded-full" />
+                      <div className="animate-spin h-4 w-4 border-2 border-control border-t-transparent rounded-full" />
                       {t("common.loading")}
                     </div>
                   </TableCell>
@@ -162,7 +169,10 @@ export function DatabaseGroupDataTable({
                     colSpan={colCount}
                     className="py-8 text-center text-control-placeholder"
                   >
-                    {t("common.no-data")}
+                    <ListEmpty
+                      message={t("list.no-groups")}
+                      onClear={onClear}
+                    />
                   </TableCell>
                 </TableRow>
               ) : (
@@ -171,7 +181,11 @@ export function DatabaseGroupDataTable({
                   return (
                     <TableRow
                       key={group.name}
-                      className={cn("cursor-pointer")}
+                      className={
+                        onRowClick || onSelectedDatabaseGroupNamesChange
+                          ? "cursor-pointer"
+                          : undefined
+                      }
                       data-state={isSelected ? "selected" : undefined}
                       onClick={(e) => handleRowClick(e, group)}
                     >
@@ -180,19 +194,26 @@ export function DatabaseGroupDataTable({
                           <Checkbox
                             checked={isSelected}
                             disabled={!onSelectedDatabaseGroupNamesChange}
-                            aria-label={group.title}
+                            aria-label={`${group.title} (${group.name})`}
                             onCheckedChange={(checked) =>
                               toggleSingle(group.name, checked)
                             }
                           />
                         </TableCell>
                       )}
-                      <TableCell className="max-w-[16rem] truncate">
-                        {group.title}
+                      <TableCell className="max-w-[16rem]">
+                        <ResourceTableName
+                          text={group.title}
+                          onOpen={
+                            onRowClick
+                              ? (event) => onRowClick(event, group)
+                              : undefined
+                          }
+                        />
                       </TableCell>
-                      <TableCell className="truncate">
+                      <TableCell className="max-w-[24rem]">
                         {group.databaseExpr?.expression ? (
-                          group.databaseExpr.expression
+                          <EllipsisText text={group.databaseExpr.expression} />
                         ) : (
                           <span className="italic text-control-placeholder">
                             {t("common.empty")}
@@ -201,19 +222,12 @@ export function DatabaseGroupDataTable({
                       </TableCell>
                       {showExternalLink && (
                         <TableCell>
-                          <Button
-                            type="button"
-                            appearance="secondary"
-                            size="xs"
-                            className={cn(
-                              "flex items-center justify-end opacity-60",
-                              "hover:opacity-100 hover:bg-background hover:shadow-xs rounded-sm"
-                            )}
+                          <IconButton
+                            icon={ExternalLink}
+                            tooltip
                             onClick={(e) => handleExternalLink(e, group)}
-                            aria-label={t("common.view-details")}
-                          >
-                            <ExternalLink className="size-4" />
-                          </Button>
+                            aria-label={`${t("common.view-details")}: ${group.title} (${group.name})`}
+                          />
                         </TableCell>
                       )}
                       {showActions && (
@@ -266,17 +280,21 @@ function ActionDropdown({
 }) {
   const { t } = useTranslation();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const actionLabel = t("common.more-actions-for", {
+    name: `${group.title} (${getProjectNameAndDatabaseGroupName(group.name)[1]})`,
+  });
   return (
     <div className="flex justify-end">
       <DropdownMenu>
-        <DropdownMenuTrigger
-          ref={triggerRef}
-          className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
-          onClick={(e) => e.stopPropagation()}
-          aria-label={t("common.actions")}
-        >
-          <EllipsisVertical className="size-4" />
-        </DropdownMenuTrigger>
+        <Tooltip content={actionLabel}>
+          <DropdownMenuTrigger
+            ref={triggerRef}
+            render={
+              <IconButton icon={EllipsisVertical} aria-label={actionLabel} />
+            }
+            onClick={(e) => e.stopPropagation()}
+          />
+        </Tooltip>
         <DropdownMenuContent>
           <DropdownMenuItem
             className="text-error"

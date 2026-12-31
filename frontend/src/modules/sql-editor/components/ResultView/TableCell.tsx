@@ -79,14 +79,16 @@ export function TableCell({
     [plainValue, truncated]
   );
 
+  const singleCell =
+    selectionState.columns.length === 1 && selectionState.rows.length === 1;
   const selected = useMemo(() => {
     if (!allowSelect) return false;
     const { columns, rows } = selectionState;
-    if (columns.length === 1 && rows.length === 1) {
+    if (singleCell) {
       return columns[0] === colIndex && rows[0] === rowIndex;
     }
     return columns.includes(colIndex) || rows.includes(rowIndex);
-  }, [allowSelect, selectionState, colIndex, rowIndex]);
+  }, [allowSelect, selectionState, singleCell, colIndex, rowIndex]);
 
   const showDetail = () => {
     setDetail({ row: rowIndex, col: colIndex, view: "cell" });
@@ -119,8 +121,11 @@ export function TableCell({
       onClick={handleClick}
       className={cn(
         "relative w-full h-full px-2 py-1 flex items-center",
-        allowSelect ? "cursor-pointer hover:bg-accent/10" : "select-none",
-        selected && "bg-accent/20!"
+        allowSelect
+          ? "cursor-pointer hover:bg-control-bg-hover"
+          : "select-none",
+        selected && "bg-selected hover:bg-selected-hover",
+        selected && singleCell && "inset-ring inset-ring-selected-text"
       )}
     >
       <div
@@ -150,7 +155,7 @@ export function TableCell({
           <Button
             size="xs"
             appearance="outline"
-            className="w-6 p-0 rounded-full shadow opacity-90 hover:opacity-100"
+            className="w-6 p-0 rounded-full opacity-90 hover:opacity-100"
             onClick={(e) => {
               e.stopPropagation();
               showDetail();

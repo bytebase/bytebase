@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/cel-go/cel"
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/ext"
@@ -117,15 +117,15 @@ func ValidateApprovalExprForSource(expression string, source storepb.WorkspaceAp
 	ast, issues := e.Compile(expression)
 	if issues != nil && issues.Err() != nil {
 		if source == storepb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED {
-			return connect.NewError(connect.CodeInvalidArgument,
-				errors.Errorf("fallback rules can only use resource.project_id in conditions: %v", issues.Err()))
+			return connect.Errorf(connect.CodeInvalidArgument,
+				"fallback rules can only use resource.project_id in conditions: %v", issues.Err())
 		}
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid approval rule condition: %v", issues.Err()))
+		return connect.Errorf(connect.CodeInvalidArgument, "invalid approval rule condition: %v", issues.Err())
 	}
 	if source != storepb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED && source != storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE {
 		for _, ref := range ast.NativeRep().ReferenceMap() {
 			if ref.Name == CELAttributeIssueLabels {
-				return connect.NewError(connect.CodeInvalidArgument, errors.New("issue.labels is only supported for database change approval rules"))
+				return connect.NewError(connect.CodeInvalidArgument, "issue.labels is only supported for database change approval rules")
 			}
 		}
 	}
@@ -137,18 +137,18 @@ func ValidateApprovalExprForSource(expression string, source storepb.WorkspaceAp
 func compileConnectCEL(envFn func() (*cel.Env, error), expression string, outputType *cel.Type) (cel.Program, error) {
 	e, err := envFn()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	ast, issues := e.Compile(expression)
 	if issues != nil && issues.Err() != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, issues.Err())
+		return nil, connect.NewError(connect.CodeInvalidArgument, issues.Err().Error())
 	}
 	if outputType != nil && !ast.OutputType().IsExactType(outputType) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("expression must evaluate to %s, got %s", outputType, ast.OutputType()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "expression must evaluate to %s, got %s", outputType, ast.OutputType())
 	}
 	prog, err := e.Program(ast)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return prog, nil
 }
@@ -184,37 +184,96 @@ func ValidateProjectMemberCELExpr(expression *expr.Expr) (cel.Program, error) {
 }
 
 func EvalBindingCondition(expression string, requestTime time.Time) (bool, error) {
-	if expression == "" {
-		return true, nil
-	}
-	e, err := IAMConditionCELEnv()
+	return evalCondition(IAMConditionCELEnv, expression, map[string]any{CELAttributeRequestTime: requestTime})
+}
+
+// EvalMaskingExemptionCondition is EvalBindingCondition for a masking exemption.
+func EvalMaskingExemptionCondition(expression string, requestTime time.Time) (bool, error) {
+	return evalCondition(MaskingExemptionCELEnv, expression, map[string]any{CELAttributeRequestTime: requestTime})
+}
+
+// evalCondition reports whether expression can hold given attributes. An
+// attribute left out may have any value.
+func evalCondition(env func() (*cel.Env, error), expression string, attributes map[string]any) (bool, error) {
+	condition, err := compilePartialCondition(env, expression)
 	if err != nil {
-		return false, errors.Wrap(err, "failed to new cel env")
+		return false, err
+	}
+	return condition.CanHold(attributes)
+}
+
+// PartialCondition is a condition evaluated with some of its attributes.
+type PartialCondition struct {
+	// env is nil for an empty condition, which always holds.
+	env     *cel.Env
+	program cel.Program
+}
+
+// CompilePartialMaskingRule compiles the condition of a masking rule.
+func CompilePartialMaskingRule(expression string) (*PartialCondition, error) {
+	return compilePartialCondition(MaskingRuleCELEnv, expression)
+}
+
+// CompilePartialMaskingExemption compiles the condition of a masking exemption.
+func CompilePartialMaskingExemption(expression string) (*PartialCondition, error) {
+	return compilePartialCondition(MaskingExemptionCELEnv, expression)
+}
+
+func compilePartialCondition(env func() (*cel.Env, error), expression string) (*PartialCondition, error) {
+	if expression == "" {
+		return &PartialCondition{}, nil
+	}
+	e, err := env()
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to new cel env")
 	}
 	ast, iss := e.Compile(expression)
 	if iss != nil && iss.Err() != nil {
-		return false, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
+		return nil, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
 	}
-	// Enable partial evaluation because only request.time is supplied here.
-	prg, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
+	// Enable partial evaluation because only some attributes are supplied.
+	program, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
 	if err != nil {
-		return false, errors.Wrap(err, "failed to construct program")
+		return nil, errors.Wrap(err, "failed to construct program")
 	}
-	vars, err := e.PartialVars(map[string]any{CELAttributeRequestTime: requestTime})
+	return &PartialCondition{env: e, program: program}, nil
+}
+
+// CanHold reports whether the condition can hold given attributes. An
+// attribute left out may have any value.
+func (c *PartialCondition) CanHold(attributes map[string]any) (bool, error) {
+	holds, known, err := c.eval(attributes)
+	return holds || !known, err
+}
+
+// MustHold reports whether the condition holds given attributes, whatever the
+// value of an attribute left out.
+func (c *PartialCondition) MustHold(attributes map[string]any) (bool, error) {
+	holds, known, err := c.eval(attributes)
+	return holds && known, err
+}
+
+// eval reports whether the condition holds given attributes, where known says
+// that they decide it. An error counts as known not to hold.
+func (c *PartialCondition) eval(attributes map[string]any) (holds, known bool, err error) {
+	if c.env == nil {
+		return true, true, nil
+	}
+	vars, err := c.env.PartialVars(attributes)
 	if err != nil {
-		return false, errors.Wrap(err, "failed to get vars")
+		return false, true, errors.Wrap(err, "failed to get vars")
 	}
-	out, _, err := prg.Eval(vars)
+	out, _, err := c.program.Eval(vars)
 	if err != nil {
-		return false, errors.Wrap(err, "failed to eval cel expr")
+		return false, true, errors.Wrap(err, "failed to eval cel expr")
 	}
-	// A residual expression means the request.time check did not evaluate to false.
+	// A residual expression means that the attributes left out decide.
 	if !celtypes.IsBool(out) {
-		return true, nil
+		return false, false, nil
 	}
 	res, ok := out.Equal(celtypes.True).Value().(bool)
 	if !ok {
-		return false, errors.New("failed to convert cel result to bool")
+		return false, true, errors.New("failed to convert cel result to bool")
 	}
-	return res, nil
+	return res, true, nil
 }

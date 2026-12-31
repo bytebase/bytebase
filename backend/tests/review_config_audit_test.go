@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -18,12 +17,12 @@ func TestReviewConfigAuditLog(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loginResp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    "demo@example.com",
 		Password: "1024bytebase",
-	}))
+	})
 	a.NoError(err)
-	workspace := loginResp.Msg.GetUser().GetWorkspace()
+	workspace := loginResp.GetUser().GetWorkspace()
 	a.NotEmpty(workspace)
 
 	reviewConfigName := common.FormatReviewConfig(generateRandomString("review"))
@@ -40,13 +39,13 @@ func TestReviewConfigAuditLog(t *testing.T) {
 		},
 	}
 
-	created, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, connect.NewRequest(&v1pb.CreateReviewConfigRequest{
+	created, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, &v1pb.CreateReviewConfigRequest{
 		ReviewConfig: reviewConfig,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(reviewConfigName, created.Msg.Name)
+	a.Equal(reviewConfigName, created.Name)
 
-	policy, err := ctl.orgPolicyServiceClient.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	policy, err := ctl.orgPolicyServiceClient.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 		Parent: "environments/prod",
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_TAG,
@@ -58,42 +57,42 @@ func TestReviewConfigAuditLog(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	_, err = ctl.reviewConfigServiceClient.UpdateReviewConfig(ctx, connect.NewRequest(&v1pb.UpdateReviewConfigRequest{
+	_, err = ctl.reviewConfigServiceClient.UpdateReviewConfig(ctx, &v1pb.UpdateReviewConfigRequest{
 		ReviewConfig: &v1pb.ReviewConfig{
 			Name:  reviewConfigName,
 			Title: "updated audit review config",
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
+	})
 	a.NoError(err)
 
-	_, err = ctl.reviewConfigServiceClient.DeleteReviewConfig(ctx, connect.NewRequest(&v1pb.DeleteReviewConfigRequest{
+	_, err = ctl.reviewConfigServiceClient.DeleteReviewConfig(ctx, &v1pb.DeleteReviewConfigRequest{
 		Name: reviewConfigName,
-	}))
+	})
 	a.NoError(err)
 
-	tagPolicy, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{
-		Name: policy.Msg.Name,
-	}))
+	tagPolicy, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, &v1pb.GetPolicyRequest{
+		Name: policy.Name,
+	})
 	a.NoError(err)
-	a.NotNil(tagPolicy.Msg.GetTagPolicy())
-	a.NotContains(tagPolicy.Msg.GetTagPolicy().Tags, common.ReservedTagReviewConfig)
+	a.NotNil(tagPolicy.GetTagPolicy())
+	a.NotContains(tagPolicy.GetTagPolicy().Tags, common.ReservedTagReviewConfig)
 
 	for _, method := range []string{
 		"/bytebase.v1.ReviewConfigService/CreateReviewConfig",
 		"/bytebase.v1.ReviewConfigService/UpdateReviewConfig",
 		"/bytebase.v1.ReviewConfigService/DeleteReviewConfig",
 	} {
-		logs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		logs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 			Parent:  workspace,
 			Filter:  `method == "` + method + `"`,
 			OrderBy: "create_time desc",
-		}))
+		})
 		a.NoError(err)
-		a.NotEmpty(logs.Msg.AuditLogs, "%s must produce an audit entry", method)
-		a.Equal(reviewConfigName, logs.Msg.AuditLogs[0].Resource)
+		a.NotEmpty(logs.AuditLogs, "%s must produce an audit entry", method)
+		a.Equal(reviewConfigName, logs.AuditLogs[0].Resource)
 	}
 }

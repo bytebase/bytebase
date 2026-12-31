@@ -5,544 +5,636 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// DatabaseServiceName is the fully-qualified name of the DatabaseService service.
 	DatabaseServiceName = "bytebase.v1.DatabaseService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// DatabaseServiceGetDatabaseProcedure is the fully-qualified name of the DatabaseService's
-	// GetDatabase RPC.
+	// DatabaseServiceGetDatabaseProcedure is the procedure name of the DatabaseService's GetDatabase
+	// RPC.
 	DatabaseServiceGetDatabaseProcedure = "/bytebase.v1.DatabaseService/GetDatabase"
-	// DatabaseServiceBatchGetDatabasesProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceBatchGetDatabasesProcedure is the procedure name of the DatabaseService's
 	// BatchGetDatabases RPC.
 	DatabaseServiceBatchGetDatabasesProcedure = "/bytebase.v1.DatabaseService/BatchGetDatabases"
-	// DatabaseServiceListDatabasesProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceListDatabasesProcedure is the procedure name of the DatabaseService's
 	// ListDatabases RPC.
 	DatabaseServiceListDatabasesProcedure = "/bytebase.v1.DatabaseService/ListDatabases"
-	// DatabaseServiceSearchDatabasesProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceSearchDatabasesProcedure is the procedure name of the DatabaseService's
 	// SearchDatabases RPC.
 	DatabaseServiceSearchDatabasesProcedure = "/bytebase.v1.DatabaseService/SearchDatabases"
-	// DatabaseServiceUpdateDatabaseProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceUpdateDatabaseProcedure is the procedure name of the DatabaseService's
 	// UpdateDatabase RPC.
 	DatabaseServiceUpdateDatabaseProcedure = "/bytebase.v1.DatabaseService/UpdateDatabase"
-	// DatabaseServiceBatchUpdateDatabasesProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceBatchUpdateDatabasesProcedure is the procedure name of the DatabaseService's
 	// BatchUpdateDatabases RPC.
 	DatabaseServiceBatchUpdateDatabasesProcedure = "/bytebase.v1.DatabaseService/BatchUpdateDatabases"
-	// DatabaseServiceSyncDatabaseProcedure is the fully-qualified name of the DatabaseService's
-	// SyncDatabase RPC.
+	// DatabaseServiceSyncDatabaseProcedure is the procedure name of the DatabaseService's SyncDatabase
+	// RPC.
 	DatabaseServiceSyncDatabaseProcedure = "/bytebase.v1.DatabaseService/SyncDatabase"
-	// DatabaseServiceBatchSyncDatabasesProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceBatchSyncDatabasesProcedure is the procedure name of the DatabaseService's
 	// BatchSyncDatabases RPC.
 	DatabaseServiceBatchSyncDatabasesProcedure = "/bytebase.v1.DatabaseService/BatchSyncDatabases"
-	// DatabaseServiceGetDatabaseMetadataProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceGetDatabaseMetadataProcedure is the procedure name of the DatabaseService's
 	// GetDatabaseMetadata RPC.
 	DatabaseServiceGetDatabaseMetadataProcedure = "/bytebase.v1.DatabaseService/GetDatabaseMetadata"
-	// DatabaseServiceGetDatabaseSchemaProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceGetDatabaseSchemaProcedure is the procedure name of the DatabaseService's
 	// GetDatabaseSchema RPC.
 	DatabaseServiceGetDatabaseSchemaProcedure = "/bytebase.v1.DatabaseService/GetDatabaseSchema"
-	// DatabaseServiceGetDatabaseSDLSchemaProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceGetDatabaseSDLSchemaProcedure is the procedure name of the DatabaseService's
 	// GetDatabaseSDLSchema RPC.
 	DatabaseServiceGetDatabaseSDLSchemaProcedure = "/bytebase.v1.DatabaseService/GetDatabaseSDLSchema"
-	// DatabaseServiceDiffSchemaProcedure is the fully-qualified name of the DatabaseService's
-	// DiffSchema RPC.
+	// DatabaseServiceDiffSchemaProcedure is the procedure name of the DatabaseService's DiffSchema RPC.
 	DatabaseServiceDiffSchemaProcedure = "/bytebase.v1.DatabaseService/DiffSchema"
-	// DatabaseServiceDiffMetadataProcedure is the fully-qualified name of the DatabaseService's
-	// DiffMetadata RPC.
+	// DatabaseServiceDiffMetadataProcedure is the procedure name of the DatabaseService's DiffMetadata
+	// RPC.
 	DatabaseServiceDiffMetadataProcedure = "/bytebase.v1.DatabaseService/DiffMetadata"
-	// DatabaseServiceGetSchemaStringProcedure is the fully-qualified name of the DatabaseService's
+	// DatabaseServiceGetSchemaStringProcedure is the procedure name of the DatabaseService's
 	// GetSchemaString RPC.
 	DatabaseServiceGetSchemaStringProcedure = "/bytebase.v1.DatabaseService/GetSchemaString"
+)
+
+var (
+	databaseServiceGetDatabaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("GetDatabase"),
+			Procedure:  DatabaseServiceGetDatabaseProcedure,
+		}
+	})
+	databaseServiceBatchGetDatabasesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("BatchGetDatabases"),
+			Procedure:  DatabaseServiceBatchGetDatabasesProcedure,
+		}
+	})
+	databaseServiceListDatabasesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("ListDatabases"),
+			Procedure:  DatabaseServiceListDatabasesProcedure,
+		}
+	})
+	databaseServiceSearchDatabasesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("SearchDatabases"),
+			Procedure:  DatabaseServiceSearchDatabasesProcedure,
+		}
+	})
+	databaseServiceUpdateDatabaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("UpdateDatabase"),
+			Procedure:  DatabaseServiceUpdateDatabaseProcedure,
+		}
+	})
+	databaseServiceBatchUpdateDatabasesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("BatchUpdateDatabases"),
+			Procedure:  DatabaseServiceBatchUpdateDatabasesProcedure,
+		}
+	})
+	databaseServiceSyncDatabaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("SyncDatabase"),
+			Procedure:  DatabaseServiceSyncDatabaseProcedure,
+		}
+	})
+	databaseServiceBatchSyncDatabasesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("BatchSyncDatabases"),
+			Procedure:  DatabaseServiceBatchSyncDatabasesProcedure,
+		}
+	})
+	databaseServiceGetDatabaseMetadataSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("GetDatabaseMetadata"),
+			Procedure:  DatabaseServiceGetDatabaseMetadataProcedure,
+		}
+	})
+	databaseServiceGetDatabaseSchemaSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("GetDatabaseSchema"),
+			Procedure:  DatabaseServiceGetDatabaseSchemaProcedure,
+		}
+	})
+	databaseServiceGetDatabaseSDLSchemaSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("GetDatabaseSDLSchema"),
+			Procedure:  DatabaseServiceGetDatabaseSDLSchemaProcedure,
+		}
+	})
+	databaseServiceDiffSchemaSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("DiffSchema"),
+			Procedure:  DatabaseServiceDiffSchemaProcedure,
+		}
+	})
+	databaseServiceDiffMetadataSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("DiffMetadata"),
+			Procedure:  DatabaseServiceDiffMetadataProcedure,
+		}
+	})
+	databaseServiceGetSchemaStringSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods().ByName("GetSchemaString"),
+			Procedure:  DatabaseServiceGetSchemaStringProcedure,
+		}
+	})
 )
 
 // DatabaseServiceClient is a client for the bytebase.v1.DatabaseService service.
 type DatabaseServiceClient interface {
 	// Retrieves a database by name.
 	// Permissions required: bb.databases.get
-	GetDatabase(context.Context, *connect.Request[v1.GetDatabaseRequest]) (*connect.Response[v1.Database], error)
+	GetDatabase(context.Context, *v1.GetDatabaseRequest) (*v1.Database, error)
 	// Retrieves multiple databases by their names.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.databases.get (on each named database's project)
-	BatchGetDatabases(context.Context, *connect.Request[v1.BatchGetDatabasesRequest]) (*connect.Response[v1.BatchGetDatabasesResponse], error)
+	BatchGetDatabases(context.Context, *v1.BatchGetDatabasesRequest) (*v1.BatchGetDatabasesResponse, error)
 	// Lists databases in a project, instance, or workspace.
 	// Permissions required: bb.databases.list (for project or workspace parent), or bb.instances.get (for instance parent)
-	ListDatabases(context.Context, *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error)
+	ListDatabases(context.Context, *v1.ListDatabasesRequest) (*v1.ListDatabasesResponse, error)
 	// Searches for databases in every active project where the caller has the bb.databases.get permission, filtered by the specified filter.
 	// Permissions required: bb.databases.get (checked in each project)
-	SearchDatabases(context.Context, *connect.Request[v1.SearchDatabasesRequest]) (*connect.Response[v1.SearchDatabasesResponse], error)
+	SearchDatabases(context.Context, *v1.SearchDatabasesRequest) (*v1.SearchDatabasesResponse, error)
 	// Updates database properties such as labels and project assignment.
 	// Permissions required: bb.databases.update
-	UpdateDatabase(context.Context, *connect.Request[v1.UpdateDatabaseRequest]) (*connect.Response[v1.Database], error)
+	UpdateDatabase(context.Context, *v1.UpdateDatabaseRequest) (*v1.Database, error)
 	// Updates multiple databases in a single batch operation.
 	// Permissions required: bb.databases.update
-	BatchUpdateDatabases(context.Context, *connect.Request[v1.BatchUpdateDatabasesRequest]) (*connect.Response[v1.BatchUpdateDatabasesResponse], error)
+	BatchUpdateDatabases(context.Context, *v1.BatchUpdateDatabasesRequest) (*v1.BatchUpdateDatabasesResponse, error)
 	// Synchronizes database schema from the instance.
 	// Permissions required: bb.databases.sync
-	SyncDatabase(context.Context, *connect.Request[v1.SyncDatabaseRequest]) (*connect.Response[v1.SyncDatabaseResponse], error)
+	SyncDatabase(context.Context, *v1.SyncDatabaseRequest) (*v1.SyncDatabaseResponse, error)
 	// Synchronizes multiple databases in a single batch operation.
 	// Permissions required: bb.databases.sync
-	BatchSyncDatabases(context.Context, *connect.Request[v1.BatchSyncDatabasesRequest]) (*connect.Response[v1.BatchSyncDatabasesResponse], error)
+	BatchSyncDatabases(context.Context, *v1.BatchSyncDatabasesRequest) (*v1.BatchSyncDatabasesResponse, error)
 	// Retrieves database metadata including tables, columns, and indexes.
 	// Permissions required: bb.databases.getSchema
-	GetDatabaseMetadata(context.Context, *connect.Request[v1.GetDatabaseMetadataRequest]) (*connect.Response[v1.DatabaseMetadata], error)
+	GetDatabaseMetadata(context.Context, *v1.GetDatabaseMetadataRequest) (*v1.DatabaseMetadata, error)
 	// Retrieves database schema as DDL statements.
 	// Permissions required: bb.databases.getSchema
-	GetDatabaseSchema(context.Context, *connect.Request[v1.GetDatabaseSchemaRequest]) (*connect.Response[v1.DatabaseSchema], error)
+	GetDatabaseSchema(context.Context, *v1.GetDatabaseSchemaRequest) (*v1.DatabaseSchema, error)
 	// Retrieves database schema in SDL (Schema Definition Language) format.
 	// Permissions required: bb.databases.getSchema
-	GetDatabaseSDLSchema(context.Context, *connect.Request[v1.GetDatabaseSDLSchemaRequest]) (*connect.Response[v1.DatabaseSDLSchema], error)
+	GetDatabaseSDLSchema(context.Context, *v1.GetDatabaseSDLSchemaRequest) (*v1.DatabaseSDLSchema, error)
 	// Compares and generates migration statements between two schemas.
 	// Permissions required: bb.databases.get
-	DiffSchema(context.Context, *connect.Request[v1.DiffSchemaRequest]) (*connect.Response[v1.DiffSchemaResponse], error)
+	DiffSchema(context.Context, *v1.DiffSchemaRequest) (*v1.DiffSchemaResponse, error)
 	// Generates migration statements from the database's current schema to the
 	// given target metadata.
 	// Permissions required: bb.databases.diffMetadata
-	DiffMetadata(context.Context, *connect.Request[v1.DiffMetadataRequest]) (*connect.Response[v1.DiffMetadataResponse], error)
+	DiffMetadata(context.Context, *v1.DiffMetadataRequest) (*v1.DiffMetadataResponse, error)
 	// Generates schema DDL for a database object.
 	// Permissions required: bb.databases.getSchema
-	GetSchemaString(context.Context, *connect.Request[v1.GetSchemaStringRequest]) (*connect.Response[v1.GetSchemaStringResponse], error)
+	GetSchemaString(context.Context, *v1.GetSchemaStringRequest) (*v1.GetSchemaStringResponse, error)
 }
 
-// NewDatabaseServiceClient constructs a client for the bytebase.v1.DatabaseService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewDatabaseServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) DatabaseServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	databaseServiceMethods := v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods()
-	return &databaseServiceClient{
-		getDatabase: connect.NewClient[v1.GetDatabaseRequest, v1.Database](
-			httpClient,
-			baseURL+DatabaseServiceGetDatabaseProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("GetDatabase")),
-			connect.WithClientOptions(opts...),
-		),
-		batchGetDatabases: connect.NewClient[v1.BatchGetDatabasesRequest, v1.BatchGetDatabasesResponse](
-			httpClient,
-			baseURL+DatabaseServiceBatchGetDatabasesProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("BatchGetDatabases")),
-			connect.WithClientOptions(opts...),
-		),
-		listDatabases: connect.NewClient[v1.ListDatabasesRequest, v1.ListDatabasesResponse](
-			httpClient,
-			baseURL+DatabaseServiceListDatabasesProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("ListDatabases")),
-			connect.WithClientOptions(opts...),
-		),
-		searchDatabases: connect.NewClient[v1.SearchDatabasesRequest, v1.SearchDatabasesResponse](
-			httpClient,
-			baseURL+DatabaseServiceSearchDatabasesProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("SearchDatabases")),
-			connect.WithClientOptions(opts...),
-		),
-		updateDatabase: connect.NewClient[v1.UpdateDatabaseRequest, v1.Database](
-			httpClient,
-			baseURL+DatabaseServiceUpdateDatabaseProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("UpdateDatabase")),
-			connect.WithClientOptions(opts...),
-		),
-		batchUpdateDatabases: connect.NewClient[v1.BatchUpdateDatabasesRequest, v1.BatchUpdateDatabasesResponse](
-			httpClient,
-			baseURL+DatabaseServiceBatchUpdateDatabasesProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("BatchUpdateDatabases")),
-			connect.WithClientOptions(opts...),
-		),
-		syncDatabase: connect.NewClient[v1.SyncDatabaseRequest, v1.SyncDatabaseResponse](
-			httpClient,
-			baseURL+DatabaseServiceSyncDatabaseProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("SyncDatabase")),
-			connect.WithClientOptions(opts...),
-		),
-		batchSyncDatabases: connect.NewClient[v1.BatchSyncDatabasesRequest, v1.BatchSyncDatabasesResponse](
-			httpClient,
-			baseURL+DatabaseServiceBatchSyncDatabasesProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("BatchSyncDatabases")),
-			connect.WithClientOptions(opts...),
-		),
-		getDatabaseMetadata: connect.NewClient[v1.GetDatabaseMetadataRequest, v1.DatabaseMetadata](
-			httpClient,
-			baseURL+DatabaseServiceGetDatabaseMetadataProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("GetDatabaseMetadata")),
-			connect.WithClientOptions(opts...),
-		),
-		getDatabaseSchema: connect.NewClient[v1.GetDatabaseSchemaRequest, v1.DatabaseSchema](
-			httpClient,
-			baseURL+DatabaseServiceGetDatabaseSchemaProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("GetDatabaseSchema")),
-			connect.WithClientOptions(opts...),
-		),
-		getDatabaseSDLSchema: connect.NewClient[v1.GetDatabaseSDLSchemaRequest, v1.DatabaseSDLSchema](
-			httpClient,
-			baseURL+DatabaseServiceGetDatabaseSDLSchemaProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("GetDatabaseSDLSchema")),
-			connect.WithClientOptions(opts...),
-		),
-		diffSchema: connect.NewClient[v1.DiffSchemaRequest, v1.DiffSchemaResponse](
-			httpClient,
-			baseURL+DatabaseServiceDiffSchemaProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("DiffSchema")),
-			connect.WithClientOptions(opts...),
-		),
-		diffMetadata: connect.NewClient[v1.DiffMetadataRequest, v1.DiffMetadataResponse](
-			httpClient,
-			baseURL+DatabaseServiceDiffMetadataProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("DiffMetadata")),
-			connect.WithClientOptions(opts...),
-		),
-		getSchemaString: connect.NewClient[v1.GetSchemaStringRequest, v1.GetSchemaStringResponse](
-			httpClient,
-			baseURL+DatabaseServiceGetSchemaStringProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("GetSchemaString")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// databaseServiceClient implements DatabaseServiceClient.
-type databaseServiceClient struct {
-	getDatabase          *connect.Client[v1.GetDatabaseRequest, v1.Database]
-	batchGetDatabases    *connect.Client[v1.BatchGetDatabasesRequest, v1.BatchGetDatabasesResponse]
-	listDatabases        *connect.Client[v1.ListDatabasesRequest, v1.ListDatabasesResponse]
-	searchDatabases      *connect.Client[v1.SearchDatabasesRequest, v1.SearchDatabasesResponse]
-	updateDatabase       *connect.Client[v1.UpdateDatabaseRequest, v1.Database]
-	batchUpdateDatabases *connect.Client[v1.BatchUpdateDatabasesRequest, v1.BatchUpdateDatabasesResponse]
-	syncDatabase         *connect.Client[v1.SyncDatabaseRequest, v1.SyncDatabaseResponse]
-	batchSyncDatabases   *connect.Client[v1.BatchSyncDatabasesRequest, v1.BatchSyncDatabasesResponse]
-	getDatabaseMetadata  *connect.Client[v1.GetDatabaseMetadataRequest, v1.DatabaseMetadata]
-	getDatabaseSchema    *connect.Client[v1.GetDatabaseSchemaRequest, v1.DatabaseSchema]
-	getDatabaseSDLSchema *connect.Client[v1.GetDatabaseSDLSchemaRequest, v1.DatabaseSDLSchema]
-	diffSchema           *connect.Client[v1.DiffSchemaRequest, v1.DiffSchemaResponse]
-	diffMetadata         *connect.Client[v1.DiffMetadataRequest, v1.DiffMetadataResponse]
-	getSchemaString      *connect.Client[v1.GetSchemaStringRequest, v1.GetSchemaStringResponse]
-}
-
-// GetDatabase calls bytebase.v1.DatabaseService.GetDatabase.
-func (c *databaseServiceClient) GetDatabase(ctx context.Context, req *connect.Request[v1.GetDatabaseRequest]) (*connect.Response[v1.Database], error) {
-	return c.getDatabase.CallUnary(ctx, req)
-}
-
-// BatchGetDatabases calls bytebase.v1.DatabaseService.BatchGetDatabases.
-func (c *databaseServiceClient) BatchGetDatabases(ctx context.Context, req *connect.Request[v1.BatchGetDatabasesRequest]) (*connect.Response[v1.BatchGetDatabasesResponse], error) {
-	return c.batchGetDatabases.CallUnary(ctx, req)
-}
-
-// ListDatabases calls bytebase.v1.DatabaseService.ListDatabases.
-func (c *databaseServiceClient) ListDatabases(ctx context.Context, req *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error) {
-	return c.listDatabases.CallUnary(ctx, req)
-}
-
-// SearchDatabases calls bytebase.v1.DatabaseService.SearchDatabases.
-func (c *databaseServiceClient) SearchDatabases(ctx context.Context, req *connect.Request[v1.SearchDatabasesRequest]) (*connect.Response[v1.SearchDatabasesResponse], error) {
-	return c.searchDatabases.CallUnary(ctx, req)
-}
-
-// UpdateDatabase calls bytebase.v1.DatabaseService.UpdateDatabase.
-func (c *databaseServiceClient) UpdateDatabase(ctx context.Context, req *connect.Request[v1.UpdateDatabaseRequest]) (*connect.Response[v1.Database], error) {
-	return c.updateDatabase.CallUnary(ctx, req)
-}
-
-// BatchUpdateDatabases calls bytebase.v1.DatabaseService.BatchUpdateDatabases.
-func (c *databaseServiceClient) BatchUpdateDatabases(ctx context.Context, req *connect.Request[v1.BatchUpdateDatabasesRequest]) (*connect.Response[v1.BatchUpdateDatabasesResponse], error) {
-	return c.batchUpdateDatabases.CallUnary(ctx, req)
-}
-
-// SyncDatabase calls bytebase.v1.DatabaseService.SyncDatabase.
-func (c *databaseServiceClient) SyncDatabase(ctx context.Context, req *connect.Request[v1.SyncDatabaseRequest]) (*connect.Response[v1.SyncDatabaseResponse], error) {
-	return c.syncDatabase.CallUnary(ctx, req)
-}
-
-// BatchSyncDatabases calls bytebase.v1.DatabaseService.BatchSyncDatabases.
-func (c *databaseServiceClient) BatchSyncDatabases(ctx context.Context, req *connect.Request[v1.BatchSyncDatabasesRequest]) (*connect.Response[v1.BatchSyncDatabasesResponse], error) {
-	return c.batchSyncDatabases.CallUnary(ctx, req)
-}
-
-// GetDatabaseMetadata calls bytebase.v1.DatabaseService.GetDatabaseMetadata.
-func (c *databaseServiceClient) GetDatabaseMetadata(ctx context.Context, req *connect.Request[v1.GetDatabaseMetadataRequest]) (*connect.Response[v1.DatabaseMetadata], error) {
-	return c.getDatabaseMetadata.CallUnary(ctx, req)
-}
-
-// GetDatabaseSchema calls bytebase.v1.DatabaseService.GetDatabaseSchema.
-func (c *databaseServiceClient) GetDatabaseSchema(ctx context.Context, req *connect.Request[v1.GetDatabaseSchemaRequest]) (*connect.Response[v1.DatabaseSchema], error) {
-	return c.getDatabaseSchema.CallUnary(ctx, req)
-}
-
-// GetDatabaseSDLSchema calls bytebase.v1.DatabaseService.GetDatabaseSDLSchema.
-func (c *databaseServiceClient) GetDatabaseSDLSchema(ctx context.Context, req *connect.Request[v1.GetDatabaseSDLSchemaRequest]) (*connect.Response[v1.DatabaseSDLSchema], error) {
-	return c.getDatabaseSDLSchema.CallUnary(ctx, req)
-}
-
-// DiffSchema calls bytebase.v1.DatabaseService.DiffSchema.
-func (c *databaseServiceClient) DiffSchema(ctx context.Context, req *connect.Request[v1.DiffSchemaRequest]) (*connect.Response[v1.DiffSchemaResponse], error) {
-	return c.diffSchema.CallUnary(ctx, req)
-}
-
-// DiffMetadata calls bytebase.v1.DatabaseService.DiffMetadata.
-func (c *databaseServiceClient) DiffMetadata(ctx context.Context, req *connect.Request[v1.DiffMetadataRequest]) (*connect.Response[v1.DiffMetadataResponse], error) {
-	return c.diffMetadata.CallUnary(ctx, req)
-}
-
-// GetSchemaString calls bytebase.v1.DatabaseService.GetSchemaString.
-func (c *databaseServiceClient) GetSchemaString(ctx context.Context, req *connect.Request[v1.GetSchemaStringRequest]) (*connect.Response[v1.GetSchemaStringResponse], error) {
-	return c.getSchemaString.CallUnary(ctx, req)
+// NewDatabaseServiceClient constructs a client for the bytebase.v1.DatabaseService service.
+// Multiple service clients may share a single connect.Client.
+func NewDatabaseServiceClient(client *connect.Client) DatabaseServiceClient {
+	return &databaseServiceClient{client: client}
 }
 
 // DatabaseServiceHandler is an implementation of the bytebase.v1.DatabaseService service.
 type DatabaseServiceHandler interface {
 	// Retrieves a database by name.
 	// Permissions required: bb.databases.get
-	GetDatabase(context.Context, *connect.Request[v1.GetDatabaseRequest]) (*connect.Response[v1.Database], error)
+	GetDatabase(context.Context, *v1.GetDatabaseRequest) (*v1.Database, error)
 	// Retrieves multiple databases by their names.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.databases.get (on each named database's project)
-	BatchGetDatabases(context.Context, *connect.Request[v1.BatchGetDatabasesRequest]) (*connect.Response[v1.BatchGetDatabasesResponse], error)
+	BatchGetDatabases(context.Context, *v1.BatchGetDatabasesRequest) (*v1.BatchGetDatabasesResponse, error)
 	// Lists databases in a project, instance, or workspace.
 	// Permissions required: bb.databases.list (for project or workspace parent), or bb.instances.get (for instance parent)
-	ListDatabases(context.Context, *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error)
+	ListDatabases(context.Context, *v1.ListDatabasesRequest) (*v1.ListDatabasesResponse, error)
 	// Searches for databases in every active project where the caller has the bb.databases.get permission, filtered by the specified filter.
 	// Permissions required: bb.databases.get (checked in each project)
-	SearchDatabases(context.Context, *connect.Request[v1.SearchDatabasesRequest]) (*connect.Response[v1.SearchDatabasesResponse], error)
+	SearchDatabases(context.Context, *v1.SearchDatabasesRequest) (*v1.SearchDatabasesResponse, error)
 	// Updates database properties such as labels and project assignment.
 	// Permissions required: bb.databases.update
-	UpdateDatabase(context.Context, *connect.Request[v1.UpdateDatabaseRequest]) (*connect.Response[v1.Database], error)
+	UpdateDatabase(context.Context, *v1.UpdateDatabaseRequest) (*v1.Database, error)
 	// Updates multiple databases in a single batch operation.
 	// Permissions required: bb.databases.update
-	BatchUpdateDatabases(context.Context, *connect.Request[v1.BatchUpdateDatabasesRequest]) (*connect.Response[v1.BatchUpdateDatabasesResponse], error)
+	BatchUpdateDatabases(context.Context, *v1.BatchUpdateDatabasesRequest) (*v1.BatchUpdateDatabasesResponse, error)
 	// Synchronizes database schema from the instance.
 	// Permissions required: bb.databases.sync
-	SyncDatabase(context.Context, *connect.Request[v1.SyncDatabaseRequest]) (*connect.Response[v1.SyncDatabaseResponse], error)
+	SyncDatabase(context.Context, *v1.SyncDatabaseRequest) (*v1.SyncDatabaseResponse, error)
 	// Synchronizes multiple databases in a single batch operation.
 	// Permissions required: bb.databases.sync
-	BatchSyncDatabases(context.Context, *connect.Request[v1.BatchSyncDatabasesRequest]) (*connect.Response[v1.BatchSyncDatabasesResponse], error)
+	BatchSyncDatabases(context.Context, *v1.BatchSyncDatabasesRequest) (*v1.BatchSyncDatabasesResponse, error)
 	// Retrieves database metadata including tables, columns, and indexes.
 	// Permissions required: bb.databases.getSchema
-	GetDatabaseMetadata(context.Context, *connect.Request[v1.GetDatabaseMetadataRequest]) (*connect.Response[v1.DatabaseMetadata], error)
+	GetDatabaseMetadata(context.Context, *v1.GetDatabaseMetadataRequest) (*v1.DatabaseMetadata, error)
 	// Retrieves database schema as DDL statements.
 	// Permissions required: bb.databases.getSchema
-	GetDatabaseSchema(context.Context, *connect.Request[v1.GetDatabaseSchemaRequest]) (*connect.Response[v1.DatabaseSchema], error)
+	GetDatabaseSchema(context.Context, *v1.GetDatabaseSchemaRequest) (*v1.DatabaseSchema, error)
 	// Retrieves database schema in SDL (Schema Definition Language) format.
 	// Permissions required: bb.databases.getSchema
-	GetDatabaseSDLSchema(context.Context, *connect.Request[v1.GetDatabaseSDLSchemaRequest]) (*connect.Response[v1.DatabaseSDLSchema], error)
+	GetDatabaseSDLSchema(context.Context, *v1.GetDatabaseSDLSchemaRequest) (*v1.DatabaseSDLSchema, error)
 	// Compares and generates migration statements between two schemas.
 	// Permissions required: bb.databases.get
-	DiffSchema(context.Context, *connect.Request[v1.DiffSchemaRequest]) (*connect.Response[v1.DiffSchemaResponse], error)
+	DiffSchema(context.Context, *v1.DiffSchemaRequest) (*v1.DiffSchemaResponse, error)
 	// Generates migration statements from the database's current schema to the
 	// given target metadata.
 	// Permissions required: bb.databases.diffMetadata
-	DiffMetadata(context.Context, *connect.Request[v1.DiffMetadataRequest]) (*connect.Response[v1.DiffMetadataResponse], error)
+	DiffMetadata(context.Context, *v1.DiffMetadataRequest) (*v1.DiffMetadataResponse, error)
 	// Generates schema DDL for a database object.
 	// Permissions required: bb.databases.getSchema
-	GetSchemaString(context.Context, *connect.Request[v1.GetSchemaStringRequest]) (*connect.Response[v1.GetSchemaStringResponse], error)
+	GetSchemaString(context.Context, *v1.GetSchemaStringRequest) (*v1.GetSchemaStringResponse, error)
 }
 
-// NewDatabaseServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	databaseServiceMethods := v1.File_v1_database_service_proto.Services().ByName("DatabaseService").Methods()
-	databaseServiceGetDatabaseHandler := connect.NewUnaryHandler(
-		DatabaseServiceGetDatabaseProcedure,
-		svc.GetDatabase,
-		connect.WithSchema(databaseServiceMethods.ByName("GetDatabase")),
-		connect.WithHandlerOptions(opts...),
+// RegisterDatabaseServiceHandler registers svc as the bytebase.v1.DatabaseService implementation on
+// server.
+func RegisterDatabaseServiceHandler(server *connect.Server, svc DatabaseServiceHandler) {
+	adapter := databaseServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: databaseServiceGetDatabaseSpec(), Handler: adapter.getDatabase},
+		connect.Method{Spec: databaseServiceBatchGetDatabasesSpec(), Handler: adapter.batchGetDatabases},
+		connect.Method{Spec: databaseServiceListDatabasesSpec(), Handler: adapter.listDatabases},
+		connect.Method{Spec: databaseServiceSearchDatabasesSpec(), Handler: adapter.searchDatabases},
+		connect.Method{Spec: databaseServiceUpdateDatabaseSpec(), Handler: adapter.updateDatabase},
+		connect.Method{Spec: databaseServiceBatchUpdateDatabasesSpec(), Handler: adapter.batchUpdateDatabases},
+		connect.Method{Spec: databaseServiceSyncDatabaseSpec(), Handler: adapter.syncDatabase},
+		connect.Method{Spec: databaseServiceBatchSyncDatabasesSpec(), Handler: adapter.batchSyncDatabases},
+		connect.Method{Spec: databaseServiceGetDatabaseMetadataSpec(), Handler: adapter.getDatabaseMetadata},
+		connect.Method{Spec: databaseServiceGetDatabaseSchemaSpec(), Handler: adapter.getDatabaseSchema},
+		connect.Method{Spec: databaseServiceGetDatabaseSDLSchemaSpec(), Handler: adapter.getDatabaseSDLSchema},
+		connect.Method{Spec: databaseServiceDiffSchemaSpec(), Handler: adapter.diffSchema},
+		connect.Method{Spec: databaseServiceDiffMetadataSpec(), Handler: adapter.diffMetadata},
+		connect.Method{Spec: databaseServiceGetSchemaStringSpec(), Handler: adapter.getSchemaString},
 	)
-	databaseServiceBatchGetDatabasesHandler := connect.NewUnaryHandler(
-		DatabaseServiceBatchGetDatabasesProcedure,
-		svc.BatchGetDatabases,
-		connect.WithSchema(databaseServiceMethods.ByName("BatchGetDatabases")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceListDatabasesHandler := connect.NewUnaryHandler(
-		DatabaseServiceListDatabasesProcedure,
-		svc.ListDatabases,
-		connect.WithSchema(databaseServiceMethods.ByName("ListDatabases")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceSearchDatabasesHandler := connect.NewUnaryHandler(
-		DatabaseServiceSearchDatabasesProcedure,
-		svc.SearchDatabases,
-		connect.WithSchema(databaseServiceMethods.ByName("SearchDatabases")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceUpdateDatabaseHandler := connect.NewUnaryHandler(
-		DatabaseServiceUpdateDatabaseProcedure,
-		svc.UpdateDatabase,
-		connect.WithSchema(databaseServiceMethods.ByName("UpdateDatabase")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceBatchUpdateDatabasesHandler := connect.NewUnaryHandler(
-		DatabaseServiceBatchUpdateDatabasesProcedure,
-		svc.BatchUpdateDatabases,
-		connect.WithSchema(databaseServiceMethods.ByName("BatchUpdateDatabases")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceSyncDatabaseHandler := connect.NewUnaryHandler(
-		DatabaseServiceSyncDatabaseProcedure,
-		svc.SyncDatabase,
-		connect.WithSchema(databaseServiceMethods.ByName("SyncDatabase")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceBatchSyncDatabasesHandler := connect.NewUnaryHandler(
-		DatabaseServiceBatchSyncDatabasesProcedure,
-		svc.BatchSyncDatabases,
-		connect.WithSchema(databaseServiceMethods.ByName("BatchSyncDatabases")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceGetDatabaseMetadataHandler := connect.NewUnaryHandler(
-		DatabaseServiceGetDatabaseMetadataProcedure,
-		svc.GetDatabaseMetadata,
-		connect.WithSchema(databaseServiceMethods.ByName("GetDatabaseMetadata")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceGetDatabaseSchemaHandler := connect.NewUnaryHandler(
-		DatabaseServiceGetDatabaseSchemaProcedure,
-		svc.GetDatabaseSchema,
-		connect.WithSchema(databaseServiceMethods.ByName("GetDatabaseSchema")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceGetDatabaseSDLSchemaHandler := connect.NewUnaryHandler(
-		DatabaseServiceGetDatabaseSDLSchemaProcedure,
-		svc.GetDatabaseSDLSchema,
-		connect.WithSchema(databaseServiceMethods.ByName("GetDatabaseSDLSchema")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceDiffSchemaHandler := connect.NewUnaryHandler(
-		DatabaseServiceDiffSchemaProcedure,
-		svc.DiffSchema,
-		connect.WithSchema(databaseServiceMethods.ByName("DiffSchema")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceDiffMetadataHandler := connect.NewUnaryHandler(
-		DatabaseServiceDiffMetadataProcedure,
-		svc.DiffMetadata,
-		connect.WithSchema(databaseServiceMethods.ByName("DiffMetadata")),
-		connect.WithHandlerOptions(opts...),
-	)
-	databaseServiceGetSchemaStringHandler := connect.NewUnaryHandler(
-		DatabaseServiceGetSchemaStringProcedure,
-		svc.GetSchemaString,
-		connect.WithSchema(databaseServiceMethods.ByName("GetSchemaString")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.DatabaseService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case DatabaseServiceGetDatabaseProcedure:
-			databaseServiceGetDatabaseHandler.ServeHTTP(w, r)
-		case DatabaseServiceBatchGetDatabasesProcedure:
-			databaseServiceBatchGetDatabasesHandler.ServeHTTP(w, r)
-		case DatabaseServiceListDatabasesProcedure:
-			databaseServiceListDatabasesHandler.ServeHTTP(w, r)
-		case DatabaseServiceSearchDatabasesProcedure:
-			databaseServiceSearchDatabasesHandler.ServeHTTP(w, r)
-		case DatabaseServiceUpdateDatabaseProcedure:
-			databaseServiceUpdateDatabaseHandler.ServeHTTP(w, r)
-		case DatabaseServiceBatchUpdateDatabasesProcedure:
-			databaseServiceBatchUpdateDatabasesHandler.ServeHTTP(w, r)
-		case DatabaseServiceSyncDatabaseProcedure:
-			databaseServiceSyncDatabaseHandler.ServeHTTP(w, r)
-		case DatabaseServiceBatchSyncDatabasesProcedure:
-			databaseServiceBatchSyncDatabasesHandler.ServeHTTP(w, r)
-		case DatabaseServiceGetDatabaseMetadataProcedure:
-			databaseServiceGetDatabaseMetadataHandler.ServeHTTP(w, r)
-		case DatabaseServiceGetDatabaseSchemaProcedure:
-			databaseServiceGetDatabaseSchemaHandler.ServeHTTP(w, r)
-		case DatabaseServiceGetDatabaseSDLSchemaProcedure:
-			databaseServiceGetDatabaseSDLSchemaHandler.ServeHTTP(w, r)
-		case DatabaseServiceDiffSchemaProcedure:
-			databaseServiceDiffSchemaHandler.ServeHTTP(w, r)
-		case DatabaseServiceDiffMetadataProcedure:
-			databaseServiceDiffMetadataHandler.ServeHTTP(w, r)
-		case DatabaseServiceGetSchemaStringProcedure:
-			databaseServiceGetSchemaStringHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedDatabaseServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedDatabaseServiceHandler struct{}
 
-func (UnimplementedDatabaseServiceHandler) GetDatabase(context.Context, *connect.Request[v1.GetDatabaseRequest]) (*connect.Response[v1.Database], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.GetDatabase is not implemented"))
+func (UnimplementedDatabaseServiceHandler) GetDatabase(context.Context, *v1.GetDatabaseRequest) (*v1.Database, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.GetDatabase is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) BatchGetDatabases(context.Context, *connect.Request[v1.BatchGetDatabasesRequest]) (*connect.Response[v1.BatchGetDatabasesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.BatchGetDatabases is not implemented"))
+func (UnimplementedDatabaseServiceHandler) BatchGetDatabases(context.Context, *v1.BatchGetDatabasesRequest) (*v1.BatchGetDatabasesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.BatchGetDatabases is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) ListDatabases(context.Context, *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.ListDatabases is not implemented"))
+func (UnimplementedDatabaseServiceHandler) ListDatabases(context.Context, *v1.ListDatabasesRequest) (*v1.ListDatabasesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.ListDatabases is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) SearchDatabases(context.Context, *connect.Request[v1.SearchDatabasesRequest]) (*connect.Response[v1.SearchDatabasesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.SearchDatabases is not implemented"))
+func (UnimplementedDatabaseServiceHandler) SearchDatabases(context.Context, *v1.SearchDatabasesRequest) (*v1.SearchDatabasesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.SearchDatabases is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) UpdateDatabase(context.Context, *connect.Request[v1.UpdateDatabaseRequest]) (*connect.Response[v1.Database], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.UpdateDatabase is not implemented"))
+func (UnimplementedDatabaseServiceHandler) UpdateDatabase(context.Context, *v1.UpdateDatabaseRequest) (*v1.Database, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.UpdateDatabase is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) BatchUpdateDatabases(context.Context, *connect.Request[v1.BatchUpdateDatabasesRequest]) (*connect.Response[v1.BatchUpdateDatabasesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.BatchUpdateDatabases is not implemented"))
+func (UnimplementedDatabaseServiceHandler) BatchUpdateDatabases(context.Context, *v1.BatchUpdateDatabasesRequest) (*v1.BatchUpdateDatabasesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.BatchUpdateDatabases is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) SyncDatabase(context.Context, *connect.Request[v1.SyncDatabaseRequest]) (*connect.Response[v1.SyncDatabaseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.SyncDatabase is not implemented"))
+func (UnimplementedDatabaseServiceHandler) SyncDatabase(context.Context, *v1.SyncDatabaseRequest) (*v1.SyncDatabaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.SyncDatabase is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) BatchSyncDatabases(context.Context, *connect.Request[v1.BatchSyncDatabasesRequest]) (*connect.Response[v1.BatchSyncDatabasesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.BatchSyncDatabases is not implemented"))
+func (UnimplementedDatabaseServiceHandler) BatchSyncDatabases(context.Context, *v1.BatchSyncDatabasesRequest) (*v1.BatchSyncDatabasesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.BatchSyncDatabases is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) GetDatabaseMetadata(context.Context, *connect.Request[v1.GetDatabaseMetadataRequest]) (*connect.Response[v1.DatabaseMetadata], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.GetDatabaseMetadata is not implemented"))
+func (UnimplementedDatabaseServiceHandler) GetDatabaseMetadata(context.Context, *v1.GetDatabaseMetadataRequest) (*v1.DatabaseMetadata, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.GetDatabaseMetadata is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) GetDatabaseSchema(context.Context, *connect.Request[v1.GetDatabaseSchemaRequest]) (*connect.Response[v1.DatabaseSchema], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.GetDatabaseSchema is not implemented"))
+func (UnimplementedDatabaseServiceHandler) GetDatabaseSchema(context.Context, *v1.GetDatabaseSchemaRequest) (*v1.DatabaseSchema, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.GetDatabaseSchema is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) GetDatabaseSDLSchema(context.Context, *connect.Request[v1.GetDatabaseSDLSchemaRequest]) (*connect.Response[v1.DatabaseSDLSchema], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.GetDatabaseSDLSchema is not implemented"))
+func (UnimplementedDatabaseServiceHandler) GetDatabaseSDLSchema(context.Context, *v1.GetDatabaseSDLSchemaRequest) (*v1.DatabaseSDLSchema, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.GetDatabaseSDLSchema is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) DiffSchema(context.Context, *connect.Request[v1.DiffSchemaRequest]) (*connect.Response[v1.DiffSchemaResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.DiffSchema is not implemented"))
+func (UnimplementedDatabaseServiceHandler) DiffSchema(context.Context, *v1.DiffSchemaRequest) (*v1.DiffSchemaResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.DiffSchema is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) DiffMetadata(context.Context, *connect.Request[v1.DiffMetadataRequest]) (*connect.Response[v1.DiffMetadataResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.DiffMetadata is not implemented"))
+func (UnimplementedDatabaseServiceHandler) DiffMetadata(context.Context, *v1.DiffMetadataRequest) (*v1.DiffMetadataResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.DiffMetadata is not implemented")
 }
 
-func (UnimplementedDatabaseServiceHandler) GetSchemaString(context.Context, *connect.Request[v1.GetSchemaStringRequest]) (*connect.Response[v1.GetSchemaStringResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.DatabaseService.GetSchemaString is not implemented"))
+func (UnimplementedDatabaseServiceHandler) GetSchemaString(context.Context, *v1.GetSchemaStringRequest) (*v1.GetSchemaStringResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.DatabaseService.GetSchemaString is not implemented")
+}
+
+type databaseServiceClient struct {
+	client *connect.Client
+}
+
+func (c *databaseServiceClient) GetDatabase(ctx context.Context, req *v1.GetDatabaseRequest) (*v1.Database, error) {
+	var res v1.Database
+	if err := c.client.CallUnary(ctx, databaseServiceGetDatabaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) BatchGetDatabases(ctx context.Context, req *v1.BatchGetDatabasesRequest) (*v1.BatchGetDatabasesResponse, error) {
+	var res v1.BatchGetDatabasesResponse
+	if err := c.client.CallUnary(ctx, databaseServiceBatchGetDatabasesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) ListDatabases(ctx context.Context, req *v1.ListDatabasesRequest) (*v1.ListDatabasesResponse, error) {
+	var res v1.ListDatabasesResponse
+	if err := c.client.CallUnary(ctx, databaseServiceListDatabasesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) SearchDatabases(ctx context.Context, req *v1.SearchDatabasesRequest) (*v1.SearchDatabasesResponse, error) {
+	var res v1.SearchDatabasesResponse
+	if err := c.client.CallUnary(ctx, databaseServiceSearchDatabasesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) UpdateDatabase(ctx context.Context, req *v1.UpdateDatabaseRequest) (*v1.Database, error) {
+	var res v1.Database
+	if err := c.client.CallUnary(ctx, databaseServiceUpdateDatabaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) BatchUpdateDatabases(ctx context.Context, req *v1.BatchUpdateDatabasesRequest) (*v1.BatchUpdateDatabasesResponse, error) {
+	var res v1.BatchUpdateDatabasesResponse
+	if err := c.client.CallUnary(ctx, databaseServiceBatchUpdateDatabasesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) SyncDatabase(ctx context.Context, req *v1.SyncDatabaseRequest) (*v1.SyncDatabaseResponse, error) {
+	var res v1.SyncDatabaseResponse
+	if err := c.client.CallUnary(ctx, databaseServiceSyncDatabaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) BatchSyncDatabases(ctx context.Context, req *v1.BatchSyncDatabasesRequest) (*v1.BatchSyncDatabasesResponse, error) {
+	var res v1.BatchSyncDatabasesResponse
+	if err := c.client.CallUnary(ctx, databaseServiceBatchSyncDatabasesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) GetDatabaseMetadata(ctx context.Context, req *v1.GetDatabaseMetadataRequest) (*v1.DatabaseMetadata, error) {
+	var res v1.DatabaseMetadata
+	if err := c.client.CallUnary(ctx, databaseServiceGetDatabaseMetadataSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) GetDatabaseSchema(ctx context.Context, req *v1.GetDatabaseSchemaRequest) (*v1.DatabaseSchema, error) {
+	var res v1.DatabaseSchema
+	if err := c.client.CallUnary(ctx, databaseServiceGetDatabaseSchemaSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) GetDatabaseSDLSchema(ctx context.Context, req *v1.GetDatabaseSDLSchemaRequest) (*v1.DatabaseSDLSchema, error) {
+	var res v1.DatabaseSDLSchema
+	if err := c.client.CallUnary(ctx, databaseServiceGetDatabaseSDLSchemaSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) DiffSchema(ctx context.Context, req *v1.DiffSchemaRequest) (*v1.DiffSchemaResponse, error) {
+	var res v1.DiffSchemaResponse
+	if err := c.client.CallUnary(ctx, databaseServiceDiffSchemaSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) DiffMetadata(ctx context.Context, req *v1.DiffMetadataRequest) (*v1.DiffMetadataResponse, error) {
+	var res v1.DiffMetadataResponse
+	if err := c.client.CallUnary(ctx, databaseServiceDiffMetadataSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *databaseServiceClient) GetSchemaString(ctx context.Context, req *v1.GetSchemaStringRequest) (*v1.GetSchemaStringResponse, error) {
+	var res v1.GetSchemaStringResponse
+	if err := c.client.CallUnary(ctx, databaseServiceGetSchemaStringSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type databaseServiceHandler struct{ svc DatabaseServiceHandler }
+
+func (h databaseServiceHandler) getDatabase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDatabaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDatabase(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) batchGetDatabases(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchGetDatabasesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchGetDatabases(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) listDatabases(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListDatabasesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListDatabases(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) searchDatabases(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchDatabasesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchDatabases(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) updateDatabase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateDatabaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateDatabase(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) batchUpdateDatabases(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchUpdateDatabasesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchUpdateDatabases(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) syncDatabase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SyncDatabaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SyncDatabase(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) batchSyncDatabases(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchSyncDatabasesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchSyncDatabases(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) getDatabaseMetadata(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDatabaseMetadataRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDatabaseMetadata(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) getDatabaseSchema(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDatabaseSchemaRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDatabaseSchema(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) getDatabaseSDLSchema(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDatabaseSDLSchemaRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDatabaseSDLSchema(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) diffSchema(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DiffSchemaRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DiffSchema(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) diffMetadata(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DiffMetadataRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DiffMetadata(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h databaseServiceHandler) getSchemaString(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetSchemaStringRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetSchemaString(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -39,6 +40,21 @@ func TestCallAPIPassesTheNoteOn(t *testing.T) {
 		}
 		require.Less(t, strings.Index(text, note), strings.Index(text, "projects/billing"), "the note comes before the list")
 	}
+}
+
+// search_api shows field names in snake case, which JSON masks do not take.
+func TestCallAPISendsMasksInTheCaseJSONNeeds(t *testing.T) {
+	var sent map[string]any
+	s := newTestServerWithMock(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		fmt.Fprint(w, `{}`)
+	}))
+	index, err := NewOpenAPIIndex()
+	require.NoError(t, err)
+	s.openAPIIndex = index
+	_, _, err = s.handleCallAPI(context.Background(), nil, CallInput{OperationID: "IssueService/UpdateIssue", Body: map[string]any{"updateMask": "title,risk_level"}})
+	require.NoError(t, err)
+	require.Equal(t, "title,riskLevel", sent["updateMask"])
 }
 
 func TestFormatCallOutput(t *testing.T) {

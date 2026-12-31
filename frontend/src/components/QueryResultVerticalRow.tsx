@@ -59,7 +59,7 @@ export function QueryResultVerticalRow<TColumn extends QueryResultColumn>({
               </div>
               {": "}
             </dt>
-            <dd className="min-w-0 flex-1 wrap-anywhere">
+            <dd className="min-w-0 flex-1 text-compact wrap-anywhere">
               {renderValue(column, columnIndex)}
             </dd>
           </div>

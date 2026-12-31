@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/pkg/errors"
@@ -116,6 +117,15 @@ func hiddenNames(resp *apiResponse) []string {
 	return names
 }
 
+// hiddenBy returns what kept the hiddenNames of a list out.
+func hiddenBy(resp *apiResponse) auth.MCPProjectLimitCause {
+	cause, err := strconv.Atoi(resp.Headers.Get(auth.MCPHiddenCauseHeader))
+	if err != nil {
+		return auth.MCPProjectsLimitedByWorkspace
+	}
+	return auth.MCPProjectLimitCause(cause)
+}
+
 // internalAPITimeout bounds one internal API call, matching the 30s
 // http.Client timeout of the retired loopback transport.
 const internalAPITimeout = 30 * time.Second
@@ -160,7 +170,7 @@ func (t *internalRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 	// Recover here as well: on a real listener net/http contains a panic that
 	// escapes the handler, and the retired loopback transport had echo's
 	// recover middleware on top of that. Without this, such a panic would take
-	// the process down. connect's own WithRecover handles panics inside the
+	// the process down. apiv1.ErrorInterceptor handles panics inside the
 	// RPC; this covers everything outside it (routing, unknown paths).
 	done := make(chan struct{})
 	go func() {

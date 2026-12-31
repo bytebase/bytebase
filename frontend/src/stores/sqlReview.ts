@@ -18,6 +18,7 @@ import {
   ReviewConfigSchema,
   UpdateReviewConfigRequestSchema,
 } from "@/types/proto-es/v1/review_config_service_pb";
+import { saveAndVerify } from "@/utils/settingsSave";
 
 const reviewConfigTagName = "bb.tag.review_config";
 
@@ -69,6 +70,7 @@ export type SQLReviewState = {
   reviewPolicyList: SQLReviewPolicy[];
   setReviewPolicy: (reviewPolicy: SQLReviewPolicy) => void;
   removeResourceForReview: (map: Map<string, string[]>) => void;
+  setProjectReview: (project: string, review?: string) => Promise<void>;
   upsertReviewConfigTag: (params: {
     oldResources: string[];
     newResources: string[];
@@ -76,6 +78,7 @@ export type SQLReviewState = {
   }) => Promise<void>;
   removeReviewPolicy: (id: string) => Promise<void>;
   upsertReviewPolicy: (params: {
+    silent?: boolean;
     id: string;
     title?: string;
     enforce?: boolean;
@@ -139,6 +142,58 @@ export const useSQLReviewStore = create<SQLReviewState>()((set, get) => ({
     }));
   },
 
+  setProjectReview: async (project, review) => {
+    const app = useAppStore.getState();
+    const report = { byCaller: true };
+    // A project edit changes just its own binding, never the other projects on the rule.
+    await saveAndVerify(
+      async () => {
+        if (review) {
+          await app.upsertPolicy({
+            parentPath: project,
+            report,
+            policy: {
+              type: PolicyType.TAG,
+              policy: {
+                case: "tagPolicy",
+                value: createProto(TagPolicySchema, {
+                  tags: { [reviewConfigTagName]: review },
+                }),
+              },
+            },
+          });
+        } else {
+          await app.deletePolicy(getTagPolicyName(project), report);
+        }
+        return true;
+      },
+      async () => {
+        const current = await app.fetchPolicyByParentAndType({
+          parentPath: project,
+          policyType: PolicyType.TAG,
+          refresh: true,
+        });
+        if (current === undefined) return undefined;
+        const bound =
+          current?.policy?.case === "tagPolicy"
+            ? current.policy.value.tags[reviewConfigTagName]
+            : undefined;
+        return bound === review ? true : undefined;
+      }
+    );
+    set((state) => ({
+      reviewPolicyList: state.reviewPolicyList.map((rule) => {
+        if (rule.id === review)
+          return { ...rule, resources: uniq([...rule.resources, project]) };
+        if (!rule.resources.includes(project)) return rule;
+        return {
+          ...rule,
+          resources: rule.resources.filter((r) => r !== project),
+        };
+      }),
+    }));
+  },
+
   upsertReviewConfigTag: async ({ oldResources, newResources, review }) => {
     await removeReviewConfigTag(uniq(oldResources));
     await upsertReviewConfigTag(uniq(newResources), review);
@@ -164,7 +219,14 @@ export const useSQLReviewStore = create<SQLReviewState>()((set, get) => ({
     });
   },
 
-  upsertReviewPolicy: async ({ id, title, enforce, ruleList, resources }) => {
+  upsertReviewPolicy: async ({
+    id,
+    title,
+    enforce,
+    ruleList,
+    resources,
+    silent = false,
+  }) => {
     const patch = createProto(ReviewConfigSchema, { name: id });
     const updateMask: string[] = [];
     if (enforce !== undefined) {
@@ -185,7 +247,8 @@ export const useSQLReviewStore = create<SQLReviewState>()((set, get) => ({
         reviewConfig: patch,
         updateMask: { paths: updateMask },
         allowMissing: true,
-      })
+      }),
+      { contextValues: createContextValues().set(silentContextKey, silent) }
     );
 
     if (resources) {

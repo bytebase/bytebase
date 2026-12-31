@@ -4,7 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 
@@ -89,7 +90,7 @@ func TestMCPConfirmationRequired(t *testing.T) {
 			var connectErr *connect.Error
 			require.ErrorAs(t, err, &connectErr)
 			require.Len(t, connectErr.Details(), 1)
-			value, valueErr := connectErr.Details()[0].Value()
+			value, valueErr := connectproto.UnmarshalErrorDetail(connectErr.Details()[0])
 			require.NoError(t, valueErr)
 			info, ok := value.(*errdetails.ErrorInfo)
 			require.True(t, ok)

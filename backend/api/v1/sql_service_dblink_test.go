@@ -4,8 +4,9 @@ import (
 	"context"
 	"testing"
 
-	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/require"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"

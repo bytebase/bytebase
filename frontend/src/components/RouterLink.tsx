@@ -7,6 +7,7 @@ export type RouterLinkProps = Omit<
 > & {
   to: RouteTarget;
   children?: ReactNode;
+  sidebarVisit?: boolean;
   preventScrollReset?: boolean;
 };
 
@@ -17,6 +18,7 @@ export function RouterLink({
   target,
   download,
   preventScrollReset,
+  sidebarVisit,
   ...props
 }: RouterLinkProps) {
   const href = router.resolve(to).href;
@@ -39,7 +41,12 @@ export function RouterLink({
     event.preventDefault();
     // Branch instead of always forwarding `{ preventScrollReset: undefined }`:
     // many tests across the app assert the bare `router.push(to)` call shape.
-    if (preventScrollReset) {
+    if (sidebarVisit) {
+      void router.push(to, {
+        state: { sidebarPath: href },
+        preventScrollReset,
+      });
+    } else if (preventScrollReset) {
       router.push(to, { preventScrollReset });
     } else {
       router.push(to);

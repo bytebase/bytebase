@@ -12,7 +12,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -57,25 +57,25 @@ func TestAuditLogRetentionFilteringEndToEnd(t *testing.T) {
 	t.Run("FREE plan has no audit log access", func(t *testing.T) {
 		setAuditLogLicense(ctx, t, stores, licenseService, v1pb.PlanType_FREE)
 
-		_, err := service.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		_, err := service.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 			Parent:   "projects/-",
 			PageSize: 100,
-		}))
+		})
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
 
 	t.Run("TEAM plan excludes rows older than the retention cutoff", func(t *testing.T) {
 		setAuditLogLicense(ctx, t, stores, licenseService, v1pb.PlanType_TEAM)
 
-		resp, err := service.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		resp, err := service.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 			Parent:   "projects/-",
 			PageSize: 100,
-		}))
+		})
 		require.NoError(t, err)
-		require.Empty(t, resp.Msg.NextPageToken)
-		require.Len(t, resp.Msg.AuditLogs, 1, "the row older than the 7-day cutoff must be filtered out")
+		require.Empty(t, resp.NextPageToken)
+		require.Len(t, resp.AuditLogs, 1, "the row older than the 7-day cutoff must be filtered out")
 
-		log := resp.Msg.AuditLogs[0]
+		log := resp.AuditLogs[0]
 		require.Equal(t, fmt.Sprintf("%s/%s%s", testAuditLogParent, common.AuditLogPrefix, "new-log"), log.Name)
 		require.Equal(t, testAuditLogParent, log.Resource)
 		require.Equal(t, "/bytebase.v1.ProjectService/GetProject", log.Method)
@@ -87,12 +87,12 @@ func TestAuditLogRetentionFilteringEndToEnd(t *testing.T) {
 	t.Run("ENTERPRISE plan keeps rows older than the retention cutoff", func(t *testing.T) {
 		setAuditLogLicense(ctx, t, stores, licenseService, v1pb.PlanType_ENTERPRISE)
 
-		resp, err := service.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		resp, err := service.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 			Parent:   "projects/-",
 			PageSize: 100,
-		}))
+		})
 		require.NoError(t, err)
-		require.Len(t, resp.Msg.AuditLogs, 2, "ENTERPRISE plan has unlimited retention")
+		require.Len(t, resp.AuditLogs, 2, "ENTERPRISE plan has unlimited retention")
 	})
 }
 
@@ -116,12 +116,12 @@ func TestCloudAuditVisibilityAcrossSeatChanges(t *testing.T) {
 		sub, err := licenses.LoadEffectiveSubscription(ctx, testAuditLogWorkspace)
 		require.NoError(t, err)
 		require.Equal(t, seats, sub.Seats)
-		export, err := service.ExportAuditLogs(ctx, connect.NewRequest(&v1pb.ExportAuditLogsRequest{
+		export, err := service.ExportAuditLogs(ctx, &v1pb.ExportAuditLogsRequest{
 			Parent: "projects/-", Filter: `method == "/bytebase.v1.ProjectService/GetProject"`, Format: v1pb.ExportFormat_CSV,
-		}))
+		})
 		require.NoError(t, err)
-		require.Contains(t, string(export.Msg.Content), recent.Format(time.RFC3339))
-		require.NotContains(t, string(export.Msg.Content), old.Format(time.RFC3339))
+		require.Contains(t, string(export.Content), recent.Format(time.RFC3339))
+		require.NotContains(t, string(export.Content), old.Format(time.RFC3339))
 	}
 	check(10)
 	order := &storepb.SubscriptionPayload{

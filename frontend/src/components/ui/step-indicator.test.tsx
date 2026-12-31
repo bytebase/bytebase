@@ -47,13 +47,13 @@ describe("StepIndicator", () => {
     expect(labels[0]).not.toHaveClass("text-accent");
     expect(labels[0]).toHaveClass("text-control");
     expect(labels[0]).not.toHaveClass("font-medium");
-    expect(labels[1]).toHaveClass("text-accent", "font-medium");
+    expect(labels[1]).toHaveClass("text-main", "font-medium");
     expect(labels[2]).toHaveClass("text-control-light");
     expect(labels[2]).not.toHaveClass("font-medium");
     const circles = labels.map((label) => label.previousElementSibling);
-    expect(circles[0]).toHaveClass("bg-accent/10", "text-accent");
-    expect(circles[0]).not.toHaveClass("bg-accent");
-    expect(circles[1]).toHaveClass("bg-accent", "text-accent-text");
+    expect(circles[0]).toHaveClass("bg-success/10", "text-success");
+    expect(circles[0]).not.toHaveClass("bg-primary");
+    expect(circles[1]).toHaveClass("bg-primary", "text-primary-text");
     expect(circles[2]).toHaveClass("bg-control-bg-hover", "text-control-light");
     expect(container.querySelector("svg")).toBeTruthy();
     // A completed step shows a check, which carries the number it replaced.

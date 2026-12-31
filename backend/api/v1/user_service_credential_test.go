@@ -3,7 +3,7 @@ package v1
 import (
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -94,6 +94,6 @@ func TestFirstTimeEnrollmentCredentialShape(t *testing.T) {
 func TestDeleteUserRejectedInSaaS(t *testing.T) {
 	t.Parallel()
 	saas := &UserService{profile: &config.Profile{SaaS: true}}
-	_, err := saas.DeleteUser(t.Context(), connect.NewRequest(&v1pb.DeleteUserRequest{Name: "users/member@example.com"}))
+	_, err := saas.DeleteUser(t.Context(), &v1pb.DeleteUserRequest{Name: "users/member@example.com"})
 	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 }

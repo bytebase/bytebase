@@ -1,4 +1,4 @@
-import { SquareTerminal } from "lucide-react";
+import { ArrowUpRight, SquareTerminal } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/app/router";
 import { RouterLink, type RouterLinkProps } from "@/components/RouterLink";
 import { type ButtonProps, buttonVariants } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
@@ -92,13 +93,16 @@ export function SQLEditorButton({
     return query ? { ...target, query } : target;
   }, [database, project, query, route.params]);
 
-  return (
+  const iconOnly = label === null;
+  const newTabHint = openInNewTab ? t("sql-editor.open-in-new-tab") : undefined;
+  const link = (
     <RouterLink
       {...props}
       to={to}
       target={openInNewTab ? "_blank" : undefined}
       rel={openInNewTab ? "noopener noreferrer" : undefined}
       aria-label={accessibleLabel}
+      aria-description={newTabHint}
       aria-disabled={disabled || undefined}
       tabIndex={disabled ? -1 : tabIndex}
       className={buttonVariants({
@@ -115,9 +119,25 @@ export function SQLEditorButton({
           : undefined
       }
     >
-      <SquareTerminal className="size-4" />
+      {(iconOnly || !openInNewTab) && (
+        <SquareTerminal aria-hidden="true" className="size-4 shrink-0" />
+      )}
       {label === undefined ? defaultLabel : label}
+      {openInNewTab && !iconOnly && (
+        <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
+      )}
     </RouterLink>
+  );
+  if (!iconOnly) return link;
+  return (
+    <Tooltip
+      content={
+        newTabHint ? `${accessibleLabel} · ${newTabHint}` : accessibleLabel
+      }
+      render={link}
+    >
+      {null}
+    </Tooltip>
   );
 }
 

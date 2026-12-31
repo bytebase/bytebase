@@ -65,27 +65,6 @@ describe("getRecentActivity", () => {
     expect(mocks.searchAuditLogs).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps instance activation distinct from a plan upgrade", async () => {
-    const message =
-      'feature "FEATURE_DATA_MASKING" requires an activated instance under the current license: example';
-    mocks.searchAuditLogs.mockRejectedValue(
-      new ConnectError(message, Code.PermissionDenied)
-    );
-
-    expect(
-      JSON.parse(await getRecentActivity("projects/example"))
-    ).toMatchObject({
-      error: message,
-      apiError: { source: "connect", code: "permission_denied" },
-      apiRecovery: {
-        kind: "instance-activation-required",
-        feature: "FEATURE_DATA_MASKING",
-        instance: "example",
-      },
-    });
-    expect(mocks.searchAuditLogs).toHaveBeenCalledTimes(1);
-  });
-
   test("preserves typed missing permissions and resources", async () => {
     const error = new ConnectError(
       "Permission denied",

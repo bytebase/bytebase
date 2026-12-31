@@ -21,8 +21,8 @@ function Progress({ value, max = 100, label, className }: ProgressProps) {
       <BaseProgress.Label className="text-xs text-control-light">
         {label}
       </BaseProgress.Label>
-      <BaseProgress.Track className="relative h-1 w-full overflow-hidden rounded-xs bg-control-bg">
-        <BaseProgress.Indicator className="h-full bg-accent transition-all duration-300 data-indeterminate:w-1/3 data-indeterminate:animate-progress-indeterminate" />
+      <BaseProgress.Track className="relative h-1 w-full overflow-hidden rounded-xs bg-control-bg-hover">
+        <BaseProgress.Indicator className="h-full bg-primary transition-all duration-300 data-indeterminate:w-1/3 data-indeterminate:animate-progress-indeterminate" />
       </BaseProgress.Track>
     </BaseProgress.Root>
   );

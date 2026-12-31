@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -56,16 +56,16 @@ func TestListDatabasesProjectParentChecksDatabasesList(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "elsewhere@example.com", "roles/database-lister")
 
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 	list := func(email string) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
 		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
-		resp, err := service.ListDatabases(callerCtx, connect.NewRequest(&v1pb.ListDatabasesRequest{Parent: "projects/project-a", PageSize: 100}))
+		resp, err := service.ListDatabases(callerCtx, &v1pb.ListDatabasesRequest{Parent: "projects/project-a", PageSize: 100})
 		if err != nil {
 			return nil, err
 		}
 		var names []string
-		for _, database := range resp.Msg.Databases {
+		for _, database := range resp.Databases {
 			names = append(names, database.Name)
 		}
 		return names, nil
@@ -126,29 +126,29 @@ func TestSearchDatabases(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "getter@example.com", "roles/database-getter")
 
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 	search := func(email, filter string, pageSize int32) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
 		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
 		var names []string
 		pageToken := ""
 		for {
-			resp, err := service.SearchDatabases(callerCtx, connect.NewRequest(&v1pb.SearchDatabasesRequest{
+			resp, err := service.SearchDatabases(callerCtx, &v1pb.SearchDatabasesRequest{
 				Filter:    filter,
 				PageSize:  pageSize,
 				PageToken: pageToken,
-			}))
+			})
 			if err != nil {
 				return nil, err
 			}
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				names = append(names, database.Name)
 			}
-			if resp.Msg.NextPageToken == "" {
+			if resp.NextPageToken == "" {
 				return names, nil
 			}
-			require.Len(t, resp.Msg.Databases, int(pageSize), "a page with a next page token is full")
-			pageToken = resp.Msg.NextPageToken
+			require.Len(t, resp.Databases, int(pageSize), "a page with a next page token is full")
+			pageToken = resp.NextPageToken
 		}
 	}
 	found := func(email, filter string, pageSize int32) []string {
@@ -235,7 +235,7 @@ func TestSearchDatabasesByName(t *testing.T) {
 		require.NoError(t, err)
 	}
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 	callerCtx := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
 
 	for _, tc := range []struct {
@@ -270,13 +270,13 @@ func TestSearchDatabasesByName(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resp, err := service.SearchDatabases(callerCtx, connect.NewRequest(&v1pb.SearchDatabasesRequest{
+			resp, err := service.SearchDatabases(callerCtx, &v1pb.SearchDatabasesRequest{
 				Filter:   `name in ["` + strings.Join(tc.names, `", "`) + `"]`,
 				PageSize: 100,
-			}))
+			})
 			require.NoError(t, err)
 			var got []string
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				got = append(got, database.Name)
 			}
 			require.Equal(t, tc.want, got)
@@ -293,7 +293,7 @@ func TestBatchGetDatabases(t *testing.T) {
 	})
 	require.NoError(t, err)
 	iamManager := iam.NewManager(stores, false)
-	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores, iamManager: iamManager}
 
 	notFound := func(name string) string { return `database "` + name + `" not found` }
 	for _, tc := range []struct {
@@ -329,7 +329,7 @@ func TestBatchGetDatabases(t *testing.T) {
 			if parent == "" {
 				parent = "-"
 			}
-			resp, err := service.BatchGetDatabases(callerCtx, connect.NewRequest(&v1pb.BatchGetDatabasesRequest{Parent: parent, Names: tc.names}))
+			resp, err := service.BatchGetDatabases(callerCtx, &v1pb.BatchGetDatabasesRequest{Parent: parent, Names: tc.names})
 			require.Equal(t, tc.wantDenied, denied)
 			if tc.wantErr != "" {
 				require.Equal(t, tc.wantCode, connect.CodeOf(err))
@@ -338,7 +338,7 @@ func TestBatchGetDatabases(t *testing.T) {
 			}
 			require.NoError(t, err)
 			var names []string
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				names = append(names, database.Name)
 				require.Equal(t, database.InstanceResource.Name+"/databases/", database.Name[:strings.LastIndex(database.Name, "/")+1])
 			}
@@ -353,23 +353,25 @@ func TestBatchSyncDatabases(t *testing.T) {
 	service := &DatabaseService{store: stores, schemaSyncer: &schemasync.Syncer{}}
 
 	for _, tc := range []struct {
-		name    string
-		parent  string
-		names   []string
-		wantErr string
+		name     string
+		parent   string
+		names    []string
+		wantCode connect.Code
+		wantErr  string
 	}{
-		{name: "skips databases it cannot find", parent: "-", names: []string{prodMissing, prodDropped, archivedApp, foreignApp, teamApp, prodApp}},
+		{name: "in request order", parent: "-", names: []string{teamApp, prodApp}},
+		{name: "dropped database", parent: "-", names: []string{prodApp, prodDropped}, wantCode: connect.CodeNotFound, wantErr: `database "` + prodDropped + `" not found`},
 		{name: "project instance without its project", parent: "-", names: []string{prodApp, teamAppBare, "malformed"}, wantErr: `instance "team" must be addressed through its project`},
 		{name: "malformed", parent: "-", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `failed to parse "malformed"`},
 		{name: "archived project", parent: "-", names: []string{orphanApp}, wantErr: `project "project-archived" not found`},
 		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantErr: `database "app" does not belong to parent instance`},
 	} {
-		_, err := service.BatchSyncDatabases(ctx, connect.NewRequest(&v1pb.BatchSyncDatabasesRequest{Parent: tc.parent, Names: tc.names}))
+		_, err := service.BatchSyncDatabases(ctx, &v1pb.BatchSyncDatabasesRequest{Parent: tc.parent, Names: tc.names})
 		if tc.wantErr == "" {
 			require.NoError(t, err, tc.name)
 			continue
 		}
-		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), tc.name)
+		require.Equal(t, cmp.Or(tc.wantCode, connect.CodeInvalidArgument), connect.CodeOf(err), tc.name)
 		require.ErrorContains(t, err, tc.wantErr, tc.name)
 	}
 }
@@ -377,18 +379,16 @@ func TestBatchSyncDatabases(t *testing.T) {
 func TestBatchUpdateDatabases(t *testing.T) {
 	t.Parallel()
 	ctx, stores := newDatabaseBatchFixture(t)
-	service := &DatabaseService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	service := &DatabaseService{store: stores}
 
 	for i, tc := range []struct {
 		name    string
 		parent  string
 		names   []string
 		wantErr string
-		// wantWritten is set when the batch fails after updating its first database.
-		wantWritten bool
 	}{
-		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}, wantWritten: true},
-		{name: "missing database keeps the updates before it", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`, wantWritten: true},
+		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}},
+		{name: "missing database", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`},
 		{name: "archived instance", names: []string{archivedApp}, wantErr: `not_found: database "` + archivedApp + `" not found`},
 		{name: "another workspace", names: []string{foreignApp}, wantErr: `not_found: database "` + foreignApp + `" not found`},
 		{name: "malformed", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `invalid_argument: failed to parse "malformed": invalid request "malformed"`},
@@ -406,13 +406,13 @@ func TestBatchUpdateDatabases(t *testing.T) {
 			}
 			request.Requests = append(request.Requests, update)
 		}
-		resp, err := service.BatchUpdateDatabases(ctx, connect.NewRequest(request))
+		resp, err := service.BatchUpdateDatabases(ctx, request)
 		if tc.wantErr != "" {
 			require.EqualError(t, err, tc.wantErr, tc.name)
 		} else {
 			require.NoError(t, err, tc.name)
 			var names []string
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				names = append(names, database.Name)
 			}
 			require.Equal(t, tc.names, names, tc.name)
@@ -420,9 +420,52 @@ func TestBatchUpdateDatabases(t *testing.T) {
 		found, err := listDatabasesByName(ctx, stores, tc.names[:1], false)
 		require.NoError(t, err, tc.name)
 		for _, database := range found {
-			require.Equal(t, tc.wantWritten, database.Metadata.Labels["case"] == label, tc.name)
+			require.Equal(t, tc.wantErr == "", database.Metadata.Labels["case"] == label, tc.name)
 		}
 	}
+}
+
+func TestBatchTransferDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &DatabaseService{store: stores}
+	transfer := func(project string, names ...string) ([]*v1pb.Database, error) {
+		request := &v1pb.BatchUpdateDatabasesRequest{Parent: "-"}
+		for _, name := range names {
+			request.Requests = append(request.Requests, &v1pb.UpdateDatabaseRequest{
+				Database:   &v1pb.Database{Name: name, Project: project},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"project"}},
+			})
+		}
+		resp, err := service.BatchUpdateDatabases(ctx, request)
+		return resp.GetDatabases(), err
+	}
+
+	_, err := transfer("projects/project-archived", prodApp, stagingApp)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = transfer("projects/project-other", prodApp, stagingApp)
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	_, err = transfer("projects/project-b", prodApp, teamApp)
+	require.EqualError(t, err, `failed_precondition: database on project instance "team" cannot move from project "project-a"`)
+	_, err = transfer("projects/project-b", prodApp, prodMissing)
+	require.EqualError(t, err, `not_found: database "`+prodMissing+`" not found`)
+	found, err := listDatabasesByName(ctx, stores, []string{prodApp}, false)
+	require.NoError(t, err)
+	require.Equal(t, "project-a", found[store.DatabaseKey{InstanceID: "prod", DatabaseName: "app"}].ProjectID, "a refused transfer moves nothing")
+
+	databases, err := transfer("projects/project-b", stagingApp, prodApp)
+	require.NoError(t, err)
+	require.Len(t, databases, 2)
+	require.Equal(t, stagingApp, databases[0].Name)
+	require.Equal(t, prodApp, databases[1].Name)
+
+	found, err = listDatabasesByName(ctx, stores, []string{prodApp, stagingApp, prodOrders, teamApp}, false)
+	require.NoError(t, err)
+	projects := map[string]string{}
+	for _, database := range found {
+		projects[database.ResourceName()] = database.ProjectID
+	}
+	require.Equal(t, map[string]string{prodApp: "project-b", stagingApp: "project-b", prodOrders: "project-a", teamApp: "project-a"}, projects)
 }
 
 func TestFormatDatabaseResourceName(t *testing.T) {
@@ -451,7 +494,7 @@ func TestListDatabaseFilter(t *testing.T) {
 		},
 		{
 			input: `environment == "test"`,
-			error: connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid environment filter %q", "test")),
+			error: connect.Errorf(connect.CodeInvalidArgument, "invalid environment filter %q", "test"),
 		},
 		{
 			input:    `project == "projects/sample"`,
@@ -470,7 +513,7 @@ func TestListDatabaseFilter(t *testing.T) {
 		},
 		{
 			input: `name.matches("Employee")`,
-			error: connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected function matches")),
+			error: connect.NewError(connect.CodeInvalidArgument, "unexpected function matches"),
 		},
 		{
 			input:    `engine in ["MYSQL", "POSTGRES"]`,
@@ -629,7 +672,7 @@ func TestDiffSchema(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resp, err := service.DiffSchema(ctx, connect.NewRequest(tc.request))
+			resp, err := service.DiffSchema(ctx, tc.request)
 			if tc.wantErr != "" {
 				require.Equal(t, tc.wantCode, connect.CodeOf(err))
 				require.ErrorContains(t, err, tc.wantErr)
@@ -637,7 +680,7 @@ func TestDiffSchema(t *testing.T) {
 			}
 			require.NoError(t, err)
 			for _, want := range tc.wantDiff {
-				require.Contains(t, resp.Msg.Diff, want)
+				require.Contains(t, resp.Diff, want)
 			}
 		})
 	}

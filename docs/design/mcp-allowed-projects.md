@@ -102,10 +102,10 @@ create a row. After the merge:
 signed-in member reads, returns `capability` and `project_scope` and leaves `allowed_projects` out,
 so a member does not learn the names of projects they cannot see.
 
-An MCP session cannot change this setting. `UpdateSetting` over MCP changes only the approval
-rules, after the user confirms (`refuseUnconfirmed` in `backend/api/v1/mcp_gate.go`), and MCP
-cannot read the list: `GetSetting` does not serve it (`mcpReadableSettings` in
-`backend/api/auth/auth.go`), and actuator info leaves it out.
+An MCP session can neither read nor change this setting. `UpdateSetting` and `GetSetting` serve every
+other setting over MCP and refuse this one, and `ListSettings` leaves it out (`mcpRequestKindTable` in
+`backend/api/v1/mcp_request_kind.go`, `mcpReadableSettings` in `backend/api/auth/auth.go`), and
+actuator info leaves the list out.
 
 ### Storage and rolling upgrades
 
@@ -185,7 +185,8 @@ name a project in a field the resolver does not read, and each has an extractor:
 | `IssueService/SearchIssues` | `parent` | `projects/{p}`; `projects/-` falls to R2 |
 | `QueryHistoryService/SearchQueryHistories`, `SQLService/SearchQueryHistories` | `parent` | `projects/{p}` |
 | `QueryHistoryService/GetQueryHistory`, `SQLService/GetQueryHistory` | `name` | `projects/{p}/...` |
-| `WorkloadIdentityService/GetWorkloadIdentity` | `name` | The project in the identity's email; a workspace identity names none |
+| `AuditLogService/SearchAuditLogs`, `ExportAuditLogs` | `parent` | `projects/{p}`; a request that names no project is refused |
+| `WorkloadIdentityService` and `ServiceAccountService`, for one account | `name` | The project in the account's email; a workspace account names none |
 
 A `project` term in a list's `filter` names that project too, wherever the method takes one
 (`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does every resource
@@ -217,7 +218,7 @@ change cannot open them.
 
 **R3 · Workspace configuration.** Objects outside every project stay under the mode and the user's
 permissions: settings MCP may read, roles, groups, the workspace and its IAM policy, review
-configs, workspace and environment policies, workspace workload identities, workspace instances and
+configs, workspace and environment policies, workspace service accounts and workload identities, users, sign-in providers, workspace instances and
 their roles, CEL parsing, actuator info, the signed-in user. Configuration can mention a project or
 a database by name: an approval or masking rule condition, an IAM condition, the projects a review
 config is attached to, an instance's sync list or a data source's default database, a MariaDB
@@ -234,6 +235,17 @@ databases it discovers there. Listing its
 databases (`ListDatabases` under `instances/{i}`) is filtered by R2 instead. `CreateInstance` is
 refused under selected projects, since a new instance, or one created in an allowed project, can
 point at a server that holds excluded databases.
+
+The same reasons cover the other calls that reach a whole instance or open a connection:
+
+| Call | Under selected projects |
+|---|---|
+| `UpdateInstance`, `BatchUpdateInstances`, `UndeleteInstance`, `RemoveDataSource`, `ListInstanceDatabase` for a stored instance | Refused on a shared instance, as a sync is |
+| `DeleteInstance` | The same, and a purge is also refused when it deletes the history or tasks of a project that is not allowed |
+| `DeleteProject`, `BatchDeleteProjects` with `purge` | Refused when the purge changes a project that is not allowed, the default project it moves databases to included |
+| `AddDataSource`, `UpdateDataSource`, `ImportInstances`, `DiscoverNeonBranches`, `PrepareSampleProjectInstance`, `ListInstanceDatabase` for a connection in the request | Always refused, as `CreateInstance` is |
+| `RolloutService/GetTaskRunSession` | Refused on a shared instance, since activity is read for the whole server |
+| `UpdateSetting` that removes an environment | Refused while a database or an instance this rule covers is in it |
 
 **R5 · Statements.** In `Query` and `Export`, the request database is covered by R1. The statement
 may read and write other databases on the same instance, and the existing check holds those to the
@@ -289,7 +301,10 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
     `SCOTT` among them, and all that a materialized view reads. The view is found in the database's
     synced schema, and a database never synced is refused the same way;
   - a span that reports its reads only as a document (MongoDB, Elasticsearch, Cosmos DB);
-  - a span with a not-found, lookup or unresolved-columns error.
+  - a span with a not-found, lookup or unresolved-columns error. MySQL, MariaDB, OceanBase, TiDB and
+    SQL Server report what a statement accesses apart from its span; there it is a statement that
+    reads an object whose own reads are unknown: one not in the synced schema, a view whose
+    definition cannot be read, or a table function.
 
 The request's own database is the one the handler already read. The shared test is read only when a
 statement holds one of those or, on an engine where a view is refused, may read a view; the schema
@@ -305,14 +320,14 @@ under `instances/{i}`. A workspace resolution the entry does not allow is refuse
 **R7 · Changes.** A change runs with the instance's admin data source, and nothing analyzes which
 databases its statement reads, so on MySQL `INSERT INTO allowed.t SELECT * FROM excluded.t`,
 proposed into an allowed project, would be checked as a change to `allowed` only. Review does not
-stop it: a rollout can run without an issue when the project does not require issue approval
-(`rejectMCPOriginatedIssuelessRollout`), and an issue no approval rule matches is approved without
+stop it: a rollout can run without an issue, after the user confirms it, and an issue no approval rule matches is approved without
 a reviewer. So under selected projects, MCP may not make a call that can lead to a change running
 when any target is on a shared instance or is now owned by a project that is not allowed. Those
 calls are the ones that write a plan or start its checks (create or update a plan, including one
 `allow_missing` creates; run plan checks; check a release) and the ones that can move an issue
 toward a rollout (create or update an issue, approve it, run its review, resolve a review thread,
-reopen it, create a rollout, run tasks). Reopening an issue puts it back before the approval runner,
+reopen it, check again whether it needs approval, create a rollout, run tasks), and restoring an
+archived project, whose waiting task runs start again. Reopening an issue puts it back before the approval runner,
 which can approve and roll it out with no reviewer. An issue call is judged by every target of the plan the handler uses:
 the stored issue's plan, or, for an issue the call creates (`allow_missing` on an update), the sent plan's ID in the issue's own
 project, since the handler ignores the project the plan name carries. Reopening a thread releases
@@ -333,7 +348,8 @@ instance, between the MCP call and that rollout is not judged.
 
 1. Under all projects the interceptor and the statement check do nothing, and read nothing.
 2. A refusal does not name the project. It says the request reaches a project this workspace keeps
-   out of MCP, and where an admin changes that.
+   out of MCP, and where an admin changes that. A connection can be held to fewer projects at sign-in,
+   by the same rules and with its own wording ([mcp-consent-layout.md](mcp-consent-layout.md), D21).
 3. The answer for an excluded project does not depend on the caller's roles: the limit runs before
    ACL's permission check.
 4. One read of the setting per request; the interceptor and the statement check use it.
@@ -386,7 +402,8 @@ response, for the tools and never for the agent:
   from the filtered list would settle on the allowed one, and take its writes. So the tool matches
   the name against both. When the best match is excluded, it is refused as an excluded resource is
   (D1). When both match equally well, the tool asks which one, lists the allowed ones, and says that
-  another is in a project kept out of MCP.
+  another is in a project kept out of MCP. What the agent is told when the user does not choose is in
+  [mcp-form-outcomes.md](mcp-form-outcomes.md).
 - **The approval rules form**, which names the user's open issues that a rule change rechecks. It
   says "and more" when some are in excluded projects.
 
@@ -448,8 +465,10 @@ catalog read's rows, which needs a rewrite per engine.
   which R5 already refuses. Reporting a view's system objects on SQL Server and Oracle, and a
   materialized view's tables on Oracle, would let views be placed there instead of refused.
 - **The Terraform provider and the docs.**
-- **Connection choices** (a user's own project list) and **Customized** mode, which extend the same
-  setting and gate later. Both keep the mode inside the stored limit.
+- **A user's own project list** is on the connection's grant, not in this setting; see D18 to D21 of
+  [mcp-consent-layout.md](mcp-consent-layout.md).
+- **Customized** mode, which extends the same setting and gate later, and keeps the mode inside the stored
+  limit.
 
 ## Scope
 

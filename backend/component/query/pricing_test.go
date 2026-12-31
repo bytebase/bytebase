@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -20,11 +21,12 @@ func TestUnknownMaskingPolicyStopsBeforeExecution(t *testing.T) {
 	require.NoError(t, err)
 	environment := Env{License: license}
 	instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
-	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) { return nil, nil }
-	results, _, _, err := environment.executeStatements(t.Context(), nil, instance, nil, nil, nil, resolve, "SELECT 1", db.QueryContext{}, nil, false, nil)
+	run := execution{spans: func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) { return nil, nil }}
+	request := environment.newRequest(nil, instance, nil, nil, db.QueryContext{}, nil)
+	results, _, err := request.execute(t.Context(), run, "SELECT 1")
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	require.Nil(t, results)
 
-	_, err = environment.streamStatements(t.Context(), nil, instance, nil, nil, nil, resolve, "SELECT 1", db.QueryContext{}, nil, false, nil)
+	_, err = request.stream(t.Context(), run, "SELECT 1", nil)
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 }

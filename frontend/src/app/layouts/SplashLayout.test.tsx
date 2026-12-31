@@ -94,4 +94,20 @@ describe("SplashLayout", () => {
     expect(getByTestId("auth-page")).toBeInTheDocument();
     expect(queryByText("the page's own panel")).not.toBeInTheDocument();
   });
+
+  test("uses the tinted canvas background on standard auth routes and plain background on setup", () => {
+    const signin = renderLayout(AUTH_SIGNIN_MODULE);
+    expect(signin.getByTestId("auth-page").parentElement).toHaveClass(
+      "bg-control-bg"
+    );
+    signin.unmount();
+
+    const setup = renderLayout(AUTH_SETUP_MODULE);
+    expect(setup.getByTestId("auth-page").parentElement).toHaveClass(
+      "bg-background"
+    );
+    expect(setup.getByTestId("auth-page").parentElement).not.toHaveClass(
+      "bg-control-bg"
+    );
+  });
 });

@@ -47,7 +47,9 @@ test("places large-sheet download below the warning in a content-aligned action 
   const actions = download.closest('[data-slot="alert-actions"]');
   expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
   expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
-  expect(actions?.closest('[role="alert"]')).toContainElement(download);
+  expect(screen.getByRole("note")).toContainElement(download);
+  expect(screen.getByRole("note")).toHaveTextContent("issue.statement-from-sheet-warning");
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(actions).not.toContainElement(screen.getByText("issue.statement-from-sheet-warning"));
   expect(download).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "border-control-border", "whitespace-normal", "wrap-anywhere");
 });
@@ -58,5 +60,6 @@ test("omits the large-sheet warning and its actions for a complete statement", (
   const spec = create(Plan_SpecSchema, { id: "example", config: { case: "changeDatabaseConfig", value: { sheet: name } } });
   render(<IssueDetailStatementSection forceReadonly spec={spec} />);
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("note")).toBeNull();
   expect(screen.queryByRole("button", { name: "common.download" })).toBeNull();
 });

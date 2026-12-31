@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/text/width"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -71,6 +71,16 @@ func (*confirmationRequired) Error() string {
 // confirmationRequiredIn returns the refusal body carries, or nil when body is
 // another error.
 func confirmationRequiredIn(body json.RawMessage) *confirmationRequired {
+	info := confirmationInfoIn(body)
+	if info == nil {
+		return nil
+	}
+	return &confirmationRequired{environment: info.GetMetadata()["environment"], schema: info.GetMetadata()["schema"]}
+}
+
+// confirmationInfoIn returns the detail of a refusal that asks for the user's
+// confirmation, or nil.
+func confirmationInfoIn(body json.RawMessage) *errdetails.ErrorInfo {
 	var wire struct {
 		Details []struct {
 			Type  string `json:"type"`
@@ -87,11 +97,11 @@ func confirmationRequiredIn(body json.RawMessage) *confirmationRequired {
 		if err != nil {
 			continue
 		}
-		var info errdetails.ErrorInfo
-		if proto.Unmarshal(value, &info) != nil || info.GetDomain() != auth.MCPConfirmationDomain || info.GetReason() != auth.MCPConfirmationReason {
+		info := &errdetails.ErrorInfo{}
+		if proto.Unmarshal(value, info) != nil || info.GetDomain() != auth.MCPConfirmationDomain || info.GetReason() != auth.MCPConfirmationReason {
 			continue
 		}
-		return &confirmationRequired{environment: info.GetMetadata()["environment"], schema: info.GetMetadata()["schema"]}
+		return info
 	}
 	return nil
 }
@@ -112,18 +122,14 @@ func askedDigest(digest []byte, issueTitle string) []byte {
 // already asked which database to use gets a result that has the agent call
 // again instead: an older client answers one form per call.
 func (s *Server) askToRun(ctx context.Context, req *mcp.CallToolRequest, confirmation runConfirmation, digest []byte, statement, container string, required *confirmationRequired, issueTitle string) *mcp.CallToolResult {
-	project, instance, database, err := common.GetDatabaseResourceName(confirmation.database)
+	_, instance, database, err := common.GetDatabaseResourceName(confirmation.database)
 	if err != nil {
 		return formatToolError(err)
 	}
 	if _, answered := elicitedDatabaseChoice(req); answered {
-		instanceName := instance
-		if project != nil {
-			instanceName = common.FormatProjectInstance(*project, instance)
-		}
 		return textResult(fmt.Sprintf(
 			"Not run: this statement may write, so the user confirms it in a form, and this call already asked which database to use. "+
-				"Call query_database again with database %q and instance %q to ask the user.", database, instanceName))
+				"Call query_database again with database %q to ask the user.", confirmation.database))
 	}
 	header := headerLines(required, database, instance, container)
 	const runsAtOnce = "Run now runs it at once, with no issue or approval."

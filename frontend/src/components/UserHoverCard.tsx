@@ -76,9 +76,7 @@ export function UserHoverCard({
             <div className="flex items-center gap-x-1.5">
               <span className="truncate font-medium text-main">{title}</span>
               {isDeleted && (
-                <Badge className="shrink-0 text-xs px-1.5 py-0">
-                  {t("common.deactivated")}
-                </Badge>
+                <Badge className="shrink-0">{t("common.deactivated")}</Badge>
               )}
             </div>
             <span className="truncate text-xs text-control-light">{email}</span>

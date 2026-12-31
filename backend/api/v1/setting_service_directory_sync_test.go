@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -97,7 +97,7 @@ func TestRotateDirectorySyncTokenRejectedInSaaS(t *testing.T) {
 		require.NoError(t, err)
 		return setting.GetDirectorySyncTokenHash()
 	}
-	req := connect.NewRequest(&v1pb.RotateDirectorySyncTokenRequest{Name: common.FormatWorkspace(workspaceID)})
+	req := &v1pb.RotateDirectorySyncTokenRequest{Name: common.FormatWorkspace(workspaceID)}
 
 	saas := NewWorkspaceService(stores, nil, &config.Profile{SaaS: true}, licenses, nil)
 	_, err = saas.RotateDirectorySyncToken(ctx, req)
@@ -107,7 +107,7 @@ func TestRotateDirectorySyncTokenRejectedInSaaS(t *testing.T) {
 	selfHosted := NewWorkspaceService(stores, nil, &config.Profile{}, licenses, nil)
 	resp, err := selfHosted.RotateDirectorySyncToken(ctx, req)
 	require.NoError(t, err)
-	require.Equal(t, common.HashDirectorySyncToken(resp.Msg.GetToken()), tokenHash())
+	require.Equal(t, common.HashDirectorySyncToken(resp.GetToken()), tokenHash())
 }
 
 // The rotate RPC is audited, and the audit log records the response. The

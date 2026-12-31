@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { queryHistoryServiceClientConnect } from "@/api";
 import {
@@ -105,7 +105,13 @@ function useRecentQueries(project: string, email: string) {
   return { ...preview, retry: () => setAttempt((value) => value + 1) };
 }
 
-export function WelcomeQueries({ project }: { project: Project }) {
+export function WelcomeQueries({
+  project,
+  children,
+}: {
+  project: Project;
+  children?: ReactNode;
+}) {
   const user = useAppStore((state) => state.currentUser);
   const workspace = useAppStore((state) => state.workspaceResourceName());
   const identity = previewIdentity(project.name, user, workspace);
@@ -115,7 +121,9 @@ export function WelcomeQueries({ project }: { project: Project }) {
       identity={identity}
       project={project.name}
       email={user?.email ?? ""}
-    />
+    >
+      {children}
+    </RecentQueries>
   );
 }
 
@@ -123,7 +131,9 @@ function RecentQueries({
   identity,
   project,
   email,
+  children,
 }: {
+  children?: ReactNode;
   identity: string;
   project: string;
   email: string;
@@ -164,6 +174,7 @@ function RecentQueries({
         <Button
           appearance="secondary"
           size="sm"
+          className="touch-ui:hit-area"
           aria-label={t("sql-editor.landing.view-history")}
           disabled={history.status === "unavailable"}
           onClick={(event) => openSidebar("HISTORY", event.currentTarget)}
@@ -171,7 +182,7 @@ function RecentQueries({
           {t("sql-editor.landing.view-history")}
         </Button>
       </div>
-      <Separator />
+      {!history.items.length && <Separator />}
       {history.status === "error" ? (
         <Alert
           variant="error"
@@ -200,23 +211,20 @@ function RecentQueries({
               : t("sql-editor.landing.no-recent-queries")}
         </p>
       ) : (
-        <ul className="min-w-0">
+        <ul className="min-w-0 divide-y divide-block-border rounded-sm border border-block-border">
           {history.items.map((item) => {
             const snippet =
               item.statement.trim().replace(/\s+/g, " ").slice(0, 240) ||
               t("common.empty");
             return (
-              <li
-                key={item.name}
-                className="min-w-0 border-b border-block-border"
-              >
+              <li key={item.name} className="min-w-0">
                 <Button
                   appearance="secondary"
-                  className="h-auto w-full flex-col items-start justify-start gap-1 rounded-none px-1 py-3 text-left text-main"
+                  className="h-auto w-full flex-col items-start justify-start gap-1 rounded-xs px-3 py-3 text-left text-main"
                   onClick={() => openHistory(item)}
                 >
                   <span
-                    className="block max-w-full truncate font-mono"
+                    className="block max-w-full truncate font-mono font-normal"
                     title={snippet}
                   >
                     {snippet}
@@ -231,6 +239,7 @@ function RecentQueries({
           })}
         </ul>
       )}
+      {children}
     </section>
   );
 }
@@ -244,7 +253,7 @@ function QueryMetadata({
 }) {
   const { databaseName, instanceName } = extractDatabaseResourceName(database);
   return (
-    <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-control-light">
+    <span className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-normal text-control-light">
       {isValidDatabaseName(database) && (
         <span className="max-w-full truncate" title={database}>
           {databaseName} / {instanceName}

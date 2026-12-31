@@ -4,8 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -30,11 +29,11 @@ func NewQueryHistoryService(store *store.Store) *QueryHistoryService {
 // SearchQueryHistories lists the caller's own query histories in the parent
 // project. The AIP-159 wildcard "projects/-" is rejected: cross-project reads
 // are reserved for the IAM-gated ListQueryHistories.
-func (s *QueryHistoryService) SearchQueryHistories(ctx context.Context, req *connect.Request[v1pb.SearchQueryHistoriesRequest]) (*connect.Response[v1pb.SearchQueryHistoriesResponse], error) {
-	request := req.Msg
+func (s *QueryHistoryService) SearchQueryHistories(ctx context.Context, req *v1pb.SearchQueryHistoriesRequest) (*v1pb.SearchQueryHistoriesResponse, error) {
+	request := req
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	find := &store.FindQueryHistoryMessage{Creator: &user.Email}
@@ -44,7 +43,7 @@ func (s *QueryHistoryService) SearchQueryHistories(ctx context.Context, req *con
 
 	filterQ, err := store.GetListQueryHistoryFilter(request.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.FilterQ = filterQ
 
@@ -52,17 +51,17 @@ func (s *QueryHistoryService) SearchQueryHistories(ctx context.Context, req *con
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1pb.SearchQueryHistoriesResponse{
+	return &v1pb.SearchQueryHistoriesResponse{
 		QueryHistories: histories,
 		NextPageToken:  nextPageToken,
-	}), nil
+	}, nil
 }
 
 // ListQueryHistories lists query histories of all users in a project. The IAM
 // interceptor checks bb.queryHistories.list on the parent project, or on the
 // workspace when the parent is the AIP-159 wildcard "projects/-".
-func (s *QueryHistoryService) ListQueryHistories(ctx context.Context, req *connect.Request[v1pb.ListQueryHistoriesRequest]) (*connect.Response[v1pb.ListQueryHistoriesResponse], error) {
-	request := req.Msg
+func (s *QueryHistoryService) ListQueryHistories(ctx context.Context, req *v1pb.ListQueryHistoriesRequest) (*v1pb.ListQueryHistoriesResponse, error) {
+	request := req
 	find := &store.FindQueryHistoryMessage{}
 	if err := s.resolveQueryHistoryParent(ctx, request.Parent, find, true); err != nil {
 		return nil, err
@@ -70,7 +69,7 @@ func (s *QueryHistoryService) ListQueryHistories(ctx context.Context, req *conne
 
 	creator, err := store.GetListQueryHistoriesCreatorFilter(request.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.Creator = creator
 
@@ -78,36 +77,36 @@ func (s *QueryHistoryService) ListQueryHistories(ctx context.Context, req *conne
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1pb.ListQueryHistoriesResponse{
+	return &v1pb.ListQueryHistoriesResponse{
 		QueryHistories: histories,
 		NextPageToken:  nextPageToken,
-	}), nil
+	}, nil
 }
 
 // GetQueryHistory gets a single query history. Query histories are private to
 // their creator, so only the creator may retrieve one.
-func (s *QueryHistoryService) GetQueryHistory(ctx context.Context, req *connect.Request[v1pb.GetQueryHistoryRequest]) (*connect.Response[v1pb.QueryHistory], error) {
+func (s *QueryHistoryService) GetQueryHistory(ctx context.Context, req *v1pb.GetQueryHistoryRequest) (*v1pb.QueryHistory, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	projectID, historyID, err := common.GetProjectIDQueryHistoryID(req.Msg.Name)
+	projectID, historyID, err := common.GetProjectIDQueryHistoryID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	history, err := s.store.GetQueryHistory(ctx, historyID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get query history: %v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get query history: %v", err.Error())
 	}
 	// Hide existence from non-creators and project mismatches by returning the
 	// same not-found error for all three cases.
 	if history == nil || history.Project != projectID || history.Creator != user.Email {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("query history %q not found", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "query history %q not found", req.Name)
 	}
 
-	return connect.NewResponse(convertToV1QueryHistory(history)), nil
+	return convertToV1QueryHistory(history), nil
 }
 
 // paginatedQueryHistories applies pagination to find, fetches one extra row to
@@ -127,14 +126,14 @@ func (s *QueryHistoryService) paginatedQueryHistories(ctx context.Context, find 
 
 	historyList, err := s.store.ListQueryHistories(ctx, find)
 	if err != nil {
-		return nil, "", connect.NewError(connect.CodeInternal, errors.Errorf("failed to list history: %v", err.Error()))
+		return nil, "", connect.Errorf(connect.CodeInternal, "failed to list history: %v", err.Error())
 	}
 
 	nextPageToken := ""
 	if len(historyList) == limitPlusOne {
 		historyList = historyList[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, "", connect.Errorf(connect.CodeInternal, "failed to marshal next page token: %v", err).WithCause(err)
 		}
 	}
 
@@ -153,15 +152,15 @@ func (s *QueryHistoryService) paginatedQueryHistories(ctx context.Context, find 
 func (s *QueryHistoryService) resolveQueryHistoryParent(ctx context.Context, parent string, find *store.FindQueryHistoryMessage, allowWildcard bool) error {
 	projectID, err := common.GetProjectID(parent)
 	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if projectID == "-" {
 		if !allowWildcard {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`the wildcard parent "projects/-" is not supported; specify a concrete project`))
+			return connect.NewError(connect.CodeInvalidArgument, `the wildcard parent "projects/-" is not supported; specify a concrete project`)
 		}
 		workspaceID := common.GetWorkspaceIDFromContext(ctx)
 		if workspaceID == "" {
-			return connect.NewError(connect.CodeInternal, errors.Errorf("workspace not found in context"))
+			return connect.NewError(connect.CodeInternal, "workspace not found in context")
 		}
 		find.Workspace = workspaceID
 		return nil
@@ -171,10 +170,10 @@ func (s *QueryHistoryService) resolveQueryHistoryParent(ctx context.Context, par
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", parent))
+		return connect.Errorf(connect.CodeNotFound, "project %q not found", parent)
 	}
 	find.Project = &projectID
 	return nil

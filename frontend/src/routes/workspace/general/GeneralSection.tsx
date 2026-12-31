@@ -1,11 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { isEqual } from "lodash-es";
 import {
   forwardRef,
   useCallback,
-  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +19,12 @@ import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
+import {
+  FormError,
+  FormField,
+  FormFieldGroup,
+  FormSection,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useServerState } from "@/hooks/useAppState";
@@ -28,7 +34,27 @@ import {
 } from "@/lib/productIntro";
 import { useAppStore } from "@/stores/app";
 import { DatabaseChangeMode } from "@/types/proto-es/v1/setting_service_pb";
-import type { SectionHandle } from "./useSettingSection";
+import {
+  FieldError,
+  type SavedField,
+  type SectionHandle,
+  saveProfile,
+} from "./useSettingSection";
+
+function validExternalUrl(value: string) {
+  if (!value) return true;
+  if (
+    !/^https?:\/\/[^/?#]/i.test(value) ||
+    /[?#\\]|%(?![0-9a-f]{2})/i.test(value)
+  )
+    return false;
+  try {
+    const url = new URL(value);
+    return !!url.hostname && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 interface GeneralSectionProps {
   title: string;
@@ -43,13 +69,20 @@ interface LocalState {
 export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
   function GeneralSection({ title, onDirtyChange }, ref) {
     const { t } = useTranslation();
-    const refreshServerInfo = useAppStore((state) => state.refreshServerInfo);
 
     const { isSaaSMode, externalUrl, serverInfo } = useServerState();
     const externalUrlFromFlag = serverInfo?.externalUrlFromFlag ?? false;
 
     const [canEdit] = usePermissionCheck(["bb.settings.setWorkspaceProfile"]);
 
+    const savedUrl = useCallback(
+      () =>
+        externalUrlFromFlag
+          ? externalUrl
+          : (useAppStore.getState().workspaceProfile?.externalUrl ??
+            externalUrl),
+      [externalUrlFromFlag, externalUrl]
+    );
     const getInitialState = useCallback((): LocalState => {
       const mode = useAppStore
         .getState()
@@ -60,64 +93,101 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
           mode === DatabaseChangeMode.EDITOR
             ? mode
             : DatabaseChangeMode.PIPELINE,
-        externalUrl,
+        externalUrl: savedUrl(),
       };
-    }, [externalUrl]);
+    }, [savedUrl]);
 
     const [state, setState] = useState<LocalState>(getInitialState);
     const [showModal, setShowModal] = useState(false);
 
+    const [touched, setTouched] = useState(false);
+    const [serverError, setServerError] = useState(false);
+    const url = state.externalUrl.trim();
+    const invalid =
+      !isSaaSMode &&
+      canEdit &&
+      !externalUrlFromFlag &&
+      url !== savedUrl() &&
+      (serverError || !validExternalUrl(url));
     const isDirty = useCallback(
-      () => !isEqual(state, getInitialState()),
-      [state, getInitialState]
+      () => !isEqual({ ...state, externalUrl: url }, getInitialState()),
+      [state, url, getInitialState]
     );
 
     const revert = useCallback(() => {
+      setTouched(false);
+      setServerError(false);
       setState(getInitialState());
     }, [getInitialState]);
 
-    const update = useCallback(async () => {
-      const initState = getInitialState();
-      if (state.externalUrl !== initState.externalUrl) {
-        await useAppStore.getState().updateWorkspaceProfile({
-          payload: {
-            externalUrl: state.externalUrl,
-          },
-          updateMask: create(FieldMaskSchema, {
-            paths: ["value.workspace_profile.external_url"],
-          }),
-        });
-        await refreshServerInfo();
-      }
-      if (state.databaseChangeMode !== initState.databaseChangeMode) {
-        await useAppStore.getState().updateWorkspaceProfile({
-          payload: {
-            databaseChangeMode: state.databaseChangeMode,
-          },
-          updateMask: create(FieldMaskSchema, {
-            paths: ["value.workspace_profile.database_change_mode"],
-          }),
-        });
-        if (state.databaseChangeMode === DatabaseChangeMode.EDITOR) {
-          setShowModal(true);
+    const update = useCallback(
+      async (onSaved?: SavedField) => {
+        const initState = getInitialState();
+        if (invalid) return;
+        if (url !== initState.externalUrl) {
+          try {
+            await saveProfile({
+              report: { byCaller: true },
+              payload: {
+                externalUrl: url,
+              },
+              updateMask: create(FieldMaskSchema, {
+                paths: ["value.workspace_profile.external_url"],
+              }),
+            });
+          } catch (error) {
+            if (
+              error instanceof ConnectError &&
+              error.code === Code.InvalidArgument &&
+              error.rawMessage.startsWith("invalid external url:")
+            ) {
+              setServerError(true);
+              setTouched(true);
+              throw new FieldError(
+                t("settings.general.workspace.external-url.self"),
+                "workspace-external-url"
+              );
+            }
+            throw error;
+          }
+          onSaved?.(t("settings.general.workspace.external-url.self"));
+          const saved = savedUrl();
+          setState((prev) => ({ ...prev, externalUrl: saved }));
         }
-      }
-    }, [state, getInitialState, refreshServerInfo]);
+        if (state.databaseChangeMode !== initState.databaseChangeMode) {
+          await saveProfile({
+            report: { byCaller: true },
+            payload: {
+              databaseChangeMode: state.databaseChangeMode,
+            },
+            updateMask: create(FieldMaskSchema, {
+              paths: ["value.workspace_profile.database_change_mode"],
+            }),
+          });
+          if (state.databaseChangeMode === DatabaseChangeMode.EDITOR) {
+            setShowModal(true);
+          }
+        }
+      },
+      [state, getInitialState, url, invalid, savedUrl, t]
+    );
 
     useImperativeHandle(
       ref,
       () => ({
         isDirty,
+        isInvalid: () => invalid,
+        revealErrors: () => setTouched(true),
         revert,
         update,
       }),
-      [isDirty, revert, update]
+      [isDirty, revert, update, invalid]
     );
 
     // Notify parent when state changes.
-    useEffect(() => {
+    useLayoutEffect(() => {
       onDirtyChange();
-    }, [state, onDirtyChange]);
+    }, [state, invalid, onDirtyChange]);
 
     useProductIntro({
       id: EXTERNAL_URL_PRODUCT_INTRO,
@@ -128,7 +198,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
 
     return (
       <>
-        <FormSection title={title} style={{ paddingTop: 8 }}>
+        <FormSection title={title}>
           <PermissionGuard
             permissions={["bb.settings.setWorkspaceProfile"]}
             display="block"
@@ -142,7 +212,10 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
                 spacing="section"
               >
                 <RadioGroup
-                  className="flex-col items-stretch gap-4"
+                  aria-label={t(
+                    "settings.general.workspace.default-landing-page.self"
+                  )}
+                  className="flex-col items-stretch gap-3"
                   value={String(state.databaseChangeMode)}
                   onValueChange={(value) =>
                     setState((s) => ({
@@ -154,42 +227,24 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
                   <RadioGroupItem
                     value={String(DatabaseChangeMode.PIPELINE)}
                     disabled={!canEdit}
-                    className="items-start gap-x-3"
-                    contentClassName="flex flex-col gap-1"
-                    radioClassName="mt-1"
+                    description={t(
+                      "settings.general.workspace.default-landing-page.workspace.description"
+                    )}
                   >
-                    <div className="flex flex-col gap-1">
-                      <div className="textinfo font-semibold">
-                        {t(
-                          "settings.general.workspace.default-landing-page.workspace.self"
-                        )}
-                      </div>
-                      <div className="textinfolabel">
-                        {t(
-                          "settings.general.workspace.default-landing-page.workspace.description"
-                        )}
-                      </div>
-                    </div>
+                    {t(
+                      "settings.general.workspace.default-landing-page.workspace.self"
+                    )}
                   </RadioGroupItem>
                   <RadioGroupItem
                     value={String(DatabaseChangeMode.EDITOR)}
                     disabled={!canEdit}
-                    className="items-start gap-x-3"
-                    contentClassName="flex flex-col gap-1"
-                    radioClassName="mt-1"
+                    description={t(
+                      "settings.general.workspace.default-landing-page.sql-editor.description"
+                    )}
                   >
-                    <div className="flex flex-col gap-1">
-                      <div className="textinfo font-semibold">
-                        {t(
-                          "settings.general.workspace.default-landing-page.sql-editor.self"
-                        )}
-                      </div>
-                      <div className="textinfolabel">
-                        {t(
-                          "settings.general.workspace.default-landing-page.sql-editor.description"
-                        )}
-                      </div>
-                    </div>
+                    {t(
+                      "settings.general.workspace.default-landing-page.sql-editor.self"
+                    )}
                   </RadioGroupItem>
                 </RadioGroup>
               </FormField>
@@ -198,7 +253,11 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
               {!isSaaSMode && (
                 <FormField
                   id={EXTERNAL_URL_PRODUCT_INTRO}
-                  title={t("settings.general.workspace.external-url.self")}
+                  title={
+                    <label htmlFor="workspace-external-url">
+                      {t("settings.general.workspace.external-url.self")}
+                    </label>
+                  }
                   description={
                     <>
                       {t("settings.general.workspace.external-url.description")}{" "}
@@ -216,13 +275,27 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
                   )}
                   <Input
                     data-product-intro-target={EXTERNAL_URL_PRODUCT_INTRO}
+                    id="workspace-external-url"
+                    aria-invalid={invalid && touched}
+                    aria-describedby={
+                      invalid && touched ? "external-url-error" : undefined
+                    }
+                    onBlur={() => setTouched(true)}
                     value={state.externalUrl}
                     className="w-full"
                     disabled={!canEdit || externalUrlFromFlag}
-                    onChange={(e) =>
-                      setState((s) => ({ ...s, externalUrl: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (validExternalUrl(value.trim())) setTouched(false);
+                      setServerError(false);
+                      setState((s) => ({ ...s, externalUrl: value }));
+                    }}
                   />
+                  {invalid && touched && (
+                    <FormError id="external-url-error">
+                      {t("settings.general.workspace.external-url.invalid")}
+                    </FormError>
+                  )}
                 </FormField>
               )}
             </FormFieldGroup>
@@ -254,6 +327,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
                   {t("common.ok")}
                 </Button>
                 <SQLEditorButton
+                  openInNewTab
                   label={t(
                     "settings.general.workspace.default-landing-page.go-to-sql-editor"
                   )}

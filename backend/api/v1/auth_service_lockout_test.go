@@ -7,7 +7,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
@@ -154,11 +154,11 @@ func TestResetPasswordClearsPasswordLockout(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, sent)
 
-	_, err = service.ResetPassword(ctx, connect.NewRequest(&v1pb.ResetPasswordRequest{
+	_, err = service.ResetPassword(ctx, &v1pb.ResetPasswordRequest{
 		Email:       email,
 		Code:        resetCode,
 		NewPassword: newPassword,
-	}))
+	})
 	require.NoError(t, err)
 
 	user, err := service.getAndVerifyUser(ctx, &v1pb.LoginRequest{Email: email, Password: newPassword})

@@ -283,7 +283,14 @@ function SortableMaskingRuleRow({
             open={confirmingDelete}
             onOpenChange={setConfirmingDelete}
             title={t("settings.sensitive-data.global-rules.delete-rule-tip")}
-            description={title}
+            description={
+              <>
+                <span className="block break-words">{title}</span>
+                <code className="mt-1 block max-h-32 overflow-auto break-all text-xs">
+                  {expression || "true"}
+                </code>
+              </>
+            }
             confirmLabel={t("common.delete")}
             failureTitle={t("common.failed")}
             disabled={actionsDisabled}
@@ -329,7 +336,7 @@ function MaskingRuleRowOverlay({
   return (
     <div
       style={gridStyle}
-      className="grid min-h-12 items-center rounded-sm border border-accent/40 bg-background text-sm shadow-md"
+      className="grid min-h-12 items-center rounded-sm border border-accent/40 bg-background text-sm"
     >
       <div className="flex items-center gap-1 px-2 py-2">
         {canEdit && (
@@ -420,7 +427,7 @@ export function collectReferencedLegacySemanticTypeIds(
 export function GlobalMaskingPage() {
   const { t } = useTranslation();
   const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
   const hasPermission = hasWorkspacePermissionV2(
     "bb.policies.updateMaskingRulePolicy"
@@ -546,7 +553,7 @@ export function GlobalMaskingPage() {
       chat.archived ||
       chat.workspaceName !== owner.workspaceName ||
       !hasWorkspacePermissionV2("bb.policies.updateMaskingRulePolicy") ||
-      !app.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+      !app.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
     )
       throw new Error("The masking rule draft queue is no longer current.");
     return owner;
@@ -998,6 +1005,7 @@ export function GlobalMaskingPage() {
       await useAppStore.getState().upsertPolicy({
         parentPath: useAppStore.getState().workspaceResourceName(),
         policy: patch,
+        report: { byCaller: true },
       });
     },
     []
