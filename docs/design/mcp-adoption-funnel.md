@@ -90,9 +90,10 @@ What follows from it:
 ## The marks
 
 The MCP kinds join `cloud_workspace_v1` as a new family, so they backfill by themselves as a new
-family does today. The same kinds are sent per person in a new stream, `cloud_person_v1`. A mark's
-identity is its unit, kind, UTC day and labels, and its time is the first matching record that day.
-Every chart counts unique units, so a mark sent twice changes no number.
+family does today. The same kinds are sent per person in a new stream, `cloud_person_v1`. Each
+stream has its own first run, and "the export's first run" below means the first run that exports the
+unit's stream. A mark's identity is its unit, kind, UTC day and labels, and its time is the first
+matching record that day. Every chart counts unique units, so a mark sent twice changes no number.
 
 Daily marks, at most one per unit, day and label set. A person gets a mark for their own records, and
 a workspace gets it when any member does:
@@ -168,11 +169,13 @@ read. Two kinds of row with a status need a rule:
 
 - The row for a decision that `decide_issue` refuses carries the decision's method and a refusal
   status. It counts as `mcp_call` and `mcp_call_failed`.
-- A write that needs the user's confirmation is first answered with a failed-precondition status,
-  and the audit log does not keep the detail that tells this question from another failed
-  precondition (`backend/api/v1/audit_redact.go`). So the row counts as `mcp_call_failed` under the
-  `precondition` reason, and the chart's description says that this class includes the question a
-  write asks before it runs.
+- A write first asks the user to confirm. For most writes the confirmation check asks, before the
+  handler, and no row is stored (`backend/api/v1/mcp_confirm.go`). A SQL write through the query
+  method is asked by its handler, so that question stores a row with a failed-precondition status,
+  and the audit log does not keep the detail that tells it from another failed precondition
+  (`backend/api/v1/audit_redact.go`). That row counts as `mcp_call_failed` under the `precondition`
+  reason, and the chart's description says that this class includes the question a SQL write asks
+  before it runs.
 
 ### Connected
 
@@ -272,7 +275,9 @@ with that slice. A connection the mode refuses never reaches the middleware and 
 `mcp_connection_refused`. The export would then add three kinds: `mcp_tool_use`, labeled with the
 tool's name from the server's fixed tool list, `mcp_tool_returned`, which is `mcp_returned` read from
 `mcp_tool_use`, and `mcp_call_refused`. A new funnel chart would take steps 2 and 3 from the two tool
-kinds, and `mcp_call` and `mcp_returned` keep their definitions.
+kinds, and `mcp_call` and `mcp_returned` keep their definitions. Its first step, under a new name,
+also takes a unit's first tool use as a sign of connection, so a unit that only reads through a
+client that keeps no sign-in is in it.
 
 ## How failures show
 
@@ -296,7 +301,7 @@ each is a separate decision.
 | Change | What it adds | Cost |
 |---|---|---|
 | An audit log entry when a consent is approved | The approval itself, at its time, with the client's ID and the scope. Connections get their exact day, backfill like every other kind, count a second approval, and include a client without the refresh grant. An admin reading the audit log sees who approved a connection and when, which nothing shows after 30 days today. The same writer could record a Cancel, which would give the cancelled count from the server and not from the console | One writer in `backend/api/oauth2`, beside the refusal's, under the method name that exists (`/bytebase.mcp.Consent/Approve`). Customers' audit logs gain one entry per approval |
-| Three console events | How many connections follow a recorded visit to the MCP settings page, and the consent outcomes that are seen directly: shown the offer, cancelled, stopped by the mode. All floors, shown beside the funnel and never as a step | Three named events, in [what is sent](#what-is-sent) |
+| Three console events | How many connections follow a recorded visit to the MCP settings page, once the approval entry dates the connection, and the consent outcomes that are seen directly: shown the offer, cancelled, stopped by the mode. All floors, shown beside the funnel and never as a step | Three named events, in [what is sent](#what-is-sent) |
 | The usage record | Use that only reads, and calls refused before a handler | In [use that only reads](#use-that-only-reads) |
 
 ## What is sent
@@ -391,7 +396,7 @@ Later, each only after its own decision:
 | 4 | bytebase | The audit log entry for an approved consent | An admin sees who approved a connection, and when | Open question 1 |
 | 5 | dashboard | `mcp_connected` read from the approval entry, under a new name, and approvals per week | Connections have their exact day | 4 on Cloud |
 | 6 | bytebase | The three console events | The events are in PostHog for the export to read, and nothing else changes | A decision to add them |
-| 7 | dashboard | Connections that follow a recorded page visit, and the consent outcome chart | Two charts beside the funnel show who opened the page first, and where consents end | 6 on Cloud |
+| 7 | dashboard | Connections that follow a recorded page visit, and the consent outcome chart | Two charts beside the funnel show who opened the page first, and where consents end | 6 on Cloud. The first chart also needs 5: a connection read from the sign-in tables has no day exact enough to order against a visit |
 | 8 | bytebase | The usage record: table, write path, each tool's outcome and retention | Every tool call on an admitted connection is counted, reads and refusals included | Open question 2, and its own design of the outcome each tool sets |
 | 9 | dashboard | `mcp_tool_use`, `mcp_tool_returned` and `mcp_call_refused`, the funnel on tool use, and refused calls in the failure chart | The funnel no longer misses use that only reads | 8 on Cloud |
 
