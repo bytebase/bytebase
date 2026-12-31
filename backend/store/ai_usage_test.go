@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
@@ -367,6 +368,24 @@ func TestFailedUserEmailChangeLeavesAIUsage(t *testing.T) {
 	_, err = s.UpdateUserEmail(t.Context(), user, "bea@example.com")
 	require.ErrorContains(t, err, "refused at commit")
 	require.Equal(t, []aiUsageRecord{recordOf(newAIRequest(), 1)}, listAIUsage(t, db))
+}
+
+func TestUpdateUserEmailRefusesStaleUser(t *testing.T) {
+	t.Parallel()
+	db, s := setupAIUsage(t)
+	addAIUsage(t, s, newAIRequest())
+	stale, err := s.GetUserByEmail(t.Context(), "ann@example.com")
+	require.NoError(t, err)
+	require.NoError(t, renameAnnToBea(t.Context(), s))
+
+	_, err = s.UpdateUserEmail(t.Context(), stale, "cal@example.com")
+	require.Equal(t, common.Conflict, common.ErrorCode(err))
+	user, err := s.GetUserByID(t.Context(), stale.ID)
+	require.NoError(t, err)
+	require.Equal(t, "bea@example.com", user.Email)
+	moved := recordOf(newAIRequest(), 1)
+	moved.actor = beaActor
+	require.Equal(t, []aiUsageRecord{moved}, listAIUsage(t, db))
 }
 
 func TestUpdateUserEmailAndAddAIUsageBothCommit(t *testing.T) {

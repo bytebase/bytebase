@@ -759,7 +759,8 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 }
 
 // UpdateUserEmail updates a user's email and all related references. It returns a
-// common.Conflict error when another user has the email.
+// common.Conflict error when another user has the email, or when the user's email
+// is no longer the one in user.
 func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail string) (*UserMessage, error) {
 	newEmail = strings.ToLower(newEmail)
 	if newEmail == user.Email {
@@ -778,9 +779,10 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 	}
 
 	// 1. Update Principal table
-	query := qb.Q().Space(`UPDATE principal SET email = ? WHERE id = ?
+	// The references below are found by the old email, so it must still be the user's.
+	query := qb.Q().Space(`UPDATE principal SET email = ? WHERE id = ? AND email = ?
 		RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at`,
-		newEmail, user.ID)
+		newEmail, user.ID, user.Email)
 	sqlStr, args, err := query.ToSQL()
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to build update principal sql")
@@ -791,6 +793,9 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
 			return nil, common.Errorf(common.Conflict, "email %q already belongs to another user", newEmail)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, common.Errorf(common.Conflict, "the email of %q changed concurrently; retry the change", user.Email)
 		}
 		return nil, errors.Wrapf(err, "failed to update principal email")
 	}
