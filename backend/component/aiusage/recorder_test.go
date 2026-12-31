@@ -107,6 +107,27 @@ func TestRecordSavesTheRequestOfACallerThatLeft(t *testing.T) {
 	}`, record)
 }
 
+// The fakes in this file rely on this: the store returns the error of a refused
+// write, and a stalled write ends with its context.
+func TestStoreFailsAWriteAsTheFakesDo(t *testing.T) {
+	t.Parallel()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	request := &store.AIRequestMessage{Workspace: "missing", StartTime: time.Now()}
+	require.ErrorContains(t, stores.AddAIUsage(t.Context(), request), "violates foreign key constraint")
+
+	// The lock expires, so a write that ignores its context fails the test instead of hanging it.
+	lockCtx, unlock := context.WithTimeout(t.Context(), 10*time.Second)
+	defer unlock()
+	tx, err := db.BeginTx(lockCtx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(t.Context(), `LOCK TABLE ai_usage IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, stores.AddAIUsage(ctx, request), context.DeadlineExceeded)
+}
+
 func TestRecordDoesNotDelayTheReply(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
