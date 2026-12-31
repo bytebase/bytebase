@@ -83,8 +83,8 @@ rather than via the shared project fixture.
 `ai_usage (workspace, hour, actor, project, feature, session, provider, model)`
 is workspace-scoped: every predicate must include `workspace`, except the email
 change, which rewrites the actor in every workspace, and the cleanup, which
-deletes expired records in every workspace. Collision coverage is table-specific
-(`backend/store/ai_usage_test.go`).
+deletes expired records in every workspace by `ctid`. Collision coverage is
+table-specific (`backend/store/ai_usage_test.go`).
 
 Always verify against LATEST.sql — tables may have been added since this list was
 last updated. Cross-reference with the tables your diff touches.
