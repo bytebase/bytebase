@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
@@ -420,7 +421,7 @@ export function SQLReviewDetailPage({
 
         <div data-slot="sql-review-detail-bottom-actions" className="mt-6">
           {/* Delete button */}
-          <hr className="mb-6" />
+          <Separator className="mb-6" />
           <PermissionGuard permissions={["bb.reviewConfigs.delete"]}>
             <Button
               variant="destructive"
@@ -432,7 +433,7 @@ export function SQLReviewDetailPage({
                 setShowDeleteConfirm(true);
               }}
             >
-              <Trash2 className="w-4 h-4 mr-1" />
+              <Trash2 />
               {t("sql-review.delete")}
             </Button>
           </PermissionGuard>
