@@ -15,7 +15,9 @@ interface IssueSummaryProps {
   titleContent?: ReactNode;
   titleTrailing?: ReactNode;
   renderCreator?: (creator: User) => ReactNode;
+  metadataLeading?: ReactNode;
   metadataTrailing?: ReactNode;
+  compact?: boolean;
   timeTooltip?: boolean;
 }
 
@@ -24,7 +26,9 @@ export function IssueSummary({
   titleContent,
   titleTrailing,
   renderCreator,
+  metadataLeading,
   metadataTrailing,
+  compact = false,
   timeTooltip = false,
 }: IssueSummaryProps) {
   const { t } = useTranslation();
@@ -44,8 +48,8 @@ export function IssueSummary({
 
   return (
     <div data-slot="issue-summary" className="min-w-0 flex-1">
-      <div className="flex items-center gap-x-1.5">
-        <div className="h-6 flex justify-center items-center">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <div className="flex h-5 items-center justify-center">
           <IssueStatusIcon status={issue.status} />
         </div>
         {statusLabel && <span className="sr-only">{statusLabel}</span>}
@@ -62,19 +66,25 @@ export function IssueSummary({
         )}
         {titleTrailing}
       </div>
-      <div className="flex items-center flex-wrap gap-x-1 text-xs text-control-light mt-1">
-        <span className="opacity-80">#{extractIssueUID(issue.name)}</span>
-        {createTimeMs !== undefined && (
-          <>
-            <span>&middot;</span>
-            {t("common.created")}
-            <HumanizeTs tsMs={createTimeMs} tooltip={timeTooltip} />
-          </>
-        )}
-        <span>&middot;</span>
-        {renderCreator ? renderCreator(creator) : <span>{creator.title}</span>}
-        {metadataTrailing}
-      </div>
+      {!compact && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-control-light">
+          {metadataLeading}
+          <span className="tabular-nums">#{extractIssueUID(issue.name)}</span>
+          <span>&middot;</span>
+          {renderCreator ? (
+            renderCreator(creator)
+          ) : (
+            <span>{creator.title}</span>
+          )}
+          {createTimeMs !== undefined && (
+            <>
+              <span>{t("common.created")}</span>
+              <HumanizeTs tsMs={createTimeMs} tooltip={timeTooltip} />
+            </>
+          )}
+          {metadataTrailing}
+        </div>
+      )}
     </div>
   );
 }

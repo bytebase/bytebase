@@ -1,6 +1,12 @@
 import dayjs from "dayjs";
 import type { TFunction } from "i18next";
-import { ArrowRight, Calendar as CalendarIcon, Check, X } from "lucide-react";
+import {
+  ArrowRight,
+  Calendar as CalendarIcon,
+  Check,
+  ChevronDown,
+  X,
+} from "lucide-react";
 import {
   type ComponentProps,
   type SubmitEvent,
@@ -42,6 +48,8 @@ interface TimeRangePickerProps {
   onParamsChange: (p: SearchParams) => void;
   /** Names the time the range filters. Shown on the trigger. */
   label: string;
+  /** Use `ghost` inside a list header bar beside other filter menus. */
+  appearance?: "outline" | "ghost";
 }
 
 type RangeEnd = "from" | "to";
@@ -99,6 +107,7 @@ export function TimeRangePicker({
   params,
   onParamsChange,
   label,
+  appearance = "outline",
 }: TimeRangePickerProps) {
   const { t } = useTranslation();
   const compact = useMediaQuery(COMPACT_MEDIA_QUERY);
@@ -263,28 +272,49 @@ export function TimeRangePicker({
       >
         <PopoverTrigger
           className={cn(
-            "inline-flex min-h-8 min-w-0 cursor-pointer flex-wrap items-center gap-x-1.5 rounded-xs border border-control-outline bg-background px-3 py-1 text-compact text-control",
-            "hover:bg-control-bg field-focus",
+            appearance === "ghost"
+              ? [
+                  "inline-flex min-h-7 min-w-0 cursor-pointer flex-wrap items-center gap-x-1 rounded-xs px-2 py-1 text-xs font-medium",
+                  applied
+                    ? "bg-selected-bg text-main hover:bg-selected-bg-hover"
+                    : "text-control-light hover:bg-control-bg-hover hover:text-main",
+                  "field-focus",
+                ]
+              : [
+                  "inline-flex min-h-8 min-w-0 cursor-pointer flex-wrap items-center gap-x-1.5 rounded-xs border border-control-outline bg-background px-3 py-1 text-compact text-control",
+                  "hover:bg-control-bg field-focus",
+                ],
             applied && "rounded-r-none",
             compact && TAP_AREA
           )}
         >
-          <CalendarIcon className="size-4 shrink-0 text-control-light" />
+          {appearance !== "ghost" && (
+            <CalendarIcon className="size-4 shrink-0 text-control-light" />
+          )}
           <span className={cn(applied && "text-control-light")}>{label}</span>
           {applied && <AppliedRange range={applied} />}
+          {appearance === "ghost" && (
+            <ChevronDown
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-control-light"
+            />
+          )}
         </PopoverTrigger>
         {applied && (
           <Button
             type="button"
-            appearance="outline"
+            appearance={appearance === "ghost" ? "secondary" : "outline"}
+            size={appearance === "ghost" ? "sm" : "md"}
             aria-label={t("time-range.clear")}
             onClick={() => commit(undefined)}
             className={cn(
-              "-ml-px h-auto w-8 shrink-0 self-stretch rounded-l-none px-0 text-control-light",
+              appearance === "ghost"
+                ? "h-auto w-7 shrink-0 self-stretch rounded-l-none bg-selected-bg px-0 text-control-light hover:bg-selected-bg-hover hover:text-main"
+                : "-ml-px h-auto w-8 shrink-0 self-stretch rounded-l-none px-0 text-control-light",
               compact && [TAP_AREA, "w-11"]
             )}
           >
-            <X className="size-4" />
+            <X className="size-3.5" />
           </Button>
         )}
       </div>

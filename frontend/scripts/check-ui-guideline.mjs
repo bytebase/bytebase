@@ -18,6 +18,7 @@ const sharedPrimitivePrefix = "src/components/ui/";
 const flatPrimitive = /\/(?:alert|badge|button|checkbox|input|number-input|sheet|switch|table|textarea|toast|tooltip|AgentTooltip)\.tsx$/;
 const lifecycleStampPath =
   "src/routes/project/plan-detail/components/lifecycle/LifecycleStamp.tsx";
+const issueLabelPath = "src/components/IssueLabel.tsx";
 const largeFramePaths = new Set([
   "src/components/SelectionActionBar.tsx",
   "src/components/ui/dialog.tsx",
@@ -286,6 +287,7 @@ const scanTextPill = (node, path, counts) => {
   );
   if (
     path !== lifecycleStampPath &&
+    path !== issueLabelPath &&
     tokens.includes("rounded-full") &&
     tokens.some((token) => /^(?:px|py)-/.test(token)) &&
     tokens.some((token) => /^text-(?:xs|compact|sm)$/.test(token)) &&

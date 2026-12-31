@@ -2861,9 +2861,23 @@
       },
       "write": "Write"
     },
+    "filter": {
+      "all-authors": "All authors",
+      "approval": "Approval",
+      "author": "Author",
+      "label": "Label",
+      "risk": "Risk",
+      "search-author": "Search author",
+      "type": "Type"
+    },
     "issue-name": "Issue name",
     "labels": "Issue Labels",
     "leave-a-comment": "Leave a comment...",
+    "list": {
+      "comfortable": "Comfortable rows",
+      "compact": "Compact rows",
+      "density": "Row density"
+    },
     "my-issues": "My Issues",
     "no-description-provided": "No description provided",
     "options-disabled-due-to-oversize": "Options are disabled because the SQL is oversized.",
@@ -2896,11 +2910,11 @@
       "use-cel": "Use CEL Expression"
     },
     "sort": {
-      "ascending": "Ascending",
-      "created": "Create time",
-      "descending": "Descending",
-      "sort": "Sort",
-      "updated": "Update time"
+      "least-recently-updated": "Least recently updated",
+      "newest": "Newest",
+      "oldest": "Oldest",
+      "recently-updated": "Recently updated",
+      "sort": "Sort"
     },
     "statement-exceeds-preview-limit": "This statement exceeds the preview limit. After reloading, only a preview will be shown.",
     "statement-from-sheet-warning": "This statement is loaded from a large sheet. Preview may be truncated.",
@@ -2910,7 +2924,6 @@
         "reopen": "Reopen issue?"
       }
     },
-    "subtitle": "Issues cover database changes, data exports, and access grants. Review and approve before execution.",
     "table": {
       "approval-progress": "{{approved}}/{{total}} Approvals",
       "approved": "Approved",
@@ -2918,8 +2931,7 @@
       "creator": "Creator",
       "name": "Name",
       "open": "Open",
-      "updated": "Updated",
-      "waiting-role": "Waiting: {{role}}"
+      "updated": "Updated"
     },
     "task-run": {
       "logs": "Logs",
@@ -2937,7 +2949,11 @@
     },
     "upload-sql": "Upload SQL",
     "upload-sql-file-max-size-exceeded": "Max file size ({{size}}) exceeded.",
-    "waiting-approval": "Waiting for Approval"
+    "views": {
+      "all-issues": "All issues",
+      "created-by-me": "Created by me",
+      "waiting-for-my-approval": "Waiting for my approval"
+    }
   },
   "label": {
     "add-label": "Add label",

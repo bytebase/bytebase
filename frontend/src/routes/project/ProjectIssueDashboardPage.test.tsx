@@ -51,7 +51,6 @@ vi.mock("@/components/ProjectPageLayout", () => ({
     createElement("div", {}, children),
   ProjectPageFooter: ({ children }: { children: ReactNode }) =>
     createElement("footer", {}, children),
-  ProjectPageInfo: () => null,
   ProjectPageLayout: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
 }));
@@ -152,7 +151,7 @@ describe("ProjectIssueDashboardPage time range", () => {
     });
   });
 
-  test("restores the range from the URL and keeps it across preset tabs", async () => {
+  test("restores the range from the URL and keeps it across views and status toggles", async () => {
     renderPage("/projects/foo/issues?q=status%3AOPEN%20created%3A1000%2C2000");
 
     expect(createdScopeChip()).toBeNull();
@@ -161,7 +160,15 @@ describe("ProjectIssueDashboardPage time range", () => {
       createdTsBefore: 2000,
     });
 
-    fireEvent.click(screen.getByRole("tab", { name: "issue.table.closed" }));
+    fireEvent.click(
+      screen.getByRole("tab", { name: "issue.views.created-by-me" })
+    );
+    await waitFor(() => expect(q).toContain("creator:me%40example.com"));
+    expect(q).toContain("created:1000%2C2000");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "issue.table.closed" })
+    );
     await waitFor(() => expect(q).toContain("status:DONE"));
     expect(q).toContain("created:1000%2C2000");
   });

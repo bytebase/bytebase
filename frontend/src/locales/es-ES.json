@@ -2861,9 +2861,23 @@
       },
       "write": "Escribir"
     },
+    "filter": {
+      "all-authors": "Todos los autores",
+      "approval": "Aprobación",
+      "author": "Autor",
+      "label": "Etiqueta",
+      "risk": "Riesgo",
+      "search-author": "Buscar autor",
+      "type": "Tipo"
+    },
     "issue-name": "Nombre de la incidencia",
     "labels": "Etiquetas de problema",
     "leave-a-comment": "Dejar un comentario...",
+    "list": {
+      "comfortable": "Filas cómodas",
+      "compact": "Filas compactas",
+      "density": "Densidad de filas"
+    },
     "my-issues": "Mis issues",
     "no-description-provided": "No se proporcionó ninguna descripción",
     "options-disabled-due-to-oversize": "Las opciones están deshabilitadas porque el SQL es demasiado grande.",
@@ -2896,11 +2910,11 @@
       "use-cel": "Usar expresión CEL"
     },
     "sort": {
-      "ascending": "Ascendente",
-      "created": "Fecha de creación",
-      "descending": "Descendente",
-      "sort": "Ordenar",
-      "updated": "Fecha de actualización"
+      "least-recently-updated": "Actualizados menos recientemente",
+      "newest": "Más recientes",
+      "oldest": "Más antiguos",
+      "recently-updated": "Actualizados recientemente",
+      "sort": "Ordenar"
     },
     "statement-exceeds-preview-limit": "Esta sentencia supera el límite de vista previa. Después de recargar, solo se mostrará una vista previa.",
     "statement-from-sheet-warning": "Esta sentencia se carga desde una hoja de gran tamaño. La previsualización puede estar truncada.",
@@ -2910,7 +2924,6 @@
         "reopen": "¿Reabrir incidencia?"
       }
     },
-    "subtitle": "Los problemas abarcan cambios en la base de datos, exportaciones de datos y concesiones de acceso. Revisar y aprobar antes de la ejecución.",
     "table": {
       "approval-progress": "{{approved}}/{{total}} aprobaciones",
       "approved": "Aprobado",
@@ -2918,8 +2931,7 @@
       "creator": "Creador",
       "name": "Nombre",
       "open": "Abierto",
-      "updated": "Actualizado",
-      "waiting-role": "Esperando: {{role}}"
+      "updated": "Actualizado"
     },
     "task-run": {
       "logs": "Registros",
@@ -2937,7 +2949,11 @@
     },
     "upload-sql": "Subir SQL",
     "upload-sql-file-max-size-exceeded": "Se ha excedido el tamaño máximo del archivo ({{size}}).",
-    "waiting-approval": "A la espera de la aprobación"
+    "views": {
+      "all-issues": "Todos los problemas",
+      "created-by-me": "Creados por mí",
+      "waiting-for-my-approval": "Esperando mi aprobación"
+    }
   },
   "label": {
     "add-label": "Agregar etiqueta",

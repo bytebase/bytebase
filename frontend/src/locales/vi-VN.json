@@ -2861,9 +2861,23 @@
       },
       "write": "Viết"
     },
+    "filter": {
+      "all-authors": "Tất cả tác giả",
+      "approval": "Phê duyệt",
+      "author": "Tác giả",
+      "label": "Nhãn",
+      "risk": "Rủi ro",
+      "search-author": "Tìm tác giả",
+      "type": "Loại"
+    },
     "issue-name": "Tên vấn đề",
     "labels": "Nhãn vấn đề",
     "leave-a-comment": "Để lại bình luận...",
+    "list": {
+      "comfortable": "Hàng thoáng",
+      "compact": "Hàng gọn",
+      "density": "Mật độ hàng"
+    },
     "my-issues": "Issue của tôi",
     "no-description-provided": "Không có mô tả nào được cung cấp",
     "options-disabled-due-to-oversize": "Các tùy chọn bị vô hiệu hóa vì SQL quá lớn.",
@@ -2896,11 +2910,11 @@
       "use-cel": "Sử dụng biểu thức CEL"
     },
     "sort": {
-      "ascending": "Tăng dần",
-      "created": "Thời gian tạo",
-      "descending": "Giảm dần",
-      "sort": "Sắp xếp",
-      "updated": "Thời gian cập nhật"
+      "least-recently-updated": "Cập nhật cũ nhất",
+      "newest": "Mới nhất",
+      "oldest": "Cũ nhất",
+      "recently-updated": "Cập nhật gần đây",
+      "sort": "Sắp xếp"
     },
     "statement-exceeds-preview-limit": "Câu lệnh này vượt quá giới hạn xem trước. Sau khi tải lại, chỉ phần xem trước được hiển thị.",
     "statement-from-sheet-warning": "Câu lệnh này được tải từ một sheet lớn. Bản xem trước có thể bị cắt ngắn.",
@@ -2910,7 +2924,6 @@
         "reopen": "Mở lại vấn đề?"
       }
     },
-    "subtitle": "Các vấn đề bao gồm thay đổi cơ sở dữ liệu, xuất dữ liệu và cấp quyền truy cập. Cần xem xét và phê duyệt trước khi thực hiện.",
     "table": {
       "approval-progress": "{{approved}}/{{total}} phê duyệt",
       "approved": "Đã phê duyệt",
@@ -2918,8 +2931,7 @@
       "creator": "Người tạo",
       "name": "Tên",
       "open": "Mở",
-      "updated": "Đã cập nhật",
-      "waiting-role": "Đang chờ: {{role}}"
+      "updated": "Đã cập nhật"
     },
     "task-run": {
       "logs": "Nhật ký",
@@ -2937,7 +2949,11 @@
     },
     "upload-sql": "Tải lên SQL",
     "upload-sql-file-max-size-exceeded": "Vượt quá kích thước tệp tối đa ({{size}}).",
-    "waiting-approval": "Đang chờ phê duyệt"
+    "views": {
+      "all-issues": "Tất cả vấn đề",
+      "created-by-me": "Do tôi tạo",
+      "waiting-for-my-approval": "Chờ tôi phê duyệt"
+    }
   },
   "label": {
     "add-label": "Thêm nhãn",

@@ -1,6 +1,24 @@
 import { create } from "@bufbuild/protobuf";
-import { ArrowUpDown, Check, Loader2 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlignJustify,
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  CircleDashed,
+  Loader2,
+  Rows2,
+  Search,
+  TriangleAlert,
+} from "lucide-react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { issueServiceClientConnect } from "@/api";
@@ -14,28 +32,33 @@ import {
   type ValueOption,
 } from "@/components/AdvancedSearch";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
+import { IssueLabel } from "@/components/IssueLabel";
 import { IssueRisk } from "@/components/IssueRisk";
 import { IssueSummary } from "@/components/IssueSummary";
 import { ListEmpty, ListResults } from "@/components/ListFeedback";
-import {
-  type LoadedSelection,
-  loadedSelection,
-} from "@/components/loadedSelection";
+import { loadedSelection } from "@/components/loadedSelection";
 import { RouterLink } from "@/components/RouterLink";
-import { SelectionActionBar } from "@/components/SelectionActionBar";
 import { TimeRangePicker } from "@/components/TimeRangePicker";
 import { UserHoverCard } from "@/components/UserHoverCard";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
 import { FormField, FormLabel } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   Sheet,
@@ -46,6 +69,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import type { ListFailure } from "@/hooks/usePagedData";
@@ -60,6 +84,7 @@ import {
   getAccountTypeByEmail,
   isValidProjectName,
 } from "@/types";
+import { DEBOUNCE_SEARCH_DELAY } from "@/types/common";
 import {
   ApprovalStatus,
   IssueStatus,
@@ -82,144 +107,83 @@ import {
   upsertScope,
 } from "@/utils";
 
+export type IssueListDensity = "comfortable" | "compact";
+
+const DENSITY_STORAGE_KEY = "bb.issue-list.density";
+
+function readStoredDensity(): IssueListDensity {
+  if (typeof window === "undefined") return "comfortable";
+  try {
+    return window.localStorage.getItem(DENSITY_STORAGE_KEY) === "compact"
+      ? "compact"
+      : "comfortable";
+  } catch {
+    return "comfortable";
+  }
+}
+
+function writeStoredDensity(density: IssueListDensity) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DENSITY_STORAGE_KEY, density);
+  } catch {
+    // Ignore storage errors in private or restricted environments.
+  }
+}
+
+function replaceScopeValues(
+  params: SearchParams,
+  scopeId: string,
+  values: string[]
+): SearchParams {
+  const remaining = params.scopes.filter((s) => s.id !== scopeId);
+  const nextScopes = [
+    ...remaining,
+    ...values.map((value) => ({ id: scopeId, value })),
+  ];
+  return { ...params, scopes: nextScopes };
+}
+
+function toggleMultiScopeValue(
+  params: SearchParams,
+  scopeId: string,
+  value: string
+): SearchParams {
+  const existing = getValuesFromSearchParams(params, scopeId);
+  const next = existing.includes(value)
+    ? existing.filter((v) => v !== value)
+    : [...existing, value];
+  return replaceScopeValues(params, scopeId, next);
+}
+
 // ===========================================================================
-// IssueSearchBar (AdvancedSearch + TimeRange + Sort)
+// IssueSearchBar
 // ===========================================================================
 
 export function IssueSearchBar({
   params,
   onParamsChange,
-  orderBy,
-  onOrderByChange,
   scopeOptions,
 }: {
   params: SearchParams;
   onParamsChange: (p: SearchParams) => void;
-  orderBy: string;
-  onOrderByChange: (v: string) => void;
+  orderBy?: string;
+  onOrderByChange?: (v: string) => void;
   scopeOptions: ScopeOption[];
 }) {
-  const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="min-w-0 basis-80 grow">
-        <AdvancedSearch
-          params={params}
-          onParamsChange={onParamsChange}
-          scopeOptions={scopeOptions}
-        />
-      </div>
-      <TimeRangePicker
+    <div className="w-full min-w-0">
+      <AdvancedSearch
         params={params}
         onParamsChange={onParamsChange}
-        label={t("common.created")}
+        scopeOptions={scopeOptions}
       />
-      <IssueSortDropdown orderBy={orderBy} onOrderByChange={onOrderByChange} />
     </div>
   );
 }
 
 // ===========================================================================
-// IssueSortDropdown
-// ===========================================================================
-
-function IssueSortDropdown({
-  orderBy,
-  onOrderByChange,
-}: {
-  orderBy: string;
-  onOrderByChange: (v: string) => void;
-}) {
-  const { t } = useTranslation();
-
-  const sortOptions = useMemo(
-    () => [
-      {
-        label: t("issue.sort.created"),
-        children: [
-          { key: "create_time desc", label: t("issue.sort.descending") },
-          { key: "create_time asc", label: t("issue.sort.ascending") },
-        ],
-      },
-      {
-        label: t("issue.sort.updated"),
-        children: [
-          { key: "update_time desc", label: t("issue.sort.descending") },
-          { key: "update_time asc", label: t("issue.sort.ascending") },
-        ],
-      },
-    ],
-    [t]
-  );
-
-  const activeGroup = sortOptions.find((group) =>
-    group.children.some((option) => option.key === orderBy)
-  );
-  const activeSort = activeGroup?.children.find(
-    (option) => option.key === orderBy
-  );
-  const handleSelect = (key: string) => {
-    onOrderByChange(key === orderBy ? "" : key);
-  };
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            appearance="secondary"
-            size="sm"
-            aria-label={[
-              t("issue.sort.sort"),
-              activeGroup?.label,
-              activeSort?.label,
-            ]
-              .filter(Boolean)
-              .join(", ")}
-            className={cn(
-              orderBy
-                ? "text-accent hover:text-main"
-                : "text-control-placeholder hover:text-control"
-            )}
-          >
-            <ArrowUpDown className="size-4" />
-            <span className="hidden md:inline ml-1">
-              {t("issue.sort.sort")}
-            </span>
-          </Button>
-        }
-      />
-      <DropdownMenuContent className="min-w-[180px]">
-        {sortOptions.map((group) => (
-          <div key={group.label}>
-            <DropdownMenuLabel className="px-3 font-medium">
-              {group.label}
-            </DropdownMenuLabel>
-            {group.children.map((opt) => (
-              <DropdownMenuItem
-                key={opt.key}
-                aria-label={`${group.label}, ${opt.label}`}
-                className="gap-x-2"
-                onClick={() => handleSelect(opt.key)}
-              >
-                <Check
-                  className={cn(
-                    "size-3",
-                    orderBy === opt.key ? "text-accent" : "text-transparent"
-                  )}
-                />
-                {opt.label}
-              </DropdownMenuItem>
-            ))}
-          </div>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-// ===========================================================================
-// PresetButtons
+// PresetButtons (Views above the list)
 // ===========================================================================
 
 export function PresetButtons({
@@ -231,53 +195,61 @@ export function PresetButtons({
 }) {
   const { t } = useTranslation();
   const me = useCurrentUser();
+  const myEmail = me?.email ?? "";
 
-  type PresetValue = "WAITING_APPROVAL" | "OPEN" | "CLOSED" | "ALL";
+  type PresetValue = "WAITING_APPROVAL" | "CREATED_BY_ME" | "ALL";
 
   const presets: { value: PresetValue; label: string }[] = useMemo(
     () => [
-      { value: "WAITING_APPROVAL", label: t("issue.waiting-approval") },
-      { value: "OPEN", label: t("issue.table.open") },
-      { value: "CLOSED", label: t("issue.table.closed") },
-      { value: "ALL", label: t("common.all") },
+      {
+        value: "WAITING_APPROVAL",
+        label: t("issue.views.waiting-for-my-approval"),
+      },
+      {
+        value: "CREATED_BY_ME",
+        label: t("issue.views.created-by-me"),
+      },
+      {
+        value: "ALL",
+        label: t("issue.views.all-issues"),
+      },
     ],
     [t]
   );
 
   const isActive = useCallback(
     (preset: PresetValue): boolean => {
-      const vp = params as SearchParams;
+      const approval = getValueFromSearchParams(params, "approval");
+      const currentApprover = getValueFromSearchParams(
+        params,
+        "current-approver"
+      );
+      const creator = getValueFromSearchParams(params, "creator");
+      const statuses = getValuesFromSearchParams(params, "status");
+
       if (preset === "WAITING_APPROVAL") {
         return (
-          getValueFromSearchParams(vp, "approval") ===
-          ApprovalStatus[ApprovalStatus.PENDING]
+          approval === ApprovalStatus[ApprovalStatus.PENDING] &&
+          currentApprover === myEmail &&
+          statuses.length === 1 &&
+          statuses[0] === IssueStatus[IssueStatus.OPEN]
         );
       }
-      if (preset === "OPEN") {
-        const status = getValueFromSearchParams(vp, "status");
-        const approval = getValueFromSearchParams(vp, "approval");
-        return status === IssueStatus[IssueStatus.OPEN] && !approval;
-      }
-      const statuses = getValuesFromSearchParams(vp, "status");
-      if (preset === "CLOSED") {
-        return (
-          statuses.includes(IssueStatus[IssueStatus.DONE]) &&
-          !statuses.includes(IssueStatus[IssueStatus.OPEN])
-        );
+      if (preset === "CREATED_BY_ME") {
+        return creator === myEmail && !approval && !currentApprover;
       }
       if (preset === "ALL") {
-        return statuses.length === 0;
+        return !creator && !approval && !currentApprover;
       }
       return false;
     },
-    [params]
+    [params, myEmail]
   );
 
   const activePreset = presets.find((p) => isActive(p.value))?.value ?? "";
 
   const selectPreset = useCallback(
     (preset: PresetValue) => {
-      const myEmail = me?.email ?? "";
       const readonlyScopes = params.scopes.filter((s) => s.readonly);
       let newParams: SearchParams = {
         query: "",
@@ -296,19 +268,10 @@ export function PresetButtons({
             { id: "current-approver", value: myEmail },
           ],
         });
-      } else if (preset === "OPEN") {
+      } else if (preset === "CREATED_BY_ME") {
         newParams = upsertScope({
           params: newParams,
-          scopes: [{ id: "status", value: IssueStatus[IssueStatus.OPEN] }],
-        });
-      } else if (preset === "CLOSED") {
-        newParams = upsertScope({
-          params: newParams,
-          scopes: [
-            { id: "status", value: IssueStatus[IssueStatus.DONE] },
-            { id: "status", value: IssueStatus[IssueStatus.CANCELED] },
-          ],
-          allowMultiple: true,
+          scopes: [{ id: "creator", value: myEmail }],
         });
       }
 
@@ -321,7 +284,7 @@ export function PresetButtons({
         })),
       });
     },
-    [params, me, onParamsChange]
+    [params.scopes, myEmail, onParamsChange]
   );
 
   return (
@@ -331,6 +294,488 @@ export function PresetButtons({
       onValueChange={(value) => selectPreset(value as PresetValue)}
       items={presets}
     />
+  );
+}
+
+// ===========================================================================
+// Header Filter Menus
+// ===========================================================================
+
+function HeaderFilterTrigger({
+  label,
+  activeValue,
+  count,
+  open,
+  ...props
+}: Readonly<{
+  label: string;
+  activeValue?: string;
+  count?: number;
+  open?: boolean;
+}> &
+  React.ComponentProps<typeof Button>) {
+  const active = Boolean(activeValue) || (count !== undefined && count > 0);
+  return (
+    <Button
+      type="button"
+      appearance="secondary"
+      size="sm"
+      className={cn(
+        "max-w-44 gap-1 px-2 font-medium",
+        active
+          ? "bg-selected-bg text-main hover:bg-selected-bg-hover"
+          : "text-control-light hover:bg-control-bg-hover hover:text-main"
+      )}
+      {...props}
+    >
+      <span className="truncate">
+        <span className={cn(active && "text-control-light")}>{label}</span>
+        {activeValue ? (
+          <>
+            <span className="text-control-light">: </span>
+            <span className="text-main">{activeValue}</span>
+          </>
+        ) : count && count > 0 ? (
+          <span className="ml-1 tabular-nums text-accent">({count})</span>
+        ) : null}
+      </span>
+      <ChevronDown
+        aria-hidden="true"
+        className={cn(
+          "size-3.5 shrink-0 text-control-light transition-transform",
+          open && "rotate-180"
+        )}
+      />
+    </Button>
+  );
+}
+
+function AuthorFilterMenu({
+  value,
+  onChange,
+}: Readonly<{
+  value?: string;
+  onChange: (email?: string) => void;
+}>) {
+  const { t } = useTranslation();
+  const listUsers = useAppStore((state) => state.listUsers);
+  const me = useCurrentUser();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [users, setUsers] = useState<
+    Array<{ email: string; title: string; name: string }>
+  >([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const activeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let canceled = false;
+    setLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const resp = await listUsers({
+          pageSize: getDefaultPagination(),
+          filter: { query: query.trim() },
+        });
+        if (!canceled) {
+          setUsers(resp.users);
+          setActiveIndex(0);
+        }
+      } catch {
+        if (!canceled) setUsers([]);
+      } finally {
+        if (!canceled) setLoading(false);
+      }
+    }, DEBOUNCE_SEARCH_DELAY);
+    return () => {
+      canceled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query, listUsers]);
+
+  useEffect(() => {
+    if (open) activeRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeIndex]);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) setQuery("");
+  };
+
+  const activeUser = useAppStore((state) =>
+    value ? state.getUserByIdentifier(`users/${value}`) : undefined
+  );
+  const activeLabel = value ? activeUser?.title || value : undefined;
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger
+        render={
+          <HeaderFilterTrigger
+            label={t("issue.filter.author")}
+            activeValue={activeLabel}
+            open={open}
+          />
+        }
+      />
+      <PopoverContent align="end" className="w-64 p-0">
+        <div className="border-b border-block-border p-2">
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-control-light"
+            />
+            <Input
+              aria-label={t("issue.filter.search-author")}
+              placeholder={t("issue.filter.search-author")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && users.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex((idx) => (idx + 1) % users.length);
+                } else if (e.key === "ArrowUp" && users.length > 0) {
+                  e.preventDefault();
+                  setActiveIndex(
+                    (idx) => (idx - 1 + users.length) % users.length
+                  );
+                } else if (e.key === "Enter" && users.length > 0) {
+                  e.preventDefault();
+                  const chosen = users[activeIndex] ?? users[0];
+                  if (chosen) {
+                    onChange(chosen.email);
+                    handleOpenChange(false);
+                  }
+                }
+              }}
+              className="pl-8"
+              autoFocus
+            />
+          </div>
+        </div>
+        <div className="max-h-60 overflow-y-auto p-1">
+          {value && (
+            <Button
+              type="button"
+              appearance="secondary"
+              size="sm"
+              className="w-full justify-start gap-2 font-normal text-control-light hover:text-main"
+              onClick={() => {
+                onChange(undefined);
+                handleOpenChange(false);
+              }}
+            >
+              <Check aria-hidden="true" className="size-3.5 text-transparent" />
+              <span>{t("issue.filter.all-authors")}</span>
+            </Button>
+          )}
+          {loading ? (
+            <div className="flex justify-center py-4 text-control-light">
+              <Loader2 className="size-4 animate-spin" />
+            </div>
+          ) : users.length === 0 ? (
+            <div className="px-2 py-3 text-center text-xs text-control-light">
+              {t("common.no-data")}
+            </div>
+          ) : (
+            users.map((user, idx) => {
+              const selected = user.email === value;
+              return (
+                <Button
+                  key={user.email}
+                  ref={idx === activeIndex ? activeRef : undefined}
+                  type="button"
+                  appearance="secondary"
+                  size="sm"
+                  className={cn(
+                    "w-full justify-start gap-2 font-normal",
+                    idx === activeIndex && "bg-control-bg"
+                  )}
+                  onClick={() => {
+                    onChange(selected ? undefined : user.email);
+                    handleOpenChange(false);
+                  }}
+                >
+                  <Check
+                    aria-hidden="true"
+                    className={cn(
+                      "size-3.5 shrink-0",
+                      selected ? "text-accent" : "text-transparent"
+                    )}
+                  />
+                  <span className="truncate text-main">{user.title}</span>
+                  {user.name === me?.name && (
+                    <span className="shrink-0 text-xs text-control-light">
+                      ({t("common.you")})
+                    </span>
+                  )}
+                </Button>
+              );
+            })
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function MultiOptionFilterMenu({
+  label,
+  values,
+  options,
+  onToggle,
+  onClear,
+}: Readonly<{
+  label: string;
+  values: string[];
+  options: Array<{
+    value: string;
+    label: string;
+    swatchColor?: string;
+  }>;
+  onToggle: (value: string) => void;
+  onClear: () => void;
+}>) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const activeValue =
+    values.length === 1
+      ? options.find((opt) => opt.value === values[0])?.label
+      : undefined;
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger
+        render={
+          <HeaderFilterTrigger
+            label={label}
+            activeValue={activeValue}
+            count={values.length > 1 ? values.length : undefined}
+            open={open}
+          />
+        }
+      />
+      <DropdownMenuContent align="end" className="min-w-44">
+        {options.map((opt) => {
+          const selected = values.includes(opt.value);
+          return (
+            <DropdownMenuItem
+              key={opt.value}
+              className="gap-x-2"
+              onClick={() => onToggle(opt.value)}
+            >
+              <Check
+                aria-hidden="true"
+                className={cn(
+                  "size-3.5 shrink-0",
+                  selected ? "text-accent" : "text-transparent"
+                )}
+              />
+              {opt.swatchColor && (
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: opt.swatchColor }}
+                />
+              )}
+              <span className="truncate">{opt.label}</span>
+            </DropdownMenuItem>
+          );
+        })}
+        {values.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-control-light" onClick={onClear}>
+              {t("common.clear")}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function SingleOptionFilterMenu({
+  label,
+  value,
+  options,
+  onChange,
+}: Readonly<{
+  label: string;
+  value?: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value?: string) => void;
+}>) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const activeValue = options.find((opt) => opt.value === value)?.label;
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger
+        render={
+          <HeaderFilterTrigger
+            label={label}
+            activeValue={activeValue}
+            open={open}
+          />
+        }
+      />
+      <DropdownMenuContent align="end" className="min-w-44">
+        {options.map((opt) => {
+          const selected = opt.value === value;
+          return (
+            <DropdownMenuItem
+              key={opt.value}
+              className="gap-x-2"
+              onClick={() => onChange(selected ? undefined : opt.value)}
+            >
+              <Check
+                aria-hidden="true"
+                className={cn(
+                  "size-3.5 shrink-0",
+                  selected ? "text-accent" : "text-transparent"
+                )}
+              />
+              <span className="truncate">{opt.label}</span>
+            </DropdownMenuItem>
+          );
+        })}
+        {value && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-control-light"
+              onClick={() => onChange(undefined)}
+            >
+              {t("common.clear")}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function IssueSortDropdown({
+  orderBy,
+  onOrderByChange,
+}: {
+  orderBy: string;
+  onOrderByChange: (v: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+
+  const sortOptions = useMemo(
+    () => [
+      { key: "create_time desc", label: t("issue.sort.newest") },
+      { key: "create_time asc", label: t("issue.sort.oldest") },
+      { key: "update_time desc", label: t("issue.sort.recently-updated") },
+      {
+        key: "update_time asc",
+        label: t("issue.sort.least-recently-updated"),
+      },
+    ],
+    [t]
+  );
+
+  const effectiveKey = orderBy || "create_time desc";
+  const activeSort =
+    sortOptions.find((option) => option.key === effectiveKey) ?? sortOptions[0];
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            appearance="secondary"
+            size="sm"
+            aria-label={`${t("issue.sort.sort")}: ${activeSort.label}`}
+            className="gap-1 px-2 font-medium text-control-light hover:bg-control-bg-hover hover:text-main"
+          >
+            <ArrowUpDown aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{activeSort.label}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                "size-3.5 shrink-0 text-control-light transition-transform",
+                open && "rotate-180"
+              )}
+            />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="min-w-48">
+        {sortOptions.map((opt) => (
+          <DropdownMenuItem
+            key={opt.key}
+            className="gap-x-2"
+            onClick={() =>
+              onOrderByChange(opt.key === "create_time desc" ? "" : opt.key)
+            }
+          >
+            <Check
+              aria-hidden="true"
+              className={cn(
+                "size-3.5 shrink-0",
+                effectiveKey === opt.key ? "text-accent" : "text-transparent"
+              )}
+            />
+            {opt.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function DensityToggle({
+  density,
+  onChange,
+}: {
+  density: IssueListDensity;
+  onChange: (next: IssueListDensity) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="group"
+      aria-label={t("issue.list.density")}
+      className="inline-flex items-center rounded-xs border border-control-border bg-background p-0.5"
+    >
+      <IconButton
+        type="button"
+        size="xs"
+        icon={Rows2}
+        tooltip
+        aria-label={t("issue.list.comfortable")}
+        aria-pressed={density === "comfortable"}
+        className={cn(
+          density === "comfortable"
+            ? "bg-selected-bg text-selected hover:bg-selected-bg-hover"
+            : "text-control-light hover:text-main"
+        )}
+        onClick={() => onChange("comfortable")}
+      />
+      <IconButton
+        type="button"
+        size="xs"
+        icon={AlignJustify}
+        tooltip
+        aria-label={t("issue.list.compact")}
+        aria-pressed={density === "compact"}
+        className={cn(
+          density === "compact"
+            ? "bg-selected-bg text-selected hover:bg-selected-bg-hover"
+            : "text-control-light hover:text-main"
+        )}
+        onClick={() => onChange("compact")}
+      />
+    </div>
   );
 }
 
@@ -388,6 +833,40 @@ function useEligibleIssues(issues: Issue[]) {
   );
 }
 
+function useProjectIssueLabels(projectName?: string): Label[] {
+  const [projectLabels, setProjectLabels] = useState<Label[]>([]);
+
+  useEffect(() => {
+    if (!projectName || !isValidProjectName(projectName)) {
+      setProjectLabels([]);
+      return;
+    }
+    let canceled = false;
+    useAppStore
+      .getState()
+      .getOrFetchProjectByName(projectName)
+      .then((project) => {
+        if (canceled) return;
+        const labels = new Map<string, Label>();
+        for (const label of project.issueLabels) {
+          labels.set(
+            `${label.value}-${label.color ? colorToHex(label.color) : ""}`,
+            label
+          );
+        }
+        setProjectLabels([...labels.values()]);
+      })
+      .catch(() => {
+        if (!canceled) setProjectLabels([]);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [projectName]);
+
+  return projectLabels;
+}
+
 type BatchAction = "CLOSE" | "REOPEN";
 
 function canTransition(issues: Issue[], action: BatchAction) {
@@ -405,6 +884,9 @@ function canTransition(issues: Issue[], action: BatchAction) {
 export function IssueListPanel({
   params,
   onParamsChange,
+  orderBy = "",
+  onOrderByChange,
+  projectName,
   onClear,
   failure,
   onRetry,
@@ -416,6 +898,9 @@ export function IssueListPanel({
 }: {
   params: SearchParams;
   onParamsChange: (params: SearchParams) => void;
+  orderBy?: string;
+  onOrderByChange?: (orderBy: string) => void;
+  projectName?: string;
   onClear?: () => void;
   failure?: ListFailure;
   onRetry: () => void;
@@ -426,6 +911,15 @@ export function IssueListPanel({
   showProject?: boolean;
 }) {
   const { t } = useTranslation();
+  const warningId = useId();
+  const [density, setDensity] = useState<IssueListDensity>(readStoredDensity);
+  const projectLabels = useProjectIssueLabels(projectName);
+
+  const handleDensityChange = useCallback((next: IssueListDensity) => {
+    setDensity(next);
+    writeStoredDensity(next);
+  }, []);
+
   const eligible = useEligibleIssues(issues);
   const eligibleNames = useMemo(
     () => new Set(eligible.map((i) => i.name)),
@@ -464,20 +958,352 @@ export function IssueListPanel({
   useEffect(() => {
     if (batch && !validBatch) setBatch(undefined);
   }, [batch, validBatch]);
-  const presets = (
-    <PresetButtons params={params} onParamsChange={onParamsChange} />
+
+  // Status quick filters (Open / Closed) in list header
+  const statuses = getValuesFromSearchParams(params, "status");
+  const isOpenActive =
+    statuses.length === 1 && statuses[0] === IssueStatus[IssueStatus.OPEN];
+  const isClosedActive =
+    statuses.includes(IssueStatus[IssueStatus.DONE]) &&
+    !statuses.includes(IssueStatus[IssueStatus.OPEN]);
+
+  const toggleOpenStatus = useCallback(() => {
+    if (isOpenActive) {
+      onParamsChange(replaceScopeValues(params, "status", []));
+    } else {
+      onParamsChange(
+        replaceScopeValues(params, "status", [IssueStatus[IssueStatus.OPEN]])
+      );
+    }
+  }, [isOpenActive, params, onParamsChange]);
+
+  const toggleClosedStatus = useCallback(() => {
+    if (isClosedActive) {
+      onParamsChange(replaceScopeValues(params, "status", []));
+      return;
+    }
+    const isPendingApproval =
+      getValueFromSearchParams(params, "approval") ===
+      ApprovalStatus[ApprovalStatus.PENDING];
+    const baseScopes = params.scopes.filter((s) => {
+      if (s.id === "status") return false;
+      if (
+        isPendingApproval &&
+        (s.id === "approval" || s.id === "current-approver")
+      ) {
+        return false;
+      }
+      return true;
+    });
+    onParamsChange({
+      ...params,
+      scopes: [
+        ...baseScopes,
+        { id: "status", value: IssueStatus[IssueStatus.DONE] },
+        { id: "status", value: IssueStatus[IssueStatus.CANCELED] },
+      ],
+    });
+  }, [isClosedActive, params, onParamsChange]);
+
+  const typeOptions = useMemo(
+    () => [
+      {
+        value: Issue_Type[Issue_Type.DATABASE_CHANGE],
+        label: t(
+          "issue.advanced-search.scope.issue-type.value.database-change"
+        ),
+      },
+      {
+        value: Issue_Type[Issue_Type.ROLE_GRANT],
+        label: t("issue.advanced-search.scope.issue-type.value.role-grant"),
+      },
+      {
+        value: Issue_Type[Issue_Type.ACCESS_GRANT],
+        label: t("issue.advanced-search.scope.issue-type.value.access-grant"),
+      },
+    ],
+    [t]
+  );
+
+  const riskOptions = useMemo(
+    () => [
+      { value: RiskLevel[RiskLevel.HIGH], label: t("issue.risk-level.high") },
+      {
+        value: RiskLevel[RiskLevel.MODERATE],
+        label: t("issue.risk-level.moderate"),
+      },
+      { value: RiskLevel[RiskLevel.LOW], label: t("issue.risk-level.low") },
+    ],
+    [t]
+  );
+
+  const approvalOptions = useMemo(
+    () => [
+      {
+        value: ApprovalStatus[ApprovalStatus.CHECKING],
+        label: t("issue.advanced-search.scope.approval.value.checking"),
+      },
+      {
+        value: ApprovalStatus[ApprovalStatus.PENDING],
+        label: t("issue.advanced-search.scope.approval.value.pending"),
+      },
+      {
+        value: ApprovalStatus[ApprovalStatus.APPROVED],
+        label: t("issue.advanced-search.scope.approval.value.approved"),
+      },
+      {
+        value: ApprovalStatus[ApprovalStatus.REJECTED],
+        label: t("issue.advanced-search.scope.approval.value.rejected"),
+      },
+      {
+        value: ApprovalStatus[ApprovalStatus.SKIPPED],
+        label: t("issue.advanced-search.scope.approval.value.skipped"),
+      },
+    ],
+    [t]
+  );
+
+  const labelOptions = useMemo(
+    () =>
+      projectLabels.map((label) => ({
+        value: label.value,
+        label: label.value,
+        swatchColor: label.color ? colorToHex(label.color) : undefined,
+      })),
+    [projectLabels]
+  );
+
+  // Bulk action availability
+  const canClose = canTransition(selected, "CLOSE");
+  const canReopen = canTransition(selected, "REOPEN");
+  const firstProject = selected[0] ? issueProjectName(selected[0]) : "";
+  const blockedReason =
+    selected.length === 0 || canClose || canReopen
+      ? undefined
+      : selected.some((issue) => issueProjectName(issue) !== firstProject)
+        ? t("issue.batch-transition.single-project")
+        : t("issue.batch-transition.mixed-status");
+
+  const showSelectionScope =
+    selection.selectedCount !== selection.loadedCount ||
+    selection.eligibleCount !== selection.loadedCount;
+
+  const selectAllCheckbox = (
+    <Checkbox
+      aria-label={t("list.select-loaded", { n: selection.eligibleCount })}
+      checked={selection.checked}
+      disabled={eligible.length === 0}
+      onCheckedChange={() => setSelectedNames(selection.toggle())}
+    />
   );
 
   return (
     <div className="flex flex-col gap-4">
-      <ListResults
-        resource="issues"
-        failure={failure}
-        onRetry={onRetry}
-        fallback={presets}
-      >
+      <ListResults resource="issues" failure={failure} onRetry={onRetry}>
         <div className="overflow-hidden rounded-sm border border-block-border">
-          {presets}
+          {selected.length > 0 ? (
+            <div className="border-b border-block-border bg-control-bg">
+              <div
+                role="group"
+                aria-label={t("common.n-selected", { n: selected.length })}
+                className="flex min-h-10 flex-wrap items-center justify-between gap-2 px-4 py-1.5"
+              >
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {selectAllCheckbox}
+                  <span className="text-xs font-medium text-main tabular-nums">
+                    {t("common.n-selected", { n: selected.length })}
+                  </span>
+                  {showSelectionScope && (
+                    <span className="text-xs text-control-light tabular-nums">
+                      {selection.eligibleCount === selection.loadedCount
+                        ? t("list.loaded", { n: selection.loadedCount })
+                        : t("list.eligible-loaded", {
+                            n: selection.eligibleCount,
+                            total: selection.loadedCount,
+                          })}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <HeaderBulkActionButton
+                    label={t("issue.batch-transition.close")}
+                    disabled={!canClose}
+                    describedBy={blockedReason ? warningId : undefined}
+                    disabledReason={
+                      canClose || blockedReason
+                        ? undefined
+                        : t("issue.batch-transition.not-allowed-tips", {
+                            operation: t("issue.batch-transition.closed"),
+                          })
+                    }
+                    onClick={() =>
+                      setBatch({ action: "CLOSE", targets: selected })
+                    }
+                  />
+                  <HeaderBulkActionButton
+                    label={t("issue.batch-transition.reopen")}
+                    disabled={!canReopen}
+                    describedBy={blockedReason ? warningId : undefined}
+                    disabledReason={
+                      canReopen || blockedReason
+                        ? undefined
+                        : t("issue.batch-transition.not-allowed-tips", {
+                            operation: t("issue.batch-transition.reopened"),
+                          })
+                    }
+                    onClick={() =>
+                      setBatch({ action: "REOPEN", targets: selected })
+                    }
+                  />
+                </div>
+              </div>
+              {blockedReason && (
+                <div
+                  id={warningId}
+                  role="status"
+                  className="flex items-center gap-2 border-t border-block-border bg-warning/5 px-4 py-2 text-xs text-control"
+                >
+                  <TriangleAlert
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-warning"
+                  />
+                  <span>{blockedReason}</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-block-border bg-control-bg px-4 py-1.5">
+              <div className="flex items-center gap-x-2">
+                {selectAllCheckbox}
+                <div className="flex items-center gap-x-1">
+                  <Button
+                    type="button"
+                    appearance="secondary"
+                    size="sm"
+                    aria-pressed={isOpenActive}
+                    className={cn(
+                      "px-2",
+                      isOpenActive
+                        ? "font-semibold text-main"
+                        : "font-normal text-control-light hover:text-main"
+                    )}
+                    onClick={toggleOpenStatus}
+                  >
+                    {t("issue.table.open")}
+                  </Button>
+                  <Button
+                    type="button"
+                    appearance="secondary"
+                    size="sm"
+                    aria-pressed={isClosedActive}
+                    className={cn(
+                      "px-2",
+                      isClosedActive
+                        ? "font-semibold text-main"
+                        : "font-normal text-control-light hover:text-main"
+                    )}
+                    onClick={toggleClosedStatus}
+                  >
+                    {t("issue.table.closed")}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                <AuthorFilterMenu
+                  value={
+                    getValueFromSearchParams(params, "creator") || undefined
+                  }
+                  onChange={(email) =>
+                    onParamsChange(
+                      replaceScopeValues(
+                        params,
+                        "creator",
+                        email ? [email] : []
+                      )
+                    )
+                  }
+                />
+                <MultiOptionFilterMenu
+                  label={t("issue.filter.type")}
+                  values={getValuesFromSearchParams(params, "issue-type")}
+                  options={typeOptions}
+                  onToggle={(value) =>
+                    onParamsChange(
+                      toggleMultiScopeValue(params, "issue-type", value)
+                    )
+                  }
+                  onClear={() =>
+                    onParamsChange(replaceScopeValues(params, "issue-type", []))
+                  }
+                />
+                <MultiOptionFilterMenu
+                  label={t("issue.filter.risk")}
+                  values={getValuesFromSearchParams(params, "risk-level")}
+                  options={riskOptions}
+                  onToggle={(value) =>
+                    onParamsChange(
+                      toggleMultiScopeValue(params, "risk-level", value)
+                    )
+                  }
+                  onClear={() =>
+                    onParamsChange(replaceScopeValues(params, "risk-level", []))
+                  }
+                />
+                <SingleOptionFilterMenu
+                  label={t("issue.filter.approval")}
+                  value={
+                    getValueFromSearchParams(params, "approval") || undefined
+                  }
+                  options={approvalOptions}
+                  onChange={(value) =>
+                    onParamsChange(
+                      replaceScopeValues(
+                        params,
+                        "approval",
+                        value ? [value] : []
+                      )
+                    )
+                  }
+                />
+                {labelOptions.length > 0 && (
+                  <MultiOptionFilterMenu
+                    label={t("issue.filter.label")}
+                    values={getValuesFromSearchParams(params, "issue-label")}
+                    options={labelOptions}
+                    onToggle={(value) =>
+                      onParamsChange(
+                        toggleMultiScopeValue(params, "issue-label", value)
+                      )
+                    }
+                    onClear={() =>
+                      onParamsChange(
+                        replaceScopeValues(params, "issue-label", [])
+                      )
+                    }
+                  />
+                )}
+                <TimeRangePicker
+                  appearance="ghost"
+                  params={params}
+                  onParamsChange={onParamsChange}
+                  label={t("common.created")}
+                />
+                {onOrderByChange && (
+                  <IssueSortDropdown
+                    orderBy={orderBy}
+                    onOrderByChange={onOrderByChange}
+                  />
+                )}
+                <DensityToggle
+                  density={density}
+                  onChange={handleDensityChange}
+                />
+              </div>
+            </div>
+          )}
+
           {isLoading && !issues.length ? (
             <div className="flex justify-center py-8 text-control-light">
               <Loader2
@@ -510,19 +1336,12 @@ export function IssueListPanel({
                 onOpenIssue={onOpenIssue}
                 highlightText={params.query}
                 showProject={showProject}
+                density={density}
               />
             ))
           )}
         </div>
       </ListResults>
-      {selected.length > 0 && (
-        <BatchActionBar
-          issues={selected}
-          pageSelection={selection}
-          onToggleSelectAll={() => setSelectedNames(selection.toggle())}
-          onStartAction={(action) => setBatch({ action, targets: selected })}
-        />
-      )}
       {batch && validBatch && (
         <BatchIssueStatusActionDrawer
           issues={batch.targets}
@@ -539,6 +1358,41 @@ export function IssueListPanel({
   );
 }
 
+function HeaderBulkActionButton({
+  label,
+  disabled,
+  describedBy,
+  disabledReason,
+  onClick,
+}: {
+  label: string;
+  disabled: boolean;
+  describedBy?: string;
+  disabledReason?: string;
+  onClick: () => void;
+}) {
+  const button = (
+    <Button
+      type="button"
+      appearance="outline"
+      size="sm"
+      disabled={disabled}
+      aria-describedby={describedBy}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+  if (disabled && disabledReason) {
+    return (
+      <Tooltip content={disabledReason} render={button}>
+        {null}
+      </Tooltip>
+    );
+  }
+  return button;
+}
+
 // ===========================================================================
 // useIssueSearchScopeOptions
 // ===========================================================================
@@ -549,25 +1403,7 @@ export function useIssueSearchScopeOptions(
   const { t } = useTranslation();
   const listUsers = useAppStore((state) => state.listUsers);
   const me = useCurrentUser();
-
-  const [projectLabels, setProjectLabels] = useState<Label[]>([]);
-
-  useEffect(() => {
-    if (!projectName || !isValidProjectName(projectName)) return;
-    useAppStore
-      .getState()
-      .getOrFetchProjectByName(projectName)
-      .then((project) => {
-        const labels = new Map<string, Label>();
-        for (const label of project.issueLabels) {
-          labels.set(
-            `${label.value}-${label.color ? colorToHex(label.color) : ""}`,
-            label
-          );
-        }
-        setProjectLabels([...labels.values()]);
-      });
-  }, [projectName]);
+  const projectLabels = useProjectIssueLabels(projectName);
 
   const searchPrincipal = useCallback(
     async (keyword: string): Promise<ValueOption[]> => {
@@ -732,7 +1568,7 @@ export function useIssueSearchScopeOptions(
           render: () => (
             <div className="flex items-center gap-x-2">
               <div
-                className="size-4 rounded-xs"
+                className="size-3 rounded-full"
                 style={{
                   backgroundColor: label.color
                     ? colorToHex(label.color)
@@ -776,6 +1612,22 @@ export function useIssueSearchScopeOptions(
 // IssueListItem
 // ===========================================================================
 
+function issueTypeLabel(
+  type: Issue_Type,
+  t: ReturnType<typeof useTranslation>["t"]
+): string | undefined {
+  switch (type) {
+    case Issue_Type.DATABASE_CHANGE:
+      return t("issue.advanced-search.scope.issue-type.value.database-change");
+    case Issue_Type.ROLE_GRANT:
+      return t("issue.advanced-search.scope.issue-type.value.role-grant");
+    case Issue_Type.ACCESS_GRANT:
+      return t("issue.advanced-search.scope.issue-type.value.access-grant");
+    default:
+      return undefined;
+  }
+}
+
 export const IssueListItem = memo(function IssueListItem({
   issue,
   selected,
@@ -783,6 +1635,7 @@ export const IssueListItem = memo(function IssueListItem({
   onOpenIssue,
   highlightText = "",
   showProject = false,
+  density = "comfortable",
 }: {
   issue: Issue;
   selected: boolean;
@@ -790,8 +1643,10 @@ export const IssueListItem = memo(function IssueListItem({
   onOpenIssue?: () => void;
   highlightText?: string;
   showProject?: boolean;
+  density?: IssueListDensity;
 }) {
   const { t } = useTranslation();
+  const compact = density === "compact";
   const issueProject = useMemo(() => projectOfIssue(issue), [issue]);
 
   const issueUrl = useMemo(() => {
@@ -846,23 +1701,54 @@ export const IssueListItem = memo(function IssueListItem({
   );
 
   const expanded =
-    highlightText &&
-    issue.description &&
+    !compact &&
+    Boolean(highlightText) &&
+    Boolean(issue.description) &&
     highlightWords.some((word) =>
       issue.description.toLowerCase().includes(word)
     );
+
+  const typeLabel = issueTypeLabel(issue.type, t);
+  const showRowRisk =
+    issue.riskLevel === RiskLevel.HIGH ||
+    issue.riskLevel === RiskLevel.MODERATE;
+
+  const projectLink =
+    showProject && issueProject ? (
+      <RouterLink
+        className="shrink-0 font-medium text-control-light hover:text-main hover:underline"
+        to={{
+          name: PROJECT_V1_ROUTE_DETAIL,
+          params: {
+            projectId: extractProjectResourceName(issueProject.name),
+          },
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
+      >
+        {issueProject.title}
+      </RouterLink>
+    ) : null;
 
   return (
     <div
       data-slot="issue-list-item"
       data-testid="issue-list-item"
+      data-density={density}
+      data-state={selected ? "selected" : undefined}
       data-scroll-restoration-anchor={issue.name}
-      className="flex items-start gap-x-2 px-4 py-3 cursor-pointer border-b border-block-border transition-colors last:border-b-0 hover:bg-control-bg/60"
+      className={cn(
+        "flex cursor-pointer items-start gap-x-2 border-b border-block-border px-4 transition-colors last:border-b-0 hover:bg-control-bg/60",
+        "data-[state=selected]:bg-choice-bg data-[state=selected]:hover:bg-choice-hover",
+        "data-[state=selected]:inset-shadow-[3px_0_0] data-[state=selected]:inset-shadow-choice",
+        compact ? "py-2" : "py-3"
+      )}
       onClick={onRowClick}
     >
       <div
         className={cn(
-          "shrink-0 self-stretch",
+          "flex h-5 shrink-0 items-center",
           !onToggleSelection && "cursor-not-allowed"
         )}
         onClick={(e) => {
@@ -880,15 +1766,16 @@ export const IssueListItem = memo(function IssueListItem({
         />
       </div>
 
-      <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-start sm:gap-x-2">
-        <div className="flex-1 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-y-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+        <div className="min-w-0 flex-1">
           <IssueSummary
             issue={issue}
+            compact={compact}
             titleContent={
               issue.title ? (
                 <RouterLink
                   to={issueUrl}
-                  className="font-medium text-main text-base hover:underline min-w-0 block"
+                  className="block min-w-0 text-sm font-medium text-main hover:text-accent hover:underline"
                   onClick={onTitleClick}
                 >
                   <EllipsisText text={issue.title}>
@@ -901,7 +1788,7 @@ export const IssueListItem = memo(function IssueListItem({
               ) : (
                 <RouterLink
                   to={issueUrl}
-                  className="font-medium text-base truncate hover:underline italic text-control-placeholder"
+                  className="truncate text-sm font-medium italic text-control-placeholder hover:underline"
                   onClick={onTitleClick}
                 >
                   {t("common.untitled")}
@@ -910,22 +1797,16 @@ export const IssueListItem = memo(function IssueListItem({
             }
             titleTrailing={
               <>
-                <IssueRisk presentation="list" riskLevel={issue.riskLevel} />
-                {labels.map((label: Label) => (
-                  <span
-                    key={label.value}
-                    className="inline-flex items-center gap-x-1 px-1.5 py-0.5 rounded-xs text-xs whitespace-nowrap border shrink-0"
-                  >
-                    <span
-                      className="size-2.5 rounded-xs shrink-0"
-                      style={{
-                        backgroundColor: label.color
-                          ? colorToHex(label.color)
-                          : undefined,
-                      }}
-                    />
-                    {label.value}
+                {compact && projectLink && (
+                  <span className="inline-flex items-center gap-x-1.5 text-xs">
+                    {projectLink}
                   </span>
+                )}
+                {compact && (
+                  <IssueRisk presentation="list" riskLevel={issue.riskLevel} />
+                )}
+                {labels.map((label: Label) => (
+                  <IssueLabel key={label.value} label={label} />
                 ))}
               </>
             }
@@ -948,29 +1829,33 @@ export const IssueListItem = memo(function IssueListItem({
                 <span>{creator.title}</span>
               )
             }
-            metadataTrailing={
-              showProject &&
-              issueProject && (
+            metadataLeading={
+              projectLink ? (
                 <>
+                  {projectLink}
                   <span>&middot;</span>
-                  <RouterLink
-                    className="hover:underline"
-                    to={{
-                      name: PROJECT_V1_ROUTE_DETAIL,
-                      params: {
-                        projectId: extractProjectResourceName(
-                          issueProject.name
-                        ),
-                      },
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                    }}
-                  >
-                    {issueProject.title}
-                  </RouterLink>
                 </>
-              )
+              ) : undefined
+            }
+            metadataTrailing={
+              <>
+                {typeLabel && (
+                  <>
+                    <span>&middot;</span>
+                    <span>{typeLabel}</span>
+                  </>
+                )}
+                {showRowRisk && (
+                  <>
+                    <span>&middot;</span>
+                    <IssueRisk
+                      presentation="list"
+                      showLabel
+                      riskLevel={issue.riskLevel}
+                    />
+                  </>
+                )}
+              </>
             }
             timeTooltip
           />
@@ -1001,13 +1886,16 @@ function IssueApprovalStatusTag({ issue }: { issue: Issue }) {
 
   if (issue.approvalStatus === ApprovalStatus.CHECKING) {
     return (
-      <span className="shrink-0 mt-1 inline-flex items-center rounded-xs border border-transparent bg-control-bg px-1.5 py-0.5 text-xs text-control-light">
-        {t("custom-approval.issue-review.generating-approval-flow")}
-      </span>
+      <div className="flex shrink-0 items-center">
+        <Badge variant="default">
+          {t("custom-approval.issue-review.generating-approval-flow")}
+        </Badge>
+      </div>
     );
   }
 
-  const progressText = t("issue.table.approval-progress", {
+  const ratioText = `${issue.approvers.length}/${approvalSteps.length}`;
+  const progressAccessibleLabel = t("issue.table.approval-progress", {
     approved: issue.approvers.length,
     total: approvalSteps.length,
   });
@@ -1016,24 +1904,26 @@ function IssueApprovalStatusTag({ issue }: { issue: Issue }) {
     const status = issue.approvalStatus;
     if (status === ApprovalStatus.APPROVED) {
       return (
-        <div className="shrink-0 flex flex-row sm:flex-col items-center sm:items-end gap-x-1.5 sm:gap-x-0 mt-1">
-          <span className="inline-flex items-center rounded-xs border border-transparent bg-success/10 px-1.5 py-0.5 text-xs text-success">
-            {t("issue.table.approved")}
-          </span>
-          <span className="text-xs text-control-light whitespace-nowrap sm:mt-1">
-            {progressText}
+        <div className="flex shrink-0 items-center gap-x-2">
+          <Badge variant="success">{t("issue.table.approved")}</Badge>
+          <span
+            aria-label={progressAccessibleLabel}
+            className="text-xs text-control-light tabular-nums whitespace-nowrap"
+          >
+            {ratioText}
           </span>
         </div>
       );
     }
     if (status === ApprovalStatus.REJECTED) {
       return (
-        <div className="shrink-0 flex flex-row sm:flex-col items-center sm:items-end gap-x-1.5 sm:gap-x-0 mt-1">
-          <span className="inline-flex items-center rounded-xs border border-transparent bg-warning/10 px-1.5 py-0.5 text-xs text-warning">
-            {t("common.rejected")}
-          </span>
-          <span className="text-xs text-control-light whitespace-nowrap sm:mt-1">
-            {progressText}
+        <div className="flex shrink-0 items-center gap-x-2">
+          <Badge variant="warning">{t("common.rejected")}</Badge>
+          <span
+            aria-label={progressAccessibleLabel}
+            className="text-xs text-control-light tabular-nums whitespace-nowrap"
+          >
+            {ratioText}
           </span>
         </div>
       );
@@ -1043,88 +1933,29 @@ function IssueApprovalStatusTag({ issue }: { issue: Issue }) {
       const role = approvalSteps[currentRoleIndex];
       const roleName = role ? displayRoleTitleFromList(role, roleList) : "";
       return (
-        <div className="shrink-0 flex flex-row sm:flex-col items-center sm:items-end gap-x-1.5 sm:gap-x-0 mt-1">
-          <span className="inline-flex items-center rounded-xs border border-transparent bg-control-bg px-1.5 py-0.5 text-xs text-control-light">
-            {progressText}
-          </span>
+        <div className="flex shrink-0 items-center gap-x-2 text-xs">
           {roleName && (
-            <span className="text-xs text-control-light whitespace-nowrap sm:mt-1">
-              {t("issue.table.waiting-role", { role: roleName })}
-            </span>
+            <span className="truncate text-control-light">{roleName}</span>
           )}
+          <span
+            aria-label={progressAccessibleLabel}
+            className="inline-flex shrink-0 items-center gap-x-1 font-medium text-control tabular-nums whitespace-nowrap"
+          >
+            <CircleDashed
+              aria-hidden="true"
+              className="size-3.5 text-control-light"
+            />
+            {ratioText}
+          </span>
         </div>
       );
     }
   }
 
   return (
-    <span className="shrink-0 mt-1 inline-flex items-center rounded-xs border border-transparent bg-control-bg px-1.5 py-0.5 text-xs text-control-light">
-      {t("custom-approval.approval-flow.skip")}
-    </span>
-  );
-}
-
-// ===========================================================================
-// BatchActionBar
-// ===========================================================================
-
-function BatchActionBar({
-  issues,
-  pageSelection,
-  onToggleSelectAll,
-  onStartAction,
-}: {
-  issues: Issue[];
-  pageSelection: LoadedSelection;
-  onToggleSelectAll: () => void;
-  onStartAction: (action: BatchAction) => void;
-}) {
-  const { t } = useTranslation();
-
-  const project = issueProjectName(issues[0]);
-  const canClose = canTransition(issues, "CLOSE");
-  const canReopen = canTransition(issues, "REOPEN");
-  const blockedReason =
-    canClose || canReopen
-      ? undefined
-      : issues.some((issue) => issueProjectName(issue) !== project)
-        ? t("issue.batch-transition.single-project")
-        : t("issue.batch-transition.mixed-status");
-
-  return (
-    <SelectionActionBar
-      count={issues.length}
-      label={t("common.n-selected", { n: issues.length })}
-      blockedReason={blockedReason}
-      pageSelection={pageSelection}
-      onToggleSelectAll={onToggleSelectAll}
-      actions={[
-        {
-          key: "close",
-          label: t("issue.batch-transition.close"),
-          onClick: () => onStartAction("CLOSE"),
-          disabled: !canClose,
-          disabledReason:
-            canClose || blockedReason
-              ? undefined
-              : t("issue.batch-transition.not-allowed-tips", {
-                  operation: t("issue.batch-transition.closed"),
-                }),
-        },
-        {
-          key: "reopen",
-          label: t("issue.batch-transition.reopen"),
-          onClick: () => onStartAction("REOPEN"),
-          disabled: !canReopen,
-          disabledReason:
-            canReopen || blockedReason
-              ? undefined
-              : t("issue.batch-transition.not-allowed-tips", {
-                  operation: t("issue.batch-transition.reopened"),
-                }),
-        },
-      ]}
-    />
+    <div className="flex shrink-0 items-center">
+      <Badge variant="default">{t("custom-approval.approval-flow.skip")}</Badge>
+    </div>
   );
 }
 
@@ -1197,7 +2028,7 @@ function BatchIssueStatusActionDrawer({
           </SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="p-6 gap-y-4">
+        <SheetBody className="gap-y-4 p-6">
           <div className="flex flex-col gap-y-1">
             <div className="font-medium text-control">{t("common.issues")}</div>
             <ul
@@ -1232,7 +2063,7 @@ function BatchIssueStatusActionDrawer({
             disabled={loading || issues.length === 0}
             onClick={handleConfirm}
           >
-            {loading && <Loader2 className="size-4 mr-1 animate-spin" />}
+            {loading && <Loader2 className="size-4 animate-spin" />}
             {t("common.confirm")}
           </Button>
         </SheetFooter>
