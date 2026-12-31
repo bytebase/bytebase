@@ -10,8 +10,14 @@ import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { listRowStateClassName } from "@/components/ui/styles.stylex";
 import {
   Table,
@@ -22,6 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  WorkspacePageFooter,
   WorkspacePageLayout,
   WorkspacePageToolbar,
 } from "@/components/WorkspacePageLayout";
@@ -163,14 +170,6 @@ function UserTable({
     }
   };
 
-  if (users.length === 0) {
-    return (
-      <div className="py-8 text-center text-control-light text-sm">
-        <ListEmpty message={emptyMessage} onClear={onClear} />
-      </div>
-    );
-  }
-
   return (
     <div className="border rounded-sm overflow-hidden">
       <Table>
@@ -188,70 +187,83 @@ function UserTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {users.map((user) => {
-            const accountType = getAccountTypeByEmail(user.email);
-            const isDeleted = user.state === State.DELETED;
-            const isSelf = currentUser.name === user.name;
-            const canView = hasWorkspacePermissionV2(
-              getViewPermission(accountType)
-            );
+          {users.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={3}
+                className="py-8 text-center text-control-light text-sm"
+              >
+                <ListEmpty message={emptyMessage} onClear={onClear} />
+              </TableCell>
+            </TableRow>
+          ) : (
+            users.map((user) => {
+              const accountType = getAccountTypeByEmail(user.email);
+              const isDeleted = user.state === State.DELETED;
+              const isSelf = currentUser.name === user.name;
+              const canView = hasWorkspacePermissionV2(
+                getViewPermission(accountType)
+              );
 
-            return (
-              <TableRow key={user.name} className={listRowStateClassName}>
-                {/* Account column */}
-                <TableCell className="py-2">
-                  <UserCell
-                    title={user.title}
-                    subtitle={user.email}
-                    hoverEmail={
-                      canView && accountType === AccountType.USER
-                        ? user.email
-                        : undefined
-                    }
-                    nameClassName={
-                      isDeleted ? "line-through !text-control-light" : undefined
-                    }
-                    badges={
-                      <>
-                        {isSelf && <Badge>{t("common.you")}</Badge>}
-                        {accountType !== AccountType.USER && (
-                          <Badge>{getAccountTypeLabel(accountType)}</Badge>
-                        )}
-                        {user.mfaEnabled && (
-                          <Badge variant="success">
-                            {t("two-factor.enabled")}
-                          </Badge>
-                        )}
-                        {user.profile?.source && (
-                          <Badge>{user.profile.source}</Badge>
-                        )}
-                      </>
-                    }
-                  />
-                </TableCell>
-
-                {/* Groups column */}
-                <TableCell className="py-2">
-                  <UserGroupsCell user={user} />
-                </TableCell>
-
-                {/* Operations column — the overflow menu is the row's only
-                    affordance, so a row has exactly one place to act from. */}
-                <TableCell className="py-2">
-                  <div className="flex justify-end">
-                    <UserRowMenu
-                      user={user}
-                      isSelf={isSelf}
-                      onUserUpdated={onUserUpdated}
-                      onEdit={(u) => onUserEdit?.(u)}
-                      onDeactivate={handleDeactivate}
-                      onReactivate={handleRestore}
+              return (
+                <TableRow key={user.name} className={listRowStateClassName}>
+                  {/* Account column */}
+                  <TableCell className="py-2">
+                    <UserCell
+                      title={user.title}
+                      subtitle={user.email}
+                      hoverEmail={
+                        canView && accountType === AccountType.USER
+                          ? user.email
+                          : undefined
+                      }
+                      nameClassName={
+                        isDeleted
+                          ? "line-through !text-control-light"
+                          : undefined
+                      }
+                      badges={
+                        <>
+                          {isSelf && <Badge>{t("common.you")}</Badge>}
+                          {accountType !== AccountType.USER && (
+                            <Badge>{getAccountTypeLabel(accountType)}</Badge>
+                          )}
+                          {user.mfaEnabled && (
+                            <Badge variant="success">
+                              {t("two-factor.enabled")}
+                            </Badge>
+                          )}
+                          {user.profile?.source && (
+                            <Badge>{user.profile.source}</Badge>
+                          )}
+                        </>
+                      }
                     />
-                  </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
+                  </TableCell>
+
+                  {/* Groups column */}
+                  <TableCell className="py-2">
+                    <UserGroupsCell user={user} />
+                  </TableCell>
+
+                  {/* Operations column — the overflow menu is the row's only
+                    affordance, so a row has exactly one place to act from. */}
+                  <TableCell className="py-2">
+                    <div className="flex justify-end">
+                      <UserRowMenu
+                        user={user}
+                        isSelf={isSelf}
+                        onUserUpdated={onUserUpdated}
+                        onEdit={(u) => onUserEdit?.(u)}
+                        onDeactivate={handleDeactivate}
+                        onReactivate={handleRestore}
+                      />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })
+          )}
         </TableBody>
       </Table>
     </div>
@@ -310,8 +322,14 @@ export function UsersPage() {
   });
 
   const [userSearchText, setUserSearchText] = useState("");
-  const [showInactiveUsers, setShowInactiveUsers] = useState(false);
-  const [inactiveUserSearchText, setInactiveUserSearchText] = useState("");
+  const [userStateFilter, setUserStateFilter] = useState<"active" | "inactive">(
+    "active"
+  );
+  const showInactiveUsers = userStateFilter === "inactive";
+  const stateFilterItems = [
+    { value: "active", label: t("common.active") },
+    { value: "inactive", label: t("common.inactive") },
+  ];
 
   // Drawer visibility
   const [showCreateUserDrawer, setShowCreateUserDrawer] = useState(false);
@@ -339,7 +357,7 @@ export function UsersPage() {
     }),
     sessionKey: "bb.users.active.page-size",
     fetchList: fetchActiveUsers,
-    enabled: !isSaaSMode && hasUserListPermission,
+    enabled: !isSaaSMode && hasUserListPermission && !showInactiveUsers,
   });
 
   // Inactive users paged data
@@ -349,12 +367,12 @@ export function UsersPage() {
         report: { byCaller: true },
         pageSize: params.pageSize,
         pageToken: params.pageToken,
-        filter: { query: inactiveUserSearchText, state: State.DELETED },
+        filter: { query: userSearchText, state: State.DELETED },
         showDeleted: true,
       });
       return { list: result.users, nextPageToken: result.nextPageToken };
     },
-    [listUsers, inactiveUserSearchText]
+    [listUsers, userSearchText]
   );
 
   const inactiveUsers = usePagedData<User>({
@@ -392,26 +410,57 @@ export function UsersPage() {
     }
   };
 
+  const currentUsers = showInactiveUsers ? inactiveUsers : activeUsers;
+
   return (
     <WorkspacePageLayout>
       {/* Action bar */}
       <WorkspacePageToolbar>
-        <SearchInput
-          placeholder={t("common.filter-by-name")}
-          value={userSearchText}
-          onChange={(e) => setUserSearchText(e.target.value)}
-        />
-        <div className="flex items-center gap-x-2">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <SearchInput
+            wrapperClassName="min-w-0 flex-1 sm:w-64 sm:flex-none"
+            placeholder={t("common.filter-by-name")}
+            value={userSearchText}
+            onChange={(e) => setUserSearchText(e.target.value)}
+          />
+          {!isSaaSMode && hasUserListPermission && (
+            <Select
+              items={stateFilterItems}
+              value={userStateFilter}
+              onValueChange={(value) => {
+                if (value === "active" || value === "inactive") {
+                  setUserStateFilter(value);
+                }
+              }}
+            >
+              <SelectTrigger
+                className="w-28 shrink-0 sm:w-32"
+                aria-label={t("common.state")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {stateFilterItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-x-2">
           {!isSaaSMode && (
             <Button
               appearance="outline"
               disabled={!hasDirectorySyncFeature || !canAccessSettings}
               onClick={() => setShowAadSyncDrawer(true)}
             >
-              <Settings className="h-4 w-4 mr-1" />
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
+                className="inline-flex text-inherit"
                 clickable={false}
+                fallback={<Settings />}
               />
               {t("settings.members.entra-sync.self")}
             </Button>
@@ -427,113 +476,62 @@ export function UsersPage() {
         </div>
       </WorkspacePageToolbar>
 
-      <div className="flex flex-col gap-y-4">
-        <ComponentPermissionGuard permissions={["bb.users.list"]}>
-          <ListResults
-            resource={{ label: t("common.users") }}
-            failure={activeUsers.failure}
-            onRetry={activeUsers.retry}
-          >
-            {activeUsers.isLoading && activeUsers.dataList.length === 0 ? (
-              <div className="flex items-center justify-center h-32">
-                <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
-              </div>
-            ) : (
-              <>
-                <UserTable
-                  users={activeUsers.dataList}
-                  emptyMessage={t("list.no-active-users")}
-                  onClear={
-                    userSearchText.trim()
-                      ? () => setUserSearchText("")
-                      : undefined
-                  }
-                  onUserUpdated={handleActiveUserUpdated}
-                  onUserEdit={(user) => setEditingUser(user)}
-                />
-                <PagedTableFooter
-                  pageSize={activeUsers.pageSize}
-                  pageSizeOptions={activeUsers.pageSizeOptions}
-                  onPageSizeChange={activeUsers.onPageSizeChange}
-                  hasMore={activeUsers.hasMore}
-                  isFetchingMore={activeUsers.isFetchingMore}
-                  onLoadMore={activeUsers.loadMore}
-                />
-              </>
-            )}
-          </ListResults>
-        </ComponentPermissionGuard>
-
-        {/* Inactive users toggle (only shown with list permission) */}
-        {hasUserListPermission && (
-          <div className="flex items-center gap-x-2 text-sm">
-            <Checkbox
-              id="show-inactive-users"
-              checked={showInactiveUsers}
-              onCheckedChange={(checked) => setShowInactiveUsers(checked)}
-            />
-            <label className="cursor-pointer" htmlFor="show-inactive-users">
-              {t("settings.members.show-inactive")}
-            </label>
-          </div>
-        )}
-
-        {showInactiveUsers && (
-          <div className="flex flex-col gap-y-4">
-            <div className="flex items-center justify-between gap-x-4">
-              <h3 className="text-base font-semibold">
-                {t("settings.members.inactive-users")}
-              </h3>
-              <SearchInput
-                placeholder={t("common.filter-by-name")}
-                value={inactiveUserSearchText}
-                onChange={(e) => setInactiveUserSearchText(e.target.value)}
-              />
+      <ComponentPermissionGuard permissions={["bb.users.list"]}>
+        <ListResults
+          resource={{
+            label: showInactiveUsers
+              ? t("settings.members.inactive-users")
+              : t("common.users"),
+          }}
+          failure={currentUsers.failure}
+          onRetry={currentUsers.retry}
+        >
+          {currentUsers.isLoading && currentUsers.dataList.length === 0 ? (
+            <div className="flex items-center justify-center h-32">
+              <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
             </div>
-
-            <ListResults
-              resource={{ label: t("settings.members.inactive-users") }}
-              failure={inactiveUsers.failure}
-              onRetry={inactiveUsers.retry}
-            >
-              {inactiveUsers.isLoading &&
-              inactiveUsers.dataList.length === 0 ? (
-                <div className="flex items-center justify-center h-32">
-                  <div className="animate-spin h-6 w-6 border-2 border-control border-t-transparent rounded-full" />
-                </div>
-              ) : (
-                <>
-                  <UserTable
-                    users={inactiveUsers.dataList}
-                    emptyMessage={t("list.no-inactive-users")}
-                    onClear={
-                      inactiveUserSearchText.trim()
-                        ? () => setInactiveUserSearchText("")
-                        : undefined
-                    }
-                    onUserUpdated={handleInactiveUserUpdated}
-                    onUserEdit={(user) => setEditingUser(user)}
-                  />
-                  <PagedTableFooter
-                    pageSize={inactiveUsers.pageSize}
-                    pageSizeOptions={inactiveUsers.pageSizeOptions}
-                    onPageSizeChange={inactiveUsers.onPageSizeChange}
-                    hasMore={inactiveUsers.hasMore}
-                    isFetchingMore={inactiveUsers.isFetchingMore}
-                    onLoadMore={inactiveUsers.loadMore}
-                  />
-                </>
-              )}
-            </ListResults>
-          </div>
-        )}
-      </div>
+          ) : (
+            <>
+              <UserTable
+                users={currentUsers.dataList}
+                emptyMessage={
+                  showInactiveUsers
+                    ? t("list.no-inactive-users")
+                    : t("list.no-active-users")
+                }
+                onClear={
+                  userSearchText.trim()
+                    ? () => setUserSearchText("")
+                    : undefined
+                }
+                onUserUpdated={
+                  showInactiveUsers
+                    ? handleInactiveUserUpdated
+                    : handleActiveUserUpdated
+                }
+                onUserEdit={(user) => setEditingUser(user)}
+              />
+              <WorkspacePageFooter>
+                <PagedTableFooter
+                  pageSize={currentUsers.pageSize}
+                  pageSizeOptions={currentUsers.pageSizeOptions}
+                  onPageSizeChange={currentUsers.onPageSizeChange}
+                  hasMore={currentUsers.hasMore}
+                  isFetchingMore={currentUsers.isFetchingMore}
+                  onLoadMore={currentUsers.loadMore}
+                />
+              </WorkspacePageFooter>
+            </>
+          )}
+        </ListResults>
+      </ComponentPermissionGuard>
 
       <UserFormSheet
         open={showCreateUserDrawer}
         onClose={() => setShowCreateUserDrawer(false)}
         onCreated={(user) => {
           activeUsers.updateCache([user]);
+          setUserStateFilter("active");
         }}
       />
 

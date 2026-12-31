@@ -4697,7 +4697,6 @@
       "service-account": "サービスアカウント",
       "service-accounts": "サービスアカウント",
       "service-key-reset-and-copied": "サービスキーをリセットしてコピーしました",
-      "show-inactive": "非アクティブなアカウントを表示",
       "show-more-accounts": "残り{{count}}件を表示",
       "table": {
         "account": "アカウント",

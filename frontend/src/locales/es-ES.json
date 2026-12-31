@@ -4697,7 +4697,6 @@
       "service-account": "Cuenta de Servicio",
       "service-accounts": "Cuentas de Servicio",
       "service-key-reset-and-copied": "Clave de servicio restablecida y copiada",
-      "show-inactive": "Mostrar cuentas inactivas",
       "show-more-accounts": "Mostrar {{count}} más",
       "table": {
         "account": "Cuenta",

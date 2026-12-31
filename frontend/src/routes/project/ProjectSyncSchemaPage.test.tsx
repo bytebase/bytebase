@@ -55,11 +55,17 @@ vi.mock("@/components/EngineIcon", () => ({
 
 vi.mock("@/components/DatabaseSelect", () => ({
   DatabaseSelect: ({
+    id,
+    "aria-labelledby": ariaLabelledBy,
     onChange,
   }: {
+    id?: string;
+    "aria-labelledby"?: string;
     onChange: (name: string, database: typeof mocks.sourceDatabase) => void;
   }) => (
     <button
+      id={id}
+      aria-labelledby={ariaLabelledBy}
       data-testid="select-source-database"
       type="button"
       onClick={() => onChange(mocks.sourceDatabase.name, mocks.sourceDatabase)}
@@ -68,7 +74,13 @@ vi.mock("@/components/DatabaseSelect", () => ({
 }));
 
 vi.mock("@/components/EnvironmentSelect", () => ({
-  EnvironmentSelect: () => null,
+  EnvironmentSelect: ({ "aria-label": ariaLabel }: { "aria-label"?: string }) => (
+    <button
+      data-testid="select-source-environment"
+      aria-label={ariaLabel}
+      type="button"
+    />
+  ),
 }));
 
 vi.mock("@/components/LearnMoreLink", () => ({
@@ -352,5 +364,46 @@ describe("ProjectSyncSchemaPage target database search", () => {
     await vi.waitFor(() => expect(mocks.diffSchema).toHaveBeenCalled());
 
     expect(mocks.diffSchema.mock.calls[0][0]).toMatchObject({ target });
+  });
+
+  test("associates source-schema labels with their database and changelog controls", async () => {
+    mocks.routeQuery = {};
+    act(() => {
+      root.render(<ProjectSyncSchemaPage projectId="project" />);
+    });
+    await flush();
+
+    const labels = Array.from(container.querySelectorAll("label"));
+    const databaseLabel = labels.find(
+      (label) => label.textContent === "common.database"
+    );
+    const changelogLabel = labels.find(
+      (label) => label.textContent === "common.changelog"
+    );
+
+    const envControl = container.querySelector<HTMLElement>(
+      '[data-testid="select-source-environment"]'
+    );
+    const dbControl = container.querySelector<HTMLElement>(
+      '[data-testid="select-source-database"]'
+    );
+    expect(envControl?.getAttribute("aria-label")).toBe("common.environment");
+    expect(databaseLabel?.htmlFor).toBeTruthy();
+    expect(dbControl?.id).toBe(databaseLabel?.htmlFor);
+    expect(dbControl?.getAttribute("aria-labelledby")).toBe(databaseLabel?.id);
+
+    expect(changelogLabel?.htmlFor).toBeTruthy();
+    const changelogControl = container.querySelector<HTMLElement>(
+      `[id="${CSS.escape(changelogLabel!.htmlFor)}"]`
+    );
+    expect(changelogControl).toBeTruthy();
+    expect(changelogControl?.getAttribute("aria-labelledby")).toContain(
+      changelogLabel!.id
+    );
+    const describedBy = changelogControl?.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(
+      container.querySelector(`[id="${CSS.escape(describedBy!)}"]`)?.textContent
+    ).toBe("changelog.select");
   });
 });

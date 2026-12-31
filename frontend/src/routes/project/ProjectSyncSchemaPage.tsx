@@ -10,7 +10,14 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { buildPlanCreateRoute } from "@/app/router/routeHelpers";
@@ -37,7 +44,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
-import { FormField } from "@/components/ui/form";
+import {
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+  FormSection,
+} from "@/components/ui/form";
 import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
@@ -432,7 +444,7 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
                   appearance="outline"
                   onClick={() => handleStepChange(currentStep - 1)}
                 >
-                  <ChevronLeft className="-ml-1 mr-1 size-5 text-control-light" />
+                  <ChevronLeft />
                   <span>{t("common.back")}</span>
                 </Button>
               )}
@@ -486,6 +498,12 @@ function DatabaseSchemaSelector({
   onUpdate: (source: ChangelogSourceSchema) => void;
 }) {
   const { t } = useTranslation();
+  const databaseLabelId = useId();
+  const databaseId = useId();
+  const databaseTriggerRef = useRef<HTMLDivElement>(null);
+  const changelogLabelId = useId();
+  const changelogId = useId();
+  const changelogDescriptionId = useId();
 
   // Fully controlled — derive values from props, call onUpdate directly.
   const environmentName = sourceSchema.environmentName || "";
@@ -530,39 +548,59 @@ function DatabaseSchemaSelector({
   );
 
   return (
-    <div className="w-full mx-auto flex flex-col justify-start items-start gap-y-3 mb-6">
-      <div className="w-full flex flex-col gap-y-2 lg:flex-row justify-start items-start lg:items-center">
-        <span className="flex w-40 items-center shrink-0 text-sm">
-          {t("common.database")}
-        </span>
-        <EnvironmentSelect
-          className="w-52 shrink-0 mr-3"
-          value={environmentName}
-          onChange={handleEnvironmentChange}
-        />
-        <DatabaseSelect
-          className="flex-1 min-w-0"
-          value={databaseName}
-          onChange={handleDatabaseChange}
-          projectName={project.name}
-          environmentName={environmentName}
-          allowedEngineTypeList={ALLOWED_ENGINES}
-        />
-      </div>
-      <FormField
-        className="w-full"
-        title={t("common.changelog")}
-        description={t("changelog.select")}
-      >
-        <div className="w-full flex flex-row justify-start items-center relative">
+    <FormSection title={t("database.sync-schema.source-schema")}>
+      <FormFieldGroup className="max-w-xl">
+        <FormField>
+          <FormLabel
+            id={databaseLabelId}
+            htmlFor={databaseId}
+            onClick={() => databaseTriggerRef.current?.focus()}
+          >
+            {t("common.database")}
+          </FormLabel>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <EnvironmentSelect
+              className="w-full"
+              aria-label={t("common.environment")}
+              value={environmentName}
+              onChange={handleEnvironmentChange}
+            />
+            <DatabaseSelect
+              id={databaseId}
+              triggerRef={databaseTriggerRef}
+              aria-labelledby={databaseLabelId}
+              className="w-full min-w-0"
+              value={databaseName}
+              onChange={handleDatabaseChange}
+              projectName={project.name}
+              environmentName={environmentName}
+              allowedEngineTypeList={ALLOWED_ENGINES}
+            />
+          </div>
+        </FormField>
+        <FormField>
+          <div>
+            <FormLabel id={changelogLabelId} htmlFor={changelogId}>
+              {t("common.changelog")}
+            </FormLabel>
+            <p
+              id={changelogDescriptionId}
+              className="text-sm text-control-placeholder"
+            >
+              {t("changelog.select")}
+            </p>
+          </div>
           <ChangelogSelector
+            id={changelogId}
+            labelId={changelogLabelId}
+            descriptionId={changelogDescriptionId}
             database={databaseName}
             value={changelogName}
             onChange={handleChangelogChange}
           />
-        </div>
-      </FormField>
-    </div>
+        </FormField>
+      </FormFieldGroup>
+    </FormSection>
   );
 }
 
@@ -577,15 +615,22 @@ interface ChangelogEntry {
 }
 
 function ChangelogSelector({
+  id,
+  labelId,
+  descriptionId,
   database,
   value,
   onChange,
 }: {
+  id?: string;
+  labelId?: string;
+  descriptionId?: string;
   database?: string;
   value?: string;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
+  const valueId = useId();
   const listChangelogs = useAppStore((state) => state.listChangelogs);
   const [entries, setEntries] = useState<ChangelogEntry[]>([]);
   const [nextPageToken, setNextPageToken] = useState("");
@@ -673,6 +718,9 @@ function ChangelogSelector({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        id={id}
+        aria-labelledby={labelId ? `${labelId} ${valueId}` : undefined}
+        aria-describedby={descriptionId}
         render={<Button appearance="secondary" size="md" type="button" />}
         disabled={disabled}
         className={cn(
@@ -683,6 +731,7 @@ function ChangelogSelector({
         )}
       >
         <span
+          id={valueId}
           className={cn(
             "truncate",
             !selectedEntry && "text-control-placeholder"

@@ -56,6 +56,7 @@ interface ComboboxMultiProps {
 }
 
 type ComboboxBaseProps = {
+  id?: string;
   triggerRef?: React.Ref<HTMLDivElement>;
   /** Flat options list OR grouped options. */
   options: ComboboxOption[] | ComboboxGroup[];
@@ -441,6 +442,7 @@ export function Combobox(props: ComboboxProps) {
     >
       <div className={cn("relative", className)}>
         <BaseCombobox.Trigger
+          id={props.id}
           nativeButton={false}
           render={<div ref={props.triggerRef} />}
           aria-label={fieldName}

@@ -23,6 +23,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -60,7 +61,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FormField } from "@/components/ui/form";
+import {
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+  FormSection,
+} from "@/components/ui/form";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
@@ -279,7 +285,7 @@ function RolloutPolicyConfig({
                 <DropdownMenuTrigger
                   render={
                     <Button appearance="outline" size="sm">
-                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      <Plus />
                       {t("common.add")}
                     </Button>
                   }
@@ -706,6 +712,7 @@ function EnvironmentDetail({
   const canEdit =
     hasWorkspacePermissionV2("bb.settings.setEnvironment") && !writesBlocked;
   const canGetPolicy = hasWorkspacePermissionV2("bb.policies.get");
+  const nameInputId = useId();
 
   const sqlReviewRef = useRef<SQLReviewSectionRef>(null);
 
@@ -857,39 +864,40 @@ function EnvironmentDetail({
 
   return (
     <div className="flex flex-col h-full w-full">
-      <div className="flex-1 px-4">
-        <div className="flex flex-col gap-y-6">
-          {/* Name section */}
-          <FormField
-            title={
-              <span className="flex items-center gap-x-2">
-                <ColorSwatchInput
-                  value={editColor}
-                  disabled={!canEdit}
-                  onChange={onColorChange}
-                  className={cn("size-6", "cursor-pointer")}
-                />
-                <span>
+      <div className="flex-1 px-4 pb-6 lg:px-6">
+        <div className="divide-y divide-block-border">
+          {/* General section */}
+          <FormSection title={t("common.general")}>
+            <FormFieldGroup className="max-w-xl">
+              <FormField>
+                <FormLabel htmlFor={nameInputId}>
                   {t("common.environment-name")}
-                  <span className="ml-0.5 text-error">*</span>
-                </span>
-              </span>
-            }
-          >
-            <Input
-              value={editTitle}
-              disabled={!canEdit}
-              onChange={(e) => setEditTitle(e.target.value)}
-            />
-            <ResourceIdField
-              value={environment.id}
-              resourceName={t("common.environment")}
-              readonly
-            />
-          </FormField>
+                  <span className="text-error">*</span>
+                </FormLabel>
+                <div className="flex items-center gap-x-2">
+                  <ColorSwatchInput
+                    value={editColor}
+                    disabled={!canEdit}
+                    onChange={onColorChange}
+                  />
+                  <Input
+                    id={nameInputId}
+                    value={editTitle}
+                    disabled={!canEdit}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                  />
+                </div>
+                <ResourceIdField
+                  value={environment.id}
+                  resourceName={t("common.environment")}
+                  readonly
+                />
+              </FormField>
+            </FormFieldGroup>
+          </FormSection>
 
           {/* Tier section */}
-          <FormField
+          <FormSection
             title={
               <span className="inline-flex items-center gap-x-1">
                 {t("policy.environment-tier.name")}
@@ -903,26 +911,33 @@ function EnvironmentDetail({
               </>
             }
           >
-            <label className="inline-flex items-center gap-x-2 cursor-pointer">
-              <Switch
-                checked={editProtected}
-                disabled={!canEdit}
-                onCheckedChange={(checked) => setEditProtected(checked)}
-              />
-              <span className="text-sm">
-                {t("policy.environment-tier.mark-env-as-production")}
-              </span>
-            </label>
-            {editProtected && !hasEnvironmentTiers && (
-              <FeatureAttention
-                feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS}
-              />
-            )}
-          </FormField>
+            <FormFieldGroup className="max-w-xl">
+              <label
+                className={cn(
+                  "inline-flex items-center gap-x-2",
+                  canEdit && "cursor-pointer"
+                )}
+              >
+                <Switch
+                  checked={editProtected}
+                  disabled={!canEdit}
+                  onCheckedChange={(checked) => setEditProtected(checked)}
+                />
+                <span className="text-sm">
+                  {t("policy.environment-tier.mark-env-as-production")}
+                </span>
+              </label>
+              {editProtected && !hasEnvironmentTiers && (
+                <FeatureAttention
+                  feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS}
+                />
+              )}
+            </FormFieldGroup>
+          </FormSection>
 
           {/* Rollout policy section */}
           {canGetPolicy && rolloutPolicy && (
-            <FormField
+            <FormSection
               title={
                 <span className="flex items-baseline gap-x-2">
                   {t("policy.rollout.name")}
@@ -942,33 +957,44 @@ function EnvironmentDetail({
                 </>
               }
             >
-              <RolloutPolicyConfig
-                policy={rolloutPolicy}
-                onChange={setRolloutPolicy}
-              />
-            </FormField>
+              <div className="max-w-xl">
+                <RolloutPolicyConfig
+                  policy={rolloutPolicy}
+                  onChange={setRolloutPolicy}
+                />
+              </div>
+            </FormSection>
           )}
 
           {/* The v1 review policy goes away with SQL Review V2. */}
           {!sqlReviewV2Enabled() && (
-            <SQLReviewSection
-              ref={sqlReviewRef}
-              environmentId={environment.id}
-              onDirtyChange={setSqlReviewDirty}
-            />
+            <div className="py-6">
+              <SQLReviewSection
+                ref={sqlReviewRef}
+                environmentId={environment.id}
+                onDirtyChange={setSqlReviewDirty}
+              />
+            </div>
           )}
 
-          {/* Delete section */}
+          {/* Danger zone */}
           {allowDelete && (
-            <div className="mt-6 border-t border-block-border flex justify-between items-center pt-4 pb-2">
-              <Button
-                variant="destructive"
-                appearance="outline"
-                onClick={(event) => onDelete(environment, event.currentTarget)}
-              >
-                {t("common.delete")}
-              </Button>
-            </div>
+            <FormSection
+              title={t("common.danger-zone")}
+              description={t("environment.delete-description")}
+            >
+              <div className="max-w-xl">
+                <Button
+                  variant="destructive"
+                  appearance="outline"
+                  onClick={(event) =>
+                    onDelete(environment, event.currentTarget)
+                  }
+                >
+                  {t("common.delete")}
+                </Button>
+              </div>
+            </FormSection>
           )}
         </div>
       </div>
@@ -1584,7 +1610,7 @@ export function EnvironmentsPage() {
         onValueChange={(v) => selectTab(v as string)}
         className="flex-1 flex flex-col overflow-hidden"
       >
-        <div className="flex min-w-0 shrink-0 flex-col-reverse gap-1 border-b border-control-border px-4 sm:flex-row sm:items-center sm:gap-4">
+        <div className="flex min-w-0 shrink-0 flex-col-reverse gap-1 border-b border-control-border px-4 sm:flex-row sm:items-center sm:gap-4 lg:px-6">
           <TabScroller className="sm:flex-1">
             <TabsList className="w-max min-w-full gap-x-3 border-b-0">
               {environmentList.map((env, index) => (
@@ -1615,7 +1641,7 @@ export function EnvironmentsPage() {
                 }
                 onClick={() => setShowReorder(true)}
               >
-                <ListOrdered className="h-4 w-4 mr-1" />
+                <ListOrdered />
                 {t("common.reorder")}
               </Button>
               <Button

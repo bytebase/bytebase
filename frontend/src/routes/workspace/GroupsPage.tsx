@@ -27,7 +27,11 @@ import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { UserSelect } from "@/components/UserSelect";
-import { Alert } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -242,17 +246,6 @@ function GroupTable({
     [deleteGroup, onGroupDeleted, t]
   );
 
-  if (groups.length === 0) {
-    return (
-      <div className="py-8 text-center text-control-light text-sm">
-        <ListEmpty
-          message={t("list.no-groups")}
-          onClear={searchText.trim() ? onClear : undefined}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="border rounded-sm overflow-hidden">
       <Table>
@@ -265,32 +258,46 @@ function GroupTable({
           </TableRow>
         </TableHeader>
         <TableBody striped={false}>
-          {groups.map((group, i) => {
-            const isExpanded = expandedGroups.has(group.name);
-            const members = memberCache.get(group.name);
-            const canEdit =
-              isGroupOwner(group) ||
-              hasWorkspacePermissionV2("bb.groups.update");
-            const canDelete =
-              isGroupOwner(group) ||
-              hasWorkspacePermissionV2("bb.groups.delete");
+          {groups.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={2}
+                className="py-8 text-center text-control-light text-sm"
+              >
+                <ListEmpty
+                  message={t("list.no-groups")}
+                  onClear={searchText.trim() ? onClear : undefined}
+                />
+              </TableCell>
+            </TableRow>
+          ) : (
+            groups.map((group, i) => {
+              const isExpanded = expandedGroups.has(group.name);
+              const members = memberCache.get(group.name);
+              const canEdit =
+                isGroupOwner(group) ||
+                hasWorkspacePermissionV2("bb.groups.update");
+              const canDelete =
+                isGroupOwner(group) ||
+                hasWorkspacePermissionV2("bb.groups.delete");
 
-            return (
-              <GroupRow
-                key={group.name}
-                group={group}
-                index={i}
-                isExpanded={isExpanded}
-                members={members}
-                searchText={searchText}
-                canDelete={canDelete}
-                canOpen={canEdit || hasWorkspacePermissionV2("bb.groups.get")}
-                onToggle={() => toggleExpand(group)}
-                onEdit={() => onGroupSelected(group)}
-                onDelete={() => handleDelete(group)}
-              />
-            );
-          })}
+              return (
+                <GroupRow
+                  key={group.name}
+                  group={group}
+                  index={i}
+                  isExpanded={isExpanded}
+                  members={members}
+                  searchText={searchText}
+                  canDelete={canDelete}
+                  canOpen={canEdit || hasWorkspacePermissionV2("bb.groups.get")}
+                  onToggle={() => toggleExpand(group)}
+                  onEdit={() => onGroupSelected(group)}
+                  onDelete={() => handleDelete(group)}
+                />
+              );
+            })
+          )}
         </TableBody>
       </Table>
     </div>
@@ -1260,21 +1267,23 @@ export function GroupsPage() {
       {/* Action bar */}
       <WorkspacePageToolbar>
         <SearchInput
+          wrapperClassName="w-full flex-none sm:w-64"
           placeholder={t("common.filter-by-name")}
           value={groupSearchText}
           onChange={(e) => setGroupSearchText(e.target.value)}
         />
-        <div className="flex items-center gap-x-2">
+        <div className="ml-auto flex shrink-0 items-center gap-x-2">
           {!isSaaSMode && (
             <Button
               appearance="outline"
               disabled={!hasDirectorySyncFeature || !canAccessSettings}
               onClick={() => setShowAadSyncDrawer(true)}
             >
-              <Settings className="h-4 w-4 mr-1" />
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
+                className="inline-flex text-inherit"
                 clickable={false}
+                fallback={<Settings />}
               />
               {t("settings.members.entra-sync.self")}
             </Button>
@@ -1292,35 +1301,41 @@ export function GroupsPage() {
               feature={PlanFeature.FEATURE_USER_GROUPS}
               className="inline-flex text-inherit"
               clickable={false}
-              fallback={<Plus className="size-4" />}
+              fallback={<Plus />}
             />
             {t("common.create")}
           </Button>
         </div>
       </WorkspacePageToolbar>
       {missingDomain && (
-        <p className="text-compact wrap-anywhere sm:text-right">
-          <span id={domainHintId}>
-            {t("settings.members.groups.workspace-domain-required")}
-          </span>
-          {canConfigureDomain && (
-            <>
-              {" "}
-              <RouterLink
-                to={{
-                  name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                  hash: "#domain-restriction",
-                  query: {
-                    [PRODUCT_INTRO_QUERY_KEY]: DOMAIN_RESTRICTION_PRODUCT_INTRO,
-                  },
-                }}
-                className="text-accent underline underline-offset-2 hover:text-main focus-visible:ring-2 focus-visible:ring-indicator"
-              >
-                {t("common.configure")}
-              </RouterLink>
-            </>
-          )}
-        </p>
+        <Alert
+          variant="info"
+          appearance="compact"
+          description={
+            <span id={domainHintId}>
+              {t("settings.members.groups.workspace-domain-required")}
+            </span>
+          }
+          actions={
+            canConfigureDomain ? (
+              <AlertActions>
+                <RouterLink
+                  to={{
+                    name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                    hash: "#domain-restriction",
+                    query: {
+                      [PRODUCT_INTRO_QUERY_KEY]:
+                        DOMAIN_RESTRICTION_PRODUCT_INTRO,
+                    },
+                  }}
+                  className={alertActionLinkClassName()}
+                >
+                  {t("common.configure")}
+                </RouterLink>
+              </AlertActions>
+            ) : undefined
+          }
+        />
       )}
 
       {/* Groups table */}

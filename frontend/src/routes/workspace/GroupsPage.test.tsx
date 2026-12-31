@@ -84,12 +84,17 @@ vi.mock("@/components/UserSelect", () => ({
 
 vi.mock("@/components/ui/alert", () => ({
   Alert: ({
+    actions,
     children,
     description,
   }: {
+    actions?: ReactNode;
     children?: ReactNode;
     description?: ReactNode;
-  }) => createElement("div", {}, description, children),
+  }) => createElement("div", { role: "note" }, description, children, actions),
+  AlertActions: ({ children }: { children?: ReactNode }) =>
+    createElement("div", {}, children),
+  alertActionLinkClassName: () => "",
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
@@ -147,8 +152,12 @@ vi.mock("@/components/ui/input", () => ({
 }));
 
 vi.mock("@/components/ui/search-input", () => ({
-  SearchInput: (props: InputHTMLAttributes<HTMLInputElement>) =>
-    createElement("input", props),
+  SearchInput: ({
+    wrapperClassName: _wrapperClassName,
+    ...props
+  }: InputHTMLAttributes<HTMLInputElement> & {
+    wrapperClassName?: string;
+  }) => createElement("input", props),
 }));
 
 vi.mock("@/components/ui/select", () => ({

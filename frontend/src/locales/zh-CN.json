@@ -4697,7 +4697,6 @@
       "service-account": "服务账号",
       "service-accounts": "服务账号",
       "service-key-reset-and-copied": "Service Key 已重置并复制",
-      "show-inactive": "显示已停用账户",
       "show-more-accounts": "再显示 {{count}} 个账号",
       "table": {
         "account": "账户",
