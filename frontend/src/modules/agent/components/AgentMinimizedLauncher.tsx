@@ -70,7 +70,10 @@ export function AgentMinimizedLauncher({
   const stopDragging = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (dragRef.current?.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    event.currentTarget.releasePointerCapture(event.pointerId);
+    if (event.type !== "lostpointercapture") {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    updatePositionRef.current();
   };
 
   useLayoutEffect(() => {
@@ -285,11 +288,7 @@ export function AgentMinimizedLauncher({
       }}
       onPointerUp={stopDragging}
       onPointerCancel={stopDragging}
-      onLostPointerCapture={(event) => {
-        if (dragRef.current?.pointerId === event.pointerId) {
-          dragRef.current = null;
-        }
-      }}
+      onLostPointerCapture={stopDragging}
       onClick={(event) => {
         if (suppressClickRef.current && event.detail !== 0) {
           suppressClickRef.current = false;

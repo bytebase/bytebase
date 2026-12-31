@@ -151,6 +151,31 @@ describe("AgentMinimizedLauncher", () => {
     expect(onPositionChange).not.toHaveBeenCalled();
   });
 
+  test.each(["pointerup", "pointercancel", "lostpointercapture"])(
+    "moves the launcher off the sheet on %s and restores the drop position when it closes",
+    async (endEvent) => {
+      const header = document.createElement("div");
+      header.dataset.slot = "sheet-header";
+      rects.set(header, new DOMRect(1216, 0, 384, 60));
+      document.body.append(header);
+      const onPositionChange = vi.fn();
+      const { button } = renderLauncher({ onPositionChange });
+
+      pointer(button, "pointerdown", { clientX: 1180 });
+      pointer(button, "pointermove", { clientX: 1480 });
+      expect(button.style.right).toBe("100px");
+      pointer(button, endEvent, { clientX: 1480 });
+      expect(button.style.right).toBe("400px");
+
+      await act(async () => header.remove());
+      expect(button.style.right).toBe("100px");
+      expect(onPositionChange).toHaveBeenCalledExactlyOnceWith({
+        right: 100,
+        bottom: 16,
+      });
+    }
+  );
+
   test("restores a manual position without saving temporary footer displacement", async () => {
     const footer = createFooter(72, 0, 500);
     document.body.appendChild(footer);
