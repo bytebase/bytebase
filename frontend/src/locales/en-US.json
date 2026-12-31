@@ -3756,8 +3756,10 @@
           "self": "Enforce SQL review"
         },
         "labels": {
+          "color": "Color for {{label}}",
           "configure-labels": "Configure labels",
           "description": "Attach labels to issues to organize them.",
+          "duplicate": "This issue label already exists.",
           "force-issue-labels": {
             "description": "Require at least one label when creating issues.",
             "self": "Require labels for all issues",

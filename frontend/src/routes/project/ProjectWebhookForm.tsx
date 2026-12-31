@@ -56,6 +56,7 @@ import type {
 import { WebhookSchema } from "@/types/proto-es/v1/project_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { extractProjectWebhookID, hasProjectPermissionV2 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import { findAddedWebhook } from "./webhookCreation";
 
 interface Props {
@@ -87,6 +88,12 @@ export function ProjectWebhookForm({
     clone(WebhookSchema, webhook)
   );
   const [loading, setLoading] = useState(false);
+  const [failure, setFailure] = useState<{
+    draft: Webhook;
+    message: string;
+    title?: string;
+  }>();
+  const error = failure?.draft === state ? failure : undefined;
   const [createdDraft, setCreatedDraft] = useState<Webhook>();
   const [deleteTarget, setDeleteTarget] = useState<{
     projectName: string;
@@ -255,25 +262,27 @@ export function ProjectWebhookForm({
 
   const withLoading = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T | void> => {
+      setFailure(undefined);
       setLoading(true);
       try {
         return await fn();
       } catch (error: unknown) {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: (error as { message?: string })?.message ?? String(error),
+        setFailure({
+          draft: state,
+          message: getErrorDetail(error) || t("common.failed"),
         });
       } finally {
         setLoading(false);
       }
     },
-    []
+    [state, t]
   );
 
   const createWebhook = useCallback(() => {
     withLoading(async () => {
-      const updatedProject = await createProjectWebhook(project.name, state);
+      const updatedProject = await createProjectWebhook(project.name, state, {
+        byCaller: true,
+      });
       useAppStore
         .getState()
         .updateProjectCache({ ...project, ...updatedProject });
@@ -318,7 +327,9 @@ export function ProjectWebhookForm({
       if (!isEqual(state.notificationTypes, webhook.notificationTypes))
         updateMask.push("notification_type");
 
-      const updatedProject = await updateProjectWebhook(state, updateMask);
+      const updatedProject = await updateProjectWebhook(state, updateMask, {
+        byCaller: true,
+      });
       useAppStore
         .getState()
         .updateProjectCache({ ...project, ...updatedProject });
@@ -374,14 +385,14 @@ export function ProjectWebhookForm({
 
   const testWebhook = useCallback(() => {
     withLoading(async () => {
-      const result = await testProjectWebhook(project, state);
+      const result = await testProjectWebhook(project, state, {
+        byCaller: true,
+      });
       if (result.error) {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
+        setFailure({
+          draft: state,
           title: t("project.webhook.fail-tested-title"),
-          description: result.error,
-          manualHide: true,
+          message: result.error,
         });
       } else {
         pushNotification({
@@ -431,7 +442,7 @@ export function ProjectWebhookForm({
         {/* Missing external URL warning */}
         <ExternalUrlAlert className="mt-4" />
 
-        <div className="divide-y divide-block-border">
+        <div className="divide-y divide-block-border" inert={loading}>
           <FormSection title={t("common.general")}>
             <FormFieldGroup className="max-w-xl">
               {/* Destination type selector (create only) */}
@@ -442,6 +453,7 @@ export function ProjectWebhookForm({
                     <span className="text-error">*</span>
                   </label>
                   <Select
+                    disabled={!allowEdit}
                     value={String(state.type)}
                     onValueChange={(value) => {
                       if (value) updateField("type", Number(value));
@@ -548,6 +560,7 @@ export function ProjectWebhookForm({
                     <div className="flex items-center gap-x-1">
                       <label className="flex items-center gap-x-2 cursor-pointer">
                         <Checkbox
+                          disabled={!allowEdit}
                           checked={isEventOn(item.activity)}
                           onCheckedChange={(checked) =>
                             toggleEvent(item.activity, checked)
@@ -618,7 +631,7 @@ export function ProjectWebhookForm({
                       <label className="flex items-center gap-x-2 cursor-pointer">
                         <Switch
                           checked={state.directMessage}
-                          disabled={!activitySupportDirectMessage}
+                          disabled={!allowEdit || !activitySupportDirectMessage}
                           onCheckedChange={(checked) =>
                             updateField("directMessage", checked)
                           }
@@ -637,50 +650,70 @@ export function ProjectWebhookForm({
       </div>
 
       {/* Footer */}
-      <StickyActionFooter
-        left={
-          create ? (
-            <Button appearance="outline" onClick={cancel}>
-              {t("common.cancel")}
-            </Button>
-          ) : valueChanged ? (
-            <Button appearance="outline" onClick={discardChanges}>
-              {t("common.discard-changes")}
-            </Button>
-          ) : undefined
-        }
-        right={
-          <div className="flex items-center gap-x-2">
-            <Button
-              appearance="outline"
-              disabled={(!state.url && !urlHidden) || loading}
-              onClick={testWebhook}
-            >
-              {t("project.webhook.test-webhook")}
-            </Button>
-            {allowEdit &&
-              (create ? (
+      {allowEdit && (
+        <div className="sticky bottom-0 z-10 bg-background">
+          {error && (
+            <div className="max-h-[30dvh] overflow-y-auto px-(--page-inset) py-2">
+              <Alert
+                variant="error"
+                title={error.title}
+                description={error.message}
+              />
+            </div>
+          )}
+          <StickyActionFooter
+            left={
+              create ? (
                 <Button
-                  disabled={!allowCreate || alreadyCreated || loading}
-                  onClick={createWebhook}
+                  appearance="outline"
+                  disabled={loading}
+                  onClick={cancel}
                 >
-                  {t("common.create")}
+                  {t("common.cancel")}
                 </Button>
-              ) : (
+              ) : valueChanged ? (
                 <Button
-                  disabled={
-                    loading ||
-                    !valueChanged ||
-                    state.notificationTypes.length === 0
-                  }
-                  onClick={updateWebhook}
+                  appearance="outline"
+                  disabled={loading}
+                  onClick={discardChanges}
                 >
-                  {t("common.update")}
+                  {t("common.discard-changes")}
                 </Button>
-              ))}
-          </div>
-        }
-      />
+              ) : undefined
+            }
+            right={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  appearance="outline"
+                  disabled={(!state.url && !urlHidden) || loading}
+                  onClick={testWebhook}
+                >
+                  {t("project.webhook.test-webhook")}
+                </Button>
+                {create ? (
+                  <Button
+                    disabled={!allowCreate || alreadyCreated || loading}
+                    onClick={createWebhook}
+                  >
+                    {t("common.create")}
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={
+                      loading ||
+                      !valueChanged ||
+                      state.notificationTypes.length === 0
+                    }
+                    onClick={updateWebhook}
+                  >
+                    {t("common.update")}
+                  </Button>
+                )}
+              </div>
+            }
+          />
+        </div>
+      )}
 
       <ConfirmationPopover
         failureTitle={t("common.failed")}

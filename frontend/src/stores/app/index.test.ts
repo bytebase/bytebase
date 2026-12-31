@@ -1960,14 +1960,18 @@ describe("useAppStore", () => {
     ).toBe(webhookA);
 
     await expect(
-      store.getState().createProjectWebhook(projectA.name, webhookA)
+      store
+        .getState()
+        .createProjectWebhook(projectA.name, webhookA, { byCaller: true })
     ).resolves.toBe(projectWithWebhook);
     expect(store.getState().projectsByName[projectWithWebhook.name]).toBe(
       projectWithWebhook
     );
 
     await expect(
-      store.getState().updateProjectWebhook(webhookA, ["title"])
+      store
+        .getState()
+        .updateProjectWebhook(webhookA, ["title"], { byCaller: true })
     ).resolves.toBe(projectWithWebhook);
     expect(store.getState().projectsByName[projectWithWebhook.name]).toBe(
       projectWithWebhook
@@ -1979,24 +1983,38 @@ describe("useAppStore", () => {
     expect(store.getState().projectsByName[projectA.name]).toBe(projectA);
 
     await expect(
-      store.getState().testProjectWebhook(projectWithWebhook, webhookA)
+      store
+        .getState()
+        .testProjectWebhook(projectWithWebhook, webhookA, { byCaller: true })
     ).resolves.toEqual({ error: "no route" });
 
     expect(mocks.addWebhook).toHaveBeenCalledWith(
-      expect.objectContaining({ project: projectA.name, webhook: webhookA })
+      expect.objectContaining({ project: projectA.name, webhook: webhookA }),
+      expect.anything()
     );
     expect(mocks.updateWebhook).toHaveBeenCalledWith(
       expect.objectContaining({
         webhook: webhookA,
         updateMask: expect.objectContaining({ paths: ["title"] }),
-      })
+      }),
+      expect.anything()
     );
     expect(mocks.removeWebhook).toHaveBeenCalledWith(
       expect.objectContaining({ webhook: webhookA })
     );
     expect(mocks.testWebhook).toHaveBeenCalledWith(
-      expect.objectContaining({ project: projectA.name, webhook: webhookA })
+      expect.objectContaining({ project: projectA.name, webhook: webhookA }),
+      expect.anything()
     );
+    for (const rpc of [
+      mocks.addWebhook,
+      mocks.updateWebhook,
+      mocks.testWebhook,
+    ]) {
+      const context = rpc.mock.calls[0][1].contextValues;
+      expect(context.get(skipErrorNotificationContextKey)).toBe(true);
+      expect(context.get(silentContextKey)).toBe(false);
+    }
   });
 
   test("batchGetOrFetchGroups skips cached groups and preserves order", async () => {

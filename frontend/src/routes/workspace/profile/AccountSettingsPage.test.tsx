@@ -268,6 +268,21 @@ describe("AccountSettingsPage", () => {
     unmount();
   });
 
+  test("handles profile failures inline and retains the draft for retry", async () => {
+    const { container, render, unmount } = renderIntoContainer(<AccountSettingsPage />);
+    await render();
+    const input = container.querySelector<HTMLInputElement>("#account-display-name")!;
+    await setInputValue(input, "New Alice");
+    mocks.updateUser.mockRejectedValueOnce(new Error("Save failed"));
+    await act(async () => findButton(container, "common.update")!.click());
+    expect(mocks.updateUser).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Save failed");
+    expect(input).toHaveValue("New Alice");
+    await act(async () => findButton(container, "common.update")!.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    unmount();
+  });
+
   test("reverts unsaved display name edits when Cancel is clicked", async () => {
     const { container, render, unmount } = renderIntoContainer(
       <AccountSettingsPage />

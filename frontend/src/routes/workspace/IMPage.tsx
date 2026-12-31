@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 // Static image imports — Vite cannot resolve dynamic src in <img>
 import dingtalkIcon from "@/assets/im/dingtalk.png";
@@ -55,6 +55,7 @@ import {
   SettingValueSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { useIntegrationSetting } from "./useIntegrationSetting";
 
 // --- Constants ---
 
@@ -194,31 +195,14 @@ export function IMPage() {
   const { t } = useTranslation();
   const allowEdit = hasWorkspacePermissionV2("bb.settings.set");
 
-  const setting = useAppStore((s) =>
-    s.getSettingByName(Setting_SettingName.APP_IM)
+  const { payload, loading, retry } = useIntegrationSetting(
+    Setting_SettingName.APP_IM
   );
-  const payload = setting?.value?.value;
   const providers =
     payload?.case === "appIm" ? payload.value.settings : undefined;
   const configuredTypes = new Set(providers?.map((item) => item.type));
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState(false);
   const [activeType, setActiveType] = useState<IMProviderType | null>(null);
   const [sessionKey, setSessionKey] = useState(0);
-
-  useEffect(() => {
-    let current = true;
-    const finish = () => {
-      if (current) setLoaded(true);
-    };
-    void useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.APP_IM, true)
-      .then(finish, finish);
-    return () => {
-      current = false;
-    };
-  }, [attempt]);
 
   const openProvider = (wt: IMProviderType) => {
     setActiveType(wt);
@@ -236,16 +220,13 @@ export function IMPage() {
         }
       />
 
-      {!loaded ? (
+      {loading ? (
         <div role="status">{t("common.loading")}</div>
       ) : (
         <ListResults
           resource={{ label: t("settings.sidebar.im-integration") }}
           failure={providers ? undefined : "initial"}
-          onRetry={() => {
-            setLoaded(false);
-            setAttempt((n) => n + 1);
-          }}
+          onRetry={retry}
         >
           <div className="overflow-hidden rounded-sm border border-block-border">
             <Table>

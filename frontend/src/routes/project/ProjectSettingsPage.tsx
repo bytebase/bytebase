@@ -41,6 +41,7 @@ import {
   FormFieldGroup,
   FormSection,
 } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import {
@@ -489,6 +490,7 @@ export function ProjectSettingsPage() {
     setAllowRequestRole(project.allowRequestRole);
     setAllowJustInTimeAccess(project.allowJustInTimeAccess);
     setIssueLabels(cloneDeep(project.issueLabels));
+    setNewLabelValue("");
     setForceIssueLabels(project.forceIssueLabels);
     setEnforceIssueTitle(project.enforceIssueTitle);
     setEnforceSqlReview(project.enforceSqlReview);
@@ -900,20 +902,21 @@ export function ProjectSettingsPage() {
   // -----------------------------------------------------------------------
   // Issue label helpers
   // -----------------------------------------------------------------------
-  const addIssueLabel = useCallback(() => {
-    const trimmed = newLabelValue.trim();
-    if (!trimmed) return;
-    if (issueLabels.some((l) => l.value === trimmed)) return;
+  const trimmedLabel = newLabelValue.trim();
+  const duplicateLabel =
+    !!trimmedLabel && issueLabels.some((label) => label.value === trimmedLabel);
+  const addIssueLabel = () => {
+    if (!trimmedLabel || duplicateLabel) return;
     setIssueLabels((prev) => [
       ...prev,
       create(LabelSchema, {
-        value: trimmed,
+        value: trimmedLabel,
         color: hexToColor(DEFAULT_ISSUE_LABEL_COLOR),
         group: "",
       }),
     ]);
     setNewLabelValue("");
-  }, [newLabelValue, issueLabels]);
+  };
 
   const removeIssueLabel = useCallback((index: number) => {
     setIssueLabels((prev) => {
@@ -1206,10 +1209,14 @@ export function ProjectSettingsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {issueLabels.map((label, index) => (
                   <span
-                    key={index}
-                    className="inline-flex h-8 items-center gap-x-1.5 border border-control-border rounded-xs px-1"
+                    key={label.value}
+                    className="inline-flex max-w-full min-h-8 items-center gap-x-1.5 border border-control-border rounded-xs px-1"
                   >
                     <ColorSwatchInput
+                      ariaLabel={t(
+                        "project.settings.issue-related.labels.color",
+                        { label: label.value }
+                      )}
                       value={
                         label.color
                           ? colorToHex(label.color)
@@ -1219,31 +1226,42 @@ export function ProjectSettingsPage() {
                       disabled={!canUpdateProject}
                       className="h-6 w-5 rounded-xs border-0"
                     />
-                    <span className="text-sm">{label.value}</span>
+                    <span className="min-w-0 wrap-anywhere text-sm">
+                      {label.value}
+                    </span>
                     {canUpdateProject && (
-                      <Button
-                        appearance="secondary"
+                      <IconButton
+                        icon={X}
+                        tooltip
+                        aria-label={t("label.remove-label", {
+                          key: label.value,
+                        })}
                         size="xs"
                         type="button"
                         className="text-control-light hover:text-main"
                         onClick={() => removeIssueLabel(index)}
-                      >
-                        <X className="size-3" />
-                      </Button>
+                      />
                     )}
                   </span>
                 ))}
                 {canUpdateProject && (
-                  <div className="inline-flex items-center gap-x-1">
+                  <div className="inline-flex max-w-full items-center gap-x-1">
                     <Input
-                      className="w-48"
+                      className="min-w-0 w-48"
+                      aria-label={t(
+                        "project.settings.issue-related.labels.self"
+                      )}
+                      aria-invalid={duplicateLabel}
+                      aria-describedby={
+                        duplicateLabel ? "duplicate-issue-label" : undefined
+                      }
                       placeholder={t(
                         "project.settings.issue-related.labels.placeholder"
                       )}
                       value={newLabelValue}
                       onChange={(e) => setNewLabelValue(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                           e.preventDefault();
                           addIssueLabel();
                         }
@@ -1253,13 +1271,18 @@ export function ProjectSettingsPage() {
                       appearance="outline"
                       size="md"
                       onClick={addIssueLabel}
-                      disabled={!newLabelValue.trim()}
+                      disabled={!trimmedLabel || duplicateLabel}
                     >
                       {t("common.add")}
                     </Button>
                   </div>
                 )}
               </div>
+              {canUpdateProject && duplicateLabel && (
+                <FormError id="duplicate-issue-label">
+                  {t("project.settings.issue-related.labels.duplicate")}
+                </FormError>
+              )}
             </FormField>
 
             <SwitchList>

@@ -140,6 +140,7 @@ describe("IMPage", () => {
     mocks.getSettingByName.mockReturnValue(undefined);
     render(<IMPage />);
     const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(mocks.getOrFetchSettingByName).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
     expect(screen.queryByText("Not configured")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Configure/ })).toBeNull();
 

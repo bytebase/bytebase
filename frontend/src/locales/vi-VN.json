@@ -3756,8 +3756,10 @@
           "self": "Bắt buộc đánh giá SQL"
         },
         "labels": {
+          "color": "Màu của {{label}}",
           "configure-labels": "Cấu hình nhãn",
           "description": "Có thể gắn nhãn vào các vấn đề để quản lý",
+          "duplicate": "Nhãn yêu cầu này đã tồn tại.",
           "force-issue-labels": {
             "description": "Yêu cầu ít nhất một nhãn khi tạo vấn đề.",
             "self": "Yêu cầu nhãn cho tất cả các vấn đề",
