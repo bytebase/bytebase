@@ -251,8 +251,8 @@ func chatGemini(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb
 		// Gemini's total includes tool-use prompts and thoughts separately from candidates.
 		sent.InputTokens = addOptionalTokenCounts(usage.PromptTokenCount, usage.ToolUsePromptTokenCount)
 		sent.CachedInputTokens = usage.CachedContentTokenCount
-		// Gemini leaves out a count of zero, so a reply that ran out of tokens
-		// while thinking reports its thoughts and no candidates.
+		// A reply that runs out of tokens while thinking reports its thoughts and
+		// no candidates count (googleapis/python-genai#782).
 		sent.OutputTokens = cmp.Or(addOptionalTokenCounts(usage.CandidatesTokenCount, usage.ThoughtsTokenCount), usage.ThoughtsTokenCount)
 	}
 	if err != nil {
