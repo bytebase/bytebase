@@ -92,8 +92,9 @@ What follows from it:
 The MCP kinds join `cloud_workspace_v1` as a new family, so they backfill by themselves as a new
 family does today. The same kinds are sent per person in a new stream, `cloud_person_v1`. Each
 stream has its own first run, and "the export's first run" below means the first run that exports the
-unit's stream. A mark's identity is its unit, kind, UTC day and labels, and its time is the first
-matching record that day. Every chart counts unique units, so a mark sent twice changes no number.
+MCP kinds in the unit's stream. A mark's identity is its unit, kind, UTC day and labels, and its time
+is the first matching record that day. Every chart counts unique units, so a mark sent twice changes
+no number.
 
 Daily marks, at most one per unit, day and label set. A person gets a mark for their own records, and
 a workspace gets it when any member does:
@@ -110,7 +111,8 @@ a workspace gets it when any member does:
 | `mcp_consent_refused` | the server refused their consent because of the workspace's mode | Audit log, the consent row with a refusal status |
 | `mcp_page_opened` | they left the MCP settings page for another page of the console | The console's `page session`, read back from PostHog |
 
-One weekly mark:
+One weekly mark, at most one per unit, week and label set, timed inside the week it is exported for
+and never at the sign-in's `created_at`, which can fall in an earlier week:
 
 | Kind | A person gets it in a week when | Source |
 |---|---|---|
@@ -272,12 +274,12 @@ and the tool sets it where it is decided, because neither the tool's result nor 
 requests carries it: a tool can refuse a write without sending a request, and a question that asks
 the user to confirm arrives as an error status inside a served call. How each tool sets it is designed
 with that slice. A connection the mode refuses never reaches the middleware and stays
-`mcp_connection_refused`. The export would then add three kinds: `mcp_tool_use`, labeled with the
+`mcp_connection_refused`. The export would then add four kinds: `mcp_tool_use`, labeled with the
 tool's name from the server's fixed tool list, `mcp_tool_returned`, which is `mcp_returned` read from
-`mcp_tool_use`, and `mcp_call_refused`. A new funnel chart would take steps 2 and 3 from the two tool
-kinds, and `mcp_call` and `mcp_returned` keep their definitions. Its first step, under a new name,
-also takes a unit's first tool use as a sign of connection, so a unit that only reads through a
-client that keeps no sign-in is in it.
+`mcp_tool_use`, `mcp_call_refused`, and a connection kind under a new name, which also takes a unit's
+first tool use as a sign of connection. A new funnel chart would take its first step from that kind,
+so a unit that only reads through a client that keeps no sign-in is in it, and steps 2 and 3 from the
+two tool kinds. `mcp_connected`, `mcp_call` and `mcp_returned` keep their definitions.
 
 ## How failures show
 
@@ -301,7 +303,7 @@ each is a separate decision.
 | Change | What it adds | Cost |
 |---|---|---|
 | An audit log entry when a consent is approved | The approval itself, at its time, with the client's ID and the scope. Connections get their exact day, backfill like every other kind, count a second approval, and include a client without the refresh grant. An admin reading the audit log sees who approved a connection and when, which nothing shows after 30 days today. The same writer could record a Cancel, which would give the cancelled count from the server and not from the console | One writer in `backend/api/oauth2`, beside the refusal's, under the method name that exists (`/bytebase.mcp.Consent/Approve`). Customers' audit logs gain one entry per approval |
-| Three console events | How many connections follow a recorded visit to the MCP settings page, once the approval entry dates the connection, and the consent outcomes that are seen directly: shown the offer, cancelled, stopped by the mode. All floors, shown beside the funnel and never as a step | Three named events, in [what is sent](#what-is-sent) |
+| Three console events | How many connections come in a week when the unit has a recorded visit to the MCP settings page, in that week or an earlier one, and the consent outcomes that are seen directly: shown the offer, cancelled, stopped by the mode. All floors, shown beside the funnel and never as a step | Three named events, in [what is sent](#what-is-sent) |
 | The usage record | Use that only reads, and calls refused before a handler | In [use that only reads](#use-that-only-reads) |
 
 ## What is sent
@@ -396,9 +398,9 @@ Later, each only after its own decision:
 | 4 | bytebase | The audit log entry for an approved consent | An admin sees who approved a connection, and when | Open question 1 |
 | 5 | dashboard | `mcp_connected` read from the approval entry, under a new name, and approvals per week | Connections have their exact day | 4 on Cloud |
 | 6 | bytebase | The three console events | The events are in PostHog for the export to read, and nothing else changes | A decision to add them |
-| 7 | dashboard | Connections that follow a recorded page visit, and the consent outcome chart | Two charts beside the funnel show who opened the page first, and where consents end | 6 on Cloud. The first chart also needs 5: a connection read from the sign-in tables has no day exact enough to order against a visit |
+| 7 | dashboard | Connections with a recorded page visit in the same week or an earlier one, and the consent outcome chart | Two charts beside the funnel show how many connecting units opened the page, and where consents end | 6 on Cloud. The first chart also needs 5: it compares weeks and orders no times, and only the approval entry gives a connection its week |
 | 8 | bytebase | The usage record: table, write path, each tool's outcome and retention | Every tool call on an admitted connection is counted, reads and refusals included | Open question 2, and its own design of the outcome each tool sets |
-| 9 | dashboard | `mcp_tool_use`, `mcp_tool_returned` and `mcp_call_refused`, the funnel on tool use, and refused calls in the failure chart | The funnel no longer misses use that only reads | 8 on Cloud |
+| 9 | dashboard | `mcp_tool_use`, `mcp_tool_returned`, `mcp_call_refused` and the connection kind that also reads tool use, the funnel on tool use, and refused calls in the failure chart | The funnel no longer misses use that only reads | 8 on Cloud |
 
 - **Tests.** Every dashboard slice: one case per row of the tables in [The marks](#the-marks), the
   invariant, each label's rule and its default, and that a capture payload holds none of what is
