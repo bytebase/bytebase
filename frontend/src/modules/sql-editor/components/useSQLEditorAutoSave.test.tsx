@@ -219,6 +219,36 @@ describe("useSQLEditorAutoSave", () => {
     expect(mocks.createSavedQuery).not.toHaveBeenCalled();
   });
 
+  test("does not auto-save an empty local tab after selecting a database", async () => {
+    mocks.tab.statement = "";
+    mocks.tab.status = "CLEAN";
+    mocks.tab.connection = { instance: "", database: "" };
+    const { rerender } = renderHook(() => useSQLEditorAutoSave());
+
+    mocks.tab.connection = {
+      instance: "instances/inst1",
+      database: "instances/inst1/databases/db1",
+    };
+    rerender();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+
+    mocks.tab.status = "DIRTY";
+    rerender();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+  });
+
   test("saves a whitespace-only statement for an existing saved query", async () => {
     mocks.tab.savedQuery = "projects/proj1/savedQueries/query1";
     mocks.tab.statement = "  \n\t ";

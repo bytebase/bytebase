@@ -213,10 +213,22 @@ test.describe("Connection panel exposes Databases + Database Group tabs", () => 
 });
 
 test.describe("Opening a new tab auto-opens the connection drawer (BYT-10876)", () => {
-  test("clicking the tab-bar + button opens the connection drawer and connects the new tab", async ({
+  test("clicking the tab-bar + button opens the connection drawer and connects the new tab without auto-saving a blank query", async ({
     page: isolatedPage,
   }) => {
     test.setTimeout(120_000);
+
+    const createSavedQueryEndpoint =
+      /\/bytebase\.v1\.SavedQueryService\/CreateSavedQuery(?:\?|$)|\/v1\/projects\/[^/]+\/savedQueries(?:\?|$)/;
+    const savedQueryCreations: string[] = [];
+    isolatedPage.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        createSavedQueryEndpoint.test(request.url())
+      ) {
+        savedQueryCreations.push(request.url());
+      }
+    });
 
     const isolatedEditor = new SqlEditorPage(isolatedPage, env.baseURL);
     const projectId = env.project.split("/").pop()!;
@@ -232,6 +244,7 @@ test.describe("Opening a new tab auto-opens the connection drawer (BYT-10876)", 
       exact: true,
     });
     await expect(picker).toBeVisible({ timeout: 10_000 });
+    expect(savedQueryCreations).toEqual([]);
 
     const newTabId = await isolatedEditor.activeTab().getAttribute("data-tab-id");
     expect(newTabId).toBeTruthy();
@@ -245,9 +258,11 @@ test.describe("Opening a new tab auto-opens the connection drawer (BYT-10876)", 
 
     await expect(picker).toBeHidden();
     await expect(isolatedEditor.activeTab()).toHaveAttribute("data-tab-id", newTabId!);
+    await expect.poll(() => isolatedEditor.readEditorContent()).toBe("");
     await expect(isolatedPage).toHaveURL(
       `${env.baseURL}/sql-editor/${env.project}/instances/${env.instanceId}/databases/${env.databaseId}`,
     );
+    expect(savedQueryCreations).toEqual([]);
   });
 });
 
