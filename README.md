@@ -20,7 +20,7 @@ It replaces the disparate tools stitched across migration scripts, SQL clients, 
 
 ## Supported Databases and Integrations
 
-Bytebase supports PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, MariaDB, TiDB, Snowflake, ClickHouse, Spanner, OceanBase, and [more](https://docs.bytebase.com/introduction/supported-databases) — plus [integrations](https://www.bytebase.com/integrations/) spanning IaC, AI, identity providers, collaboration, ITSM, log streaming, and secret managers.
+Bytebase supports PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, Cassandra, MariaDB, TiDB, Snowflake, ClickHouse, Spanner, OceanBase, and [more](https://docs.bytebase.com/introduction/supported-databases) — plus [integrations](https://www.bytebase.com/integrations/) spanning IaC, AI, identity providers, collaboration, ITSM, log streaming, and secret managers.
 
 ![integrations](https://raw.githubusercontent.com/bytebase/bytebase/main/docs/assets/integrations.webp)
 
