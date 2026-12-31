@@ -24,6 +24,7 @@ export function AgentPopoverContent({
   return (
     <BasePopover.Portal container={getLayerRoot("agent")}>
       <BasePopover.Positioner
+        positionMethod="fixed"
         anchor={anchor}
         side={side}
         align={align}

@@ -2706,7 +2706,10 @@ export function AgentWindow() {
 
   const renderHistoryRetentionInfo = () => (
     <AgentPopover>
-      <AgentTooltip content={t("agent.storage.retention-info")}>
+      <AgentTooltip
+        content={t("agent.storage.retention-info")}
+        side={isMobileWindow ? "bottom" : "left"}
+      >
         <AgentPopoverTrigger
           render={
             <IconButton

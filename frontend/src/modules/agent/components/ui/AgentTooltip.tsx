@@ -32,6 +32,7 @@ export function AgentTooltip({
       {content ? (
         <BaseTooltip.Portal container={getLayerRoot("agent")}>
           <BaseTooltip.Positioner
+            positionMethod="fixed"
             side={side}
             sideOffset={4}
             className={LAYER_SURFACE_CLASS}
