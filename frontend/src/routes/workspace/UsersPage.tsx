@@ -416,34 +416,39 @@ export function UsersPage() {
     <WorkspacePageLayout>
       {/* Action bar */}
       <WorkspacePageToolbar>
-        <SearchInput
-          wrapperClassName="w-full flex-none sm:w-64"
-          placeholder={t("common.filter-by-name")}
-          value={userSearchText}
-          onChange={(e) => setUserSearchText(e.target.value)}
-        />
-        {!isSaaSMode && hasUserListPermission && (
-          <Select
-            items={stateFilterItems}
-            value={userStateFilter}
-            onValueChange={(value) => {
-              if (value === "active" || value === "inactive") {
-                setUserStateFilter(value);
-              }
-            }}
-          >
-            <SelectTrigger className="w-32" aria-label={t("common.state")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {stateFilterItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <SearchInput
+            wrapperClassName="min-w-0 flex-1 sm:w-64 sm:flex-none"
+            placeholder={t("common.filter-by-name")}
+            value={userSearchText}
+            onChange={(e) => setUserSearchText(e.target.value)}
+          />
+          {!isSaaSMode && hasUserListPermission && (
+            <Select
+              items={stateFilterItems}
+              value={userStateFilter}
+              onValueChange={(value) => {
+                if (value === "active" || value === "inactive") {
+                  setUserStateFilter(value);
+                }
+              }}
+            >
+              <SelectTrigger
+                className="w-28 shrink-0 sm:w-32"
+                aria-label={t("common.state")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {stateFilterItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
         <div className="ml-auto flex shrink-0 items-center gap-x-2">
           {!isSaaSMode && (
             <Button
@@ -451,10 +456,11 @@ export function UsersPage() {
               disabled={!hasDirectorySyncFeature || !canAccessSettings}
               onClick={() => setShowAadSyncDrawer(true)}
             >
-              <Settings />
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
+                className="inline-flex text-inherit"
                 clickable={false}
+                fallback={<Settings />}
               />
               {t("settings.members.entra-sync.self")}
             </Button>
