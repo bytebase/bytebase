@@ -1059,8 +1059,16 @@ describe("LandingPage", () => {
       expect(approvals.getByText("Change orders").closest("a")).toBeNull();
       expect(approvals.getByText("Change billing").closest("a")).toBeNull();
       expect(approvals.getByRole("link", { name: /Access orders/ })).toBeVisible();
-      expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith("projects/orders", true);
-      expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith("projects/billing", true);
+      await waitFor(() => {
+        expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith(
+          "projects/orders",
+          true
+        );
+        expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith(
+          "projects/billing",
+          true
+        );
+      });
 
       mocks.hasProjectPermission.mockImplementation(
         (project: { name: string }, permission: string) =>
