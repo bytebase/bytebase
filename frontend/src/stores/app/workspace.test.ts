@@ -239,6 +239,21 @@ describe("workspace AI setting cache", () => {
     ).toBeUndefined();
   });
 
+  test("a shared read tells each caller of a missing setting in its own way", async () => {
+    const store = createStore();
+    store.settingsByName = {};
+    store.settingRequests = {};
+    const missing = new ConnectError("missing", Code.NotFound);
+    mocks.getSetting.mockRejectedValueOnce(missing);
+    const byCaller = store.getOrFetchSettingByName(Setting_SettingName.EXPORT, {
+      byCaller: true,
+    });
+    const again = store.fetchSettingByName(Setting_SettingName.EXPORT);
+    await expect(byCaller).rejects.toBe(missing);
+    await expect(again).resolves.toBeUndefined();
+    expect(mocks.getSetting).toHaveBeenCalledOnce();
+  });
+
   test("updates Ask AI availability from a successful setting response", async () => {
     const store = createStore();
     const enabled = aiSetting(true);
