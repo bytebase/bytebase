@@ -189,7 +189,7 @@ export function AgentSurface({
       tabIndex={-1}
       data-agent-window
       data-agent-presentation={presentation}
-      className="fixed overflow-visible"
+      className="fixed overflow-visible focus:outline-hidden"
       style={style}
     >
       {children}

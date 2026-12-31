@@ -65,6 +65,23 @@ async function openChatMenuFixture(page: Page) {
   };
 }
 
+test("restoring Agent by keyboard highlights controls, not the window", async ({
+  page,
+}) => {
+  await openChatMenuFixture(page);
+  const frame = page.getByRole("region", { name: "AI Assistant" });
+  await frame.getByRole("button", { name: "Minimize" }).click();
+  await expect(page.locator("button[data-agent-window]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(frame).toBeFocused();
+  await expect(frame).toHaveCSS("outline-style", "none");
+
+  const chats = frame.getByRole("button", { name: "Chats", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(chats).toBeFocused();
+  await expect(chats).not.toHaveCSS("box-shadow", "none");
+});
+
 test("desktop history survives a reload and a temporary mobile layout", async ({ page }) => {
   await page.setViewportSize({width:1440,height:900});
   await openChatMenuFixture(page);
