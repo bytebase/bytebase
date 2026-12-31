@@ -163,7 +163,10 @@ export function MCPAccessPolicySection() {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(actions);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      card.style.removeProperty("--settings-clearance");
+    };
   }, [editing]);
 
   const storedCapability = serverInfo?.mcpSetting?.capability;
@@ -485,8 +488,8 @@ export function MCPAccessPolicySection() {
     if (!editing && warning) return warning;
 
     return (
-      <div className="rounded-sm border border-control-border [&_:focus]:scroll-mb-(--settings-clearance)">
-        <div className="flex flex-col gap-y-4 p-4">
+      <div className="rounded-sm border border-control-border">
+        <div className="flex flex-col gap-y-4 p-4 [&_:focus]:scroll-mb-(--settings-clearance)">
           {!editing && storedMode !== undefined && (
             <div className="flex items-start justify-between gap-x-2">
               <MCPModeBadge

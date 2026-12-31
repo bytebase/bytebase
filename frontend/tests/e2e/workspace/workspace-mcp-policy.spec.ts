@@ -637,6 +637,12 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
         expect(box!.y + box!.height, id).toBeLessThan(bar!.y);
         await expect(save, id).toBeInViewport();
       }
+      // Its own buttons are always in view, so reaching them moves nothing.
+      const first = page.getByRole("switch", { name: rowTitle(MCP_CAPABILITY_ROWS[1].id) });
+      await first.focus();
+      const before = await first.boundingBox();
+      await page.getByRole("button", { name: "Cancel", exact: true }).focus();
+      expect((await first.boundingBox())!.y).toBeCloseTo(before!.y, 0);
     });
   }
 

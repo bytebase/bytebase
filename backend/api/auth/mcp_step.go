@@ -62,6 +62,7 @@ var (
 	MCPStepCreateIssue   = newMCPStep("IssueService/CreateIssue", storepb.MCPSetting_Customized_PROPOSE_CHANGES)
 
 	MCPStepGrantExemption  = newMCPStep("grant_masking_exemption", storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS).reading(v1connect.OrgPolicyServiceGetPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES)
+	MCPStepUpdatePolicy    = newMCPStep("OrgPolicyService/UpdatePolicy").reading(v1connect.OrgPolicyServiceGetPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES)
 	MCPStepChangeExemption = newMCPStep("grant_masking_exemption or revoke_masking_exemption", storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS).reading(v1connect.OrgPolicyServiceGetPolicyProcedure, storepb.MCPSetting_Customized_READ_POLICIES)
 
 	// administer_workspace also needs the row of the operation it is sent, which
@@ -123,6 +124,15 @@ func MCPConfirmingStep(procedure string, request any) (step MCPStep, own bool) {
 	case *v1pb.UpdateProjectRequest:
 		if slices.Equal(request.GetUpdateMask().GetPaths(), []string{"allow_just_in_time_access"}) {
 			return MCPStepSetJIT, true
+		}
+		// The save looks the classification up in the setting.
+		if slices.Contains(request.GetUpdateMask().GetPaths(), "data_classification_config_id") {
+			return MCPStepAdminister.reading(v1connect.SettingServiceGetSettingProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
+		}
+	case *v1pb.CreateGroupRequest:
+		// A member who is not a user is refused, which tells who is one.
+		if len(request.GetGroup().GetMembers()) > 0 {
+			return MCPStepAdminister.reading(v1connect.UserServiceGetUserProcedure, storepb.MCPSetting_Customized_READ_POLICIES), false
 		}
 	case *v1pb.UpdatePolicyRequest:
 		if PolicyTypeInName(request.GetPolicy().GetName()) == v1pb.PolicyType_MASKING_EXEMPTION {

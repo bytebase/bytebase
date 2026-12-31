@@ -431,6 +431,41 @@ func TestMCPRoleRequestFiledByAnUpdate(t *testing.T) {
 	require.NoError(t, err, "an edit does not ask")
 }
 
+// A role request for someone else says whether that user exists.
+func TestMCPRoleRequestForSomeoneElseReadsUsers(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t, roleRule("true", "roles/projectOwner"))
+	withoutUsers := withMCPSettings(r.ctx, customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting)
+	for name, file := range map[string]func(ctx context.Context, user string) error{
+		"created": func(ctx context.Context, user string) error {
+			request := roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day))
+			request.Issue.RoleGrant.User = user
+			_, err := r.service.CreateIssue(ctx, request)
+			return err
+		},
+		"created by an update": func(ctx context.Context, user string) error {
+			issue := roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day)).Issue
+			issue.Name, issue.RoleGrant.User = "projects/project-a/issues/999", user
+			_, err := r.service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{Issue: issue, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}, AllowMissing: true})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := len(r.issues(t))
+			known, unknown := file(withoutUsers, "users/bob@example.com"), file(withoutUsers, "users/nobody@example.com")
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(known), known)
+			require.ErrorContains(t, known, `"`+auth.MCPRowLabel(mcpRowReadPolicies)+`"`)
+			require.EqualError(t, unknown, known.Error())
+			require.Len(t, r.issues(t), before)
+
+			require.Equal(t, connect.CodeNotFound, connect.CodeOf(file(r.ctx, "users/nobody@example.com")))
+			require.NoError(t, file(r.ctx, "users/bob@example.com"))
+			require.NoError(t, file(withoutUsers, "users/creator@example.com"), "the caller")
+			require.Len(t, r.issues(t), before+2)
+		})
+	}
+}
+
 // What the user answered about a role request says nothing about a change that
 // the same method files.
 func TestMCPAnswerFilesNoOtherIssue(t *testing.T) {

@@ -473,7 +473,7 @@ func init() {
 			policy := proto.CloneOf(r.GetPolicy())
 			policy.Name = r.GetParent() + "/" + common.PolicyNamePrefix + strings.ToLower(policy.GetType().String())
 			if _, _, err := b.policies.findPolicyMessage(ctx, policy.GetName()); connect.CodeOf(err) != connect.CodeNotFound {
-				return cmp.Or(err, errPolicyExists(r.GetParent(), policy.GetType()))
+				return cmp.Or(err, errPolicyExists(ctx, r.GetParent(), policy.GetType()))
 			}
 			return b.policy(ctx, policy, nil)
 		}),

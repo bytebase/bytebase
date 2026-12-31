@@ -487,6 +487,9 @@ func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssue
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
+	if err := refuseMCPRoleRequestForOthers(ctx, procedure, req.GetIssue(), user.Email); err != nil {
+		return nil, err
+	}
 	issue, err := s.buildIssueMessage(ctx, project, user.Email, req, issueLabels)
 	if err != nil {
 		return nil, err

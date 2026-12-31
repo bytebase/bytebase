@@ -355,8 +355,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.PlanServiceCancelPlanCheckRunProcedure:       inRow(mcpRowPropose),
 	v1connect.IssueServiceCreateIssueProcedure:             createIssueKinds,
 	v1connect.IssueServiceUpdateIssueProcedure:             updateIssueKinds,
-	v1connect.IssueServiceCreateIssueCommentProcedure:      inRow(mcpRowPropose),
-	v1connect.IssueServiceUpdateIssueCommentProcedure:      inRow(mcpRowPropose),
+	v1connect.IssueServiceCreateIssueCommentProcedure:      createIssueCommentKinds,
+	v1connect.IssueServiceUpdateIssueCommentProcedure:      updateIssueCommentKinds,
 	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: inRow(mcpRowPropose),
 	v1connect.IssueServiceRequestIssueProcedure:            oneOfKinds(quietKind(mcpRowPropose), quietKind(mcpRowRequestAccess)),
 	v1connect.IssueServiceRunReviewProcedure:               inRow(mcpRowPropose),
@@ -366,7 +366,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.ReleaseServiceDeleteReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceUndeleteReleaseProcedure:       inRow(mcpRowPropose),
 	v1connect.ReleaseServiceCheckReleaseProcedure:          checkReleaseKinds,
-	v1connect.RevisionServiceBatchCreateRevisionsProcedure: inRow(mcpRowPropose),
+	// A new revision is checked against the versions recorded so far.
+	v1connect.RevisionServiceBatchCreateRevisionsProcedure: always(quietKind(mcpRowPropose), quietKind(mcpRowReadChanges)),
 	v1connect.RevisionServiceDeleteRevisionProcedure:       inRow(mcpRowPropose),
 	v1connect.DatabaseServiceDiffSchemaProcedure:           diffSchemaKinds,
 	v1connect.DatabaseServiceDiffMetadataProcedure:         always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas)),
@@ -505,6 +506,29 @@ func diffSchemaKinds(msg any) mcpRequestKinds {
 	kinds := always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas))(msg)
 	if r, ok := msg.(*v1pb.DiffSchemaRequest); ok && (r.GetChangelog() != "" || strings.Contains(r.GetName(), "/"+common.ChangelogPrefix)) {
 		return kinds.and(inRow(mcpRowReadChanges)(msg))
+	}
+	return kinds
+}
+
+// createIssueCommentKinds adds the row of plans and issues to a comment that is
+// checked against a stored statement or thread.
+func createIssueCommentKinds(msg any) mcpRequestKinds {
+	kinds := inRow(mcpRowPropose)(msg)
+	comment := messageAs[*v1pb.CreateIssueCommentRequest](msg).GetIssueComment()
+	if comment.GetStatementAnchor() != nil || comment.GetRoot() != "" {
+		return kinds.and(inRow(mcpRowReadChanges)(msg))
+	}
+	return kinds
+}
+
+func updateIssueCommentKinds(msg any) mcpRequestKinds {
+	kinds := inRow(mcpRowPropose)(msg)
+	request := messageAs[*v1pb.UpdateIssueCommentRequest](msg)
+	if request.GetAllowMissing() {
+		kinds = kinds.and(createIssueCommentKinds(&v1pb.CreateIssueCommentRequest{IssueComment: request.GetIssueComment()}))
+	}
+	if slices.Contains(request.GetUpdateMask().GetPaths(), "thread_state") {
+		kinds = kinds.and(inRow(mcpRowReadChanges)(msg))
 	}
 	return kinds
 }
@@ -802,6 +826,18 @@ func refuseMCPIssueRow(ctx context.Context, procedure string, issue *store.Issue
 	default:
 		return refuseMCPRows(ctx, procedure, mcpRowPropose)
 	}
+}
+
+// refuseMCPRoleRequestForOthers holds an MCP session's role request for someone
+// else to the row that reads users, since filing it says whether there is one.
+func refuseMCPRoleRequestForOthers(ctx context.Context, procedure string, issue *v1pb.Issue, caller string) error {
+	if !mcpSession(ctx) || issue.GetType() != v1pb.Issue_ROLE_GRANT {
+		return nil
+	}
+	if email, err := common.GetUserEmail(issue.GetRoleGrant().GetUser()); err != nil || strings.EqualFold(email, caller) {
+		return nil
+	}
+	return refuseMCPRows(ctx, procedure, mcpRowReadPolicies)
 }
 
 // refuseMCPActions is refuseMCPRows for the rows actions belong to.

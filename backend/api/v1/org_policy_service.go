@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -621,7 +622,7 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *v1pb.Cr
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if p == nil {
-		return nil, errPolicyExists(parent, policy.Type)
+		return nil, errPolicyExists(ctx, parent, policy.Type)
 	}
 
 	response, err := convertToPolicy(p)
@@ -634,8 +635,16 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *v1pb.Cr
 
 // errPolicyExists refuses a create that would replace a stored policy, which
 // over MCP would hide from the user what it replaces.
-func errPolicyExists(parent string, policyType v1pb.PolicyType) error {
-	return connect.Errorf(connect.CodeAlreadyExists, "%s has a policy of type %s already. Change it with OrgPolicyService/UpdatePolicy", parent, policyType)
+func errPolicyExists(ctx context.Context, parent string, policyType v1pb.PolicyType) error {
+	step := auth.MCPStepUpdatePolicy
+	if policyType == v1pb.PolicyType_MASKING_EXEMPTION {
+		step = auth.MCPStepChangeExemption
+	}
+	how := "signed in to the Bytebase console"
+	if name, ok := mcpStepName(ctx, step); ok {
+		how = "with " + name
+	}
+	return connect.Errorf(connect.CodeAlreadyExists, "%s has a policy of type %s already. Change it %s", parent, policyType, how)
 }
 
 func (s *OrgPolicyService) checkPolicyPermission(ctx context.Context, perm permission.Permission, policy *store.PolicyMessage) error {

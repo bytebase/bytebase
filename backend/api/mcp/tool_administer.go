@@ -189,8 +189,8 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	form := &adminForm{}
 	answer := s.adminAnswer(ctx, change, approvalRules, unasked)
 	answer.revise = reviseAdminChange(form, approvalRules, unasked)
-	// Only the stored rules tell which policy row the request needs, and the server
-	// reads them itself.
+	// Only the stored rules tell which policy row the request needs, so load checks
+	// that one as soon as it has read them.
 	answer.admit = func() error { return s.admitWrite(ctx, unchangedRules{change}, unasked) }
 	// This also reads the answers to the general form.
 	answer.check = func() error {
@@ -207,7 +207,17 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 		if stored, err = s.readApprovalRules(ctx); err != nil {
 			return err
 		}
-		diff, err = diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), link)
+		requested := change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules()
+		changed, err := changesDatabaseRules(stored.GetRules(), requested)
+		if err != nil {
+			return err
+		}
+		if changed {
+			if err := s.admitWrite(ctx, change, unasked); err != nil {
+				return err
+			}
+		}
+		diff, err = diffApprovalRules(stored.GetRules(), requested, link)
 		if err != nil || len(diff.changes) == 0 || !canShowConfirmation(req) {
 			return err
 		}
@@ -568,14 +578,11 @@ func diffOrderedRules[R orderedRule](stored, requested []R, spec ruleDiffSpec[R]
 // form does not show them. The rules for database changes are matched by their
 // condition, the text an approval check evaluates.
 func diffApprovalRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule, link string) (*approvalRulesDiff, error) {
-	if err := checkStoredRuleFields(stored, approvalRulesPath, approvalRequestFields); err != nil {
+	if _, err := changesDatabaseRules(stored, requested); err != nil {
 		return nil, err
 	}
 	storedOther, storedDB := splitApprovalRules(stored)
-	requestedOther, requestedDB := splitApprovalRules(requested)
-	if !slices.EqualFunc(storedOther, requestedOther, func(a, b *v1pb.WorkspaceApprovalSetting_Rule) bool { return proto.Equal(a, b) }) {
-		return nil, errGeneralForm
-	}
+	_, requestedDB := splitApprovalRules(requested)
 	var fallback []*v1pb.WorkspaceApprovalSetting_Rule
 	for _, rule := range storedOther {
 		if rule.GetSource() == v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED {
@@ -620,6 +627,26 @@ func diffApprovalRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule, 
 		changes[i] = c.text
 	}
 	return &approvalRulesDiff{changes: changes, moves: res.moves, requested: requestedDB, marks: res.marks, fallback: fallback}, nil
+}
+
+// changesDatabaseRules reports whether requested changes a rule for database
+// changes. A change to any other rule needs the general form.
+func changesDatabaseRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule) (bool, error) {
+	if err := checkStoredRuleFields(stored, approvalRulesPath, approvalRequestFields); err != nil {
+		return false, err
+	}
+	storedOther, storedDB := splitApprovalRules(stored)
+	requestedOther, requestedDB := splitApprovalRules(requested)
+	if !slices.EqualFunc(storedOther, requestedOther, func(a, b *v1pb.WorkspaceApprovalSetting_Rule) bool { return proto.Equal(a, b) }) {
+		return false, errGeneralForm
+	}
+	// As diffApprovalRules compares them, so an empty part is a missing one.
+	return !slices.EqualFunc(storedDB, requestedDB, func(a, b *v1pb.WorkspaceApprovalSetting_Rule) bool {
+		return a.GetCondition().GetExpression() == b.GetCondition().GetExpression() &&
+			a.GetTemplate().GetTitle() == b.GetTemplate().GetTitle() &&
+			a.GetTemplate().GetDescription() == b.GetTemplate().GetDescription() &&
+			proto.Equal(a.GetTemplate().GetFlow(), b.GetTemplate().GetFlow())
+	}), nil
 }
 
 func approvalFlowChange(before, rule *v1pb.WorkspaceApprovalSetting_Rule) string {

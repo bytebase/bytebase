@@ -91,30 +91,30 @@ func (s *ceilingStore) settings() *storepb.MCPSetting {
 // stepNeeds is every word a result may send an agent on with, and the rows the
 // step needs. TestToolsRunWithTheirRowsOnly holds the tools' rows to the tools.
 var stepNeeds = map[string][]auth.MCPRow{
-	"query_database":               auth.MCPStepQuery.Rows(),
-	"SQLService/Export":            auth.MCPStepExport.Rows(),
-	"get_schema":                   auth.MCPStepGetSchema.Rows(),
-	"request_access_grant":         auth.MCPStepRequestAccess.Rows(),
-	"decide_issue":                 auth.MCPStepDecideIssue.Rows(),
-	"set_just_in_time_access":      auth.MCPStepSetJIT.Rows(),
-	"grant_masking_exemption":      auth.MCPStepGrantExemption.Rows(),
-	"revoke_masking_exemption":     auth.MCPStepChangeExemption.Rows(),
-	"RolloutService/ListTaskRuns":  auth.MCPStepListTaskRuns.Rows(),
-	"RolloutService/CreateRollout": auth.MCPStepCreateRollout.Rows(),
-	"RolloutService/BatchRunTasks": auth.MCPStepCreateRollout.Rows(),
-	"SQLService/Query":             auth.MCPStepQuery.Rows(),
-	"SettingService/GetSetting":    {storepb.MCPSetting_Customized_READ_POLICIES},
-	"OrgPolicyService/GetPolicy":   {storepb.MCPSetting_Customized_READ_POLICIES},
-	"ProjectService/SetIamPolicy":  {storepb.MCPSetting_Customized_MANAGE_USERS},
-	"get_gitops_workflow":          {storepb.MCPSetting_Customized_READ_POLICIES},
-	"propose_database_change":      {storepb.MCPSetting_Customized_PROPOSE_CHANGES},
-	nextActionCreateRollout:        auth.MCPStepCreateRollout.Rows(),
-	nextActionMonitorRollout:       {storepb.MCPSetting_Customized_READ_CHANGES},
-	nextActionWaitPlanCheck:        {storepb.MCPSetting_Customized_READ_CHANGES},
+	"query_database":                auth.MCPStepQuery.Rows(),
+	"SQLService/Export":             auth.MCPStepExport.Rows(),
+	"get_schema":                    auth.MCPStepGetSchema.Rows(),
+	"request_access_grant":          auth.MCPStepRequestAccess.Rows(),
+	"decide_issue":                  auth.MCPStepDecideIssue.Rows(),
+	"set_just_in_time_access":       auth.MCPStepSetJIT.Rows(),
+	"grant_masking_exemption":       auth.MCPStepGrantExemption.Rows(),
+	"revoke_masking_exemption":      auth.MCPStepChangeExemption.Rows(),
+	"RolloutService/ListTaskRuns":   auth.MCPStepListTaskRuns.Rows(),
+	"RolloutService/CreateRollout":  auth.MCPStepCreateRollout.Rows(),
+	"RolloutService/BatchRunTasks":  auth.MCPStepCreateRollout.Rows(),
+	"SQLService/Query":              auth.MCPStepQuery.Rows(),
+	"SettingService/GetSetting":     {storepb.MCPSetting_Customized_READ_POLICIES},
+	"OrgPolicyService/GetPolicy":    {storepb.MCPSetting_Customized_READ_POLICIES},
+	"ProjectService/SetIamPolicy":   {storepb.MCPSetting_Customized_MANAGE_USERS},
+	"OrgPolicyService/UpdatePolicy": auth.MCPStepUpdatePolicy.Rows(),
+	"InstanceService/AddDataSource": {storepb.MCPSetting_Customized_MANAGE_INSTANCES},
+	"get_gitops_workflow":           {storepb.MCPSetting_Customized_READ_POLICIES},
+	"propose_database_change":       {storepb.MCPSetting_Customized_PROPOSE_CHANGES},
+	nextActionCreateRollout:         auth.MCPStepCreateRollout.Rows(),
+	nextActionMonitorRollout:        {storepb.MCPSetting_Customized_READ_CHANGES},
+	nextActionWaitPlanCheck:         {storepb.MCPSetting_Customized_READ_CHANGES},
 	// Named only to say that call_api refuses it.
 	"IssueService/ApproveIssue": nil,
-	// Named only in the refusal of another request that the same row allowed.
-	"InstanceService/AddDataSource": nil, "OrgPolicyService/UpdatePolicy": nil,
 	// These work with every row off, and refuse a request by its own row.
 	"administer_workspace": nil, "call_api": nil, "search_api": nil, "reauthorize": nil,
 	"DatabaseService/ListDatabases": nil, "DatabaseService/SearchDatabases": nil, "DatabaseGroupService/ListDatabaseGroups": nil,
@@ -161,6 +161,29 @@ func closedSteps(text string, settings *storepb.MCPSetting, scope string) []stri
 		}
 	}
 	return closed
+}
+
+// A step that stepNeeds gives no row runs with the workspace basics alone.
+func TestAStepWithoutARowNeedsNone(t *testing.T) {
+	stores := newCeilingStore(storepb.MCPSetting_CUSTOMIZED)
+	stores.rows = []auth.MCPRow{storepb.MCPSetting_Customized_READ_WORKSPACE}
+	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	})
+	_, _, session := connectToGatedServer(t, api, stores, nil)
+	checked := 0
+	for step, needs := range stepNeeds {
+		// Its only text says that call_api refuses it.
+		if len(needs) > 0 || !strings.Contains(step, "Service/") || step == "IssueService/ApproveIssue" {
+			continue
+		}
+		checked++
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "call_api", Arguments: map[string]any{"operationId": step, "body": map[string]any{}}})
+		require.NoError(t, err)
+		require.False(t, res.IsError, "%s: %s", step, allText(res))
+	}
+	require.Positive(t, checked)
 }
 
 func TestClosedStepsReadsEveryLine(t *testing.T) {
@@ -1080,8 +1103,9 @@ func requireNamesThePolicy(t *testing.T, source, text, self string) {
 // it. A name written into the code would skip that.
 func TestOnlyFixedTextsSpellOutAStep(t *testing.T) {
 	// allowed are texts of a tool that has already taken the step in this call,
-	// the server instructions, whose first line names the policy, and the refusal
-	// that says how to open the step.
+	// the server instructions, whose first line names the policy, the refusal
+	// that says how to open the step, and the refusal of an instance's update,
+	// which the gate has held to the row of the step.
 	allowed := map[string][]string{
 		"server.go":                   {"query_database", "get_schema", "propose_database_change", "RolloutService/CreateRollout", "RolloutService/BatchRunTasks"},
 		"tool_call.go":                {"SQLService/Query"},
@@ -1091,6 +1115,7 @@ func TestOnlyFixedTextsSpellOutAStep(t *testing.T) {
 		"tool_query_confirm.go":       {"query_database"},
 		"mcp_sql_write.go":            {"query_database"},
 		"mcp_gate.go":                 {"request_access_grant"},
+		"mcp_console_parity.go":       {"InstanceService/AddDataSource"},
 	}
 	var files []string
 	for _, pattern := range []string{"*.go", "../auth/mcp*.go", "../v1/*.go", "../../component/query/*.go"} {
@@ -1176,6 +1201,9 @@ func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 			"parent": "projects/hr", "databaseGroupId": "all", "databaseGroup": map[string]any{"title": "All", "databaseExpr": map[string]any{"expression": "true"}},
 		}},
 		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_USERS}, "GroupService/CreateGroup", map[string]any{
+			"groupEmail": "empty@example.com", "group": map[string]any{"title": "Nobody yet"},
+		}},
+		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_USERS, policies}, "GroupService/CreateGroup", map[string]any{
 			"groupEmail": "dba@example.com", "group": map[string]any{"title": "DBAs", "members": []any{map[string]any{"member": "users/bob@example.com", "role": "OWNER"}}},
 		}},
 		{[]auth.MCPRow{storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES}, "RoleService/CreateRole", map[string]any{
@@ -1247,6 +1275,31 @@ func TestAdministerWorkspaceRunsWithItsRowOnly(t *testing.T) {
 	}
 }
 
+// A policy that is there already is changed with the step for its type, or in
+// the console where the session may not read what it would change.
+func TestAPolicyThatIsThereNamesAStepTheSessionMayTake(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `INSERT INTO policy (workspace, resource_type, resource, type, payload, enforce) VALUES
+		('ws-test', 'PROJECT', 'projects/hr', 'QUERY_DATA', '{}', true),
+		('ws-test', 'PROJECT', 'projects/hr', 'MASKING_EXEMPTION', '{}', true)`)
+	writes := []auth.MCPRow{storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS}
+	for _, tc := range []struct {
+		policy map[string]any
+		step   string
+	}{
+		{map[string]any{"type": "DATA_QUERY", "queryDataPolicy": map[string]any{"disableCopyData": true}}, "with OrgPolicyService/UpdatePolicy"},
+		{map[string]any{"type": "MASKING_EXEMPTION", "maskingExemptionPolicy": map[string]any{}}, "with grant_masking_exemption or revoke_masking_exemption"},
+	} {
+		body := map[string]any{"parent": "projects/hr", "policy": tc.policy}
+		w.allow(t, writes...)
+		off := resultText(t, w.administer(t, &asker{}, "OrgPolicyService/CreatePolicy", body))
+		require.Contains(t, off, "Change it signed in to the Bytebase console")
+		w.allow(t, append(writes, storepb.MCPSetting_Customized_READ_POLICIES)...)
+		on := resultText(t, w.administer(t, &asker{}, "OrgPolicyService/CreatePolicy", body))
+		require.Contains(t, on, "Change it "+tc.step)
+	}
+}
+
 func TestAWorkloadIdentityNeedsNoRowForMembers(t *testing.T) {
 	w := newAdministration(t)
 	w.allow(t, storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_READ_POLICIES, storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS)
@@ -1284,6 +1337,33 @@ func TestApprovalRulesNameTheRowOfTheRulesThatChange(t *testing.T) {
 	res = w.administer(t, nil, operation, body)
 	require.True(t, res.IsError)
 	require.Contains(t, resultText(t, res), auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES))
+
+	// A change to a rule for changes is refused before its contents are.
+	w.allow(t, append(read, storepb.MCPSetting_Customized_READ_CHANGES, storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES)...)
+	prod := "resource.environment_id == 'prod'"
+	for name, rules := range map[string][]*v1pb.WorkspaceApprovalSetting_Rule{
+		"a valid rule":                      {changeRule("A", prod, "roles/projectOwner")},
+		"an approver that does not exist":   {changeRule("A", prod, "roles/nobody")},
+		"an approver written wrong":         {changeRule("A", prod, "projectOwner")},
+		"two rules with the same condition": {changeRule("A", prod, "roles/projectOwner"), changeRule("B", prod, "roles/projectOwner")},
+		"a rule too long for the form":      {changeRule(strings.Repeat("a long title ", 2000), prod, "roles/projectOwner")},
+		"with a rule for role requests":     {changeRule("A", prod, "roles/projectOwner"), roleRequestRule("roles/projectOwner")},
+	} {
+		for _, user := range []*asker{nil, {}} {
+			var issuesRead atomic.Bool
+			w.refuse = func(procedure string) error {
+				if strings.Contains(procedure, "IssueService") {
+					issuesRead.Store(true)
+				}
+				return nil
+			}
+			res = w.administer(t, user, operation, approvalBody(t, rules...))
+			require.True(t, res.IsError, name)
+			require.Equal(t, "PERMISSION_DENIED", resultToolError(t, res).Code, "%s: %s", name, resultText(t, res))
+			require.Contains(t, resultText(t, res), auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES), name)
+			require.False(t, issuesRead.Load(), name)
+		}
+	}
 
 	// A save that changes no rule needs no particular row, with a form or without.
 	w.allow(t, append(read, storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES)...)

@@ -95,8 +95,10 @@ workspace basics.
   A write returns stored contents in two ways, and neither gets around the row that reads them:
   - **A confirmation form shows what the request changes,** and the agent is told what it said. So a
     request that asks about something stored also uses the row that reads it, for the question and for
-    the confirmed write. A create shows only what the request holds, so it does not. The exception is a
-    workload identity for one repository, whose form reads the project's members.
+    the confirmed write. A create shows only what the request holds, so it does not. The exceptions are a
+    workload identity for one repository, whose form reads the project's members, and a new group with
+    members, who are looked up before the question. Bytebase Cloud looks nobody up, and the row is the same
+    there, so that a policy means one thing.
   - **A reply holds the whole resource,** also when the request changed nothing. Where the row that
     reads it is off, the reply keeps the name and says what was left out. A create replies in full,
     since it returns what the request made. A new rollout may already have been there, so it does not.
@@ -126,6 +128,24 @@ workspace basics.
     read rows. For a versioned release it also has the database estimate any SQL it is sent, which is
     running a query. The plan checks do the same for a filed change, and their results are read with it.
 
+  **What a request is checked against is read too.** A refusal answers a question about what is stored, and
+  an agent can ask again with another guess. So the row depends on what the refusal can tell:
+  - **What the request acts on** needs only the row of the write. A refusal may say that it is not there, or
+    that its state rules the request out, such as a closed issue. The same goes for what the request is made
+    of and makes no sense without: a plan's sheets and release, or the role in a role request. That refusal
+    says only that there is none of that name.
+  - **What the request is compared with** uses the row that reads it. A comment on a line of a statement is
+    compared with the plan and its SQL, a reply or a resolved thread with the thread it names, and a new
+    revision with the versions recorded so far and the release or task run it says it came from. These use "Read plans, rollouts, issues
+    and access grants".
+  - **Another resource the request names** uses its row too, also when the refusal says only that it does not
+    exist. These use "Read users, accounts, roles, policies and settings": the members of a new group, a user other
+    than the caller in a role request, and the classification a project is given.
+
+  A comment on the issue as a whole, a group with no members yet and a role request for oneself do none of
+  this, so they need no read row. Two more refusals need none: that the name of a new resource is taken,
+  and that a value is outside a limit the workspace sets, such as the email domains it allows.
+
   A **warning is not a read.** It says what else the change does, as a count or a yes: "Stops 3 active
   access grants at once." The user needs it to decide, so no switch takes it away. Neither is a refusal
   that says why this request cannot be done, such as an issue that is not approved or a limit it is over. But a request that
@@ -139,7 +159,9 @@ workspace basics.
   on a new call and on an answer. So nothing stored answers a write this session may not make: not that
   it is already in place, not that what is stored rules it out. Only a request that cannot be made as it
   is written, and what the user said, come first. Finding which database or project a call means also
-  comes first, since every session may read those names. The server then refuses the call itself, and
+  comes first, since every session may read those names. Where only what is stored tells the row, as for
+  approval rules, the tool checks for either row first. It checks the exact one as soon as it has read the
+  rules, before it says anything about the change and before it reads anything else. The server then refuses the call itself, and
   its audit line holds the whole request. Where the name matches several, the tool refuses before it
   lists them. What a tool then reads, it asks the server for, which checks the permission too. A tool
   reads the store itself only for the policy, the license, the console's address, the audit log, and two
@@ -232,6 +254,7 @@ mode. These points use it:
 | A handler that decides itself whether a request asks | The row of what the form shows, before it shows any of it: rollouts, and requests for a role or for data access (R2) |
 | The gate, on the way back | The reply to a write keeps only the name of each resource whose read row is off (R2) |
 | The place that asks for a confirmation | The row of each action it is about to ask for, or that a tool's own form already asked for. Every action belongs to exactly one row, so this covers the requests the gate could not settle, such as changing approval rules or a project's members. The row is checked before the contents, such as a condition or a role that does not exist. A save of approval rules that changes none of them belongs to neither kind, so either row is enough, and with both off it is refused |
+| A role request | For a user other than the caller, the row that reads users, before the user is looked up (R2) |
 | A request that names a stored issue | Sending an issue back for review or retrying its approval check uses the row of what the stored issue asks for: "Request access grants and project roles" for an access or role request, "Propose database changes" for a change. The request may call it something else, and one that still waits for an approver asks nothing, so neither point above settles it. Editing any stored issue uses "Propose database changes". Only the issue's creator may do either, so that is checked first, and then the row, before anything else about the issue such as whether it is a draft |
 | The check a tool makes before it asks | The row of each action its form covers, which the tool passes to the check, so R4 holds for tools with a form of their own. The tool makes the same check before it reads anything (R4). A question about which database to use counts too, also when the AI tool shows no forms and the agent has to ask in the chat |
 | The SQL statement check | R3 |
@@ -254,11 +277,12 @@ only keeps it from changing unnoticed.
 | R2, reads | Every stored resource in the reply of every read, however deep (`TestMCPReadsUseTheRowOfWhatTheyReturn`), and every field a list filter matches on (`TestMCPFiltersMatchOnlyOnWhatTheirRowReads`) |
 | R2, errors | Every error of the API that quotes a stored title, description, statement, comment or condition (`TestMCPErrorsQuoteNoStoredText`). It cannot see a text that passes through a variable, so every function that works something out from a stored plan or request is held to leaving the reason out (`TestMCPErrorsLeaveOutWhatAStoredChangeHolds`), and that is tried on the real handlers (`TestMCPQuotesNothingOfAPlanItMayNotRead`) |
 | R2, forms | Every read in the code of a form or a warning (`TestMCPFormsReadNothingWithoutItsRow`), and every handler that asks has the row in the table (`TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow`). That each checks it is tried for a rollout (`TestMCPRollsNothingOutWhereThePlanMayNotBeRead`) and for access and role requests (`TestMCPRetryOfAnAccessOrRoleRequest`) |
+| R2, checks | Every read of the store in the handler of every write, and in the functions of the API package that it calls (`TestMCPWriteChecksUseTheRowOfWhatTheyRead`). Each one is under a row the write holds, or listed with why its refusal gives nothing away. The console's own checks are read with the forms. It cannot see a read in another package, such as the review workflow, or a check inside a write to the store, such as a unique key; those were read by hand |
 | R2, replies | Every write: its stored resources are cut (`TestMCPWriteRepliesWithNothingTheSessionMayNotRead`), what it works out has a row (`TestMCPComputedRepliesUseTheRowsTheyRead`), and every create is named with whether it takes something from storage (`TestMCPCreatesReplyWithWhatTheyWereSent`) |
 | R2, past the gate | Everything a tool reads from the store itself, and each function that does (`TestToolsReadTheStoreOnlyForThese`), and every error of the approval rules (`TestMCPApprovalRuleErrorsQuoteNoRule`). Errors about anything else stored were read by hand |
 | R2, R3, SQL | Every place in the API package that connects to a database itself (`TestMCPMethodsThatOpenADatabase`); a helper in another package that does so is not seen |
-| R4, R6 | Every confirming tool with each of its rows off, where nobody is asked before the refusal (`TestToolsRunWithTheirRowsOnly`, `TestConfirmedToolsRefuseARowThatIsOffBeforeAsking`), and with a row off, a Read only connection or a project kept out, where nothing is read before it (`TestConfirmedToolsReadNothingBeforeARefusal`) |
-| R7, next steps | Every tool, row and answer (`TestNoResultNamesAStepTheSessionMayNotTake`, `TestNoRefusalNamesAStepTheSessionMayNotTake`), and that the table of next steps has every row of its operations (`TestMCPStepsNeedTheRowsOfTheirOperation`) |
+| R4, R6 | Every confirming tool with each of its rows off, where nobody is asked before the refusal (`TestToolsRunWithTheirRowsOnly`, `TestConfirmedToolsRefuseARowThatIsOffBeforeAsking`), and with a row off, a Read only connection or a project kept out, where nothing is read before it (`TestConfirmedToolsReadNothingBeforeARefusal`). For approval rules, whose row is known only after they are read, that no message about the change comes first (`TestApprovalRulesNameTheRowOfTheRulesThatChange`) |
+| R7, next steps | Every tool, row and answer (`TestNoResultNamesAStepTheSessionMayNotTake`, `TestNoRefusalNamesAStepTheSessionMayNotTake`), that the table of next steps has every row of its operations (`TestMCPStepsNeedTheRowsOfTheirOperation`), and that a step listed as needing no row runs with the workspace basics alone (`TestAStepWithoutARowNeedsNone`) |
 | R7, failures | A failure at every place of the server's chain, in front of a real handler (`TestAFailureTellsWhetherTheHandlerWasReached`). Every confirming tool, with each request before, at and after its write failing in turn, and the write getting no answer (`TestNoAnswerSendsTheAgentToAskAgainForARowTurnedOffMeanwhile`). Filing a change and rolling out have a test of their own for what a failure left (`TestProposeDatabaseChangeSaysWhatAFailedStepLeft`, `TestARolloutReportsWhatItsFailureMeans`) |
 
 A proof holds only for the server it ran on. So the server and the tests of the administration tool take
