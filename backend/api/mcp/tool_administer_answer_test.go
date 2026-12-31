@@ -456,6 +456,41 @@ func TestCallAPIShowsNoStoredIssueInTheReplyToAnUpdate(t *testing.T) {
 	require.NotContains(t, reply, "shows only the name")
 }
 
+// A tag policy can name a review config before there is one of that name.
+func TestANewReviewConfigDoesNotShowWhatAlreadyUsesItsName(t *testing.T) {
+	const (
+		basics   = storepb.MCPSetting_Customized_READ_WORKSPACE
+		policies = storepb.MCPSetting_Customized_READ_POLICIES
+		manage   = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES
+	)
+	w := newAdministration(t)
+	w.exec(t, `
+		INSERT INTO policy (workspace, resource_type, resource, type, payload) VALUES
+			('ws-test', 'ENVIRONMENT', 'environments/prod', 'TAG', '{"tags": {"bb.tag.review_config": "reviewConfigs/named"}}'),
+			('ws-test', 'PROJECT', 'projects/hr', 'TAG', '{"tags": {"bb.tag.review_config": "reviewConfigs/named-too"}}');`)
+	create := func(id string) string {
+		res := w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, "ReviewConfigService/CreateReviewConfig", map[string]any{"reviewConfig": map[string]any{
+			"name": "reviewConfigs/" + id, "title": "Main rules", "enabled": true,
+			"rules": []any{map[string]any{"type": "TABLE_REQUIRE_PK", "level": "ERROR", "engine": "POSTGRES"}},
+		}})
+		require.False(t, res.IsError, resultText(t, res))
+		reply := resultText(t, res)
+		require.Contains(t, reply, "TABLE_REQUIRE_PK")
+		return strings.ReplaceAll(reply, id, "ID")
+	}
+
+	w.allow(t, basics, manage)
+	named := create("named")
+	require.NotContains(t, named, "environments/prod")
+	require.Contains(t, named, `This reply always leaves out the environments and projects that a new SQL review config applies to. Reading them uses "`+auth.MCPRowLabel(policies))
+	require.Equal(t, named, create("free"), "the reply does not tell whether anything uses the name")
+
+	w.allow(t, basics, manage, policies)
+	reply := create("named-too")
+	require.Contains(t, reply, "projects/hr")
+	require.NotContains(t, reply, "leaves out")
+}
+
 // A failure says that nothing changed wherever it stopped a confirmed write short
 // of its handler, and that it may have saved some of it from there on.
 func TestAFailureTellsWhetherTheHandlerWasReached(t *testing.T) {

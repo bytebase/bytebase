@@ -213,14 +213,14 @@ func methodOf(procedure string) (protoreflect.MethodDescriptor, error) {
 // leaveOutUnreadable keeps only the name of each stored resource in the reply to
 // a write that this session may not read. A write replies with the whole
 // resource, however little of it the request set. A create replies with what the
-// request itself made, but for a new issue's copies of what is stored. It returns the
+// request itself made, but for what mcpNewResources says is stored. It returns the
 // note that tells the agent, if any.
 func leaveOutUnreadable(ctx context.Context, procedure string, reply proto.Message) string {
 	if class, _, err := auth.MCPAnnotationsOfProcedure(procedure); err == nil && class == v1pb.MCPMethodClass_READ {
 		return ""
 	}
-	if procedure == v1connect.IssueServiceCreateIssueProcedure {
-		return leaveOutCopied(ctx, messageAs[*v1pb.Issue](reply))
+	if created, ok := mcpNewResources[procedure]; ok {
+		return created.leaveOutStored(ctx, reply)
 	}
 	// A plan's rollout may be there already.
 	if mcpCreates(procedure) && procedure != v1connect.RolloutServiceCreateRolloutProcedure {
@@ -243,27 +243,45 @@ func leaveOutUnreadable(ctx context.Context, procedure string, reply proto.Messa
 	return fmt.Sprintf("This reply shows only the name of what the request changes. Reading the rest uses %s, which this workspace's MCP access policy does not allow.", strings.Join(hidden, " and "))
 }
 
-// newIssueFields are what a new issue has of its own: its name and state, and
-// what it asks for.
-var newIssueFields = []protoreflect.Name{
-	"name", "type", "status", "creator", "create_time", "update_time", "plan", "role_grant", "approval_status", "draft",
+// mcpNewResource is a new resource whose reply also holds what was stored before it.
+type mcpNewResource struct {
+	// own are the fields that are only its own.
+	own []protoreflect.Name
+	// stored says what the others hold.
+	stored string
 }
 
-// leaveOutCopied clears the rest of a new issue where this session may not read
-// issues, since any of it can come from a plan or an approval rule. It does so
-// whatever the request sent: keeping a value that matches would confirm a guess.
-func leaveOutCopied(ctx context.Context, issue *v1pb.Issue) string {
-	if issue == nil || mcpRowAllowed(ctx, mcpRowReadChanges) {
+// mcpNewResources are the creates that reply with more than the request made. A
+// name that the request picks can be one that something stored already points at.
+var mcpNewResources = map[string]mcpNewResource{
+	// The rest can come from its plan or an approval rule.
+	v1connect.IssueServiceCreateIssueProcedure: {
+		own:    []protoreflect.Name{"name", "type", "status", "creator", "create_time", "update_time", "plan", "role_grant", "approval_status", "draft"},
+		stored: "the title, description, labels, risk level and approvers of a new issue, also what the request set",
+	},
+	// Tag policies name the config, also one that is not there.
+	v1connect.ReviewConfigServiceCreateReviewConfigProcedure: {
+		own:    []protoreflect.Name{"name", "title", "enabled", "rules"},
+		stored: "the environments and projects that a new SQL review config applies to",
+	},
+}
+
+// leaveOutStored keeps only the new resource's own fields where this session may
+// not read one that is stored. It does so whatever the others hold: keeping a
+// value that matches the request, or saying that there is none, would tell.
+func (r mcpNewResource) leaveOutStored(ctx context.Context, reply proto.Message) string {
+	created := reply.ProtoReflect()
+	row := mcpReadRows[created.Descriptor().FullName()]
+	if mcpRowAllowed(ctx, row) {
 		return ""
 	}
-	created := issue.ProtoReflect()
 	created.Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
-		if !slices.Contains(newIssueFields, field.Name()) {
+		if !slices.Contains(r.own, field.Name()) {
 			created.Clear(field)
 		}
 		return true
 	})
-	return fmt.Sprintf("This reply always leaves out the title, description, labels, risk level and approvers of a new issue, also what the request set. Reading them uses %q, which this workspace's MCP access policy does not allow.", auth.MCPRowLabel(mcpRowReadChanges))
+	return fmt.Sprintf("This reply always leaves out %s. Reading them uses %q, which this workspace's MCP access policy does not allow.", r.stored, auth.MCPRowLabel(row))
 }
 
 func mcpCreates(procedure string) bool {

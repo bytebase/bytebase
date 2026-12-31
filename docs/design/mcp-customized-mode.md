@@ -102,6 +102,10 @@ workspace basics.
   - **A reply holds the whole resource,** also when the request changed nothing. Where the row that
     reads it is off, the reply keeps the name and says what was left out. A create replies in full,
     since it returns what the request made. A new rollout may already have been there, so it does not.
+    **A new name does not mean that nothing stored uses it:** when the request picks the name, something
+    stored can already point at it. So what a create's reply finds by that name is left out too, and the
+    reply says so whether or not there is any. A new SQL review config leaves out the environments and
+    projects it applies to.
 
   What counts as shown is **what is stored: its names, its values and its state.** So these use the row
   too:
@@ -278,7 +282,7 @@ only keeps it from changing unnoticed.
 | R2, errors | Every error of the API that quotes a stored title, description, statement, comment or condition (`TestMCPErrorsQuoteNoStoredText`). It cannot see a text that passes through a variable, so every function that works something out from a stored plan or request is held to leaving the reason out (`TestMCPErrorsLeaveOutWhatAStoredChangeHolds`), and that is tried on the real handlers (`TestMCPQuotesNothingOfAPlanItMayNotRead`) |
 | R2, forms | Every read in the code of a form or a warning (`TestMCPFormsReadNothingWithoutItsRow`), and every handler that asks has the row in the table (`TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow`). That each checks it is tried for a rollout (`TestMCPRollsNothingOutWhereThePlanMayNotBeRead`) and for access and role requests (`TestMCPRetryOfAnAccessOrRoleRequest`) |
 | R2, checks | Every read of the store in the handler of every write, and in the functions of the API package that it calls (`TestMCPWriteChecksUseTheRowOfWhatTheyRead`). Each one is under a row the write holds, or listed with why its refusal gives nothing away. The console's own checks are read with the forms. It cannot see a read in another package, such as the review workflow, or a check inside a write to the store, such as a unique key; those were read by hand |
-| R2, replies | Every write: its stored resources are cut (`TestMCPWriteRepliesWithNothingTheSessionMayNotRead`), what it works out has a row (`TestMCPComputedRepliesUseTheRowsTheyRead`), and every create is named with whether it takes something from storage (`TestMCPCreatesReplyWithWhatTheyWereSent`) |
+| R2, replies | Every write: its stored resources are cut (`TestMCPWriteRepliesWithNothingTheSessionMayNotRead`), what it works out has a row (`TestMCPComputedRepliesUseTheRowsTheyRead`), and every create is named with whether it takes something from storage (`TestMCPCreatesReplyWithWhatTheyWereSent`). A create that looks something up for its reply is cut, or the server picks its name (`TestMCPWriteChecksUseTheRowOfWhatTheyRead`) |
 | R2, past the gate | Everything a tool reads from the store itself, and each function that does (`TestToolsReadTheStoreOnlyForThese`), and every error of the approval rules (`TestMCPApprovalRuleErrorsQuoteNoRule`). Errors about anything else stored were read by hand |
 | R2, R3, SQL | Every place in the API package that connects to a database itself (`TestMCPMethodsThatOpenADatabase`); a helper in another package that does so is not seen |
 | R4, R6 | Every confirming tool with each of its rows off, where nobody is asked before the refusal (`TestToolsRunWithTheirRowsOnly`, `TestConfirmedToolsRefuseARowThatIsOffBeforeAsking`), and with a row off, a Read only connection or a project kept out, where nothing is read before it (`TestConfirmedToolsReadNothingBeforeARefusal`). For approval rules, whose row is known only after they are read, that no message about the change comes first (`TestApprovalRulesNameTheRowOfTheRulesThatChange`) |

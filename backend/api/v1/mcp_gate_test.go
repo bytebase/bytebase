@@ -1306,6 +1306,15 @@ var mcpBasicReads = []string{
 	"ListProjectWebhooks", "ListProjects",
 }
 
+// mcpInTheReplyOnly is the reason of a read that a write does for its reply. A
+// create is cut only where mcpNewResources says so, and
+// TestMCPWriteChecksUseTheRowOfWhatTheyRead asks that of each.
+const mcpInTheReplyOnly = "in the reply only, which leaveOutUnreadable cuts"
+
+// mcpServerNames are the creates whose resource gets a number from the server, so
+// nothing stored can point at it before.
+var mcpServerNames = []string{v1connect.PlanServiceCreatePlanProcedure}
+
 // mcpChecksWithoutTheirRow are the reads that a write does without the row of
 // what they return, as "function read", by why the check gives none of it away.
 var mcpChecksWithoutTheirRow = func() map[string]string {
@@ -1400,7 +1409,7 @@ var mcpChecksWithoutTheirRow = func() map[string]string {
 			"requestRolloutCheck GetIssue",
 			"startIssueWorkflow GetIssue",
 		},
-		"in the reply only, which leaveOutUnreadable cuts, and a new resource has none": {
+		mcpInTheReplyOnly: {
 			"ReviewConfigService.convertToV1ReviewConfigs ListPolicies",
 			"convertToPlans ListIssues",
 			"convertToPlans ListPlanCheckRuns",
@@ -1543,6 +1552,9 @@ func TestMCPWriteChecksUseTheRowOfWhatTheyRead(t *testing.T) {
 			used[read] = true
 			if mcpChecksWithoutTheirRow[read] == "" {
 				t.Errorf("%s checks the request against what %s reads, and does not use %q: require the row, or say what its refusal tells", procedure, read, auth.MCPRowLabel(row))
+			}
+			if _, cut := mcpNewResources[procedure]; mcpChecksWithoutTheirRow[read] == mcpInTheReplyOnly && mcpCreates(procedure) && !cut && !slices.Contains(mcpServerNames, procedure) {
+				t.Errorf("%s replies with what %s finds under a name the request picked: add it to mcpNewResources", procedure, read)
 			}
 		}
 	}
@@ -1806,12 +1818,13 @@ func TestMCPWriteRepliesWithNothingTheSessionMayNotRead(t *testing.T) {
 			continue
 		}
 		shortened = append(shortened, strings.TrimPrefix(method.procedure, "/bytebase.v1."))
-		require.Regexp(t, "shows only the name|always leaves out the title", note, method.procedure)
+		require.Regexp(t, "shows only the name|always leaves out", note, method.procedure)
 		text := prototext.Format(reply)
-		if method.procedure == v1connect.IssueServiceCreateIssueProcedure {
-			// The rest is what the server made of the new issue.
-			created := messageAs[*v1pb.Issue](reply)
-			require.Empty(t, created.Title+created.Description)
+		if created, ok := mcpNewResources[method.procedure]; ok {
+			reply.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+				require.Contains(t, created.own, field.Name(), method.procedure)
+				return true
+			})
 			continue
 		}
 		require.NotContains(t, text, secret, method.procedure)
@@ -1826,7 +1839,7 @@ func TestMCPWriteRepliesWithNothingTheSessionMayNotRead(t *testing.T) {
 		"IssueService/ApproveIssue", "IssueService/CreateIssue", "IssueService/RejectIssue", "IssueService/RequestIssue", "IssueService/RetryIssueApproval",
 		"IssueService/RunReview", "IssueService/UpdateIssue", "IssueService/UpdateIssueComment",
 		"OrgPolicyService/UpdatePolicy", "PlanService/UpdatePlan", "ProjectService/SetIamPolicy",
-		"ReleaseService/UndeleteRelease", "ReleaseService/UpdateRelease", "ReviewConfigService/UpdateReviewConfig",
+		"ReleaseService/UndeleteRelease", "ReleaseService/UpdateRelease", "ReviewConfigService/CreateReviewConfig", "ReviewConfigService/UpdateReviewConfig",
 		"RoleService/UpdateRole", "RolloutService/CreateRollout",
 		"ServiceAccountService/UndeleteServiceAccount", "ServiceAccountService/UpdateServiceAccount", "SettingService/UpdateSetting",
 		"UserService/UndeleteUser", "WorkspaceService/SetIamPolicy",
@@ -1848,11 +1861,13 @@ func TestMCPCreatesReplyWithWhatTheyWereSent(t *testing.T) {
 		"AccessGrantService/CreateAccessGrant", "DatabaseGroupService/CreateDatabaseGroup", "GroupService/CreateGroup",
 		"IdentityProviderService/CreateIdentityProvider", "InstanceService/CreateInstance", "IssueService/CreateIssueComment",
 		"OrgPolicyService/CreatePolicy", "PlanService/CreatePlan", "ProjectService/CreateProject", "ReleaseService/CreateRelease",
-		"ReviewConfigService/CreateReviewConfig", "RevisionService/BatchCreateRevisions", "RoleService/CreateRole",
+		"RevisionService/BatchCreateRevisions", "RoleService/CreateRole",
 		"SavedQueryService/CreateSavedQuery", "ServiceAccountService/CreateServiceAccount", "SheetService/BatchCreateSheets",
 		"SheetService/CreateSheet", "WorkloadIdentityService/CreateWorkloadIdentity",
 		// These take something from their plan, or from the approval rule they match.
 		"IssueService/CreateIssue", "RolloutService/CreateRollout",
+		// This one is listed with the tag policies that name it.
+		"ReviewConfigService/CreateReviewConfig",
 	}, got)
 
 	without := withMCPSettings(context.Background(), customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting)
