@@ -61,8 +61,19 @@ type chatOpenAIUsage struct {
 }
 
 type openAITokenDetails struct {
-	CachedTokens     *int32 `json:"cached_tokens"`
-	CacheWriteTokens *int32 `json:"cache_write_tokens"`
+	CachedTokens *int32 `json:"cached_tokens"`
+	// CacheWriteTokens is raw because only the usage record reads it, so a count
+	// that a compatible service sends in another form must not fail the reply.
+	CacheWriteTokens json.RawMessage `json:"cache_write_tokens"`
+}
+
+// cacheWriteTokens returns nil for a count that is absent or in another form.
+func (d openAITokenDetails) cacheWriteTokens() *int32 {
+	var count *int32
+	if err := json.Unmarshal(d.CacheWriteTokens, &count); err != nil {
+		return nil
+	}
+	return count
 }
 
 type chatOpenAIResponse struct {
@@ -324,7 +335,7 @@ func chatOpenAIChatCompletions(ctx context.Context, aiSetting *storepb.AISetting
 	if usage := resp.Usage; usage != nil {
 		sent.InputTokens = usage.PromptTokens
 		sent.CachedInputTokens = usage.PromptTokenDetails.CachedTokens
-		sent.CacheWriteTokens = usage.PromptTokenDetails.CacheWriteTokens
+		sent.CacheWriteTokens = usage.PromptTokenDetails.cacheWriteTokens()
 		sent.OutputTokens = usage.CompletionTokens
 	}
 	if err != nil {
@@ -461,7 +472,7 @@ func chatOpenAIResponses(ctx context.Context, aiSetting *storepb.AISetting, requ
 	if usage := response.Usage; usage != nil {
 		sent.InputTokens = usage.InputTokens
 		sent.CachedInputTokens = usage.InputTokenDetails.CachedTokens
-		sent.CacheWriteTokens = usage.InputTokenDetails.CacheWriteTokens
+		sent.CacheWriteTokens = usage.InputTokenDetails.cacheWriteTokens()
 		sent.OutputTokens = usage.OutputTokens
 	}
 	if err != nil {

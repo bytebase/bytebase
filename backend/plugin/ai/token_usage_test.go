@@ -115,6 +115,13 @@ func TestChatTokenUsage(t *testing.T) {
 			recorded: "input=100 output=25",
 		},
 		{
+			name:     "OpenAI cache write count in another form does not fail the reply",
+			provider: storepb.AISetting_OPEN_AI,
+			reply:    `{"usage":{"total_tokens":125,"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":70,"cache_write_tokens":20.0},"completion_tokens":25}}`,
+			want:     `{"totalTokens":125,"inputTokens":100,"outputTokens":25,"cachedInputTokens":70}`,
+			recorded: "input=100 cached=70 output=25",
+		},
+		{
 			name:     "OpenAI absent usage stays unknown",
 			provider: storepb.AISetting_OPEN_AI,
 			reply:    `{}`,
