@@ -93,7 +93,7 @@ func (s *Store) GetEmailVerificationCode(ctx context.Context, email string, purp
 // valid code race here and exactly one observes consumed=true, so a code that
 // authorizes a credential change really is spendable once.
 //
-// RETURNING (not RowsAffected) for the same reason ConsumeOAuth2RefreshToken
+// RETURNING (not RowsAffected) for the same reason ConsumeOAuth2AuthorizationCode
 // gives. A false return means the code was wrong, already spent, or expired —
 // callers must not distinguish those to the caller.
 func (s *Store) ConsumeEmailVerificationCode(ctx context.Context, email string, purpose storepb.EmailVerificationCodePurpose, codeHash string) (bool, error) {
