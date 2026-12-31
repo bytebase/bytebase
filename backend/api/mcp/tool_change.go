@@ -431,6 +431,14 @@ func (s *Server) runPlanChecks(ctx context.Context, planName string) *PlanCheckI
 		"name": planName,
 	})
 
+	unreadable, err := s.whyRowOff(ctx, v1connect.PlanServiceGetPlanCheckRunProcedure, storepb.MCPSetting_Customized_READ_CHANGES)
+	if err != nil {
+		unreadable = err.Error()
+	}
+	if unreadable != "" {
+		return &PlanCheckInfo{Status: planCheckUnreadable, PlanCheckRun: checkRunName, Reason: unreadable}
+	}
+
 	pendingResult := &PlanCheckInfo{
 		Status:       planCheckRunning,
 		PlanCheckRun: checkRunName,

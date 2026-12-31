@@ -289,6 +289,21 @@ func (s *Server) rowAllowed(ctx context.Context, row auth.MCPRow) (bool, error) 
 	return auth.MCPRowAllowed(settings, delegated.Scope, row), nil
 }
 
+// whyRowOff returns why this session may not send procedure, which uses row, or
+// "" when it may. A tool that can do without the answer asks this first, since
+// sending a call the policy refuses writes an audit line.
+func (s *Server) whyRowOff(ctx context.Context, procedure string, row auth.MCPRow) (string, error) {
+	settings, err := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	if err != nil {
+		return "", &toolError{Code: "CEILING_UNAVAILABLE", Message: "failed to read the MCP access policy: " + err.Error()}
+	}
+	delegated, _ := getDelegatedIdentity(ctx)
+	if refusal := auth.RefuseMCPRows(settings, delegated.Scope, procedure, row); refusal != nil {
+		return refusal.Reason, nil
+	}
+	return "", nil
+}
+
 // nextStep returns the name of the call to send the agent to, and whether this
 // session may make it. It may not when the policy cannot be read.
 func (s *Server) nextStep(ctx context.Context, step auth.MCPStep) (string, bool) {

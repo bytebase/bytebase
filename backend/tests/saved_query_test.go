@@ -524,6 +524,20 @@ func TestSearchSavedQueryFoldersReturnsCallerFolders(t *testing.T) {
 	a.NoError(err)
 	a.Equal([]string{"owner", "owner-second", "owner/child"}, ownFolders.Folders)
 
+	// Nor does the filter tell whether there is such a user.
+	for filter, want := range map[string][]string{
+		`creator == "users/nobody@example.com"`: nil,
+		`creator != "users/nobody@example.com"`: ownerFolders.Folders,
+		`creator == "users/Demo@Example.com"`:   ownFolders.Folders,
+	} {
+		folders, err := ctl.savedQueryServiceClient.SearchSavedQueryFolders(ctx, &v1pb.SearchSavedQueryFoldersRequest{Parent: ctl.project.Name, Filter: filter})
+		a.NoError(err, filter)
+		a.Equal(want, folders.Folders, filter)
+		savedQueries, err := ctl.savedQueryServiceClient.SearchSavedQueries(ctx, &v1pb.SearchSavedQueriesRequest{Parent: ctl.project.Name, Filter: filter})
+		a.NoError(err, filter)
+		a.Equal(want == nil, len(savedQueries.SavedQueries) == 0, filter)
+	}
+
 	// A grant is what makes the SQL Editor's shared tree work. The folder of a
 	// saved query somebody else filed resolves server-side once it is shared,
 	// so a cold cache still renders folders holding rows the caller never

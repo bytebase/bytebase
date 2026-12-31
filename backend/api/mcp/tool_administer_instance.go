@@ -17,6 +17,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -334,6 +335,10 @@ func (s *Server) checkEnvironment(ctx context.Context, c *instanceCreation) erro
 	id := c.environmentID()
 	if id == "" {
 		return nil
+	}
+	// An extra: adding an instance takes no row but its own.
+	if readable, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_READ_POLICIES); err != nil || !readable {
+		return err
 	}
 	names, err := s.readEnvironmentOrder(ctx)
 	var refused *apiRefusal

@@ -683,7 +683,7 @@ func NormalizeSavedQueryFolder(folder string) (string, error) {
 	return normalized, nil
 }
 
-func GetSearchSavedQueryFilter(ctx context.Context, s *Store, caller string, accessMembers []string, filter string, allowTitleContains bool) (*qb.Query, error) {
+func GetSearchSavedQueryFilter(caller string, accessMembers []string, filter string, allowTitleContains bool) (*qb.Query, error) {
 	if filter == "" {
 		return nil, nil
 	}
@@ -695,19 +695,12 @@ func GetSearchSavedQueryFilter(ctx context.Context, s *Store, caller string, acc
 
 	var getFilter func(expr celast.Expr) (*qb.Query, error)
 
-	getUserID := func(name string) (string, error) {
-		creatorEmail := strings.TrimPrefix(name, "users/")
+	getCreatorEmail := func(name string) (string, error) {
+		creatorEmail := strings.ToLower(strings.TrimPrefix(name, "users/"))
 		if creatorEmail == "" {
 			return "", errors.New("invalid empty creator identifier")
 		}
-		user, err := s.GetUserByEmail(ctx, creatorEmail)
-		if err != nil {
-			return "", errors.Errorf("failed to get user: %v", err)
-		}
-		if user == nil {
-			return "", errors.Errorf("user with email %s not found", creatorEmail)
-		}
-		return user.Email, nil
+		return creatorEmail, nil
 	}
 	getSavedQueryID := func(name string) (string, error) {
 		_, savedQueryID, err := common.GetProjectIDSavedQueryID(name)
@@ -734,11 +727,11 @@ func GetSearchSavedQueryFilter(ctx context.Context, s *Store, caller string, acc
 			if !ok {
 				return nil, errors.Errorf("invalid creator value %v, expect a string", value)
 			}
-			userID, err := getUserID(creator)
+			creatorEmail, err := getCreatorEmail(creator)
 			if err != nil {
 				return nil, err
 			}
-			return qb.Q().Space("saved_query.creator = ?", userID), nil
+			return qb.Q().Space("saved_query.creator = ?", creatorEmail), nil
 		case "starred":
 			if starred, ok := value.(bool); ok {
 				if starred {
@@ -846,11 +839,11 @@ func GetSearchSavedQueryFilter(ctx context.Context, s *Store, caller string, acc
 				if !ok {
 					return nil, errors.Errorf("invalid creator value %v, expect a string", value)
 				}
-				userID, err := getUserID(creator)
+				creatorEmail, err := getCreatorEmail(creator)
 				if err != nil {
 					return nil, err
 				}
-				return qb.Q().Space("saved_query.creator != ?", userID), nil
+				return qb.Q().Space("saved_query.creator != ?", creatorEmail), nil
 			case celoperators.In:
 				variable, value := getVariableAndValueFromExpr(expr)
 				rawList, ok := value.([]any)

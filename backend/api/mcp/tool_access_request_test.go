@@ -365,6 +365,7 @@ func TestToolsReadTheStoreOnlyForThese(t *testing.T) {
 		"refuseWrite":              "the policy",
 		"checkCall":                "the policy",
 		"rowAllowed":               "the policy",
+		"whyRowOff":                "the policy",
 		"nextStep":                 "the policy",
 		"checkWriteProjects":       "the policy",
 		"consoleLink":              "the console's address",

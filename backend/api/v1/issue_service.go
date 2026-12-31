@@ -82,6 +82,7 @@ func (s *IssueService) GetIssue(ctx context.Context, req *v1pb.GetIssueRequest) 
 // searched, which the caller resolves afterwards via setNextApproverRoles.
 func (s *IssueService) getIssueFind(
 	ctx context.Context,
+	procedure string,
 	filter string,
 	query string,
 	limit,
@@ -104,7 +105,7 @@ func (s *IssueService) getIssueFind(
 		return nil, nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
-	var approver *store.UserMessage
+	var approverEmail string
 
 	var parseFilter func(expr celast.Expr) (string, error)
 	parseFilter = func(expr celast.Expr) (string, error) {
@@ -138,14 +139,15 @@ func (s *IssueService) getIssueFind(
 					}
 					issueFind.ApprovalStatus = new(v1pb.ApprovalStatus(approvalStatusValue).String())
 				case "current_approver", "creator":
-					user, err := s.getUserByIdentifier(ctx, value.(string))
-					if err != nil {
-						return "", connect.Errorf(connect.CodeInternal, "failed to get user %v with error %v", value, err.Error())
+					name, _ := value.(string)
+					email := strings.ToLower(strings.TrimPrefix(name, common.UserNamePrefix))
+					if email == "" {
+						return "", connect.Errorf(connect.CodeInvalidArgument, `invalid %s %v, expect "users/{email}"`, variable, value)
 					}
 					if variable == "current_approver" {
-						approver = user
+						approverEmail = email
 					} else {
-						issueFind.CreatorID = &user.Email
+						issueFind.CreatorID = &email
 					}
 				default:
 					return "", connect.Errorf(connect.CodeInvalidArgument, "unsupport variable %q with %v operator", variable, celoperators.Equals)
@@ -228,6 +230,16 @@ func (s *IssueService) getIssueFind(
 	if _, err := parseFilter(ast.NativeRep().Expr()); err != nil {
 		return nil, nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse filter: %v", err).WithCause(err)
 	}
+	if approverEmail == "" {
+		return issueFind, nil, nil
+	}
+	if err := refuseMCPLookupOfOthers(ctx, procedure, approverEmail); err != nil {
+		return nil, nil, err
+	}
+	approver, err := s.getUserByEmail(ctx, approverEmail)
+	if err != nil {
+		return nil, nil, err
+	}
 	return issueFind, approver, nil
 }
 
@@ -287,7 +299,7 @@ func (s *IssueService) ListIssues(ctx context.Context, req *v1pb.ListIssuesReque
 	}
 	limitPlusOne := offset.limit + 1
 
-	issueFind, approver, err := s.getIssueFind(ctx, req.Filter, req.Query, &limitPlusOne, &offset.offset)
+	issueFind, approver, err := s.getIssueFind(ctx, v1connect.IssueServiceListIssuesProcedure, req.Filter, req.Query, &limitPlusOne, &offset.offset)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +358,7 @@ func (s *IssueService) SearchIssues(ctx context.Context, req *v1pb.SearchIssuesR
 	}
 	limitPlusOne := offset.limit + 1
 
-	issueFind, approver, err := s.getIssueFind(ctx, req.Filter, req.Query, &limitPlusOne, &offset.offset)
+	issueFind, approver, err := s.getIssueFind(ctx, v1connect.IssueServiceSearchIssuesProcedure, req.Filter, req.Query, &limitPlusOne, &offset.offset)
 	if err != nil {
 		return nil, err
 	}
@@ -427,17 +439,13 @@ func (s *IssueService) SearchIssues(ctx context.Context, req *v1pb.SearchIssuesR
 	}, nil
 }
 
-func (s *IssueService) getUserByIdentifier(ctx context.Context, identifier string) (*store.UserMessage, error) {
-	email := strings.TrimPrefix(identifier, "users/")
-	if email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid empty creator identifier")
-	}
+func (s *IssueService) getUserByEmail(ctx context.Context, email string) (*store.UserMessage, error) {
 	account, err := s.store.GetAccountByEmail(ctx, email)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, `failed to find user "%s" with error: %v`, email, err.Error())
 	}
 	if account == nil {
-		return nil, errors.Errorf("cannot found user %s", email)
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "user %q not found", email)
 	}
 	return &store.UserMessage{
 		Email:         account.Email,
@@ -487,7 +495,7 @@ func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssue
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	if err := refuseMCPRoleRequestForOthers(ctx, procedure, req.GetIssue(), user.Email); err != nil {
+	if err := refuseMCPRoleRequestForOthers(ctx, procedure, req.GetIssue()); err != nil {
 		return nil, err
 	}
 	issue, err := s.buildIssueMessage(ctx, project, user.Email, req, issueLabels)

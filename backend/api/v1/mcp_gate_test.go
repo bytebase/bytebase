@@ -624,8 +624,7 @@ func TestMCPRowsHoldTheseMethods(t *testing.T) {
 			DatabaseService/BatchGetDatabases DatabaseService/GetDatabase DatabaseService/ListDatabases DatabaseService/SearchDatabases
 			InstanceRoleService/ListInstanceRoles InstanceService/GetInstance InstanceService/ListInstances ProjectService/BatchGetProjects
 			ProjectService/GetProject ProjectService/ListProjects ProjectService/SearchProjects SubscriptionService/GetSubscription UserService/GetCurrentUser
-			WorkloadIdentityService/GetWorkloadIdentity WorkloadIdentityService/ListWorkloadIdentities WorkspaceService/GetWorkspace
-			WorkspaceService/ListWorkspaces`,
+			WorkspaceService/GetWorkspace WorkspaceService/ListWorkspaces`,
 		mcpRowReadAuditLog: `
 			AuditLogService/ExportAuditLogs AuditLogService/SearchAuditLogs QueryHistoryService/ListQueryHistories SQLService/ListQueryHistories`,
 		mcpRowReadPolicies: `
@@ -634,7 +633,8 @@ func TestMCPRowsHoldTheseMethods(t *testing.T) {
 			OrgPolicyService/GetPolicy OrgPolicyService/ListPolicies ProjectService/GetIamPolicy ReviewConfigService/GetReviewConfig
 			ReviewConfigService/ListReviewConfigs RoleService/GetRole RoleService/ListRoles ServiceAccountService/GetServiceAccount
 			ServiceAccountService/ListServiceAccounts SettingService/GetSetting SettingService/ListSettings UserService/BatchGetUsers UserService/GetUser
-			UserService/ListUsers WorkspaceService/GetIamPolicy`,
+			UserService/ListUsers WorkloadIdentityService/GetWorkloadIdentity WorkloadIdentityService/ListWorkloadIdentities
+			WorkspaceService/GetIamPolicy`,
 		mcpRowRunStatements: `
 			SQLService/Query`,
 		mcpRowExport: `
@@ -776,6 +776,12 @@ func TestMCPFiltersMatchOnlyOnWhatTheirRowReads(t *testing.T) {
 				return true
 			})
 			if parses {
+				for _, param := range fn.Type.Params.List {
+					if pointer, ok := param.Type.(*ast.StarExpr); ok {
+						on, ok := pointer.X.(*ast.Ident)
+						require.False(t, ok && on.Name == "Store", "%s looks something up for a filter, where TestMCPLookupsUseTheRowOfWhatTheyRead does not see it", fn.Name.Name)
+					}
+				}
 				slices.Sort(fields)
 				got[fn.Name.Name] = strings.Join(slices.Compact(fields), " ")
 			}
@@ -1096,7 +1102,7 @@ func TestMCPAskingUsesTheRowOfWhatTheFormShows(t *testing.T) {
 		require.Equal(t, read, gotRead, method.procedure)
 		require.Equal(t, row, gotRow, method.procedure)
 	}
-	require.Equal(t, 22, checked)
+	require.Equal(t, 25, checked)
 }
 
 // mcpFormReads are the reads of the forms that no RPC of their own gives a row:
@@ -1280,44 +1286,54 @@ func TestMCPFormsReadNothingWithoutItsRow(t *testing.T) {
 var mcpCheckRows = map[mcpRow][]string{
 	mcpRowReadChanges: {
 		"GetAccessGrant", "GetActiveTaskRunCountForInstance", "GetChangelog", "GetIssue", "GetIssueComment", "GetPlan",
-		"GetPlanCheckRun", "GetRelease", "GetReviewRun", "GetSheetForProject", "GetSheetsForProject", "GetSyncHistory", "GetTaskRunV1",
-		"ListActiveAccessGrants", "ListIssues", "ListPlanCheckRuns", "ListRevisions", "ListTaskRuns", "ListTaskStatusCountByPlanIDs",
-		"ListTasks", "MissingSheetsForProject",
+		"GetPlanCheckRun", "GetRelease", "GetReviewRun", "GetRevision", "GetSheetForProject", "GetSheetsForProject", "GetSyncHistory",
+		"GetTaskRunV1", "ListAccessGrants", "ListActiveAccessGrants", "ListChangelogs", "ListIssueComment", "ListIssues", "ListPlanCheckRuns",
+		"ListPlans", "ListReleaseCategories", "ListReleases", "ListRevisions", "ListTaskRunLogs", "ListTaskRuns",
+		"ListTaskStatusCountByPlanIDs", "ListTasks", "MissingSheetsForProject",
 	},
 	mcpRowReadPolicies: {
-		"BatchGetGroupsByName", "BatchGetUserGroups", "CountActivePrincipals", "GetAISetting", "GetAccountByEmail",
+		"BatchGetGroupsByName", "BatchGetUserGroups", "BatchGetUsersByEmails", "CountActivePrincipals", "CountActiveVCSProviderUsers",
+		"CountSeatOccupyingUsers", "GetAISetting", "GetAccountByEmail",
 		"GetDataClassificationSetting", "GetEffectiveQueryDataPolicy", "GetExportSetting", "GetGroupByName", "GetIdentityProvider",
 		"GetMCPSettings", "GetPolicy", "GetProjectIamPolicy", "GetResourcesUsedByRole", "GetReviewConfig",
 		"GetReviewConfigForDatabase", "GetRole", "GetRolloutPolicy", "GetServiceAccount", "GetSetting", "GetUserByEmail",
-		"GetUserGroups", "GetWorkloadIdentity", "GetWorkspaceIamPolicy", "GetWorkspaceProfileSetting", "ListIdentityProviders",
-		"ListPolicies", "ListRoles",
+		"GetUserGroups", "GetWorkloadIdentity", "GetWorkspaceIamPolicy", "GetWorkspaceProfileSetting", "ListGroups",
+		"ListIdentityProviders", "ListPolicies", "ListProjectIamPolicies", "ListReviewConfigs", "ListRoles", "ListServiceAccounts",
+		"ListSettings", "ListUsers", "ListWorkloadIdentities",
+	},
+	mcpRowReadAuditLog: {
+		"SearchAuditLogs",
+	},
+	mcpRowRunQueries: {
+		"GetQueryHistory", "ListQueryHistories",
 	},
 	mcpRowReadSchemas: {
 		"GetDBSchema", "GetDBSchemaSnapshot",
 	},
 	mcpRowSavedQueries: {
-		"GetSavedQuery",
+		"GetSavedQuery", "ListSavedQueries", "ListSavedQueryFolderPaths",
 	},
 }
 
 var mcpBasicReads = []string{
-	"GetDatabase", "GetDatabaseGroup", "GetDefaultProjectID", "GetEnvironment", "GetEnvironmentByID", "GetInstance", "GetProject",
-	"GetProjectByResourceID", "GetProjectWebhook", "GetSampleInstanceSetup", "GetWorkspaceByID", "ListDatabases", "ListInstances",
-	"ListProjectWebhooks", "ListProjects",
+	"CountActiveInstances", "FindWorkspace", "GetDatabase", "GetDatabaseGroup", "GetDefaultProjectID", "GetEnvironment", "GetEnvironmentByID", "GetInstance", "GetProject",
+	"GetProjectByResourceID", "GetProjectWebhook", "GetSampleInstanceSetup", "GetWorkspaceByID", "GetWorkspaceID",
+	"ListDatabaseGroups", "ListDatabases", "ListInstances", "ListProjectWebhooks", "ListProjects", "ListWorkspacesByEmail",
 }
 
 // mcpInTheReplyOnly is the reason of a read that a write does for its reply. A
 // create is cut only where mcpNewResources says so, and
-// TestMCPWriteChecksUseTheRowOfWhatTheyRead asks that of each.
+// TestMCPLookupsUseTheRowOfWhatTheyRead asks that of each.
 const mcpInTheReplyOnly = "in the reply only, which leaveOutUnreadable cuts"
 
 // mcpServerNames are the creates whose resource gets a number from the server, so
 // nothing stored can point at it before.
 var mcpServerNames = []string{v1connect.PlanServiceCreatePlanProcedure}
 
-// mcpChecksWithoutTheirRow are the reads that a write does without the row of
-// what they return, as "function read", by why the check gives none of it away.
-var mcpChecksWithoutTheirRow = func() map[string]string {
+// mcpLookupsWithoutTheirRow are the reads that a method does without the row of
+// what they return, as "function read", by why neither its reply nor a refusal
+// gives any of it away.
+var mcpLookupsWithoutTheirRow = func() map[string]string {
 	reasons := map[string]string{}
 	for why, reads := range map[string][]string{
 		"the request acts on it: a refusal says it is not there, or the state that rules the request out": {
@@ -1347,9 +1363,6 @@ var mcpChecksWithoutTheirRow = func() map[string]string {
 			"RolloutService.BatchSkipTasks GetIssue",
 			"RolloutService.BatchSkipTasks GetPlan",
 			"RolloutService.BatchSkipTasks ListTasks",
-			"WorkloadIdentityService.DeleteWorkloadIdentity GetWorkloadIdentity",
-			"WorkloadIdentityService.UndeleteWorkloadIdentity GetWorkloadIdentity",
-			"WorkloadIdentityService.UpdateWorkloadIdentity GetWorkloadIdentity",
 			"checkReviewable GetPlan",
 			"getAccessGrant GetAccessGrant",
 		},
@@ -1363,10 +1376,13 @@ var mcpChecksWithoutTheirRow = func() map[string]string {
 			"ServiceAccountService.CreateServiceAccount GetServiceAccount",
 			"WorkloadIdentityService.CreateWorkloadIdentity GetWorkloadIdentity",
 		},
-		"the row is required when the request sends what is checked: TestMCPGateServesOnlyAllowedRows, TestMCPRoleRequestForSomeoneElseReadsUsers": {
+		"the row is required when the request sends what is checked: TestMCPGateServesOnlyAllowedRows, TestMCPRoleRequestForSomeoneElseReadsUsers, TestMCPIssueFiltersOnSomeoneElseReadUsers": {
 			"DatabaseService.getChangelogMetadata GetChangelog",
 			"DatabaseService.getChangelogMetadata GetSyncHistory",
 			"IssueService.buildIssueMessage GetUserByEmail",
+			"IssueService.getUserByEmail GetAccountByEmail",
+			"IssueService.setNextApproverRoles GetWorkspaceIamPolicy",
+			"IssueService.setNextApproverRoles ListProjectIamPolicies",
 			"IssueService.validateStatementAnchor GetSheetForProject",
 			"IssueService.validateStatementAnchorSpec GetPlan",
 			"ProjectService.UpdateProject GetDataClassificationSetting",
@@ -1390,6 +1406,25 @@ var mcpChecksWithoutTheirRow = func() map[string]string {
 			"SQLService.getQueryBindings GetWorkspaceIamPolicy",
 			"SQLService.preCheckAccess ListActiveAccessGrants",
 			"SavedQueryService.callerGroups GetUserGroups",
+			"ProjectService.mcpProjects GetMCPSettings",
+			"convertToUsers BatchGetUserGroups",
+		},
+		"anyone may read it before signing in": {
+			"AuthService.listLoginIdentityProviders ListIdentityProviders",
+			"getAccountRestriction GetWorkspaceProfileSetting",
+			"resolvePreLoginEmailSetting GetSetting",
+		},
+		"a count, the workspace's address, or whether a feature is on, which every signed-in user may read": {
+			"ActuatorService.getActiveVCSUserCount CountActiveVCSProviderUsers",
+			"ActuatorService.getServerInfo CountSeatOccupyingUsers",
+			"ActuatorService.getServerInfo GetAISetting",
+			"ActuatorService.getServerInfo GetWorkspaceProfileSetting",
+			"ActuatorService.getUsedFeatures GetWorkspaceProfileSetting",
+			"listAvailableIdentityProviders ListIdentityProviders",
+		},
+		"the part of it that the method's own row covers": {
+			"DatabaseCatalogService.GetDatabaseCatalog GetDBSchema",
+			"QueryHistoryService.paginatedQueryHistories ListQueryHistories",
 		},
 		"applied to the request, and no refusal compares the two": {
 			"DatabaseCatalogService.UpdateDatabaseCatalog GetDBSchema",
@@ -1423,11 +1458,12 @@ var mcpChecksWithoutTheirRow = func() map[string]string {
 	return reasons
 }()
 
-// TestMCPWriteChecksUseTheRowOfWhatTheyRead follows the handler of every write,
-// in this package, to what it reads from the store. A check that compares the
-// request with something stored answers a question about it, so each read is
-// under a row the write holds, or says why its refusal tells nothing.
-func TestMCPWriteChecksUseTheRowOfWhatTheyRead(t *testing.T) {
+// TestMCPLookupsUseTheRowOfWhatTheyRead follows the handler of every method, in
+// this package, to what it reads from the store. Comparing the request with
+// something stored answers a question about it, also when a list only resolves
+// its filter. So each read is under a row the method holds, or says why it tells
+// nothing.
+func TestMCPLookupsUseTheRowOfWhatTheyRead(t *testing.T) {
 	t.Parallel()
 	type function struct {
 		name, receiver string
@@ -1518,7 +1554,7 @@ func TestMCPWriteChecksUseTheRowOfWhatTheyRead(t *testing.T) {
 	for procedure, kindsOf := range mcpRequestKindTable {
 		service, method := path.Split(strings.TrimPrefix(procedure, "/bytebase.v1."))
 		handler := functions[strings.TrimSuffix(service, "/")+"."+method]
-		if mcpClassOf(t, procedure) != v1pb.MCPMethodClass_WRITE || handler == nil {
+		if handler == nil {
 			continue
 		}
 		checked++
@@ -1529,6 +1565,9 @@ func TestMCPWriteChecksUseTheRowOfWhatTheyRead(t *testing.T) {
 		kinds := kindsOf(request)
 		step, _ := auth.MCPConfirmingStep(procedure, request)
 		held := rowsOf(kinds.all)
+		if mcpClassOf(t, procedure) == v1pb.MCPMethodClass_READ {
+			held = append(held, rowsOf(kinds.oneOf)...)
+		}
 		if len(kinds.actions())+len(actionsOf(kinds.oneOf)) > 0 || kinds.alwaysAsks {
 			held = append(held, step.Rows()...)
 		}
@@ -1550,16 +1589,16 @@ func TestMCPWriteChecksUseTheRowOfWhatTheyRead(t *testing.T) {
 				continue
 			}
 			used[read] = true
-			if mcpChecksWithoutTheirRow[read] == "" {
-				t.Errorf("%s checks the request against what %s reads, and does not use %q: require the row, or say what its refusal tells", procedure, read, auth.MCPRowLabel(row))
+			if mcpLookupsWithoutTheirRow[read] == "" {
+				t.Errorf("%s looks up what %s reads, and does not use %q: require the row, or say why it tells nothing", procedure, read, auth.MCPRowLabel(row))
 			}
-			if _, cut := mcpNewResources[procedure]; mcpChecksWithoutTheirRow[read] == mcpInTheReplyOnly && mcpCreates(procedure) && !cut && !slices.Contains(mcpServerNames, procedure) {
+			if _, cut := mcpNewResources[procedure]; mcpLookupsWithoutTheirRow[read] == mcpInTheReplyOnly && mcpCreates(procedure) && !cut && !slices.Contains(mcpServerNames, procedure) {
 				t.Errorf("%s replies with what %s finds under a name the request picked: add it to mcpNewResources", procedure, read)
 			}
 		}
 	}
-	require.Greater(t, checked, 80)
-	listed := slices.Concat(mcpBasicReads, slices.Collect(maps.Keys(rowOf)), slices.Collect(maps.Keys(mcpChecksWithoutTheirRow)))
+	require.Greater(t, checked, 150)
+	listed := slices.Concat(mcpBasicReads, slices.Collect(maps.Keys(rowOf)), slices.Collect(maps.Keys(mcpLookupsWithoutTheirRow)))
 	require.ElementsMatch(t, listed, slices.Collect(maps.Keys(used)), "every entry is still read")
 }
 
@@ -1842,7 +1881,8 @@ func TestMCPWriteRepliesWithNothingTheSessionMayNotRead(t *testing.T) {
 		"ReleaseService/UndeleteRelease", "ReleaseService/UpdateRelease", "ReviewConfigService/CreateReviewConfig", "ReviewConfigService/UpdateReviewConfig",
 		"RoleService/UpdateRole", "RolloutService/CreateRollout",
 		"ServiceAccountService/UndeleteServiceAccount", "ServiceAccountService/UpdateServiceAccount", "SettingService/UpdateSetting",
-		"UserService/UndeleteUser", "WorkspaceService/SetIamPolicy",
+		"UserService/UndeleteUser", "WorkloadIdentityService/UndeleteWorkloadIdentity", "WorkloadIdentityService/UpdateWorkloadIdentity",
+		"WorkspaceService/SetIamPolicy",
 	}, shortened)
 }
 

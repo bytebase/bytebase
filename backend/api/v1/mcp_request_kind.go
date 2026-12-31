@@ -285,27 +285,25 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.AccessGrantServiceListAccessGrantsProcedure:     inRow(mcpRowReadChanges),
 	v1connect.AccessGrantServiceSearchMyAccessGrantsProcedure: inRow(mcpRowReadChanges),
 
-	v1connect.InstanceRoleServiceListInstanceRolesProcedure:          inRow(mcpRowReadWorkspace),
-	v1connect.ProjectServiceGetProjectProcedure:                      inRow(mcpRowReadWorkspace),
-	v1connect.ProjectServiceBatchGetProjectsProcedure:                inRow(mcpRowReadWorkspace),
-	v1connect.ProjectServiceListProjectsProcedure:                    inRow(mcpRowReadWorkspace),
-	v1connect.ProjectServiceSearchProjectsProcedure:                  inRow(mcpRowReadWorkspace),
-	v1connect.InstanceServiceGetInstanceProcedure:                    inRow(mcpRowReadWorkspace),
-	v1connect.InstanceServiceListInstancesProcedure:                  inRow(mcpRowReadWorkspace),
-	v1connect.DatabaseServiceGetDatabaseProcedure:                    inRow(mcpRowReadWorkspace),
-	v1connect.DatabaseServiceBatchGetDatabasesProcedure:              inRow(mcpRowReadWorkspace),
-	v1connect.DatabaseServiceListDatabasesProcedure:                  listDatabasesKinds,
-	v1connect.DatabaseServiceSearchDatabasesProcedure:                listDatabasesKinds,
-	v1connect.DatabaseGroupServiceListDatabaseGroupsProcedure:        inRow(mcpRowReadWorkspace),
-	v1connect.DatabaseGroupServiceGetDatabaseGroupProcedure:          inRow(mcpRowReadWorkspace),
-	v1connect.WorkloadIdentityServiceGetWorkloadIdentityProcedure:    inRow(mcpRowReadWorkspace),
-	v1connect.WorkloadIdentityServiceListWorkloadIdentitiesProcedure: inRow(mcpRowReadWorkspace),
-	v1connect.ActuatorServiceGetActuatorInfoProcedure:                inRow(mcpRowReadWorkspace),
-	v1connect.AuthServiceGetAuthenticationInfoProcedure:              inRow(mcpRowReadWorkspace),
-	v1connect.UserServiceGetCurrentUserProcedure:                     inRow(mcpRowReadWorkspace),
-	v1connect.WorkspaceServiceGetWorkspaceProcedure:                  inRow(mcpRowReadWorkspace),
-	v1connect.WorkspaceServiceListWorkspacesProcedure:                inRow(mcpRowReadWorkspace),
-	v1connect.SubscriptionServiceGetSubscriptionProcedure:            inRow(mcpRowReadWorkspace),
+	v1connect.InstanceRoleServiceListInstanceRolesProcedure:   inRow(mcpRowReadWorkspace),
+	v1connect.ProjectServiceGetProjectProcedure:               inRow(mcpRowReadWorkspace),
+	v1connect.ProjectServiceBatchGetProjectsProcedure:         inRow(mcpRowReadWorkspace),
+	v1connect.ProjectServiceListProjectsProcedure:             inRow(mcpRowReadWorkspace),
+	v1connect.ProjectServiceSearchProjectsProcedure:           inRow(mcpRowReadWorkspace),
+	v1connect.InstanceServiceGetInstanceProcedure:             inRow(mcpRowReadWorkspace),
+	v1connect.InstanceServiceListInstancesProcedure:           inRow(mcpRowReadWorkspace),
+	v1connect.DatabaseServiceGetDatabaseProcedure:             inRow(mcpRowReadWorkspace),
+	v1connect.DatabaseServiceBatchGetDatabasesProcedure:       inRow(mcpRowReadWorkspace),
+	v1connect.DatabaseServiceListDatabasesProcedure:           listDatabasesKinds,
+	v1connect.DatabaseServiceSearchDatabasesProcedure:         listDatabasesKinds,
+	v1connect.DatabaseGroupServiceListDatabaseGroupsProcedure: inRow(mcpRowReadWorkspace),
+	v1connect.DatabaseGroupServiceGetDatabaseGroupProcedure:   inRow(mcpRowReadWorkspace),
+	v1connect.ActuatorServiceGetActuatorInfoProcedure:         inRow(mcpRowReadWorkspace),
+	v1connect.AuthServiceGetAuthenticationInfoProcedure:       inRow(mcpRowReadWorkspace),
+	v1connect.UserServiceGetCurrentUserProcedure:              inRow(mcpRowReadWorkspace),
+	v1connect.WorkspaceServiceGetWorkspaceProcedure:           inRow(mcpRowReadWorkspace),
+	v1connect.WorkspaceServiceListWorkspacesProcedure:         inRow(mcpRowReadWorkspace),
+	v1connect.SubscriptionServiceGetSubscriptionProcedure:     inRow(mcpRowReadWorkspace),
 
 	v1connect.AuditLogServiceSearchAuditLogsProcedure: inRow(mcpRowReadAuditLog),
 	v1connect.AuditLogServiceExportAuditLogsProcedure: inRow(mcpRowReadAuditLog),
@@ -313,30 +311,32 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.QueryHistoryServiceListQueryHistoriesProcedure: inRow(mcpRowReadAuditLog),
 	v1connect.SQLServiceListQueryHistoriesProcedure:          inRow(mcpRowReadAuditLog),
 
-	v1connect.ProjectServiceGetIamPolicyProcedure:                   inRow(mcpRowReadPolicies),
-	v1connect.WorkspaceServiceGetIamPolicyProcedure:                 inRow(mcpRowReadPolicies),
-	v1connect.GroupServiceGetGroupProcedure:                         inRow(mcpRowReadPolicies),
-	v1connect.GroupServiceBatchGetGroupsProcedure:                   inRow(mcpRowReadPolicies),
-	v1connect.GroupServiceListGroupsProcedure:                       inRow(mcpRowReadPolicies),
-	v1connect.GroupServiceSearchGroupsProcedure:                     inRow(mcpRowReadPolicies),
-	v1connect.RoleServiceListRolesProcedure:                         inRow(mcpRowReadPolicies),
-	v1connect.RoleServiceGetRoleProcedure:                           inRow(mcpRowReadPolicies),
-	v1connect.OrgPolicyServiceGetPolicyProcedure:                    inRow(mcpRowReadPolicies),
-	v1connect.OrgPolicyServiceListPoliciesProcedure:                 inRow(mcpRowReadPolicies),
-	v1connect.SettingServiceGetSettingProcedure:                     inRow(mcpRowReadPolicies),
-	v1connect.SettingServiceListSettingsProcedure:                   inRow(mcpRowReadPolicies),
-	v1connect.ReviewConfigServiceListReviewConfigsProcedure:         inRow(mcpRowReadPolicies),
-	v1connect.ReviewConfigServiceGetReviewConfigProcedure:           inRow(mcpRowReadPolicies),
-	v1connect.DatabaseCatalogServiceGetDatabaseCatalogProcedure:     inRow(mcpRowReadPolicies),
-	v1connect.CelServiceBatchParseProcedure:                         inRow(mcpRowReadPolicies),
-	v1connect.CelServiceBatchDeparseProcedure:                       inRow(mcpRowReadPolicies),
-	v1connect.UserServiceGetUserProcedure:                           inRow(mcpRowReadPolicies),
-	v1connect.UserServiceBatchGetUsersProcedure:                     inRow(mcpRowReadPolicies),
-	v1connect.UserServiceListUsersProcedure:                         inRow(mcpRowReadPolicies),
-	v1connect.ServiceAccountServiceGetServiceAccountProcedure:       inRow(mcpRowReadPolicies),
-	v1connect.ServiceAccountServiceListServiceAccountsProcedure:     inRow(mcpRowReadPolicies),
-	v1connect.IdentityProviderServiceGetIdentityProviderProcedure:   inRow(mcpRowReadPolicies),
-	v1connect.IdentityProviderServiceListIdentityProvidersProcedure: inRow(mcpRowReadPolicies),
+	v1connect.ProjectServiceGetIamPolicyProcedure:                    inRow(mcpRowReadPolicies),
+	v1connect.WorkspaceServiceGetIamPolicyProcedure:                  inRow(mcpRowReadPolicies),
+	v1connect.GroupServiceGetGroupProcedure:                          inRow(mcpRowReadPolicies),
+	v1connect.GroupServiceBatchGetGroupsProcedure:                    inRow(mcpRowReadPolicies),
+	v1connect.GroupServiceListGroupsProcedure:                        inRow(mcpRowReadPolicies),
+	v1connect.GroupServiceSearchGroupsProcedure:                      inRow(mcpRowReadPolicies),
+	v1connect.RoleServiceListRolesProcedure:                          inRow(mcpRowReadPolicies),
+	v1connect.RoleServiceGetRoleProcedure:                            inRow(mcpRowReadPolicies),
+	v1connect.OrgPolicyServiceGetPolicyProcedure:                     inRow(mcpRowReadPolicies),
+	v1connect.OrgPolicyServiceListPoliciesProcedure:                  inRow(mcpRowReadPolicies),
+	v1connect.SettingServiceGetSettingProcedure:                      inRow(mcpRowReadPolicies),
+	v1connect.SettingServiceListSettingsProcedure:                    inRow(mcpRowReadPolicies),
+	v1connect.ReviewConfigServiceListReviewConfigsProcedure:          inRow(mcpRowReadPolicies),
+	v1connect.ReviewConfigServiceGetReviewConfigProcedure:            inRow(mcpRowReadPolicies),
+	v1connect.DatabaseCatalogServiceGetDatabaseCatalogProcedure:      inRow(mcpRowReadPolicies),
+	v1connect.CelServiceBatchParseProcedure:                          inRow(mcpRowReadPolicies),
+	v1connect.CelServiceBatchDeparseProcedure:                        inRow(mcpRowReadPolicies),
+	v1connect.UserServiceGetUserProcedure:                            inRow(mcpRowReadPolicies),
+	v1connect.UserServiceBatchGetUsersProcedure:                      inRow(mcpRowReadPolicies),
+	v1connect.UserServiceListUsersProcedure:                          inRow(mcpRowReadPolicies),
+	v1connect.ServiceAccountServiceGetServiceAccountProcedure:        inRow(mcpRowReadPolicies),
+	v1connect.ServiceAccountServiceListServiceAccountsProcedure:      inRow(mcpRowReadPolicies),
+	v1connect.WorkloadIdentityServiceGetWorkloadIdentityProcedure:    inRow(mcpRowReadPolicies),
+	v1connect.WorkloadIdentityServiceListWorkloadIdentitiesProcedure: inRow(mcpRowReadPolicies),
+	v1connect.IdentityProviderServiceGetIdentityProviderProcedure:    inRow(mcpRowReadPolicies),
+	v1connect.IdentityProviderServiceListIdentityProvidersProcedure:  inRow(mcpRowReadPolicies),
 
 	v1connect.SQLServiceExportProcedure: always(quietKind(mcpRowExport), quietKind(mcpRowRunQueries)),
 
@@ -828,14 +828,27 @@ func refuseMCPIssueRow(ctx context.Context, procedure string, issue *store.Issue
 	}
 }
 
-// refuseMCPRoleRequestForOthers holds an MCP session's role request for someone
-// else to the row that reads users, since filing it says whether there is one.
-func refuseMCPRoleRequestForOthers(ctx context.Context, procedure string, issue *v1pb.Issue, caller string) error {
-	if !mcpSession(ctx) || issue.GetType() != v1pb.Issue_ROLE_GRANT {
+// refuseMCPLookupOfOthers holds an MCP session's request that looks up someone
+// other than the caller to the row that reads users: its answer says whether there
+// is such a user, and may say which roles they hold.
+func refuseMCPLookupOfOthers(ctx context.Context, procedure, email string) error {
+	if !mcpSession(ctx) {
 		return nil
 	}
-	if email, err := common.GetUserEmail(issue.GetRoleGrant().GetUser()); err == nil && !strings.EqualFold(email, caller) {
-		return refuseMCPRows(ctx, procedure, mcpRowReadPolicies)
+	if caller, ok := GetUserFromContext(ctx); ok && strings.EqualFold(email, caller.Email) {
+		return nil
+	}
+	return refuseMCPRows(ctx, procedure, mcpRowReadPolicies)
+}
+
+// refuseMCPRoleRequestForOthers is refuseMCPLookupOfOthers for a role request.
+func refuseMCPRoleRequestForOthers(ctx context.Context, procedure string, issue *v1pb.Issue) error {
+	if issue.GetType() != v1pb.Issue_ROLE_GRANT {
+		return nil
+	}
+	// The handler refuses a name that has no email.
+	if email, err := common.GetUserEmail(issue.GetRoleGrant().GetUser()); err == nil {
+		return refuseMCPLookupOfOthers(ctx, procedure, email)
 	}
 	return nil
 }

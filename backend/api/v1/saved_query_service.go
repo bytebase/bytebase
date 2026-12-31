@@ -254,7 +254,7 @@ func (s *SavedQueryService) SearchSavedQueryFolders(
 		return nil, err
 	}
 
-	filterQ, err := store.GetSearchSavedQueryFilter(ctx, s.store, user.Email, members, request.Filter, false /* allowTitleContains */)
+	filterQ, err := store.GetSearchSavedQueryFilter(user.Email, members, request.Filter, false /* allowTitleContains */)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
@@ -342,7 +342,7 @@ func (s *SavedQueryService) SearchSavedQueries(
 		AccessMembers: access,
 	}
 
-	filterQ, err := store.GetSearchSavedQueryFilter(ctx, s.store, user.Email, members, request.Filter, true /* allowTitleContains */)
+	filterQ, err := store.GetSearchSavedQueryFilter(user.Email, members, request.Filter, true /* allowTitleContains */)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}

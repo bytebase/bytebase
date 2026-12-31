@@ -466,6 +466,53 @@ func TestMCPRoleRequestForSomeoneElseReadsUsers(t *testing.T) {
 	}
 }
 
+// A filter on a user must not tell whether there is one, or which roles they hold.
+func TestMCPIssueFiltersOnSomeoneElseReadUsers(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t, roleRule("true", "roles/projectOwner"))
+	_, err := r.service.CreateIssue(r.ctx, roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day)))
+	require.NoError(t, err)
+	withoutUsers := withMCPSettings(r.ctx, customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting)
+	for name, find := range map[string]func(ctx context.Context, filter string) (int, error){
+		"ListIssues": func(ctx context.Context, filter string) (int, error) {
+			resp, err := r.service.ListIssues(ctx, &v1pb.ListIssuesRequest{Parent: "projects/project-a", Filter: filter})
+			return len(resp.GetIssues()), err
+		},
+		"SearchIssues": func(ctx context.Context, filter string) (int, error) {
+			resp, err := r.service.SearchIssues(ctx, &v1pb.SearchIssuesRequest{Parent: "projects/project-a", Filter: filter})
+			return len(resp.GetIssues()), err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, ctx := range []context.Context{r.ctx, withoutUsers} {
+				for filter, want := range map[string]int{
+					`creator == "users/creator@example.com"`: 1,
+					`creator == "users/Creator@Example.com"`: 1,
+					`creator == "users/bob@example.com"`:     0,
+					`creator == "users/nobody@example.com"`:  0,
+				} {
+					got, err := find(ctx, filter)
+					require.NoError(t, err, filter)
+					require.Equal(t, want, got, filter)
+				}
+				_, err := find(ctx, `current_approver == "users/creator@example.com"`)
+				require.NoError(t, err, "the caller")
+			}
+			const known, unknown = `current_approver == "users/bob@example.com"`, `current_approver == "users/nobody@example.com"`
+			_, err := find(r.ctx, known)
+			require.NoError(t, err)
+			_, err = find(r.ctx, unknown)
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+			_, refused := find(withoutUsers, known)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(refused), refused)
+			require.ErrorContains(t, refused, `"`+auth.MCPRowLabel(mcpRowReadPolicies)+`"`)
+			_, err = find(withoutUsers, unknown)
+			require.EqualError(t, err, refused.Error())
+		})
+	}
+}
+
 // What the user answered about a role request says nothing about a change that
 // the same method files.
 func TestMCPAnswerFilesNoOtherIssue(t *testing.T) {

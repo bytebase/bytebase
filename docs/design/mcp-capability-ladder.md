@@ -85,9 +85,9 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | Databases | read | Read database schemas | Schemas, tables, columns and their definitions | 4 READ methods: `GetDatabaseMetadata`, `GetDatabaseSchema`, `GetDatabaseSDLSchema`, `GetSchemaString`. A request elsewhere that returns a schema uses this row too, such as `GetChangelog` with its full schema, or that lists databases by table |
 | Databases | read | Run read-only queries | Run read-only queries · Under Read-only, a request is refused whole unless every statement is shown to be a read that returns data; how deeply that can be checked varies by engine, and on some engines no statement can be shown to be a read at all · Your own query history · Your own saved queries and those shared with you, and who they are shared with | 9 READ methods: `SQLService/Query`, query history (4), saved-query reads (3), `GetSavedQueryPolicy` |
 | Changes and access | read | Read plans, rollouts, issues and access grants | Plans and plan checks · Rollouts, task runs and logs · Issues and comments · Releases · Rollback previews · The session of a running task · Changelogs and revisions · SQL sheets you have access to, which hold the statements of plans, releases and revisions · Access grants, including pending requests | 27 READ methods: `GetTaskRunSession`, issue (6), plan (3), rollout (6) and release (3) reads, changelog reads (2), revision reads (2), `GetSheet`, access-grant reads (3, with `SearchMyAccessGrants`) |
-| Workspace | read | Read workspace basics: projects, instances and databases | Projects · Instances and their database roles · Databases and database groups · Workload identities and who can sign in as them · Your own session and workspace facts · The plan and what it includes | 21 READ methods, with `InstanceRoleService/ListInstanceRoles` |
+| Workspace | read | Read workspace basics: projects, instances and databases | Projects · Instances and their database roles · Databases and database groups · Your own session and workspace facts · The plan and what it includes | 19 READ methods, with `InstanceRoleService/ListInstanceRoles` |
 | Workspace | read | Read the audit log | Search and export the audit log, as the console does, with the SQL its entries hold · Other people's query history, where your role allows it | 4 READ methods: `SearchAuditLogs`, `ExportAuditLogs`, `ListQueryHistories` (2: its older name in `SQLService` too) |
-| Policies | read | Read users, accounts, roles, policies and settings | Users, service accounts, groups and who holds which role · Roles and their permissions · Sign-in providers, without their secrets · Every policy type · Every setting but the MCP access policy, without stored secrets · Each database's column classification · SQL review configs | 24 READ methods |
+| Policies | read | Read users, accounts, roles, policies and settings | Users, service accounts, groups and who holds which role · Workload identities and who can sign in as them · Roles and their permissions · Sign-in providers, without their secrets · Every policy type · Every setting but the MCP access policy, without stored secrets · Each database's column classification · SQL review configs | 26 READ methods |
 | — | — | *Read-only serves the rows above* | | 89 methods |
 | Databases | write | Run DML and DDL statements | INSERT, UPDATE, DELETE, CREATE, ALTER, DROP through queries, as far as the engine and the user's own permissions allow · Where the user's MCP client supports confirmations, a query that is not a read as far as the engine can check it runs only after the user confirms it · In other clients such a query can run without asking | Not a method: the statement clamp in `mcp_sql_clamp.go`, which Read-write lifts. A statement Bytebase cannot show is a read runs only through the `query_database` tool, which asks the user to confirm it when the client can show the form (`mcp_sql_write.go`) |
 | Databases | write | Export query results | Export results as files. Data leaves Bytebase · Only statements Bytebase can show are reads | 1 WRITE method: `SQLService/Export`, which requires the user's own `bb.sql.export` on the data it reads, from a role or a matching export grant, and runs only statements Bytebase can show are reads |
@@ -528,7 +528,7 @@ mode, a write runs only as a rollout, and neither surface says so beside the row
 claim to cover every READ and WRITE method: each title names its main objects, and its docs
 sub-items list the rest. A title therefore does not name everything its row serves; under Read-only
 the card does not say that a session can read workload identities and who can sign in as them, which the
-workspace read row's sub-items do. That is accepted with the second revision's shorter titles.
+Policies read row's sub-items do. That is accepted with the second revision's shorter titles.
 A method annotated into either class is
 served the moment it is annotated, whether or not a row names it. The first draft closed that with
 a row table in `backend/api/v1/mcp_gate.go` and a lint in `mcp_gate_test.go`, so a class change
@@ -645,7 +645,8 @@ A read takes the category of what it reads. The pairs the split was drawn to sep
 Cases the questions decide that a reader might place otherwise: saved queries are Databases, a
 person's own SQL that runs against the database; changelogs and revisions are Changes and access,
 the record of what changes did; a workload identity is Workspace, an identity the workspace manages, as
-an added instance is a server it manages; sync is Workspace, a refresh of what Bytebase knows about
+an added instance is a server it manages, and reading one is Policies, as for a service account and every
+other account; sync is Workspace, a refresh of what Bytebase knows about
 its inventory, with no effect on a database's contents; column
 classification, review configs and CEL parsing are Policies, the conditions rules apply; an
 instance's database roles are Workspace, since reading an instance returns them. Masking exemptions are read through `GetPolicy` and

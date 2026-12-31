@@ -91,34 +91,35 @@ func (s *ceilingStore) settings() *storepb.MCPSetting {
 // stepNeeds is every word a result may send an agent on with, and the rows the
 // step needs. TestToolsRunWithTheirRowsOnly holds the tools' rows to the tools.
 var stepNeeds = map[string][]auth.MCPRow{
-	"query_database":                auth.MCPStepQuery.Rows(),
-	"SQLService/Export":             auth.MCPStepExport.Rows(),
-	"get_schema":                    auth.MCPStepGetSchema.Rows(),
-	"request_access_grant":          auth.MCPStepRequestAccess.Rows(),
-	"decide_issue":                  auth.MCPStepDecideIssue.Rows(),
-	"set_just_in_time_access":       auth.MCPStepSetJIT.Rows(),
-	"grant_masking_exemption":       auth.MCPStepGrantExemption.Rows(),
-	"revoke_masking_exemption":      auth.MCPStepChangeExemption.Rows(),
-	"RolloutService/ListTaskRuns":   auth.MCPStepListTaskRuns.Rows(),
-	"RolloutService/CreateRollout":  auth.MCPStepCreateRollout.Rows(),
-	"RolloutService/BatchRunTasks":  auth.MCPStepCreateRollout.Rows(),
-	"SQLService/Query":              auth.MCPStepQuery.Rows(),
-	"SettingService/GetSetting":     {storepb.MCPSetting_Customized_READ_POLICIES},
-	"OrgPolicyService/GetPolicy":    {storepb.MCPSetting_Customized_READ_POLICIES},
-	"ProjectService/SetIamPolicy":   {storepb.MCPSetting_Customized_MANAGE_USERS},
-	"OrgPolicyService/UpdatePolicy": auth.MCPStepUpdatePolicy.Rows(),
-	"InstanceService/AddDataSource": {storepb.MCPSetting_Customized_MANAGE_INSTANCES},
-	"get_gitops_workflow":           {storepb.MCPSetting_Customized_READ_POLICIES},
-	"propose_database_change":       {storepb.MCPSetting_Customized_PROPOSE_CHANGES},
-	nextActionCreateRollout:         auth.MCPStepCreateRollout.Rows(),
-	nextActionMonitorRollout:        {storepb.MCPSetting_Customized_READ_CHANGES},
-	nextActionWaitPlanCheck:         {storepb.MCPSetting_Customized_READ_CHANGES},
+	"query_database":                                 auth.MCPStepQuery.Rows(),
+	"SQLService/Export":                              auth.MCPStepExport.Rows(),
+	"get_schema":                                     auth.MCPStepGetSchema.Rows(),
+	"request_access_grant":                           auth.MCPStepRequestAccess.Rows(),
+	"decide_issue":                                   auth.MCPStepDecideIssue.Rows(),
+	"set_just_in_time_access":                        auth.MCPStepSetJIT.Rows(),
+	"grant_masking_exemption":                        auth.MCPStepGrantExemption.Rows(),
+	"revoke_masking_exemption":                       auth.MCPStepChangeExemption.Rows(),
+	"RolloutService/ListTaskRuns":                    auth.MCPStepListTaskRuns.Rows(),
+	"RolloutService/CreateRollout":                   auth.MCPStepCreateRollout.Rows(),
+	"RolloutService/BatchRunTasks":                   auth.MCPStepCreateRollout.Rows(),
+	"SQLService/Query":                               auth.MCPStepQuery.Rows(),
+	"SettingService/GetSetting":                      {storepb.MCPSetting_Customized_READ_POLICIES},
+	"OrgPolicyService/GetPolicy":                     {storepb.MCPSetting_Customized_READ_POLICIES},
+	"ProjectService/SetIamPolicy":                    {storepb.MCPSetting_Customized_MANAGE_USERS},
+	"OrgPolicyService/UpdatePolicy":                  auth.MCPStepUpdatePolicy.Rows(),
+	"InstanceService/AddDataSource":                  {storepb.MCPSetting_Customized_MANAGE_INSTANCES},
+	"get_gitops_workflow":                            {storepb.MCPSetting_Customized_READ_POLICIES},
+	"WorkloadIdentityService/ListWorkloadIdentities": {storepb.MCPSetting_Customized_READ_POLICIES},
+	"propose_database_change":                        {storepb.MCPSetting_Customized_PROPOSE_CHANGES},
+	nextActionCreateRollout:                          auth.MCPStepCreateRollout.Rows(),
+	nextActionMonitorRollout:                         {storepb.MCPSetting_Customized_READ_CHANGES},
+	nextActionWaitPlanCheck:                          {storepb.MCPSetting_Customized_READ_CHANGES},
 	// Named only to say that call_api refuses it.
 	"IssueService/ApproveIssue": nil,
 	// These work with every row off, and refuse a request by its own row.
 	"administer_workspace": nil, "call_api": nil, "search_api": nil, "reauthorize": nil,
 	"DatabaseService/ListDatabases": nil, "DatabaseService/SearchDatabases": nil, "DatabaseGroupService/ListDatabaseGroups": nil,
-	"WorkloadIdentityService/ListWorkloadIdentities": nil, "ProjectService/GetProject": nil, "ActuatorService/GetActuatorInfo": nil,
+	"ProjectService/GetProject": nil, "ActuatorService/GetActuatorInfo": nil,
 }
 
 var (
@@ -253,6 +254,9 @@ type gatedAPI struct {
 	// through. The check before a form is no write.
 	attempted atomic.Int32
 	served    atomic.Int32
+	// refused counts what the policy refused. Each one is an audit line, also
+	// where the tool goes on without the answer.
+	refused atomic.Int32
 	// reads counts the reads served, and afterRead, when set, runs after each.
 	reads     atomic.Int32
 	afterRead func()
@@ -473,6 +477,9 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})(ctx, connect.Spec{Procedure: procedure, StreamType: connect.StreamTypeUnary}, &gateStream{message: message})
 	if err != nil {
+		if connect.CodeOf(err) == connect.CodePermissionDenied {
+			g.refused.Add(1)
+		}
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			w.Header().Set(auth.MCPNotRunHeader, "true")
 		}
@@ -940,10 +947,12 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 			stores := newCustomizedStore()
 			stores.rows = rows
 			user := &asker{answer: tool.accept()}
-			_, _, session := connectToGatedServer(t, tool.api, stores, user)
+			_, gated, session := connectToGatedServer(t, tool.api, stores, user)
 			res := callConfirmedTool(t, session, tool.call)
 			if res.IsError {
 				require.Zero(t, user.asked.Load(), "nobody is asked about what is then refused")
+			} else {
+				require.Zero(t, gated.refused.Load(), "a call that works asks for nothing the policy refuses")
 			}
 			return res
 		}
