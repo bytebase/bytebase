@@ -249,12 +249,56 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       return projects;
     },
 
-    batchGetOrFetchProjects: async (names) => {
+    batchGetOrFetchProjects: async (names, silent = false) => {
       const validNames = [...new Set(names)].filter(
         (name) => isValidProjectName(name) && name !== defaultProjectName(get)
       );
-      const pending = validNames.filter((name) => !get().projectsByName[name]);
-      await get().batchFetchProjects(pending);
+      const inFlight: Promise<Project | undefined>[] = [];
+      const pending: string[] = [];
+      for (const name of validNames) {
+        if (get().projectsByName[name]) continue;
+        const active = get().projectRequests[name];
+        if (active) {
+          inFlight.push(active);
+        } else {
+          pending.push(name);
+        }
+      }
+
+      let batchPromise: Promise<Project[]> | undefined;
+      if (pending.length > 0) {
+        batchPromise = get().batchFetchProjects(pending, silent);
+        const entries: Record<string, Promise<Project | undefined>> = {};
+        for (const name of pending) {
+          entries[name] = batchPromise.then(
+            () => get().projectsByName[name],
+            () => undefined
+          );
+        }
+        set((state) => ({
+          projectRequests: { ...state.projectRequests, ...entries },
+        }));
+        void batchPromise
+          .catch(() => undefined)
+          .finally(() => {
+            set((state) => {
+              let changed = false;
+              const next = { ...state.projectRequests };
+              for (const name of pending) {
+                if (next[name] === entries[name]) {
+                  delete next[name];
+                  changed = true;
+                }
+              }
+              return changed ? { projectRequests: next } : {};
+            });
+          });
+      }
+
+      const tasks: Promise<unknown>[] = [];
+      if (inFlight.length > 0) tasks.push(Promise.all(inFlight));
+      if (batchPromise) tasks.push(batchPromise);
+      if (tasks.length > 0) await Promise.all(tasks);
       return validNames.map((name) => get().getProjectByName(name));
     },
 

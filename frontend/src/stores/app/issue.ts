@@ -102,7 +102,7 @@ export const createIssueSlice: AppSliceCreator<IssueSlice> = (_set, get) => ({
       listCallOptions(report)
     );
     const issues = resp.issues;
-    await get().batchFetchProjects(
+    await get().batchGetOrFetchProjects(
       uniq(
         issues.map((issue) => projectResourceFromIssueName(issue.name))
       ).filter(Boolean),

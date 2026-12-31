@@ -2304,13 +2304,57 @@ describe("useAppStore", () => {
 
     const projects = await store
       .getState()
-      .batchGetOrFetchProjects([projectA.name, projectB.name]);
+      .batchGetOrFetchProjects([projectA.name, projectB.name], true);
 
     expect(projects).toEqual([projectA, projectB]);
     expect(mocks.searchProjects).toHaveBeenCalledTimes(1);
     expect(mocks.searchProjects.mock.calls[0]?.[0]?.filter).toBe(
       'resource_id in ["b"]'
     );
+  });
+
+  test("batchGetOrFetchProjects deduplicates concurrent requests for the same projects", async () => {
+    let resolveSearch!: (value: { projects: (typeof projectA)[] }) => void;
+    mocks.searchProjects.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSearch = resolve;
+      })
+    );
+    const store = createAppStore();
+
+    const first = store
+      .getState()
+      .batchGetOrFetchProjects([projectA.name, projectB.name], true);
+    const second = store
+      .getState()
+      .batchGetOrFetchProjects([projectA.name, projectB.name], true);
+
+    expect(mocks.searchProjects).toHaveBeenCalledTimes(1);
+    resolveSearch({ projects: [projectA, projectB] });
+
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      [projectA, projectB],
+      [projectA, projectB],
+    ]);
+    expect(store.getState().projectRequests).toEqual({});
+  });
+
+  test("batchGetOrFetchProjects clears in-flight entries after failure so retries succeed", async () => {
+    const failure = new Error("offline");
+    mocks.searchProjects
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ projects: [projectA] });
+    const store = createAppStore();
+
+    await expect(
+      store.getState().batchGetOrFetchProjects([projectA.name], true)
+    ).rejects.toBe(failure);
+    expect(store.getState().projectRequests).toEqual({});
+
+    await expect(
+      store.getState().batchGetOrFetchProjects([projectA.name], true)
+    ).resolves.toEqual([projectA]);
+    expect(mocks.searchProjects).toHaveBeenCalledTimes(2);
   });
 
   test("keeps default project only when searchProjects opts in", async () => {
