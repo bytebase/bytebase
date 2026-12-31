@@ -12,6 +12,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+vi.mock("@/modules/sql-editor/store", () => ({
+  useSQLEditorStore: (
+    selector: (state: { setShowConnectionPanel: () => void }) => unknown
+  ) => selector({ setShowConnectionPanel: vi.fn() }),
+}));
+vi.mock("@/modules/sql-editor/store/editor", () => ({
+  getSQLEditorEditorState: () => ({
+    project: "projects/proj1",
+    projectContextReady: true,
+  }),
+}));
 vi.mock("@/modules/sql-editor/store/tab", () => ({
   useOpenTabList: () => mocks.tabs,
   useSQLEditorTabState: (selector: (state: { currentTabId: string }) => unknown) =>

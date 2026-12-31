@@ -19,12 +19,15 @@ import { TabScroller } from "@/components/ui/tab-scroller";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { tabListEvents } from "@/modules/sql-editor/model/TabList/events";
+import { useSQLEditorStore } from "@/modules/sql-editor/store";
+import { getSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import {
   getSQLEditorTabsState,
   useOpenTabList,
   useSQLEditorTabState,
 } from "@/modules/sql-editor/store/tab";
 import type { SQLEditorTab } from "@/types/sqlEditor/tab";
+import { isValidProjectName } from "@/types/v1/project";
 import { TabContextMenu, type TabContextMenuHandle } from "./TabContextMenu";
 import { TabItem } from "./TabItem/TabItem";
 
@@ -50,6 +53,9 @@ type Props = {
  */
 export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
   const { t } = useTranslation();
+  const setShowConnectionPanel = useSQLEditorStore(
+    (s) => s.setShowConnectionPanel
+  );
 
   // Zustand's selector subscribes to in-place tab mutations because
   // `updateTab` reassigns / triggers an immer produce on `tabsById`,
@@ -138,6 +144,14 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
       // A blank tab stays local until auto-save sees SQL content.
       const addedTab = getSQLEditorTabsState().addTab();
       onSelectTab?.(addedTab);
+      const editor = getSQLEditorEditorState();
+      if (
+        !homeActive &&
+        editor.projectContextReady &&
+        isValidProjectName(editor.project)
+      ) {
+        setShowConnectionPanel(true);
+      }
       requestAnimationFrame(() => {
         const el = scrollRef.current;
         if (el) el.scrollTo(el.scrollWidth, 0);

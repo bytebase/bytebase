@@ -709,6 +709,10 @@ test.describe("Maximize is momentary: a tab switch hands the editor back (M2)", 
     await expect(restoreToggle()).toHaveAttribute("aria-pressed", "true");
 
     await page.getByRole("button", { name: enUS.common.add, exact: true }).click();
+    const picker = page.getByRole("dialog", { name: enUS.database.select, exact: true });
+    await expect(picker).toBeVisible();
+    await picker.getByRole("button", { name: enUS.common.close, exact: true }).click();
+    await expect(picker).toBeHidden();
     // The new tab has no result pane, hence no toggle, and a full-height editor.
     await expect(restoreToggle()).toHaveCount(0);
     await expect(maximizeToggle()).toHaveCount(0);

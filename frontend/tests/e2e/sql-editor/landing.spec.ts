@@ -1621,6 +1621,10 @@ test("Project restoration blocks tab edits until saved tabs are ready and preser
     const restored = page.locator(`[data-tab-id="${restoredTabId}"]`);
     await expect(restored).toContainText(savedQueries[0].title);
     await page.getByRole("button", { name: "Add", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "Select database", exact: true });
+    await expect(picker).toBeVisible();
+    await picker.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(picker).toBeHidden();
     await expect(editor.codeEditor).toBeVisible();
     const draftTabId = await editor.activeTab().getAttribute("data-tab-id");
     expect(draftTabId).toBeTruthy();
