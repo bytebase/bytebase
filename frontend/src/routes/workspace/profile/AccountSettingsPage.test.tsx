@@ -291,6 +291,20 @@ describe("AccountSettingsPage", () => {
     unmount();
   });
 
+  test("places the associated email and phone labels before the hints and controls", async () => {
+    const { container, render, unmount } = renderIntoContainer(<AccountSettingsPage />);
+    await render();
+    for (const id of ["account-email", "account-phone"]) {
+      const input = container.querySelector("#" + id)!;
+      const label = container.querySelector(`label[for="${id}"]`)!;
+      const hint = input.closest('[data-slot="form-field"]')!
+        .querySelector('[data-slot="form-field-description"]')!;
+      expect(label.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(hint.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    unmount();
+  });
+
   test("does not let you change your own sign-in email", async () => {
     // Moving an account to another address changes the identity someone signs
     // in with. That is an administrative act, done from the Users directory,

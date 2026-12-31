@@ -2,6 +2,7 @@ import { clone } from "@bufbuild/protobuf";
 import { isEqual } from "lodash-es";
 import { EllipsisVertical, Info } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import {
@@ -86,6 +87,7 @@ export function ProjectWebhookForm({
     clone(WebhookSchema, webhook)
   );
   const [loading, setLoading] = useState(false);
+  const [createdDraft, setCreatedDraft] = useState<Webhook>();
   const [deleteTarget, setDeleteTarget] = useState<{
     projectName: string;
     webhook: Webhook;
@@ -112,6 +114,7 @@ export function ProjectWebhookForm({
   // Sync state when webhook prop changes (e.g. navigating to a different webhook)
   useEffect(() => {
     setState(clone(WebhookSchema, webhook));
+    setCreatedDraft(undefined);
   }, [webhook]);
 
   // Fetch IM setting on mount
@@ -205,7 +208,8 @@ export function ProjectWebhookForm({
     [webhook, state]
   );
 
-  useUnsavedChangesGuard(valueChanged);
+  const alreadyCreated = create && isEqual(state, createdDraft);
+  useUnsavedChangesGuard(valueChanged && !alreadyCreated);
 
   const allowCreate = useMemo(
     () =>
@@ -289,6 +293,8 @@ export function ProjectWebhookForm({
         updatedProject.webhooks,
         state
       );
+      // The router checks the leave guard synchronously, before batched updates render.
+      flushSync(() => setCreatedDraft(state));
       router.push(
         createdWebhook
           ? {
@@ -655,7 +661,7 @@ export function ProjectWebhookForm({
             {allowEdit &&
               (create ? (
                 <Button
-                  disabled={!allowCreate || loading}
+                  disabled={!allowCreate || alreadyCreated || loading}
                   onClick={createWebhook}
                 >
                   {t("common.create")}

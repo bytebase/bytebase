@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { fireEvent } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -14,6 +15,8 @@ import { ProjectWebhookForm } from "./ProjectWebhookForm";
   true;
 
 const mocks = vi.hoisted(() => ({
+  beforeEach: vi.fn((_guard: (to: unknown, from: unknown, next: (value?: boolean) => void) => void) => () => {}),
+  push: vi.fn(),
   getOrFetchSettingByName: vi.fn(),
   permission: true,
   supportDirectMessage: false,
@@ -41,8 +44,8 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@/app/router", () => ({
   router: {
-    beforeEach: vi.fn(() => () => {}),
-    push: vi.fn(),
+    beforeEach: mocks.beforeEach,
+    push: mocks.push,
     resolve: vi.fn(() => ({ href: "#" })),
   },
 }));
@@ -60,6 +63,7 @@ vi.mock("@/types", () => ({
     {
       type: WebhookType.SLACK,
       name: "Slack",
+      urlPlaceholder: "Webhook URL",
       supportDirectMessage: mocks.supportDirectMessage,
     },
   ],
@@ -105,6 +109,7 @@ afterEach(() => {
     container.remove();
   }
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 const renderForm = (createMode: boolean) => {
@@ -133,6 +138,37 @@ const renderForm = (createMode: boolean) => {
 };
 
 describe("ProjectWebhookForm", () => {
+  test("protects unsaved edits but clears the guard before navigating after create", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const container = renderForm(true);
+    const url = container.querySelector('input[placeholder="Webhook URL"]')!;
+    const submit = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "common.create"
+    )!;
+    const next = vi.fn();
+    const leave = () => mocks.beforeEach.mock.calls.at(-1)![0]({}, {}, next);
+    fireEvent.change(url, { target: { value: "https://example.com/hook" } });
+    expect(submit).toBeEnabled();
+    store.createProjectWebhook.mockRejectedValueOnce(new Error("Failed"));
+    await act(async () => submit.click());
+    expect(store.createProjectWebhook).toHaveBeenCalledOnce();
+    expect(mocks.push).not.toHaveBeenCalled();
+    leave();
+    expect(next).toHaveBeenCalledWith(false);
+    confirm.mockClear();
+    next.mockClear();
+
+    store.createProjectWebhook.mockResolvedValueOnce(create(ProjectSchema, { name: "projects/p" }));
+    mocks.push.mockImplementationOnce(leave);
+    await act(async () => submit.click());
+    expect(next).toHaveBeenCalledWith();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(submit).toBeDisabled();
+    fireEvent.change(url, { target: { value: "https://example.com/other" } });
+    leave();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
   test("keeps direct-message configuration help in a shared non-failure alert footer", async () => {
     mocks.supportDirectMessage = true;
     const container = renderForm(true);

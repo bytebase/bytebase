@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 // Static image imports — Vite cannot resolve dynamic src in <img>
 import dingtalkIcon from "@/assets/im/dingtalk.png";
@@ -9,6 +9,7 @@ import slackIcon from "@/assets/im/slack.png";
 import teamsIcon from "@/assets/im/teams.svg";
 import wecomIcon from "@/assets/im/wecom.png";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { ListResults } from "@/components/ListFeedback";
 import { SecretInput } from "@/components/SecretInput";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -135,7 +136,7 @@ const UPDATE_MASKS: Record<IMProviderType, string> = {
 
 function createIMSetting(
   wt: IMProviderType,
-  init?: Record<string, string>
+  init: Record<string, string>
 ): AppIMSetting_IMSetting {
   switch (wt) {
     case WebhookType.SLACK:
@@ -189,56 +190,35 @@ function createIMSetting(
   }
 }
 
-function getInitialValues(
-  wt: IMProviderType,
-  stored?: AppIMSetting_IMSetting
-): Record<string, string> {
-  const fields = IM_FIELDS[wt];
-  if (!stored) {
-    return Object.fromEntries(fields.map((f) => [f.key, ""]));
-  }
-  const payloadObj = (stored.payload?.value ?? {}) as Record<string, unknown>;
-  const result: Record<string, string> = {};
-  for (const field of fields) {
-    const v = payloadObj[field.key];
-    result[field.key] = typeof v === "string" && v !== "" ? "*********" : "";
-  }
-  return result;
-}
-
-function getStoredIMSetting() {
-  const setting = useAppStore
-    .getState()
-    .getSettingByName(Setting_SettingName.APP_IM);
-  if (setting?.value?.value?.case !== "appIm") {
-    return create(AppIMSettingSchema, { settings: [] });
-  }
-  return setting.value.value.value;
-}
-
-// --- Component ---
-
 export function IMPage() {
   const { t } = useTranslation();
   const allowEdit = hasWorkspacePermissionV2("bb.settings.set");
 
-  const settingsByName = useAppStore((s) => s.settingsByName);
-  const storedSetting = useMemo(() => getStoredIMSetting(), [settingsByName]);
-  const storedByType = useMemo(
-    () => new Map(storedSetting.settings.map((item) => [item.type, item])),
-    [storedSetting]
+  const setting = useAppStore((s) =>
+    s.getSettingByName(Setting_SettingName.APP_IM)
   );
-
-  const [initialized, setInitialized] = useState(false);
+  const payload = setting?.value?.value;
+  const providers =
+    payload?.case === "appIm" ? payload.value.settings : undefined;
+  const configuredTypes = new Set(providers?.map((item) => item.type));
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const [activeType, setActiveType] = useState<IMProviderType | null>(null);
   const [sessionKey, setSessionKey] = useState(0);
 
   useEffect(() => {
+    let current = true;
+    const finish = () => {
+      if (current) setLoaded(true);
+    };
     void useAppStore
       .getState()
-      .getOrFetchSettingByName(Setting_SettingName.APP_IM)
-      .finally(() => setInitialized(true));
-  }, []);
+      .getOrFetchSettingByName(Setting_SettingName.APP_IM, true)
+      .then(finish, finish);
+    return () => {
+      current = false;
+    };
+  }, [attempt]);
 
   const openProvider = (wt: IMProviderType) => {
     setActiveType(wt);
@@ -256,80 +236,97 @@ export function IMPage() {
         }
       />
 
-      {initialized && (
-        <div className="overflow-hidden rounded-sm border border-block-border">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-control-bg">
-                <TableHead>
-                  {t("settings.export-destinations.provider")}
-                </TableHead>
-                <TableHead className="hidden sm:table-cell">
-                  {t("common.status")}
-                </TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {IM_TYPES.map((wt) => {
-                const key = IM_TYPE_KEY[wt];
-                const label = IM_LABELS[wt];
-                const icon = IM_ICON_MAP[key];
-                const configured = storedByType.has(wt);
-                const action = !configured
-                  ? t("common.configure")
-                  : allowEdit
-                    ? t("common.edit")
-                    : t("common.view");
-                const statusBadge = configured ? (
-                  <Badge variant="success" className="whitespace-nowrap">
-                    {t("settings.export-destinations.configured")}
-                  </Badge>
-                ) : (
-                  <Badge className="whitespace-nowrap">
-                    {t("settings.export-destinations.not-configured")}
-                  </Badge>
-                );
-                return (
-                  <TableRow key={key}>
-                    <TableCell>
-                      <div className="flex items-center gap-x-3">
-                        {icon && (
-                          <img src={icon} alt="" className="size-6 shrink-0" />
-                        )}
-                        <div className="flex min-w-0 flex-col items-start gap-y-1">
-                          <span className="font-medium text-main">{label}</span>
-                          <span className="sm:hidden">{statusBadge}</span>
+      {!loaded ? (
+        <div role="status">{t("common.loading")}</div>
+      ) : (
+        <ListResults
+          resource={{ label: t("settings.sidebar.im-integration") }}
+          failure={providers ? undefined : "initial"}
+          onRetry={() => {
+            setLoaded(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          <div className="overflow-hidden rounded-sm border border-block-border">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-control-bg">
+                  <TableHead>
+                    {t("settings.export-destinations.provider")}
+                  </TableHead>
+                  <TableHead className="hidden sm:table-cell">
+                    {t("common.status")}
+                  </TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {IM_TYPES.map((wt) => {
+                  const key = IM_TYPE_KEY[wt];
+                  const label = IM_LABELS[wt];
+                  const icon = IM_ICON_MAP[key];
+                  const configured = configuredTypes.has(wt);
+                  const action = !configured
+                    ? t("common.configure")
+                    : allowEdit
+                      ? t("common.edit")
+                      : t("common.view");
+                  const statusBadge = configured ? (
+                    <Badge variant="success" className="whitespace-nowrap">
+                      {t("settings.export-destinations.configured")}
+                    </Badge>
+                  ) : (
+                    <Badge className="whitespace-nowrap">
+                      {t("settings.export-destinations.not-configured")}
+                    </Badge>
+                  );
+                  return (
+                    <TableRow key={key}>
+                      <TableCell>
+                        <div className="flex items-center gap-x-3">
+                          {icon && (
+                            <img
+                              src={icon}
+                              alt=""
+                              className="size-6 shrink-0"
+                            />
+                          )}
+                          <div className="flex min-w-0 flex-col items-start gap-y-1">
+                            <span className="font-medium text-main">
+                              {label}
+                            </span>
+                            <span className="sm:hidden">{statusBadge}</span>
+                          </div>
                         </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      {statusBadge}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        appearance="outline"
-                        size="sm"
-                        aria-label={`${action} ${label}`}
-                        disabled={!configured && !allowEdit}
-                        onClick={() => openProvider(wt)}
-                      >
-                        {action}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">
+                        {statusBadge}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          appearance="outline"
+                          size="sm"
+                          aria-label={`${action} ${label}`}
+                          disabled={!configured && !allowEdit}
+                          onClick={() => openProvider(wt)}
+                        >
+                          {action}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        </ListResults>
       )}
 
       <IMProviderSheet
         open={activeType !== null}
         providerType={activeType}
         sessionKey={sessionKey}
-        stored={activeType !== null ? storedByType.get(activeType) : undefined}
+        isConfigured={activeType !== null && configuredTypes.has(activeType)}
         allowEdit={allowEdit}
         onClose={() => setActiveType(null)}
       />
@@ -341,24 +338,24 @@ function IMProviderSheet({
   open,
   providerType,
   sessionKey,
-  stored,
+  isConfigured,
   allowEdit,
   onClose,
 }: {
   open: boolean;
   providerType: IMProviderType | null;
   sessionKey: number;
-  stored?: AppIMSetting_IMSetting;
+  isConfigured: boolean;
   allowEdit: boolean;
   onClose: () => void;
 }) {
   // Keep the last opened provider stable through the sheet close animation.
   const snapshotRef = useRef<{
     type: IMProviderType;
-    stored?: AppIMSetting_IMSetting;
+    isConfigured: boolean;
   } | null>(null);
   if (open && providerType !== null) {
-    snapshotRef.current = { type: providerType, stored };
+    snapshotRef.current = { type: providerType, isConfigured };
   }
   const snapshot = snapshotRef.current;
   const [saving, setSaving] = useState(false);
@@ -374,7 +371,7 @@ function IMProviderSheet({
           <IMProviderForm
             key={sessionKey}
             providerType={snapshot.type}
-            stored={snapshot.stored}
+            isConfigured={snapshot.isConfigured}
             allowEdit={allowEdit}
             saving={saving}
             setSaving={setSaving}
@@ -388,14 +385,14 @@ function IMProviderSheet({
 
 function IMProviderForm({
   providerType,
-  stored,
+  isConfigured,
   allowEdit,
   saving,
   setSaving,
   onClose,
 }: {
   providerType: IMProviderType;
-  stored?: AppIMSetting_IMSetting;
+  isConfigured: boolean;
   allowEdit: boolean;
   saving: boolean;
   setSaving: (next: boolean) => void;
@@ -406,27 +403,25 @@ function IMProviderForm({
   const label = IM_LABELS[providerType];
   const icon = IM_ICON_MAP[key];
   const fields = IM_FIELDS[providerType];
-  const isConfigured = stored !== undefined;
-
-  const initialValues = useMemo(
-    () => getInitialValues(providerType, stored),
-    [providerType, stored]
-  );
-  const [values, setValues] = useState<Record<string, string>>(initialValues);
+  // APP_IM reads redact every field; a write replaces the whole provider.
+  const [values, setValues] = useState<Record<string, string>>({});
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
 
-  const isDirty = fields.some((f) => values[f.key] !== initialValues[f.key]);
+  const isDirty = fields.some(({ key }) => !!values[key]);
+  const canSave =
+    allowEdit && !saving && fields.every(({ key }) => !!values[key]?.trim());
   useUnsavedChangesGuard(isDirty || saving);
 
   const handleSave = async () => {
-    if (!allowEdit || saving || !isDirty) return;
+    if (!canSave) return;
     setSaving(true);
     setErrorMessage(undefined);
     try {
       // Send only the provider being saved; the server splices it into the
       // stored setting and leaves the others alone.
       await useAppStore.getState().upsertSetting({
+        report: { byCaller: true },
         name: Setting_SettingName.APP_IM,
         value: create(SettingValueSchema, {
           value: {
@@ -462,6 +457,7 @@ function IMProviderForm({
     try {
       // Masking a provider the payload omits removes it.
       await useAppStore.getState().upsertSetting({
+        report: { byCaller: true },
         name: Setting_SettingName.APP_IM,
         value: create(SettingValueSchema, {
           value: {
@@ -479,10 +475,6 @@ function IMProviderForm({
         title: t("common.deleted"),
       });
       onClose();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : t("common.failed")
-      );
     } finally {
       setSaving(false);
     }
@@ -503,12 +495,17 @@ function IMProviderForm({
 
       <SheetBody>
         <FormFieldGroup density="compact">
+          {isConfigured && allowEdit && (
+            <p className="text-sm text-control-light">
+              {t("settings.im-integration.replace-credentials")}
+            </p>
+          )}
           {fields.map((field) => (
             <FormField key={field.key} title={<>{field.label}</>}>
               <SecretInput
                 aria-label={field.label}
                 disabled={!allowEdit || saving}
-                isCreating={!isConfigured}
+                allowEmpty={false}
                 placeholder={t("common.sensitive-placeholder")}
                 value={values[field.key] ?? ""}
                 onValueChange={(value) => {
@@ -533,6 +530,7 @@ function IMProviderForm({
               onOpenChange={setConfirmingDelete}
               title={t("settings.general.im.delete-title", { name: label })}
               confirmLabel={t("common.delete")}
+              failureTitle={t("common.failed")}
               onConfirm={handleDelete}
               trigger={
                 <Button
@@ -551,7 +549,7 @@ function IMProviderForm({
             {t("common.cancel")}
           </Button>
           {allowEdit && (
-            <Button disabled={!isDirty || saving} onClick={handleSave}>
+            <Button disabled={!canSave} onClick={handleSave}>
               {t("common.save")}
             </Button>
           )}

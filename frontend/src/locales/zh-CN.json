@@ -4385,7 +4385,8 @@
       }
     },
     "im-integration": {
-      "description": "即时通讯集成用于针对特定工单事件向用户推送私信消息。需要与项目 webhook 配合使用。"
+      "description": "即时通讯集成用于针对特定工单事件向用户推送私信消息。需要与项目 webhook 配合使用。",
+      "replace-credentials": "请输入全部凭据以替换已保存的配置。现有凭据无法显示。"
     },
     "mcp": {
       "connect": {
