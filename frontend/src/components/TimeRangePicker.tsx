@@ -276,7 +276,7 @@ export function TimeRangePicker({
               ? [
                   "inline-flex min-h-7 min-w-0 cursor-pointer flex-wrap items-center gap-x-1 rounded-xs px-2 py-1 text-xs font-medium",
                   applied
-                    ? "bg-selected-bg text-main hover:bg-selected-bg-hover"
+                    ? "bg-selected text-selected-text hover:bg-selected-hover"
                     : "text-control-light hover:bg-control-bg-hover hover:text-main",
                   "field-focus",
                 ]
@@ -309,7 +309,7 @@ export function TimeRangePicker({
             onClick={() => commit(undefined)}
             className={cn(
               appearance === "ghost"
-                ? "h-auto w-7 shrink-0 self-stretch rounded-l-none bg-selected-bg px-0 text-control-light hover:bg-selected-bg-hover hover:text-main"
+                ? "h-auto w-7 shrink-0 self-stretch rounded-l-none bg-selected px-0 text-selected-text hover:bg-selected-hover"
                 : "-ml-px h-auto w-8 shrink-0 self-stretch rounded-l-none px-0 text-control-light",
               compact && [TAP_AREA, "w-11"]
             )}

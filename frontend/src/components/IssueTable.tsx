@@ -323,7 +323,7 @@ function HeaderFilterTrigger({
       className={cn(
         "max-w-44 gap-1 px-2 font-medium",
         active
-          ? "bg-selected-bg text-main hover:bg-selected-bg-hover"
+          ? "bg-selected text-selected-text hover:bg-selected-hover"
           : "text-control-light hover:bg-control-bg-hover hover:text-main"
       )}
       {...props}
@@ -756,7 +756,7 @@ function DensityToggle({
         aria-pressed={density === "comfortable"}
         className={cn(
           density === "comfortable"
-            ? "bg-selected-bg text-selected hover:bg-selected-bg-hover"
+            ? "bg-selected text-selected-text hover:bg-selected-hover"
             : "text-control-light hover:text-main"
         )}
         onClick={() => onChange("comfortable")}
@@ -770,7 +770,7 @@ function DensityToggle({
         aria-pressed={density === "compact"}
         className={cn(
           density === "compact"
-            ? "bg-selected-bg text-selected hover:bg-selected-bg-hover"
+            ? "bg-selected text-selected-text hover:bg-selected-hover"
             : "text-control-light hover:text-main"
         )}
         onClick={() => onChange("compact")}
