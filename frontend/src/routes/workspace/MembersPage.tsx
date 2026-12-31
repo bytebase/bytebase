@@ -535,7 +535,10 @@ function MemberTable({
     const expired = bindings.filter((b) => isBindingPolicyExpired(b));
     return [
       ...groupProjectRoleBindings(active).map((group) => (
-        <Badge key={`active-${group.role}`} className="text-xs gap-x-1">
+        <Badge
+          key={`active-${group.role}`}
+          className="gap-x-1 text-xs whitespace-nowrap"
+        >
           {displayRoleTitleFromList(group.role, roleList)}
           {group.bindings.length > 1 && (
             <span className="text-control-light">
@@ -547,7 +550,7 @@ function MemberTable({
       ...groupProjectRoleBindings(expired).map((group) => (
         <Badge
           key={`expired-${group.role}`}
-          className="text-xs gap-x-1 line-through opacity-60"
+          className="gap-x-1 text-xs whitespace-nowrap line-through opacity-60"
         >
           {displayRoleTitleFromList(group.role, roleList)}
           {group.bindings.length > 1 && (
@@ -561,8 +564,8 @@ function MemberTable({
   };
 
   return (
-    <div className="border rounded-sm overflow-x-auto">
-      <Table>
+    <div className="overflow-x-auto rounded-sm border">
+      <Table className="min-w-[600px]">
         <TableHeader>
           <TableRow className="bg-control-bg">
             {allowEdit && (
@@ -682,8 +685,11 @@ function MemberTable({
                       {scope === "project"
                         ? renderProjectRoleSummary(mb.projectRoleBindings)
                         : sortRoles([...mb.workspaceLevelRoles]).map((role) => (
-                            <Badge key={role} className="text-xs gap-x-1">
-                              <Building2 className="h-3 w-3" />
+                            <Badge
+                              key={role}
+                              className="gap-x-1 text-xs whitespace-nowrap"
+                            >
+                              <Building2 className="size-3 shrink-0" />
                               {displayRoleTitleFromList(role, roleList)}
                             </Badge>
                           ))}
@@ -2482,11 +2488,13 @@ export function MembersPage({ projectId }: { projectId?: string }) {
       )}
 
       <PageToolbar>
-        <SearchInput
-          placeholder={t("settings.members.search-member")}
-          value={memberSearchText}
-          onChange={(e) => setMemberSearchText(e.target.value)}
-        />
+        <div className="w-full sm:w-64">
+          <SearchInput
+            placeholder={t("settings.members.search-member")}
+            value={memberSearchText}
+            onChange={(e) => setMemberSearchText(e.target.value)}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <PermissionGuard {...setIamPolicyPermissionGuard}>
             {({ disabled }) => (

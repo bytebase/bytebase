@@ -24,6 +24,7 @@ import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Separator } from "@/components/ui/separator";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { usePlanFeature, useServerState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
@@ -393,7 +394,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                     />
                   }
                 />
-                <hr className="my-1" />
+                <Separator className="my-1" />
               </>
             )}
 
@@ -571,7 +572,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                   </div>
                 </FormField>
 
-                <hr className="my-1" />
+                <Separator className="my-1" />
               </>
             )}
 
@@ -673,7 +674,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
               )}
             </SwitchList>
 
-            <hr className="my-1" />
+            <Separator className="my-1" />
 
             {/* Sub-section 5: Token Duration */}
             {/* Refresh Token Duration */}
