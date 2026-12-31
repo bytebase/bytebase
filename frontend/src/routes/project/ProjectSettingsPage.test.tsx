@@ -63,7 +63,8 @@ vi.mock("@/stores/workspaceApprovalSetting", () => ({
   useWorkspaceApprovalSettingStore: { getState: () => ({fetchConfig:async()=>true, getRulesBySource:()=>[]}) },
 }));
 vi.mock("@/types", () => ({ isDefaultProject: () => false }));
-vi.mock("@/utils", () => ({
+vi.mock("@/utils", async () => ({
+  ...await import("@/utils/css"),
   convertLabelsToKVList: () => [],
   MAX_LABEL_VALUE_LENGTH: 63,
   convertKVListToLabels: (entries: { key: string; value: string }[]) =>
@@ -94,6 +95,29 @@ const settings=()=>{
   return screen.getByDisplayValue("Sample project");
 };
 describe("ProjectSettingsPage", () => {
+  test("explains duplicate issue labels, names the controls and clears pending input on Cancel", () => {
+    settings();
+    const input = screen.getByRole("textbox", { name: "Issue Labels" });
+    const enter = (value: string) => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    };
+    enter("Priority");
+    expect(screen.getByLabelText("Color for Priority")).toBeEnabled();
+    enter(" Priority ");
+    expect(input).toHaveAccessibleDescription("This issue label already exists.");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove label Priority" }));
+    expect(input).not.toHaveAttribute("aria-invalid", "true");
+    enter("Priority");
+    enter("Priority");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(input).toHaveValue("");
+    expect(screen.queryByLabelText("Color for Priority")).not.toBeInTheDocument();
+    expect(screen.queryByText("This issue label already exists.")).not.toBeInTheDocument();
+  });
+
   test("validates Name on blur, clears on correction and ignores padding",()=>{
     const input=settings();
     expect(input).toHaveAccessibleName(/^Name/);

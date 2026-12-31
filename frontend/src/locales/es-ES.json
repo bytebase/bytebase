@@ -3756,8 +3756,10 @@
           "self": "Aplicar revisión SQL"
         },
         "labels": {
+          "color": "Color de {{label}}",
           "configure-labels": "Configurar etiquetas",
           "description": "Se pueden colocar etiquetas en los problemas para su gestión.",
+          "duplicate": "Esta etiqueta de incidencia ya existe.",
           "force-issue-labels": {
             "description": "Exija al menos una etiqueta al crear problemas.",
             "self": "Requerir etiquetas para todos los problemas",
@@ -4385,7 +4387,8 @@
       }
     },
     "im-integration": {
-      "description": "La integración de IM se utilizará para enviar mensajes directos a los usuarios para eventos de incidencias específicos. Funciona con el webhook del proyecto."
+      "description": "La integración de IM se utilizará para enviar mensajes directos a los usuarios para eventos de incidencias específicos. Funciona con el webhook del proyecto.",
+      "replace-credentials": "Introduce todas las credenciales para reemplazar la configuración guardada. No se pueden mostrar los valores existentes."
     },
     "mcp": {
       "connect": {

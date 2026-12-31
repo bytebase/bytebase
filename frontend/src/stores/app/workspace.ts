@@ -30,6 +30,7 @@ import {
   EnvironmentSetting_EnvironmentSchema,
   EnvironmentSettingSchema,
   GetSettingRequestSchema,
+  type Setting,
   Setting_SettingName,
   SettingSchema,
   SettingValueSchema,
@@ -555,19 +556,29 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return response;
     },
 
-    getOrFetchSettingByName: async (name, silent = false) => {
+    getOrFetchSettingByName: async (name, report = false) => {
       const resourceName = `${settingNamePrefix}${Setting_SettingName[name]}`;
       const cached = get().settingsByName[resourceName];
       if (cached) return cached;
+      // Share the request, but only propagate errors to callers handling recovery.
+      const result = (request: Promise<Setting | undefined>) =>
+        typeof report === "object" && report.byCaller
+          ? request
+          : request.catch(() => undefined);
       const pending = get().settingRequests[resourceName];
-      if (pending) return pending;
+      if (pending) return result(pending);
 
       const request = settingServiceClientConnect
         .getSetting(
           createProto(GetSettingRequestSchema, { name: resourceName }),
-          {
-            contextValues: createContextValues().set(silentContextKey, silent),
-          }
+          typeof report === "boolean"
+            ? {
+                contextValues: createContextValues().set(
+                  silentContextKey,
+                  report
+                ),
+              }
+            : callOptions(report)
         )
         .then((response) => {
           set((state) => {
@@ -583,13 +594,13 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
           });
           return response;
         })
-        .catch(() => {
+        .catch((error) => {
           set((state) => {
             const { [resourceName]: _, ...settingRequests } =
               state.settingRequests;
             return { settingRequests };
           });
-          return undefined;
+          throw error;
         });
       set((state) => ({
         settingRequests: {
@@ -597,7 +608,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
           [resourceName]: request,
         },
       }));
-      return request;
+      return result(request);
     },
 
     subscriptionUnavailable: () =>

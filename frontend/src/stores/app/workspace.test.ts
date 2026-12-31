@@ -2,6 +2,10 @@ import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  silentContextKey,
+  skipErrorNotificationContextKey,
+} from "@/api/context-key";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import {
   AISettingSchema,
@@ -60,6 +64,26 @@ const aiSetting = (enabled: boolean, sqlReviewEnabled = false) =>
       },
     }),
   });
+
+test("caller-managed integration reads preserve auth handling and can retry a shared failure", async () => {
+  const store = createStore();
+  const name = Setting_SettingName.APP_IM;
+  const denied = new ConnectError("Forbidden", Code.PermissionDenied);
+  mocks.getSetting.mockRejectedValueOnce(denied);
+  const read = store.getOrFetchSettingByName(name, { byCaller: true });
+  const shared = store.getOrFetchSettingByName(name);
+  await expect(read).rejects.toBe(denied);
+  await expect(shared).resolves.toBeUndefined();
+  expect(mocks.getSetting).toHaveBeenCalledOnce();
+  const { contextValues } = mocks.getSetting.mock.calls[0][1];
+  expect(contextValues.get(skipErrorNotificationContextKey)).toBe(true);
+  expect(contextValues.get(silentContextKey)).toBeFalsy();
+  const setting = create(SettingSchema, { name: "settings/APP_IM" });
+  mocks.getSetting.mockResolvedValueOnce(setting);
+  await expect(
+    store.getOrFetchSettingByName(name, { byCaller: true })
+  ).resolves.toBe(setting);
+});
 
 test("retains the normalized external URL when the actuator refresh fails", async () => {
   const store = createStore();

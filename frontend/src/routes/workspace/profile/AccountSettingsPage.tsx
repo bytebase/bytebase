@@ -55,6 +55,7 @@ import {
   UpdateUserRequestSchema,
 } from "@/types/proto-es/v1/user_service_pb";
 import { hasWorkspacePermissionV2, setDocumentTitle } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import { getPasswordErrors, UserPasswordSection } from "./UserPasswordSection";
 
 /**
@@ -178,12 +179,13 @@ export function AccountSettingsPage() {
         create(UpdateUserRequestSchema, {
           user: { ...user, title, phone },
           updateMask: create(FieldMaskSchema, { paths }),
-        })
+        }),
+        { byCaller: true }
       );
       setCurrentUser(updated);
       notifyUpdated();
     } catch (error) {
-      setProfileError((error as ConnectError).message || t("common.failed"));
+      setProfileError(getErrorDetail(error) || t("common.failed"));
     } finally {
       setSavingProfile(false);
     }
@@ -321,10 +323,14 @@ export function AccountSettingsPage() {
                 </div>
               </div>
 
-              <FormField description={t("settings.account.email-managed")}>
-                <FormLabel htmlFor="account-email">
-                  {t("settings.profile.email")}
-                </FormLabel>
+              <FormField
+                title={
+                  <FormLabel htmlFor="account-email">
+                    {t("settings.profile.email")}
+                  </FormLabel>
+                }
+                description={t("settings.account.email-managed")}
+              >
                 <Input id="account-email" value={user.email} disabled />
               </FormField>
 
@@ -346,10 +352,14 @@ export function AccountSettingsPage() {
               </FormField>
 
               {isEndUser && (
-                <FormField description={t("settings.profile.phone-tips")}>
-                  <FormLabel htmlFor="account-phone">
-                    {t("settings.profile.phone")}
-                  </FormLabel>
+                <FormField
+                  title={
+                    <FormLabel htmlFor="account-phone">
+                      {t("settings.profile.phone")}
+                    </FormLabel>
+                  }
+                  description={t("settings.profile.phone-tips")}
+                >
                   <Input
                     id="account-phone"
                     value={phone}

@@ -1343,6 +1343,12 @@ part of a broader detail page.
 - Hide or disable Update while unchanged, saving, or waiting for required
   data. Respect permissions and explain external prerequisites near the
   blocked action. Do not mark an actionable control as disabled with ARIA.
+- Distinguish an unconfigured integration from a failed read. Offer setup
+  only after confirming there is no configuration. For a transient failure,
+  offer Retry in place of the configuration controls. Keep sign-in and
+  access-denied handling active when reporting the error inline.
+- For a connection test, show the failure once near the test action. Clear
+  the result when the tested values change or the user tries again.
 - Compare the normalized draft to the last confirmed values. Treat whitespace-only
   required names as empty. Show corrections on blur or submit, clear them as soon
   as valid, and associate the message with its input. Keep IDs and copy actions

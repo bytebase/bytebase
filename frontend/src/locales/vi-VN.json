@@ -3756,8 +3756,10 @@
           "self": "Bắt buộc đánh giá SQL"
         },
         "labels": {
+          "color": "Màu của {{label}}",
           "configure-labels": "Cấu hình nhãn",
           "description": "Có thể gắn nhãn vào các vấn đề để quản lý",
+          "duplicate": "Nhãn yêu cầu này đã tồn tại.",
           "force-issue-labels": {
             "description": "Yêu cầu ít nhất một nhãn khi tạo vấn đề.",
             "self": "Yêu cầu nhãn cho tất cả các vấn đề",
@@ -4385,7 +4387,8 @@
       }
     },
     "im-integration": {
-      "description": "Tích hợp IM sẽ được sử dụng để đẩy tin nhắn trực tiếp đến người dùng cho các sự kiện vấn đề cụ thể. Hoạt động với webhook của dự án."
+      "description": "Tích hợp IM sẽ được sử dụng để đẩy tin nhắn trực tiếp đến người dùng cho các sự kiện vấn đề cụ thể. Hoạt động với webhook của dự án.",
+      "replace-credentials": "Nhập đầy đủ thông tin xác thực để thay thế cấu hình đã lưu. Không thể hiển thị các giá trị hiện tại."
     },
     "mcp": {
       "connect": {

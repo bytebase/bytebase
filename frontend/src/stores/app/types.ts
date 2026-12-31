@@ -276,7 +276,7 @@ export type WorkspaceSlice = {
   getSettingByName: (name: Setting_SettingName) => Setting | undefined;
   getOrFetchSettingByName: (
     name: Setting_SettingName,
-    silent?: boolean
+    report?: boolean | ErrorReport
   ) => Promise<Setting | undefined>;
   // Puts a saved setting into the cache so consumers see fresh values without
   // a refresh.
@@ -925,15 +925,21 @@ export type ProjectWebhookSlice = {
     project: Project,
     webhookId: string
   ) => Webhook | undefined;
-  createProjectWebhook: (project: string, webhook: Webhook) => Promise<Project>;
+  createProjectWebhook: (
+    project: string,
+    webhook: Webhook,
+    report?: ErrorReport
+  ) => Promise<Project>;
   updateProjectWebhook: (
     webhook: Webhook,
-    updateMask: string[]
+    updateMask: string[],
+    report?: ErrorReport
   ) => Promise<Project>;
   deleteProjectWebhook: (webhook: Webhook) => Promise<Project>;
   testProjectWebhook: (
     project: Project,
-    webhook: Webhook
+    webhook: Webhook,
+    report?: ErrorReport
   ) => Promise<{ error: string }>;
 };
 

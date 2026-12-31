@@ -1,9 +1,10 @@
 import { create } from "@bufbuild/protobuf";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import sharePointIcon from "@/assets/export/sharepoint.svg";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { ListResults } from "@/components/ListFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,46 +20,28 @@ import {
   WorkspacePageLayout,
 } from "@/components/WorkspacePageLayout";
 import { usePlanFeature } from "@/hooks/useAppState";
-import { useAppStore } from "@/stores/app";
 import {
   Setting_SettingName,
-  type SharePointSetting,
   SharePointSettingSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { useIntegrationSetting } from "../useIntegrationSetting";
 import { SharePointSheet } from "./SharePointSheet";
 
-function getStoredSharePointSetting(): SharePointSetting {
-  const setting = useAppStore
-    .getState()
-    .getSettingByName(Setting_SettingName.EXPORT);
-  const value = setting?.value?.value;
-  if (value?.case !== "export" || !value.value.sharepoint) {
-    return create(SharePointSettingSchema, {});
-  }
-  return value.value.sharepoint;
-}
+const emptySharePoint = create(SharePointSettingSchema);
 
 export function ExportDestinationsPage() {
   const { t } = useTranslation();
-  const settingsByName = useAppStore((s) => s.settingsByName);
-  const sharePoint = useMemo(
-    () => getStoredSharePointSetting(),
-    [settingsByName]
+  const { payload, loading, missing, retry } = useIntegrationSetting(
+    Setting_SettingName.EXPORT
   );
+  const config = payload?.case === "export" ? payload.value : undefined;
+  const sharePoint = config?.sharepoint ?? emptySharePoint;
   const hasFeature = usePlanFeature(PlanFeature.FEATURE_SHAREPOINT_EXPORT);
   const allowEdit = hasWorkspacePermissionV2("bb.settings.set") && hasFeature;
-  const [initialized, setInitialized] = useState(false);
   const [sharePointOpen, setSharePointOpen] = useState(false);
   const [sessionKey, setSessionKey] = useState(0);
-
-  useEffect(() => {
-    void useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.EXPORT, true)
-      .finally(() => setInitialized(true));
-  }, []);
 
   const openSharePoint = () => {
     setSessionKey((key) => key + 1);
@@ -76,32 +59,40 @@ export function ExportDestinationsPage() {
         }
       />
       <FeatureAttention feature={PlanFeature.FEATURE_SHAREPOINT_EXPORT} />
-      {initialized && (
-        <div className="overflow-hidden rounded-sm border border-block-border">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-control-bg">
-                <TableHead>
-                  {t("settings.export-destinations.provider")}
-                </TableHead>
-                <TableHead className="hidden sm:table-cell">
-                  {t("common.status")}
-                </TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <DestinationRow
-                icon={sharePointIcon}
-                title={t("export-data.destination.sharepoint")}
-                caption={t("settings.sharepoint.caption")}
-                configured={sharePoint.tenantId !== ""}
-                allowEdit={allowEdit}
-                onOpen={openSharePoint}
-              />
-            </TableBody>
-          </Table>
-        </div>
+      {loading ? (
+        <div role="status">{t("common.loading")}</div>
+      ) : (
+        <ListResults
+          resource={{ label: t("settings.sidebar.export-destinations") }}
+          failure={config || missing ? undefined : "initial"}
+          onRetry={retry}
+        >
+          <div className="overflow-hidden rounded-sm border border-block-border">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-control-bg">
+                  <TableHead>
+                    {t("settings.export-destinations.provider")}
+                  </TableHead>
+                  <TableHead className="hidden sm:table-cell">
+                    {t("common.status")}
+                  </TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <DestinationRow
+                  icon={sharePointIcon}
+                  title={t("export-data.destination.sharepoint")}
+                  caption={t("settings.sharepoint.caption")}
+                  configured={sharePoint.tenantId !== ""}
+                  allowEdit={allowEdit}
+                  onOpen={openSharePoint}
+                />
+              </TableBody>
+            </Table>
+          </div>
+        </ListResults>
       )}
       <SharePointSheet
         open={sharePointOpen}

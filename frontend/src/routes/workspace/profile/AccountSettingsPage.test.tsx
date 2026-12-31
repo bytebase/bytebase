@@ -268,6 +268,21 @@ describe("AccountSettingsPage", () => {
     unmount();
   });
 
+  test("handles profile failures inline and retains the draft for retry", async () => {
+    const { container, render, unmount } = renderIntoContainer(<AccountSettingsPage />);
+    await render();
+    const input = container.querySelector<HTMLInputElement>("#account-display-name")!;
+    await setInputValue(input, "New Alice");
+    mocks.updateUser.mockRejectedValueOnce(new Error("Save failed"));
+    await act(async () => findButton(container, "common.update")!.click());
+    expect(mocks.updateUser).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Save failed");
+    expect(input).toHaveValue("New Alice");
+    await act(async () => findButton(container, "common.update")!.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    unmount();
+  });
+
   test("reverts unsaved display name edits when Cancel is clicked", async () => {
     const { container, render, unmount } = renderIntoContainer(
       <AccountSettingsPage />
@@ -288,6 +303,20 @@ describe("AccountSettingsPage", () => {
 
     expect(titleInput.value).toBe("Old Alice");
     expect(findButton(container, "common.update")).toBeUndefined();
+    unmount();
+  });
+
+  test("places the associated email and phone labels before the hints and controls", async () => {
+    const { container, render, unmount } = renderIntoContainer(<AccountSettingsPage />);
+    await render();
+    for (const id of ["account-email", "account-phone"]) {
+      const input = container.querySelector("#" + id)!;
+      const label = container.querySelector(`label[for="${id}"]`)!;
+      const hint = input.closest('[data-slot="form-field"]')!
+        .querySelector('[data-slot="form-field-description"]')!;
+      expect(label.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(hint.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
     unmount();
   });
 
