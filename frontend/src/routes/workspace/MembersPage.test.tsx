@@ -208,8 +208,12 @@ vi.mock("@/components/ui/input", () => ({
 }));
 
 vi.mock("@/components/ui/search-input", () => ({
-  SearchInput: (props: InputHTMLAttributes<HTMLInputElement>) =>
-    createElement("input", props),
+  SearchInput: ({
+    wrapperClassName: _wrapperClassName,
+    ...props
+  }: InputHTMLAttributes<HTMLInputElement> & {
+    wrapperClassName?: string;
+  }) => createElement("input", props),
 }));
 
 vi.mock("@/components/ui/sheet", () => ({

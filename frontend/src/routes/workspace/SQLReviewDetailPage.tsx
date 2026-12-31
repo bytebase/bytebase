@@ -433,7 +433,7 @@ export function SQLReviewDetailPage({
                 setShowDeleteConfirm(true);
               }}
             >
-              <Trash2 className="w-4 h-4 mr-1" />
+              <Trash2 />
               {t("sql-review.delete")}
             </Button>
           </PermissionGuard>

@@ -565,7 +565,7 @@ function MemberTable({
 
   return (
     <div className="overflow-x-auto rounded-sm border">
-      <Table className="min-w-[600px]">
+      <Table className="min-w-150">
         <TableHeader>
           <TableRow className="bg-control-bg">
             {allowEdit && (
@@ -2488,14 +2488,13 @@ export function MembersPage({ projectId }: { projectId?: string }) {
       )}
 
       <PageToolbar>
-        <div className="w-full sm:w-64">
-          <SearchInput
-            placeholder={t("settings.members.search-member")}
-            value={memberSearchText}
-            onChange={(e) => setMemberSearchText(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <SearchInput
+          wrapperClassName="w-full flex-none sm:w-64"
+          placeholder={t("settings.members.search-member")}
+          value={memberSearchText}
+          onChange={(e) => setMemberSearchText(e.target.value)}
+        />
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <PermissionGuard {...setIamPolicyPermissionGuard}>
             {({ disabled }) => (
               <span className="flex flex-wrap items-center gap-2">
