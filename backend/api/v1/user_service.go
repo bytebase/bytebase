@@ -736,7 +736,6 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 	// about the request, not the credential, and must not count against the
 	// bucket an ordinary login draws from.
 	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
-	claimed = nil
 
 	if bcrypt.CompareHashAndPassword([]byte(caller.PasswordHash), []byte(request.NewPassword)) == nil {
 		// Not just UX: any PasswordHash write moves the password-rotation
@@ -769,7 +768,6 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 	if newSession != nil {
 		setSessionCookies(ctx, s.store, s.licenseService, s.profile, info, common.GetWorkspaceIDFromContext(ctx), accessToken, refreshToken, newSession.ExpiresAt)
 	}
-	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 	return s.convertUserResponse(ctx, user)
 }
 
@@ -963,7 +961,6 @@ func (s *UserService) DisableMFA(ctx context.Context, request *v1pb.DisableMFARe
 	// Only a live factor has to be proven. With none, this call is cancelling
 	// a pending enrollment or is a no-op, and there is nothing to prove with:
 	// requiring a factor here would strand a user who abandoned an enrollment.
-	var claimed []storepb.LoginAttemptKind
 	if selfService && user.MFAConfig.GetOtpSecret() != "" {
 		if request.Credential == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "credential is required")
@@ -971,7 +968,7 @@ func (s *UserService) DisableMFA(ctx context.Context, request *v1pb.DisableMFARe
 		if err := s.checkFactorProofShape(user, request.Credential); err != nil {
 			return nil, err
 		}
-		claimed, err = s.claimCredentialProof(ctx, user.Email, request.Credential, false)
+		claimed, err := s.claimCredentialProof(ctx, user.Email, request.Credential, false)
 		if err != nil {
 			return nil, err
 		}
@@ -985,7 +982,6 @@ func (s *UserService) DisableMFA(ctx context.Context, request *v1pb.DisableMFARe
 		// See ChangePassword: released the moment it is proven, so a failed
 		// write below cannot charge the caller for a correct proof.
 		s.clearCredentialProofClaims(ctx, user.Email, claimed)
-		claimed = nil
 	}
 	// The admin path stays idempotent: a retry, or a second admin racing the
 	// first, finds MFA already off and still reaches the desired state —
@@ -997,7 +993,6 @@ func (s *UserService) DisableMFA(ctx context.Context, request *v1pb.DisableMFARe
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
-	s.clearCredentialProofClaims(ctx, user.Email, claimed)
 	return s.convertUserResponse(ctx, updatedUser)
 }
 
@@ -1092,7 +1087,6 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *v1pb.Co
 		// Released once proven, so a mistyped new-device code costs the user
 		// nothing but a retry. See EnableMFA.
 		s.clearCredentialProofClaims(ctx, caller.Email, claimed)
-		claimed = nil
 		if !totp.Validate(request.OtpCode, caller.MFAConfig.GetTempOtpSecret()) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "invalid OTP code")
 		}
@@ -1104,7 +1098,6 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *v1pb.Co
 		// below can lose to another tab's mint or an administrator's
 		// DisableMFA, and losing that race is not a failed proof.
 		s.clearCredentialProofClaims(ctx, caller.Email, claimed)
-		claimed = nil
 	}
 
 	// The pending state is one shared slot, so two flows can race for it, and
@@ -1123,7 +1116,6 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *v1pb.Co
 	if user == nil {
 		return nil, errSupersededPendingMFAState
 	}
-	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 	return s.convertUserResponse(ctx, user)
 }
 

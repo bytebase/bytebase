@@ -202,6 +202,16 @@ func TestResetUserPassword(t *testing.T) {
 		policySnapshot := proto.CloneOf(policyBefore.Policy)
 		settingSnapshot := proto.CloneOf(workspaceProfile)
 
+		attempt := func(kind storepb.LoginAttemptKind) bool {
+			granted, err := stores.ClaimAttempt(ctx, email, kind, 1, time.Hour)
+			require.NoError(t, err)
+			return granted
+		}
+		for _, kind := range []storepb.LoginAttemptKind{storepb.LoginAttemptKind_PASSWORD, storepb.LoginAttemptKind_MFA} {
+			require.True(t, attempt(kind))
+			require.False(t, attempt(kind))
+		}
+
 		result, err := service.ResetUserPassword(ctx, recovery.ResetUserPasswordRequest{
 			WorkspaceID: workspaceID,
 			Email:       "EXISTING-ADMIN@EXAMPLE.COM",
@@ -209,6 +219,8 @@ func TestResetUserPassword(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, &recovery.ResetUserPasswordResult{WorkspaceID: workspaceID, Email: email, Changed: true}, result)
+		require.True(t, attempt(storepb.LoginAttemptKind_PASSWORD), "the reset must clear the password lock")
+		require.False(t, attempt(storepb.LoginAttemptKind_MFA), "the reset must leave the MFA lock")
 
 		user, err := stores.GetUserByEmail(ctx, email)
 		require.NoError(t, err)
@@ -236,6 +248,7 @@ func TestResetUserPassword(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.False(t, result.Changed)
+		require.True(t, attempt(storepb.LoginAttemptKind_PASSWORD), "giving the current password must clear its lock too")
 
 		logs, err := stores.SearchAuditLogs(ctx, &store.AuditLogFind{Workspace: workspaceID})
 		require.NoError(t, err)

@@ -15,8 +15,9 @@ import (
 
 // Login-attempt lockout (docs/design/login-attempt-lockout.md): every
 // guessable credential claims a per-identity slot before it is checked, and
-// success forgets the counter. The store owns the atomic mechanism; this file
-// owns the kinds, the shared limit, and the lockout answers.
+// success forgets the counter. The store owns the atomic mechanism, and clears
+// the counter itself when a credential is written; this file owns the kinds, the
+// shared limit, and the lockout answers.
 
 const (
 	errMsgTooManyPassword  = "too many failed login attempts, please try again later"

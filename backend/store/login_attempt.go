@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"time"
 
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
@@ -83,6 +85,22 @@ func (s *Store) ClearLoginAttempt(ctx context.Context, identity string, kind sto
 		return errors.Wrap(err, "failed to clear login attempts")
 	}
 	return nil
+}
+
+// clearReplacedCredentialAttempts forgets the attempts made on a credential that
+// was just replaced. Call it after the new one is committed: it returns no error
+// because a saved credential stands even when its lockout cannot be cleared, and
+// it outlives the caller's request for the same reason.
+func (s *Store) clearReplacedCredentialAttempts(ctx context.Context, email string, kind storepb.LoginAttemptKind) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err := s.ClearLoginAttempt(ctx, email, kind)
+	if err != nil {
+		err = s.ClearLoginAttempt(ctx, email, kind)
+	}
+	if err != nil {
+		slog.Error("failed to clear the login attempts of a replaced credential", slog.String("kind", kind.String()), log.BBError(err))
+	}
 }
 
 // DeleteStaleLoginAttempts deletes rows whose latest attempt is older than

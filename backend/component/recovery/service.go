@@ -362,9 +362,9 @@ func (s *Service) ResetUserPassword(ctx context.Context, request ResetUserPasswo
 		result.Changed = true
 	}
 
-	// A lockout the user guessed themselves into must not outlive the reset:
-	// without this, the operator hands over a password that Login keeps
-	// refusing with ResourceExhausted until the window lapses.
+	// UpdateUser clears the lockout too, but only logs a failure, and does not
+	// run when the password was already current. The operator must know if Login
+	// will keep refusing the password they hand over.
 	clearErr := s.store.ClearLoginAttempt(ctx, email, storepb.LoginAttemptKind_PASSWORD)
 	// The stored password is audited even when clearing the lockout failed.
 	auditErr := s.createAuditLog(ctx, request.WorkspaceID, resetUserPasswordAuditMethod, string(auditRequest))

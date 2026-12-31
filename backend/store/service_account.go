@@ -8,6 +8,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
@@ -217,7 +218,8 @@ func (s *Store) CreateServiceAccount(ctx context.Context, create *CreateServiceA
 	return created, nil
 }
 
-// UpdateServiceAccount updates a service account.
+// UpdateServiceAccount updates a service account. A new key also clears the
+// sign-in lockout of the one it replaces.
 func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMessage, patch *UpdateServiceAccountMessage) (*ServiceAccountMessage, error) {
 	set := qb.Q()
 	if v := patch.Delete; v != nil {
@@ -235,7 +237,7 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 	}
 
 	const columns = "deleted, email, name, workspace, service_key_hash, project, created_at"
-	return replaceRow(ctx, s,
+	updated, err := replaceRow(ctx, s,
 		qb.Q().Space("SELECT "+columns+" FROM service_account WHERE email = ? AND workspace = ?", sa.Email, sa.Workspace),
 		qb.Q().Space("UPDATE service_account SET ? WHERE email = ? AND workspace = ? RETURNING "+columns, set, sa.Email, sa.Workspace),
 		func(row *sql.Row) (*ServiceAccountMessage, error) {
@@ -257,6 +259,13 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 			}
 			return account, nil
 		}, patch.ValidateReplaced)
+	if err != nil {
+		return nil, err
+	}
+	if patch.ServiceKeyHash != nil {
+		s.clearReplacedCredentialAttempts(ctx, updated.Email, storepb.LoginAttemptKind_PASSWORD)
+	}
+	return updated, nil
 }
 
 // DeleteServiceAccount soft-deletes a service account.
