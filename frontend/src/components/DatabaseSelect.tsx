@@ -13,9 +13,14 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { extractDatabaseResourceName, getDefaultPagination } from "@/utils";
 
 interface BaseProps {
+  id?: string;
+  triggerRef?: React.Ref<HTMLDivElement>;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+  "aria-describedby"?: string;
   projectName?: string;
   environmentName?: string;
   allowedEngineTypeList?: Engine[];
@@ -46,9 +51,14 @@ export type DatabaseSelectProps = BaseProps & (SingleProps | MultiProps);
 
 export function DatabaseSelect(props: DatabaseSelectProps) {
   const {
+    id,
+    triggerRef,
     placeholder,
     disabled,
     className,
+    "aria-label": ariaLabel,
+    "aria-labelledby": ariaLabelledBy,
+    "aria-describedby": ariaDescribedBy,
     projectName,
     environmentName,
     allowedEngineTypeList,
@@ -222,8 +232,13 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
     loadError,
     loadingMore,
     onLoadMore: loadMore,
+    id,
+    triggerRef,
     disabled,
     className,
+    "aria-label": ariaLabel,
+    "aria-labelledby": ariaLabelledBy,
+    "aria-describedby": ariaDescribedBy,
     options,
   };
 
