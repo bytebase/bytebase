@@ -643,12 +643,17 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   const showChange = canCreateChange && projectName !== defaultProject;
   const nextStepSection = nextSteps.length > 0 && (
     <section className="min-w-0" aria-labelledby="project-home-next-step">
-      <h2
-        id="project-home-next-step"
-        className="border-b border-block-border pb-3 text-base font-semibold text-main"
-      >
-        {t("project.home.next-step")}
-      </h2>
+      <div className="border-b border-block-border pb-3">
+        <h2
+          id="project-home-next-step"
+          className="text-base font-semibold text-main"
+        >
+          {t("project.home.next-step")}
+        </h2>
+        <p className="mt-1 text-xs text-control-light">
+          {t("project.home.next-step-description")}
+        </p>
+      </div>
       {nextSteps.map((step, index) => {
         const Icon = nextStepIcon(step);
         const [title, description] = nextStepCopy(step);
@@ -789,6 +794,31 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
               )}
           </HomeIssueList>
         )}
+        {created.length > 0 && (
+          <HomeIssueList
+            title={t("landing.created-issues")}
+            rows={created}
+            destination={
+              canListIssues && memberEmail
+                ? {
+                    ...issuesRoute,
+                    query: {
+                      q: buildSearchTextBySearchParams({
+                        query: "",
+                        scopes: [
+                          {
+                            id: "status",
+                            value: IssueStatus[IssueStatus.OPEN],
+                          },
+                          { id: "creator", value: memberEmail },
+                        ],
+                      }),
+                    },
+                  }
+                : undefined
+            }
+          />
+        )}
         <section className="min-w-0" aria-labelledby="project-home-databases">
           <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-4 max-md:w-full max-md:justify-between">
@@ -887,31 +917,6 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
             </div>
           )}
         </section>
-        {created.length > 0 && (
-          <HomeIssueList
-            title={t("landing.created-issues")}
-            rows={created}
-            destination={
-              canListIssues && memberEmail
-                ? {
-                    ...issuesRoute,
-                    query: {
-                      q: buildSearchTextBySearchParams({
-                        query: "",
-                        scopes: [
-                          {
-                            id: "status",
-                            value: IssueStatus[IssueStatus.OPEN],
-                          },
-                          { id: "creator", value: memberEmail },
-                        ],
-                      }),
-                    },
-                  }
-                : undefined
-            }
-          />
-        )}
         {!setupFirst && nextStepSection}
       </div>
     </ProjectPageLayout>

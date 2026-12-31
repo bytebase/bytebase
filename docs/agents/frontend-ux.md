@@ -521,11 +521,13 @@ Include scenarios omitted from the artwork.
   draft height and scrolling once the user starts typing.
 - Self-hosted release builds MUST NOT show a Home composer or AI setup
   notice, even for administrators. Keep approvals independent of AI.
-- On the dashboard, show up to three open issues awaiting the user's approval across accessible
-  projects on Workspace Home and only the current project on Project Home.
-  Hide the preview after a successful empty response. View all opens the
-  corresponding filtered issue list. Avoid duplicates in the separate
-  creator preview. Preserve partial results, retry and access checks.
+- On the dashboard, show up to three open items awaiting the user's approval
+  followed directly by up to three open items created by the user — across
+  accessible projects on Workspace Home and scoped to the current project on
+  Project Home. Hide each preview after a successful empty response. View all
+  opens the corresponding filtered issue list. Give approvals priority to avoid
+  duplicates in the creator preview. Preserve partial results, retry and access
+  checks.
 - Preserve the [Quick link components](../../frontend/src/components/ui/quick-link.tsx),
   individual borders, 12px grid gaps, responsive columns and saved order.
   Keep Customize with no shortcuts. Show Jump back in separately only when

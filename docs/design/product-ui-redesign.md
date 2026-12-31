@@ -1056,10 +1056,12 @@ Keep AI settings and the global Agent entry point separate from Home.
 shows the resolved journey inline with progress and one current action.
 Preserve the bottom guide, blocked steps, completion and dismissal.
 
-**Awaiting your approval** previews up to three open issues for the current
-approver, newest update first. Show the project for each. View all goes to
-My Issues with its existing default filter. This bounded preview is not a
-deployment or risk feed. Hide it when empty and offer retry on failure.
+**Awaiting your approval** and **Created by you** each preview up to three open
+items across accessible projects, newest update first, with the project shown
+for each. Give approvals priority so items in both sets appear only once. View
+all opens My Issues with the matching cross-project filter. These bounded
+previews are not a deployment or risk feed. Hide each section when empty and
+offer independent retry on failure.
 
 **Jump back in** opens the last accessible project at the saved path. Omit
 it without a resolved destination. Preserve ordered, customizable shortcut
@@ -1073,12 +1075,13 @@ project's pending approvals and the user's other open issues. Show up to three
 per section, with timestamps and permission-aware links. Give reviews priority
 when an issue is in both sets. Keep successful results during partial failures.
 
-Place Databases between the previews. Align permitted Query and Change actions
-with that heading and wrap them underneath on phones. Preserve SQL Editor
-entry and the default project's restrictions. Show eligible next steps last,
-or first after the composer when both lists are confirmed empty. Never infer
-an empty project from unavailable or failed discovery. Archived projects
-retain their read-only notice.
+Stack **Awaiting your approval** and **Created by you** above Databases. Align
+permitted Query and Change actions with that heading and wrap them underneath on
+phones. Preserve SQL Editor entry and the default project's restrictions. Show
+eligible suggested actions with a brief setup context last, or first after the
+composer when both lists are confirmed empty. Never infer an empty project from
+unavailable or failed discovery. Archived projects retain their read-only
+notice.
 
 #### SQL Editor Home
 

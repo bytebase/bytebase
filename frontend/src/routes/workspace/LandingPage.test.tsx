@@ -1105,7 +1105,174 @@ describe("LandingPage", () => {
     await waitFor(() =>
       expect(screen.queryByText("landing.awaiting-approval")).toBeNull()
     );
-    expect(mocks.listIssues).toHaveBeenCalledTimes(2);
+    expect(mocks.listIssues).toHaveBeenCalledTimes(3);
+  });
+
+  test("shows cross-project created items below approvals, deduplicated with approvals priority", async () => {
+    mocks.listIssues.mockImplementation(({ find }) => {
+      if (find.currentApprover) {
+        return Promise.resolve({
+          issues: [
+            {
+              name: "projects/orders/issues/1",
+              title: "Shared approval and created",
+              status: IssueStatus.OPEN,
+            },
+            {
+              name: "projects/billing/issues/2",
+              title: "Review billing",
+              status: IssueStatus.OPEN,
+            },
+          ],
+        });
+      }
+      if (find.creator) {
+        return Promise.resolve({
+          issues: [
+            {
+              name: "projects/orders/issues/1",
+              title: "Shared approval and created",
+              status: IssueStatus.OPEN,
+            },
+            {
+              name: "projects/orders/issues/3",
+              title: "Created in orders",
+              status: IssueStatus.OPEN,
+            },
+            {
+              name: "projects/billing/issues/4",
+              title: "Created in billing",
+              status: IssueStatus.OPEN,
+            },
+            {
+              name: "projects/orders/issues/5",
+              title: "Third created item",
+              status: IssueStatus.OPEN,
+            },
+            {
+              name: "projects/orders/issues/6",
+              title: "Fourth created item",
+              status: IssueStatus.OPEN,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ issues: [] });
+    });
+
+    render(<LandingPage />);
+    const approvals = await screen.findByRole("region", {
+      name: "landing.awaiting-approval",
+    });
+    const created = await screen.findByRole("region", {
+      name: "landing.created-issues",
+    });
+
+    expect(
+      approvals.compareDocumentPosition(created) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(screen.getAllByText("Shared approval and created")).toHaveLength(1);
+    expect(within(approvals).getByText("Shared approval and created")).toBeVisible();
+    expect(within(created).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(created).getByText("Created in orders")).toBeVisible();
+    expect(within(created).getByText("Created in billing")).toBeVisible();
+    expect(within(created).getByText("Billing")).toBeVisible();
+    expect(within(created).queryByText("Fourth created item")).toBeNull();
+    expect(
+      within(created).getByRole("link", { name: "project.home.view-all" })
+    ).toHaveAttribute(
+      "data-route",
+      expect.stringContaining("status:OPEN creator:creator%40example.com")
+    );
+    expect(mocks.listIssues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageSize: 6,
+        find: expect.objectContaining({
+          project: "projects/-",
+          creator: "users/creator",
+          statusList: [IssueStatus.OPEN],
+        }),
+      })
+    );
+  });
+
+  test("restricts plan links in created preview when plan detail permission is missing", async () => {
+    mocks.listIssues.mockImplementation(({ find }) =>
+      Promise.resolve({
+        issues: find.creator
+          ? [
+              {
+                name: "projects/orders/issues/10",
+                title: "Restricted created plan",
+                plan: "projects/orders/plans/10",
+                status: IssueStatus.OPEN,
+              },
+            ]
+          : [],
+      })
+    );
+
+    render(<LandingPage />);
+    const created = await screen.findByRole("region", {
+      name: "landing.created-issues",
+    });
+    expect(
+      within(created).getByText("Restricted created plan").closest("a")
+    ).toBeNull();
+    await waitFor(() => {
+      expect(mocks.loadProjectIamPolicy).toHaveBeenCalledWith(
+        "projects/orders",
+        true
+      );
+    });
+  });
+
+  test("retries a failed created preview independently without hiding approvals", async () => {
+    let createdCalls = 0;
+    mocks.listIssues.mockImplementation(({ find }) => {
+      if (find.currentApprover) {
+        return Promise.resolve({
+          issues: [
+            {
+              name: "projects/orders/issues/1",
+              title: "Pending approval",
+              status: IssueStatus.OPEN,
+            },
+          ],
+        });
+      }
+      createdCalls += 1;
+      if (createdCalls === 1) {
+        return Promise.reject(new Error("offline"));
+      }
+      return Promise.resolve({
+        issues: [
+          {
+            name: "projects/billing/issues/2",
+            title: "Recovered created item",
+            status: IssueStatus.OPEN,
+          },
+        ],
+      });
+    });
+
+    render(<LandingPage />);
+    const approvals = await screen.findByRole("region", {
+      name: "landing.awaiting-approval",
+    });
+    expect(within(approvals).getByText("Pending approval")).toBeVisible();
+    const created = await screen.findByRole("region", {
+      name: "landing.created-issues",
+    });
+    expect(within(created).getByText("landing.created-error")).toBeVisible();
+
+    fireEvent.click(within(created).getByRole("button", { name: "common.retry" }));
+    expect(
+      await within(created).findByText("Recovered created item")
+    ).toBeVisible();
+    expect(within(approvals).getByText("Pending approval")).toBeVisible();
+    expect(createdCalls).toBe(2);
   });
 
   test.each([
