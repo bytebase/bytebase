@@ -70,6 +70,10 @@ helm install bytebase bytebase/bytebase
 
 Visit [http://localhost:8080](http://localhost:8080) and follow the setup wizard.
 
+You can also deploy it on your own server with Appdonia:
+
+[![Deploy on Appdonia](https://appdonia.com/images/badges/deploy-on-appdonia.svg)](https://appdonia.com/self-host/bytebase)
+
 ## Documentation
 
 - [Installation Guide](https://docs.bytebase.com/get-started/self-host-vs-cloud)
