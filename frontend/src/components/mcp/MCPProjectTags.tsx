@@ -87,7 +87,9 @@ export function MCPProjectTags({
                   <span className="min-w-0 py-1 wrap-anywhere">{text}</span>
                 )}
                 {archived && (
-                  <Badge>{t("settings.mcp.policy.projects.archived")}</Badge>
+                  <Badge className="shrink-0 whitespace-nowrap">
+                    {t("settings.mcp.policy.projects.archived")}
+                  </Badge>
                 )}
                 {onRemove && (
                   <IconButton

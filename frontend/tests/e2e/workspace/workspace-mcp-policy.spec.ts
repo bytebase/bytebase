@@ -563,6 +563,42 @@ test.describe("The policy editor on a phone (X5)", () => {
     expect((await box(heading)).x).toBe((await box(fold)).x + 25);
   });
 
+  test("a long project title leaves the archived badge on one line", async ({ page }) => {
+    const title = "Quarterly revenue reporting for the finance operations warehouse";
+    const project = await env.api.createProject(`mcp-archived-${Date.now()}`, title);
+    await env.api.upsertSetting(
+      "MCP",
+      {
+        mcp: {
+          capability: "READ_ONLY",
+          projectScope: "SELECTED_PROJECTS",
+          allowedProjects: [project.name],
+        },
+      },
+      "value.mcp.capability,value.mcp.project_scope,value.mcp.allowed_projects"
+    );
+    await env.api.deleteProject(project.name);
+    const tag = page
+      .getByRole("list", { name: enUS.common.projects })
+      .getByRole("listitem")
+      .filter({ hasText: title });
+    const archived = tag.getByText(COPY.policy.projects.archived, { exact: true });
+    const lines = () =>
+      archived.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      });
+
+    await gotoMCPPage(page);
+    await expect(archived).toBeVisible();
+    expect(await lines()).toBe(1);
+    await page.getByRole("button", { name: COPY.policy.edit }).tap();
+    await expect(tag.getByRole("button")).toBeVisible();
+    expect(await lines()).toBe(1);
+    await page.getByRole("button", { name: "Cancel", exact: true }).tap();
+  });
+
   test("a finger reaches the small controls, and learns why one is locked", async ({ page }) => {
     await setCapability("READ_ONLY");
     await gotoMCPPage(page);
