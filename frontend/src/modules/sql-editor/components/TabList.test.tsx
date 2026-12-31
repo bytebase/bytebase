@@ -30,14 +30,12 @@ const mocks = vi.hoisted(() => ({
   },
   closeTab: vi.fn(),
   setCurrentTabId: vi.fn(),
-  createSavedQuery: vi.fn().mockResolvedValue(undefined),
   setShowConnectionPanel: vi.fn(),
   addTab: vi.fn(),
   editorState: {
     project: "projects/proj1",
     projectContextReady: true,
   },
-  canCreateSavedQueryInProject: vi.fn(() => true),
   tabListEventsOn:
     vi.fn<(event: string, h: (p: unknown) => void) => () => void>(),
 }));
@@ -58,25 +56,16 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
 vi.mock("@/modules/sql-editor/store", () => ({
   useSQLEditorStore: (
     selector: (s: {
-      createSavedQuery: typeof mocks.createSavedQuery;
       setShowConnectionPanel: typeof mocks.setShowConnectionPanel;
     }) => unknown
   ) =>
     selector({
-      createSavedQuery: mocks.createSavedQuery,
       setShowConnectionPanel: mocks.setShowConnectionPanel,
     }),
 }));
 
 vi.mock("@/modules/sql-editor/store/editor", () => ({
   getSQLEditorEditorState: () => mocks.editorState,
-  useSQLEditorEditorState: (
-    selector: (s: typeof mocks.editorState) => unknown
-  ) => selector(mocks.editorState),
-}));
-
-vi.mock("@/utils", () => ({
-  canCreateSavedQueryInProject: mocks.canCreateSavedQueryInProject,
 }));
 
 vi.mock("@/modules/sql-editor/model/TabList/events", () => ({
@@ -239,7 +228,6 @@ beforeEach(async () => {
   };
   HTMLElement.prototype.scrollTo = vi.fn();
   mocks.useTranslation.mockReturnValue({ t: (key: string) => key });
-  mocks.canCreateSavedQueryInProject.mockReturnValue(true);
   ({ TabList } = await import("./TabList"));
 });
 
@@ -419,7 +407,6 @@ describe("TabList", () => {
     act(() => {
       addButton?.click();
     });
-    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
     expect(mocks.addTab).toHaveBeenCalledOnce();
     expect(mocks.setShowConnectionPanel).toHaveBeenCalledWith(true);
     expect(callOrder).toEqual(["addTab", "setShowConnectionPanel:true"]);
@@ -437,7 +424,6 @@ describe("TabList", () => {
     render();
     act(() => within(container).getByRole("button", { name: "common.add" }).click());
     expect(onSelectTab).toHaveBeenCalledWith(addedTab);
-    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
     expect(mocks.setShowConnectionPanel).not.toHaveBeenCalled();
     unmount();
   });
@@ -460,25 +446,6 @@ describe("TabList", () => {
       expect(mocks.setShowConnectionPanel).not.toHaveBeenCalled();
       unmount();
     }
-  });
-
-  test("+ button opens a local tab and auto-opens the connection drawer without the create permission", () => {
-    // A role can grant SQL Editor access without bb.savedQueries.create.
-    // Persisting would 403, so the tab stays local instead of failing.
-    mocks.canCreateSavedQueryInProject.mockReturnValue(false);
-    setup([makeTab("a")]);
-    const { container, render, unmount } = renderIntoContainer(<TabList />);
-    render();
-    const addButton = container.querySelector(
-      "[aria-label='common.add']"
-    ) as HTMLButtonElement | null;
-    act(() => {
-      addButton?.click();
-    });
-    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
-    expect(mocks.addTab).toHaveBeenCalled();
-    expect(mocks.setShowConnectionPanel).toHaveBeenCalledWith(true);
-    unmount();
   });
 
   test("subscribes to close-tab bus event on mount", () => {

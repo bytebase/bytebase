@@ -258,7 +258,9 @@ test.describe("Opening a new tab auto-opens the connection drawer (BYT-10876)", 
 
     await expect(picker).toBeHidden();
     await expect(isolatedEditor.activeTab()).toHaveAttribute("data-tab-id", newTabId!);
+    await expect.poll(() => isolatedEditor.activeTabStatus()).toBe("CLEAN");
     await expect.poll(() => isolatedEditor.readEditorContent()).toBe("");
+    await expect(isolatedEditor.runButton).toBeDisabled();
     await expect(isolatedPage).toHaveURL(
       `${env.baseURL}/sql-editor/${env.project}/instances/${env.instanceId}/databases/${env.databaseId}`,
     );
