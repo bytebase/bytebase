@@ -114,7 +114,7 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 
 	unasked := unaskedWrite{
 		tool:      "set_just_in_time_access",
-		notDone:   fmt.Sprintf("just-in-time access in %s was not turned %s and nothing changed", change.project, change.state()),
+		notDone:   fmt.Sprintf("just-in-time access in %s was not changed", change.project),
 		inConsole: "change it signed in to the Bytebase console: " + link,
 	}
 	var project projectView
@@ -141,10 +141,6 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 		return ended, nil, nil
 	}
 	if project.AllowJustInTimeAccess == change.enabled {
-		unasked.notDone = "nothing changed"
-		if err := s.checkWriteCeiling(ctx, change, getWorkspaceID(ctx), unasked); err != nil {
-			return formatToolError(err), nil, nil
-		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
 				"Just-in-time access is already %s in %s, so nothing changed.\nProject settings: %s", change.state(), change.project, link)}}},
 			&SetJustInTimeAccessOutput{Project: change.project, Enabled: change.enabled, Link: link}, nil
@@ -209,6 +205,7 @@ func (s *Server) justInTimeAnswer(ctx context.Context, change *justInTimeChange,
 	notTurned := fmt.Sprintf("just-in-time access in %s was not turned %s", change.project, change.state())
 	return answerReader{
 		unasked: unasked,
+		admit:   func() error { return s.admitWrite(ctx, change, unasked) },
 		check:   func() error { return s.checkBeforeAsking(ctx, change, unasked) },
 		declined: func(why string) *mcp.CallToolResult {
 			return textResult(fmt.Sprintf("%s: %s, so nothing changed. Do not retry unless the user asks.\nProject settings: %s", capitalize(notTurned), why, link))

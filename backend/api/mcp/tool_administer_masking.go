@@ -138,9 +138,6 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 		return ended, nil, nil
 	}
 	if len(diff.changes) == 0 {
-		if err := s.checkWriteCeiling(ctx, change, getWorkspaceID(ctx), unasked); err != nil {
-			return formatToolError(err), nil, nil
-		}
 		text := "Nothing to change: the request holds the masking rules as they are stored.\nMasking rules: " + link
 		return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Message: text, Link: link}, nil
 	}

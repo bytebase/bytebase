@@ -190,7 +190,9 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	answer := s.adminAnswer(ctx, change, approvalRules, unasked)
 	answer.revise = reviseAdminChange(form, approvalRules, unasked)
 	// Only the stored rules tell which policy row the request needs, and the server
-	// reads them itself. This also reads the answers to the general form.
+	// reads them itself.
+	answer.admit = func() error { return s.admitWrite(ctx, unchangedRules{change}, unasked) }
+	// This also reads the answers to the general form.
 	answer.check = func() error {
 		if err := s.checkBeforeAsking(ctx, unchangedRules{change}, unasked); err != nil {
 			return err
@@ -228,9 +230,6 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 		return ended, nil, nil
 	}
 	if len(diff.changes) == 0 {
-		if err := s.checkWriteCeiling(ctx, unchangedRules{change}, getWorkspaceID(ctx), unasked); err != nil {
-			return formatToolError(err), nil, nil
-		}
 		text := "Nothing to change: the request holds the approval rules as they are stored.\nApproval rules: " + link
 		return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Message: text, Link: link}, nil
 	}
@@ -1335,6 +1334,7 @@ func changeTooLong(needed, room int, tooLong string, rules adminRules, link stri
 func (s *Server) adminAnswer(ctx context.Context, w askedWrite, subject adminSubject, unasked unaskedWrite) answerReader {
 	return answerReader{
 		unasked: unasked,
+		admit:   func() error { return s.admitWrite(ctx, w, unasked) },
 		check:   func() error { return s.checkBeforeAsking(ctx, w, unasked) },
 		declined: func(why string) *mcp.CallToolResult {
 			return textResult(fmt.Sprintf("Not changed: %s, so %s. Do not retry unless the user asks.", why, subject.unchanged()))

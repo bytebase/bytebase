@@ -26,6 +26,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 const (
@@ -518,8 +519,10 @@ func TestAdministerIdentityChecksTheGrantBeforeAsking(t *testing.T) {
 	require.False(t, res.IsError, resultText(t, res))
 	_, grants, _ := mock.calls()
 	require.Len(t, grants, 1)
-	require.Len(t, mock.grantChecks, 1)
-	require.True(t, proto.Equal(sentPolicy(grants[0]), mock.grantChecks[0]), "the grant is checked as it is made")
+	require.Len(t, mock.grantChecks, 2, "before asking and before the create")
+	for _, checked := range mock.grantChecks {
+		require.True(t, proto.Equal(sentPolicy(grants[0]), checked), "the grant is checked as it is made")
+	}
 }
 
 // A shorter identity ID is advised only when one gets a form. The question's
@@ -676,19 +679,39 @@ func TestAdministerIdentityFitsOrdinaryRepositoryPaths(t *testing.T) {
 	}
 }
 
+// The server, which has checked the policy, the project and the permission, tells
+// that the role cannot be granted, before the form and once more before the create.
 func TestAdministerIdentityRefusesAWorkspaceThatLimitsRoleExpiry(t *testing.T) {
-	mock := newIdentityMock()
-	stores := newTestServerStore()
-	stores.workspaceProfile.MaximumRoleExpiration = durationpb.New(90 * 24 * time.Hour)
+	w := newAdministration(t)
+	limit := func(maximum *durationpb.Duration) {
+		_, err := w.stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "ws-test", Value: &storepb.WorkspaceProfileSetting{MaximumRoleExpiration: maximum}})
+		require.NoError(t, err)
+	}
+	refused := func(user *asker) string {
+		res := w.administer(t, user, administerCreateIdentity, identityBody(t, nil))
+		require.True(t, res.IsError, resultText(t, res))
+		require.Equal(t, "0", w.one(t, `SELECT count(*) FROM workload_identity`))
+		require.Contains(t, resultText(t, res), "no workload identity was created")
+		return resultText(t, res)
+	}
+	const says = "the maximum role expiration requires a condition that ends the access"
+
+	limit(durationpb.New(90 * 24 * time.Hour))
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-	_, session := connectToIdentityServer(t, mock, stores, &mcp.ClientOptions{ElicitationHandler: user.handle})
-	refusal := resultToolError(t, callAdminister(t, session, identityParams(identityBody(t, nil))))
-	require.Equal(t, "ROLE_EXPIRY_REQUIRED", refusal.Code)
-	require.Contains(t, refusal.Suggestion, "https://bb.example.com/projects/hr/workload-identities")
+	text := refused(user)
+	require.Contains(t, text, says)
+	require.Contains(t, text, "GitOps Service Agent")
+	require.Contains(t, text, "https://bb.example.com/projects/hr/workload-identities")
 	require.Zero(t, user.asked.Load(), "no form may promise a role the grant cannot make")
-	creations, grants, _ := mock.calls()
-	require.Empty(t, creations)
-	require.Empty(t, grants)
+
+	limit(nil)
+	user = &asker{answer: confirmAnswer(confirmChoiceApply), whileAsked: func() { limit(durationpb.New(90 * 24 * time.Hour)) }}
+	require.Contains(t, refused(user), says)
+	require.Equal(t, int32(1), user.asked.Load())
+
+	// Whoever may not create an identity is not told about the limit.
+	w.token = mintMCPToken(t, "bob@example.com", "client-A", "ws-test", "mcp:read-write", time.Hour)
+	require.NotContains(t, refused(&asker{answer: confirmAnswer(confirmChoiceApply)}), "expir")
 }
 
 func TestAdministerIdentityChangesNothingUnlessApplied(t *testing.T) {
@@ -878,7 +901,7 @@ func TestAdministerIdentityGrantsNothingWhenTheCreateIsRefused(t *testing.T) {
 	require.Equal(t, `failed to create the workload identity: HTTP 409: workload identity with email "`+journeyFourEmail+`" already exists`, resultText(t, res))
 	_, grants, policyReads := mock.calls()
 	require.Empty(t, grants)
-	require.Equal(t, 1, policyReads, "the policy is read before asking, and not again")
+	require.Equal(t, 2, policyReads, "the policy is read before asking and before the create, and not again")
 }
 
 func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
@@ -889,7 +912,7 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 	}{
 		"the grant is refused":  {func(m *identityMock) { m.grantRefusal = http.StatusBadRequest }, "the maximum role expiration requires a condition that ends the access", 1},
 		"the grant did not run": {func(m *identityMock) { m.grantNotRun = true }, "HTTP 500: the grant did not run", 1},
-		"the policy cannot be read by then": {func(m *identityMock) { m.policyReadStatus, m.policyReadFailsFrom = http.StatusForbidden, 2 },
+		"the policy cannot be read by then": {func(m *identityMock) { m.policyReadStatus, m.policyReadFailsFrom = http.StatusForbidden, 3 },
 			"the project's IAM policy could not be read: HTTP 403: permission denied", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -909,7 +932,7 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 			require.Contains(t, string(output), `"changed":true`)
 			_, grants, policyReads := mock.calls()
 			require.Len(t, grants, tc.grants)
-			require.Equal(t, 2, policyReads, "a refused grant and a failed read are not read back")
+			require.Equal(t, 3, policyReads, "a refused grant and a failed read are not read back")
 		})
 	}
 }
@@ -936,7 +959,7 @@ func TestAdministerIdentityReportsACreateItCannotConfirm(t *testing.T) {
 				"https://bb.example.com/projects/hr/members", refusal.Suggestion)
 			_, grants, policyReads := mock.calls()
 			require.Empty(t, grants)
-			require.Equal(t, 1, policyReads, "the policy is read before asking, and not again")
+			require.Equal(t, 2, policyReads, "the policy is read before asking and before the create, and not again")
 		})
 	}
 }
@@ -982,7 +1005,7 @@ func TestAdministerIdentityReadsBackAGrantThatDidNotFinish(t *testing.T) {
 			require.False(t, res.IsError, "the identity was created, so the result is not a refusal: %s", resultText(t, res))
 			_, grants, policyReads := mock.calls()
 			require.Len(t, grants, 1)
-			require.Equal(t, 3, policyReads, "the policy is read before asking, before the grant and once after it")
+			require.Equal(t, 4, policyReads, "the policy is read before asking, before the create, before the grant and once after it")
 			text := resultText(t, res)
 			if tc.want != "" {
 				require.Equal(t, tc.want, text)

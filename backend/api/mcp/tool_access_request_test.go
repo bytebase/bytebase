@@ -13,7 +13,9 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -309,7 +311,7 @@ func TestToolsReadTheStoreOnlyForThese(t *testing.T) {
 	want := []string{
 		// The session, the policy and the audit log.
 		"GetWorkspaceID", "GetMCPSettings", "DeleteOAuth2RefreshTokensByUserAndClient", "WebSessionActive", "CreateAuditLog",
-		// The console's address, and whether granted roles have to end.
+		// The console's address.
 		"GetWorkspaceProfileSetting",
 		// Warnings: whether access is given at once, and what data a role changes.
 		"GetWorkspaceApprovalSetting", "DataChangeWarning",
@@ -346,6 +348,54 @@ func TestToolsReadTheStoreOnlyForThese(t *testing.T) {
 		})
 	}
 	require.ElementsMatch(t, want, slices.Collect(maps.Keys(got)))
+
+	// No check stands between the store and what a tool says, so each function that
+	// reads it is here with where its answer goes.
+	readers := map[string]string{
+		"refuseByCeiling":          "the policy, for a connection",
+		"refuseConnection":         "the audit log",
+		"recordRefusedDecision":    "the audit log",
+		"authMiddleware":           "the session",
+		"expectedMCPAudience":      "the server's address",
+		"buildResourceMetadataURL": "the server's address",
+		"changeResult":             "the console's address",
+		"gitopsWorkflow":           "the server's address",
+		"handleReauthorize":        "the user's own connection",
+		"checkBeforeAsking":        "the license",
+		"refuseWrite":              "the policy",
+		"checkCall":                "the policy",
+		"rowAllowed":               "the policy",
+		"nextStep":                 "the policy",
+		"checkWriteProjects":       "the policy",
+		"consoleLink":              "the console's address",
+		"unapprovableStep":         "the result of a request that is filed",
+		"describeJustInTimeChange": "the form, after the policy admits the change",
+		"readConfirmationView":     "the form, after the policy admits the decision",
+	}
+	direct := regexp.MustCompile(`^s\.(store|store\.\w+|findUnapprovableStep|accessGrantedAtOnce|roleDataChanges|checkFeature|checkProjectLimit)$`)
+	found := map[string]bool{}
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name.Name == "NewServer" {
+				continue
+			}
+			ast.Inspect(fn, func(node ast.Node) bool {
+				if read, ok := node.(*ast.SelectorExpr); ok && direct.MatchString(types.ExprString(read)) {
+					found[fn.Name.Name] = true
+				}
+				return true
+			})
+		}
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(readers)), slices.Collect(maps.Keys(found)))
 }
 
 func TestRequestAccessGrantSaysWhenItAppliesAtOnce(t *testing.T) {

@@ -269,19 +269,22 @@ and the gate would, in their words: `LicenseService.IsFeatureEnabled` and
 
 - The handler and the gate still decide every write. The early checks only improve the answer, and
   the license can lapse or the ceiling be lowered while the form is open.
-- For a client that can show the form, the checks are the last step before the form. A request the
-  tool refuses keeps its own answer. A change already in place is held to the ceiling first, as the
-  gate holds the same request, so a session that may not make a change is refused even when nothing
-  would change. The license is not checked then, since nothing is written. The ceiling is read live,
-  so it cannot change unseen while the tool prepares the form. The license comes through the cache
-  the handler uses, so a change made through another replica can reach both late.
-- For a client that cannot, the checks stand where the form check does. What a tool checks before
-  that keeps its own answer.
-- A call that carries an answer to a form this server signed shows no form, so nothing is checked
-  early: a decline is reported as a decline, and a write it sends meets the gate and the handler.
+- The ceiling and the project limit are checked before the tool reads anything, so what is stored
+  never answers a write the session may not make: not a change already in place, and not a request
+  that what is stored rules out. This holds with or without the form. Only a request that cannot be
+  made as it is written keeps its own answer. The stored approval rules tell which of two capabilities
+  a save of them uses, so there the first check refuses only where neither is allowed.
+- The license alone does not stop the tool from reading, since a change already in place needs none.
+- The checks run again as the last step before the form. The ceiling is read live, so it cannot change
+  unseen while the tool prepares the form. The license comes through the cache the handler uses, so a
+  change made through another replica can reach both late.
+- A call that carries an answer to a form this server signed is read first: a decline is reported as a
+  decline. The tool then checks again before it reads what the form was about, and a write it sends
+  still meets the gate and the handler.
 - A ceiling that cannot be read refuses the call as a retryable outage, never as a policy refusal.
 - A failed subscription policy read returns `LICENSE_UNAVAILABLE`, not a request to upgrade.
-  A verified plan without the required feature returns `LICENSE_REQUIRED`. Neither checks the ceiling.
+  A verified plan without the required feature returns `LICENSE_REQUIRED`. Either is the answer also
+  where the ceiling refuses the write.
 - The early ceiling refusal is streamed as the gate's is, and not stored
   ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed, and
   neither is a license refusal.

@@ -45,9 +45,21 @@ func (c *administrationChange) confirmedResource() string { return c.resource }
 
 func (c *administrationChange) confirmedRequest() proto.Message { return c.request }
 
-// actions is empty: only the server knows what the request does, and it checks
-// those rows before it asks.
-func (*administrationChange) actions() []auth.MCPAction { return nil }
+// actions is empty but for a catalog, which the tool reads first: only the server
+// knows what the request does, and it checks those rows before it asks.
+func (c *administrationChange) actions() []auth.MCPAction {
+	if _, ok := c.request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
+		return []auth.MCPAction{auth.MCPActionManageDataPolicies}
+	}
+	return nil
+}
+
+func (c *administrationChange) auditedResource() string {
+	if catalog, ok := c.request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
+		return catalog.GetCatalog().GetName()
+	}
+	return c.resource
+}
 
 var administrationSubject = creationSubject{nothing: "nothing changed"}
 
@@ -117,6 +129,10 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 // with what it reads.
 func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, load func() error, subject creationSubject, unasked unaskedWrite) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
 	answer := s.adminAnswer(ctx, change, subject, unasked)
+	if len(change.actions()) == 0 {
+		// The server refuses the request itself, and its audit line holds all of it.
+		answer.admit = nil
+	}
 	answer.load = load
 	answer.check = func() error { return s.checkAnsweredChange(ctx, change, unasked) }
 	reply, ended, err := s.readAnswer(ctx, req, change, answer)

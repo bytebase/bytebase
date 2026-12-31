@@ -229,6 +229,7 @@ func (s *Server) recordRefusedDecision(ctx context.Context, decision *issueDecis
 func (s *Server) decisionAnswer(ctx context.Context, decision *issueDecision, unasked unaskedWrite, link string) answerReader {
 	return answerReader{
 		unasked: unasked,
+		admit:   func() error { return s.admitWrite(ctx, decision, unasked) },
 		check:   func() error { return s.checkBeforeAsking(ctx, decision, unasked) },
 		declined: func(why string) *mcp.CallToolResult {
 			return textResult(fmt.Sprintf("Not %s: %s, so nothing changed. Do not retry unless the user asks.\nIssue: %s", decision.pastTense(), why, link))

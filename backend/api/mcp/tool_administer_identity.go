@@ -53,8 +53,8 @@ func (*identityCreation) actions() []auth.MCPAction {
 
 func (c *identityCreation) requestToCheck() any { return c.request }
 
-// checkSecondWrite checks the grant. A policy accepts an identity that does not
-// exist yet.
+// checkSecondWrite checks the grant, and makes none. A policy accepts an identity
+// that does not exist yet.
 func (c *identityCreation) checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error {
 	grant, err := s.identityGrant(ctx, c)
 	if err != nil {
@@ -63,7 +63,12 @@ func (c *identityCreation) checkSecondWrite(ctx context.Context, s *Server, unas
 	if grant == nil {
 		return nil
 	}
-	return s.checkWithServer(ctx, v1connect.ProjectServiceSetIamPolicyProcedure, grant, unasked, c.actions()...)
+	unasked.notDone += fmt.Sprintf(", since the check of its %s role did not pass", identityRoleTitle)
+	err = s.checkWithServer(auth.WithMCPAnswered(ctx), v1connect.ProjectServiceSetIamPolicyProcedure, grant, unasked, c.actions()...)
+	if refused := (*toolError)(nil); errors.As(err, &refused) && refused.Code == "REQUEST_REFUSED" {
+		refused.Suggestion = unasked.inConsole
+	}
+	return err
 }
 
 // auditedResource is the create's parent, as the audit interceptor names it.
@@ -114,12 +119,7 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	subject := creationSubject{nothing: "no workload identity was created", verb: "Create identity"}
 	var form *adminForm
 	answer := s.adminAnswer(ctx, change, subject, unasked)
-	// Read on both rounds: a confirmed answer is acted on only while the grant the
-	// form promises can be made.
 	answer.load = func() error {
-		if err := s.checkRoleExpiryLimit(ctx, link); err != nil {
-			return err
-		}
 		var err error
 		form, err = identityForm(ctx, change, link)
 		return err
@@ -135,12 +135,10 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	if result := s.confirmAdminChange(ctx, reply, answer, change, digest, form, subject, "this request and its form"); result != nil {
 		return result, nil, nil
 	}
-	// The policy may have changed since the user was asked, and a create without
-	// this row leaves the identity without its role.
-	step, _ := auth.MCPConfirmingStep(change.confirmedProcedure(), change.request)
-	read, row := step.Read()
-	if err := s.checkRows(ctx, read, row); err != nil {
-		return formatToolError(notSaved(err, unasked)), nil, nil
+	// The grant may be refused by now, and the create would leave the identity
+	// without its role.
+	if err := change.checkSecondWrite(ctx, s, unasked); err != nil {
+		return formatToolError(err), nil, nil
 	}
 
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
@@ -270,26 +268,6 @@ func addToRole(policy *v1pb.IamPolicy, role, member string) {
 		return
 	}
 	policy.Bindings = append(policy.Bindings, &v1pb.Binding{Role: role, Members: []string{member}})
-}
-
-// checkRoleExpiryLimit refuses when the workspace limits how long a role is
-// granted. The IAM policy then refuses a binding with no expiry for every role
-// but Project Owner (validateBindings), so the grant after the create would
-// fail and leave the identity without its role. The API refuses this setting's
-// read over MCP, so it is read from the store.
-func (s *Server) checkRoleExpiryLimit(ctx context.Context, link string) error {
-	profile, err := s.store.GetWorkspaceProfileSetting(ctx, getWorkspaceID(ctx))
-	if err != nil {
-		return errors.Wrap(err, "failed to read the workspace's role expiry limit")
-	}
-	if profile.GetMaximumRoleExpiration() == nil {
-		return nil
-	}
-	return &toolError{
-		Code:       "ROLE_EXPIRY_REQUIRED",
-		Message:    fmt.Sprintf("this workspace limits how long a role can be granted, and administer_workspace grants the %s role with no expiry, so no workload identity was created", identityRoleTitle),
-		Suggestion: "create the identity signed in to the Bytebase console, and grant its role there with an expiry the limit allows: " + link,
-	}
 }
 
 // parseIdentityCreation reads the request and the project it creates the

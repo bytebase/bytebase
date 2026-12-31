@@ -1703,6 +1703,25 @@ func TestAdministerWorkspaceRefusesWhatThePlanLacksBeforeItAsks(t *testing.T) {
 	}
 }
 
+// The administration tool and call_api leave the same record of a refused request.
+func TestARefusedAdministrationIsAuditedWithItsRequest(t *testing.T) {
+	w := newAdministration(t)
+	w.profile.RuntimeEnableAuditLogStdout.Store(true)
+	_, err := w.stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_MCP, Workspace: "ws-test", Value: &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY}})
+	require.NoError(t, err)
+	lines := auditLines(t)
+	for _, tool := range []string{"call_api", "administer_workspace"} {
+		res := w.call(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, tool, "ProjectService/DeleteProject", map[string]any{"name": "projects/hr"})
+		require.Contains(t, allText(res), "READ_ONLY", tool)
+	}
+	got := lines()
+	require.Len(t, got, 2)
+	for _, line := range got {
+		require.Equal(t, "projects/hr", line["resource"])
+		require.Contains(t, line["request"], "projects/hr")
+	}
+}
+
 // Each tool with its own form sends its request to the server before it asks, and
 // the server has to find nothing wrong with one that works.
 func TestToolsWithTheirOwnFormsAskAboutWhatTheServerAccepts(t *testing.T) {

@@ -403,6 +403,7 @@ func removeExemptionMember(exemptions []rawExemption, member, condition string) 
 func (s *Server) exemptionAnswer(ctx context.Context, write *exemptionWrite, unasked unaskedWrite, link, notDone, toChange string) answerReader {
 	return answerReader{
 		unasked: unasked,
+		admit:   func() error { return s.admitWrite(ctx, write, unasked) },
 		check:   func() error { return s.checkBeforeAsking(ctx, write, unasked) },
 		declined: func(why string) *mcp.CallToolResult {
 			return textResult(fmt.Sprintf("%s: %s, so nothing changed. Do not retry unless the user asks.\nMasking exemptions: %s", capitalize(notDone), why, link))

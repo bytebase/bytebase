@@ -238,7 +238,7 @@ func TestSetJustInTimeAccessReportsTheRefusalInTheServersWords(t *testing.T) {
 	require.True(t, res.IsError)
 	text := resultText(t, res)
 	require.Equal(t, "PERMISSION_DENIED", resultToolError(t, res).Code)
-	require.Contains(t, text, "was not turned on and nothing changed: HTTP 403: permission denied: bb.projects.update")
+	require.Contains(t, text, "was not changed: HTTP 403: permission denied: bb.projects.update")
 	require.NotContains(t, text, "Turned on")
 	require.Nil(t, res.StructuredContent)
 	require.Len(t, mock.calls(), 1)

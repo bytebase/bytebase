@@ -35,6 +35,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
@@ -519,7 +520,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			name: "set_just_in_time_access", api: &projectMock{},
 			call:      &mcp.CallToolParams{Name: "set_just_in_time_access", Arguments: map[string]any{"project": "projects/hr", "enabled": true}},
 			procedure: v1connect.ProjectServiceUpdateProjectProcedure, resource: "projects/hr",
-			notDone: "just-in-time access in projects/hr was not turned on and nothing changed",
+			notDone: "just-in-time access in projects/hr was not changed",
 			console: "https://bb.example.com/projects/hr/settings",
 		},
 		{
@@ -803,6 +804,69 @@ func TestConfirmedToolsRefuseARowThatIsOffBeforeAsking(t *testing.T) {
 				require.Zero(t, gated.attempted.Load(), "no write is attempted")
 				require.Len(t, lines(), 1, "the refusal is streamed as the gate's is")
 			})
+		}
+	}
+}
+
+// A refusal by the policy, the connection or the project limit comes before
+// anything is read. Every stored value a tool reads would change its answer here.
+func TestConfirmedToolsReadNothingBeforeARefusal(t *testing.T) {
+	type refusal struct {
+		scope  string
+		rowOff bool
+		limit  error
+	}
+	for name, refused := range map[string]refusal{
+		"a row that is off":      {scope: "mcp:read-write", rowOff: true},
+		"a Read only connection": {scope: "mcp:read-only"},
+		"a project kept out":     {scope: "mcp:read-write", limit: connect.NewError(connect.CodePermissionDenied, "it reaches a project kept out of MCP")},
+	} {
+		tools := append(confirmedTools(t), confirmedTool{
+			name: "administer_workspace catalog", row: storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, notDone: "nothing changed", resource: "instances/pg/databases/a/catalog",
+			call: &mcp.CallToolParams{Name: "administer_workspace", Arguments: map[string]any{"operationId": "DatabaseCatalogService/UpdateDatabaseCatalog", "body": map[string]any{"catalog": map[string]any{"name": "instances/pg/databases/a/catalog"}}}},
+		})
+		for _, tool := range tools {
+			for _, canShow := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/%s/form %t", name, tool.name, canShow), func(t *testing.T) {
+					lines := auditLines(t)
+					var requests atomic.Int32
+					api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						requests.Add(1)
+						w.WriteHeader(http.StatusNotFound)
+					})
+					stores := newCustomizedStore()
+					if refused.rowOff {
+						stores = newCustomizedStore(tool.row)
+						if tool.procedure == v1connect.SettingServiceUpdateSettingProcedure {
+							// The stored rules tell which of these two a save uses.
+							stores = newCustomizedStore(storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES)
+						}
+					}
+					stores.workspaceProfile.MaximumRoleExpiration = durationpb.New(time.Hour)
+					user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+					client := user
+					if !canShow {
+						client = nil
+					}
+					s, _, session := connectToGatedServerWithScope(t, api, stores, client, refused.scope)
+					s.profile.RuntimeEnableAuditLogStdout.Store(true)
+					s.accessGrantedAtOnce = func(context.Context, string) (string, error) { return "", errors.New("the approval rules were read") }
+					if refused.limit != nil {
+						s.checkProjectLimit = func(context.Context, string, *storepb.MCPSetting, []string, string, proto.Message) error {
+							return refused.limit
+						}
+					}
+
+					res := callConfirmedTool(t, session, tool.call)
+					require.True(t, res.IsError)
+					require.Equal(t, "PERMISSION_DENIED", resultToolError(t, res).Code, resultText(t, res))
+					require.Contains(t, resultText(t, res), tool.notDone)
+					require.Zero(t, requests.Load(), "nothing is read")
+					require.Zero(t, user.asked.Load(), "no form is sent")
+					require.Len(t, lines(), 1, "the refusal is streamed")
+					require.Equal(t, tool.resource, lines()[0]["resource"])
+				})
+			}
 		}
 	}
 }
@@ -1464,27 +1528,39 @@ func TestConfirmedToolsUnderAReadWriteCeiling(t *testing.T) {
 	}
 }
 
-func TestGateRefusesAWriteWhoseCeilingWasLoweredWhileAsking(t *testing.T) {
+func TestConfirmedToolsRefuseAWriteWhoseCeilingWasLoweredWhileAsking(t *testing.T) {
 	for _, tool := range confirmedTools(t) {
-		t.Run(tool.name, func(t *testing.T) {
-			stores := newCeilingStore(storepb.MCPSetting_READ_WRITE)
-			user := &asker{
-				answer:     confirmAnswer(confirmChoiceApply),
-				whileAsked: func() { stores.set(storepb.MCPSetting_READ_ONLY) },
-			}
-			_, gated, session := connectToGatedServer(t, tool.api, stores, user)
+		for _, late := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/after the tool checked %t", tool.name, late), func(t *testing.T) {
+				stores := newCeilingStore(storepb.MCPSetting_READ_WRITE)
+				lower := func() { stores.set(storepb.MCPSetting_READ_ONLY) }
+				user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+				_, gated, session := connectToGatedServer(t, tool.api, stores, user)
+				user.whileAsked = func() {
+					gated.reads.Store(0)
+					if late {
+						gated.afterRead = lower
+					} else {
+						lower()
+					}
+				}
 
-			res := callConfirmedTool(t, session, tool.call)
-			require.True(t, res.IsError)
-			text := resultText(t, res)
-			if refused := (&toolError{}); json.Unmarshal([]byte(text), refused) == nil {
-				text = refused.Message
-			}
-			require.Contains(t, text, readOnlyRefusal(tool.procedure))
-			require.Equal(t, int32(1), user.asked.Load())
-			require.Equal(t, int32(1), gated.attempted.Load(), "the write reaches the gate")
-			require.Zero(t, gated.served.Load(), "and the gate refuses it")
-		})
+				res := callConfirmedTool(t, session, tool.call)
+				require.True(t, res.IsError)
+				text := resultText(t, res)
+				if refused := (&toolError{}); json.Unmarshal([]byte(text), refused) == nil {
+					text = refused.Message
+				}
+				require.Contains(t, text, "MCP capability ceiling is READ_ONLY")
+				require.Equal(t, int32(1), user.asked.Load())
+				require.Zero(t, gated.served.Load())
+				if !late {
+					require.Contains(t, text, readOnlyRefusal(tool.procedure))
+					require.Zero(t, gated.reads.Load(), "nothing is read once the policy refuses")
+					require.Zero(t, gated.attempted.Load())
+				}
+			})
+		}
 	}
 }
 
@@ -2053,18 +2129,20 @@ func TestConfirmedToolsAskNothingWhenTheCeilingIsLoweredWhilePreparingTheForm(t 
 	}
 }
 
-// ceilingIndependentCall is a call that ends before its form whatever the
-// ceiling serves.
-type ceilingIndependentCall struct {
+// ownAnswerCall is a call that ends before its form with an answer of the tool's
+// own.
+type ownAnswerCall struct {
 	api  http.Handler
 	call *mcp.CallToolParams
 	want string
 	// noFormToo is whether a client without the form gets the same answer.
 	noFormToo bool
-	stored    int
+	// reads is whether the answer comes from what is stored.
+	reads  bool
+	stored int
 }
 
-func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
+func ownAnswerCalls(t *testing.T) map[string]ownAnswerCall {
 	t.Helper()
 	administer := func(params *mcp.CallToolParams) *mcp.CallToolParams {
 		params.Name = "administer_workspace"
@@ -2078,21 +2156,21 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 	rule := algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))
 	twice := &maskingMock{}
 	otherProject := salaryGrant()
-	return map[string]ceilingIndependentCall{
+	return map[string]ownAnswerCall{
 		"decide_issue, an unknown decision": {api: changeIssueMock(), call: decide("maybe"), want: "INVALID_ARGUMENT", noFormToo: true},
-		"decide_issue, an unknown type":     {api: unknownType, call: decide("approve"), want: "ISSUE_TYPE_NOT_SUPPORTED", stored: 1},
+		"decide_issue, an unknown type":     {api: unknownType, call: decide("approve"), want: "ISSUE_TYPE_NOT_SUPPORTED", reads: true, stored: 1},
 		"grant_masking_exemption, another project's database": {
 			api:  &policyMock{databaseProject: "projects/finance"},
-			call: &mcp.CallToolParams{Name: "grant_masking_exemption", Arguments: otherProject}, want: "INVALID_ARGUMENT", noFormToo: true,
+			call: &mcp.CallToolParams{Name: "grant_masking_exemption", Arguments: otherProject}, want: "INVALID_ARGUMENT", noFormToo: true, reads: true,
 		},
 		"revoke_masking_exemption, no match": {
 			api: &policyMock{}, call: &mcp.CallToolParams{Name: "revoke_masking_exemption", Arguments: map[string]any{
 				"project": "projects/hr", "member": "user:bob@example.com", "condition": "",
-			}}, want: "NOT_FOUND", noFormToo: true,
+			}}, want: "NOT_FOUND", noFormToo: true, reads: true,
 		},
 		"masking rules, the same condition twice": {
 			api: twice, call: administer(maskingParams(maskingBody(t, maskingRequest(true, rule,
-				algMaskingRule("r2", "", `resource.environment_id == "prod"`, fullMaskAlg("")))))), want: "DUPLICATE_CONDITION",
+				algMaskingRule("r2", "", `resource.environment_id == "prod"`, fullMaskAlg("")))))), want: "DUPLICATE_CONDITION", reads: true,
 		},
 		"an instance, no username": {
 			api: newInstanceMock(), call: administer(instanceParams(instanceBody(t, func(_, _, dataSource map[string]any) { delete(dataSource, "username") }))),
@@ -2105,45 +2183,64 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 	}
 }
 
-func TestConfirmedToolsKeepTheirOwnAnswersWhenTheWriteIsRefused(t *testing.T) {
-	for _, licensed := range []bool{true, false} {
-		for _, canShow := range []bool{true, false} {
-			for name, tc := range ceilingIndependentCalls(t) {
-				if !canShow && !tc.noFormToo {
-					continue
-				}
-				if licensed {
-					name += "/licensed"
-				} else {
-					name += "/unlicensed"
-				}
-				if canShow {
-					name += "/with the form"
-				} else {
-					name += "/without the form"
-				}
-				t.Run(name, func(t *testing.T) {
-					lines := auditLines(t)
-					stores := newCeilingStore(storepb.MCPSetting_READ_ONLY)
-					license := &testLicense{}
-					license.removed.Store(!licensed)
-					var client *asker
-					if canShow {
-						client = &asker{answer: confirmAnswer(confirmChoiceApply)}
+// A request that cannot be made as it is written says so under any policy. What is
+// stored answers only a write the policy allows, with or without the license.
+func TestConfirmedToolsKeepTheirOwnAnswers(t *testing.T) {
+	for _, ceiling := range []storepb.MCPSetting_Capability{storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE} {
+		for _, licensed := range []bool{true, false} {
+			for _, canShow := range []bool{true, false} {
+				for name, tc := range ownAnswerCalls(t) {
+					if !canShow && !tc.noFormToo {
+						continue
 					}
-					s, gated, session := connectToGatedServer(t, tc.api, stores, client)
-					s.checkFeature = license.checkFeature
-					s.profile.RuntimeEnableAuditLogStdout.Store(true)
+					name += "/" + ceiling.String()
+					if licensed {
+						name += "/licensed"
+					} else {
+						name += "/unlicensed"
+					}
+					if canShow {
+						name += "/with the form"
+					} else {
+						name += "/without the form"
+					}
+					t.Run(name, func(t *testing.T) {
+						lines := auditLines(t)
+						stores := newCeilingStore(ceiling)
+						license := &testLicense{}
+						license.removed.Store(!licensed)
+						var client *asker
+						if canShow {
+							client = &asker{answer: confirmAnswer(confirmChoiceApply)}
+						}
+						s, gated, session := connectToGatedServer(t, tc.api, stores, client)
+						s.checkFeature = license.checkFeature
+						s.profile.RuntimeEnableAuditLogStdout.Store(true)
 
-					res := callConfirmedTool(t, session, tc.call)
-					require.True(t, res.IsError)
-					require.Contains(t, resultText(t, res), tc.want)
-					require.NotContains(t, resultText(t, res), "READ_ONLY")
-					require.NotContains(t, resultText(t, res), "not licensed")
-					require.Zero(t, gated.attempted.Load())
-					require.Len(t, stores.auditRows, tc.stored)
-					require.Len(t, lines(), tc.stored, "neither check adds a line of its own")
-				})
+						res := callConfirmedTool(t, session, tc.call)
+						require.True(t, res.IsError)
+						if tc.reads && ceiling == storepb.MCPSetting_READ_ONLY {
+							refused := 1
+							if resultToolError(t, res).Code == "LICENSE_REQUIRED" {
+								require.False(t, licensed)
+								refused = 0
+							} else {
+								require.Equal(t, "PERMISSION_DENIED", resultToolError(t, res).Code)
+							}
+							require.NotContains(t, resultText(t, res), tc.want)
+							require.Zero(t, gated.reads.Load())
+							require.Empty(t, stores.auditRows)
+							require.Len(t, lines(), refused, "only a refusal by the policy is streamed")
+							return
+						}
+						require.Contains(t, resultText(t, res), tc.want)
+						require.NotContains(t, resultText(t, res), "READ_ONLY")
+						require.NotContains(t, resultText(t, res), "not licensed")
+						require.Zero(t, gated.attempted.Load())
+						require.Len(t, stores.auditRows, tc.stored)
+						require.Len(t, lines(), tc.stored, "neither check adds a line of its own")
+					})
+				}
 			}
 		}
 	}
