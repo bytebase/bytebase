@@ -834,10 +834,10 @@ func refuseMCPRoleRequestForOthers(ctx context.Context, procedure string, issue 
 	if !mcpSession(ctx) || issue.GetType() != v1pb.Issue_ROLE_GRANT {
 		return nil
 	}
-	if email, err := common.GetUserEmail(issue.GetRoleGrant().GetUser()); err != nil || strings.EqualFold(email, caller) {
-		return nil
+	if email, err := common.GetUserEmail(issue.GetRoleGrant().GetUser()); err == nil && !strings.EqualFold(email, caller) {
+		return refuseMCPRows(ctx, procedure, mcpRowReadPolicies)
 	}
-	return refuseMCPRows(ctx, procedure, mcpRowReadPolicies)
+	return nil
 }
 
 // refuseMCPActions is refuseMCPRows for the rows actions belong to.
