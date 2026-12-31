@@ -11,7 +11,7 @@ import { AgentMinimizedLauncher } from "./AgentMinimizedLauncher";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) =>
-      key === "agent.attention.needs-input" ? "Agent needs your input" : "Agent",
+      key === "agent.attention.needs-input" ? "Agent needs your input" : key === "common.close" ? "Close" : "Agent",
   }),
 }));
 
@@ -138,6 +138,44 @@ afterEach(() => {
 });
 
 describe("AgentMinimizedLauncher", () => {
+  test("moves clear of an open sheet and returns without saving the temporary offset", async () => {
+    const header = document.createElement("div");
+    header.dataset.slot = "sheet-header";
+    rects.set(header, new DOMRect(window.innerWidth - 384,0,384,60));
+    document.body.append(header);
+    const onPositionChange=vi.fn();
+    const {button} = renderLauncher({onPositionChange});
+    expect(button.style.right).toBe("400px");
+    await act(async()=>header.remove());
+    expect(button.style.right).toBe("16px");
+    expect(onPositionChange).not.toHaveBeenCalled();
+  });
+
+  test.each(["pointerup", "pointercancel", "lostpointercapture"])(
+    "moves the launcher off the sheet on %s and restores the drop position when it closes",
+    async (endEvent) => {
+      const header = document.createElement("div");
+      header.dataset.slot = "sheet-header";
+      rects.set(header, new DOMRect(1216, 0, 384, 60));
+      document.body.append(header);
+      const onPositionChange = vi.fn();
+      const { button } = renderLauncher({ onPositionChange });
+
+      pointer(button, "pointerdown", { clientX: 1180 });
+      pointer(button, "pointermove", { clientX: 1480 });
+      expect(button.style.right).toBe("100px");
+      pointer(button, endEvent, { clientX: 1480 });
+      expect(button.style.right).toBe("400px");
+
+      await act(async () => header.remove());
+      expect(button.style.right).toBe("100px");
+      expect(onPositionChange).toHaveBeenCalledExactlyOnceWith({
+        right: 100,
+        bottom: 16,
+      });
+    }
+  );
+
   test("restores a manual position without saving temporary footer displacement", async () => {
     const footer = createFooter(72, 0, 500);
     document.body.appendChild(footer);
@@ -182,7 +220,7 @@ describe("AgentMinimizedLauncher", () => {
     await act(async () => {});
     const preview = getPreview();
     expect(preview.closest('[data-bb-layer-family="agent"]')).not.toBeNull();
-    const rows = within(preview).getAllByRole("button");
+    const rows = within(within(preview).getByRole("list")).getAllByRole("button");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("Which environment should I inspect?");
     expect(rows[1]).toHaveTextContent("Allow this project title change?");
@@ -191,6 +229,34 @@ describe("AgentMinimizedLauncher", () => {
     expect(onOpenChat).toHaveBeenCalledExactlyOnceWith("approval");
     expect(onOpen).not.toHaveBeenCalled();
     expect(getPreview()).toBe(preview);
+  });
+
+  test("Close hides only the notice until a new request arrives", async () => {
+    const onOpenChat = vi.fn();
+    const { button, render, onOpen } = renderLauncher({ attentionChats, onOpenChat });
+    await act(async () => within(getPreview()).getByRole("button", {name:"Close"}).click());
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(button).toHaveFocus();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onOpenChat).not.toHaveBeenCalled();
+
+    await act(async () => render({attentionChats: [attentionChats[0]], onOpenChat}));
+    expect(screen.queryByRole("region")).toBeNull();
+    await act(async () => render({attentionChats: [{...attentionChats[0], requestId:"next"}], onOpenChat}));
+    expect(getPreview()).toBeVisible();
+  });
+
+  test("keeps inline actions clear of the waiting notice and restores position on close", async () => {
+    const actions = createFooter(32, 1100, 480, "inline-form-actions");
+    rects.set(actions, new DOMRect(1100, 870, 480, 32));
+    document.body.append(actions);
+    const {button} = renderLauncher({attentionChats, onOpenChat:vi.fn()});
+    const preview = getPreview();
+    rects.set(preview, new DOMRect(1264, 840, 320, 100));
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(button.getBoundingClientRect().bottom).toBeLessThan(870);
+    await act(async () => within(preview).getByRole("button",{name:"Close"}).click());
+    expect(button.style.bottom).toBe("16px");
   });
 
   test("leaves page focus and Escape alone while a chat is waiting", async () => {
@@ -232,7 +298,7 @@ describe("AgentMinimizedLauncher", () => {
 
     await act(async () => {});
     const preview = getPreview();
-    const rows = within(preview).getAllByRole("button");
+    const rows = within(within(preview).getByRole("list")).getAllByRole("button");
     for (const outside of [pageField, button]) {
       await act(async () => rows[0].focus());
       expect(rows[0]).toHaveFocus();
@@ -248,14 +314,14 @@ describe("AgentMinimizedLauncher", () => {
     const { button, render, onOpen } = renderLauncher({ onOpenChat });
 
     await act(async () => render({ attentionChats, onOpenChat }));
-    expect(within(getPreview()).getAllByRole("button")).toHaveLength(2);
+    expect(within(getPreview()).getAllByRole("listitem")).toHaveLength(2);
     await act(async () =>
       render({
         attentionChats: [{ ...attentionChats[0], prompt: "Which database?" }],
         onOpenChat,
       })
     );
-    const row = within(getPreview()).getByRole("button");
+    const row = within(getPreview()).getByRole("listitem");
     expect(row).toHaveTextContent("Which database?");
     expect(row).not.toHaveTextContent("Allow this project title change?");
 
@@ -300,7 +366,7 @@ describe("AgentMinimizedLauncher", () => {
 
     await act(async () => {});
     const preview = getPreview();
-    const rows = within(preview).getAllByRole("button");
+    const rows = within(within(preview).getByRole("list")).getAllByRole("button");
     expect(rows).toHaveLength(8);
     expect(rows[7]).toHaveTextContent(title);
     expect(rows[7]).toHaveTextContent(prompt);

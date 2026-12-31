@@ -636,6 +636,10 @@ async function expectBottomActions(
     await expect(control).toBeInViewport();
     await expectAgentResponseActionSize(control, align === "start" ? "sm" : "md");
     const bounds = (await control.boundingBox())!;
+    if(await control.getAttribute("data-agent-cancel-request") !== null){
+      expect(Math.abs(bounds.x-groupBounds.x)).toBeLessThanOrEqual(1);
+      continue;
+    }
     const center = Math.round(bounds.y + bounds.height / 2);
     const row = rows.get(center);
     rows.set(center, {
@@ -993,7 +997,7 @@ for (const width of widths) {
         { exact: true }
       );
       await expectBottomActions(actions, container, [prompt]);
-      await expect(actions.getByRole("button")).toHaveCount(2);
+      await expect(actions.getByRole("button")).toHaveCount(scenario==="permission-expired"?2:3);
       if (scenario === "confirmation-long") {
         for (const label of [confirmLabel, cancelLabel]) {
           const button = actions.getByRole("button", {
@@ -1203,7 +1207,7 @@ for (const width of widths) {
     if (width >= 480) {
       const rail = agent.locator("[data-agent-compact-rail]");
       const controls = rail.getByRole("button");
-      await expect(controls).toHaveCount(3);
+      await expect(controls).toHaveCount(2);
       for (const control of await controls.all()) {
         await expectContained(control, rail);
         await expectCompactIconButton(control);
@@ -1254,7 +1258,7 @@ for (const width of widths) {
         await expect(control).toBeEnabled();
       }
       await expectComposerToolbar(composer, [stop, queue]);
-      await expect(stop).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(stop).toHaveClass(/\bbg-background\b/);
       await expect(stop).toHaveCSS("border-left-width", "1px");
       await expect(queue).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await captureScenario(

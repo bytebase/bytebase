@@ -43,7 +43,7 @@ async function openChatMenuFixture(page: Page) {
       );
     },
     {
-      key: `bb-agent-state-v2.${workspaceId.length}:${workspaceId}.${env.adminEmail}`,
+      key: `bb-agent-state-v3.${workspaceId.length}:${workspaceId}.${env.adminEmail}`,
       workspace,
       project: env.project,
       chatId,
@@ -64,6 +64,81 @@ async function openChatMenuFixture(page: Page) {
     menu: page.locator("[data-agent-dropdown-menu-content]"),
   };
 }
+
+test("restoring Agent by keyboard highlights controls, not the window", async ({
+  page,
+}) => {
+  await openChatMenuFixture(page);
+  const frame = page.getByRole("region", { name: "AI Assistant" });
+  await frame.getByRole("button", { name: "Minimize" }).click();
+  await expect(page.locator("button[data-agent-window]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(frame).toBeFocused();
+  await expect(frame).toHaveCSS("outline-style", "none");
+
+  const chats = frame.getByRole("button", { name: "Chats", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(chats).toBeFocused();
+  await expect(chats).not.toHaveCSS("box-shadow", "none");
+});
+
+test("Agent history hints keep the page stable and the archive button reachable", async ({
+  page,
+}) => {
+  await openChatMenuFixture(page);
+  const frame = page.getByRole("region", { name: "AI Assistant" });
+  const archive = frame.getByRole("button", { name: "View archived chats" });
+  const info = frame.getByRole("button", { name: "Chat history retention" });
+  const geometry = () => archive.evaluate((button) => {
+    const { x, y, bottom } = button.getBoundingClientRect();
+    return { x, y, bottom, pageHeight: document.documentElement.scrollHeight };
+  });
+  const before = await geometry();
+
+  await archive.hover();
+  await expect(page.getByRole("tooltip", { name: "View archived chats" })).toBeVisible();
+  expect(await geometry()).toEqual(before);
+
+  await info.hover();
+  const hint = page.getByRole("tooltip", { name: "Chat history retention" });
+  await expect(hint).toBeVisible();
+  expect(await geometry()).toEqual(before);
+  const tooltip = await hint.boundingBox();
+  const firstGroup = frame.locator("[data-agent-chat-group-header]").first();
+  expect(tooltip!.y).toBeGreaterThanOrEqual(before.bottom);
+  expect(tooltip!.y + tooltip!.height).toBeLessThanOrEqual(
+    (await firstGroup.boundingBox())!.y
+  );
+
+  await archive.click();
+  await expect(archive).toHaveAttribute("aria-expanded", "true");
+
+  await info.click();
+  await expect(page.getByRole("dialog", { name: "Chat history retention" })).toBeVisible();
+  expect(await geometry()).toEqual(before);
+});
+
+test("desktop history survives a reload and a temporary mobile layout", async ({ page }) => {
+  await page.setViewportSize({width:1440,height:900});
+  await openChatMenuFixture(page);
+  const sidebar = page.locator("[data-agent-chat-sidebar]");
+  const chats = page.getByRole("button", { name:"Chats", exact:true });
+  await expect(sidebar).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", {name:"Agent",exact:true}).click();
+  await expect(sidebar).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect(sidebar).toBeHidden();
+  await chats.click();
+  await page.getByRole("button", {name:"Back",exact:true}).click();
+  await page.setViewportSize({width:1440,height:900});
+  await expect(sidebar).toBeVisible();
+  await chats.click();
+  await expect(sidebar).toBeHidden();
+  await page.reload();
+  await page.getByRole("button", {name:"Agent",exact:true}).click();
+  await expect(chats).toHaveAttribute("aria-expanded","false");
+});
 
 test("More hides after pointer dismissal outside its row without losing restored focus", async ({
   page,

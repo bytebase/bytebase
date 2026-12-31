@@ -13,12 +13,12 @@ import {
   FolderOpen,
   Info,
   LoaderCircle,
-  Menu,
-  MessageSquare,
   Minus,
+  PanelLeft,
   Pencil,
   Plus,
   Settings,
+  SquarePen,
   Trash2,
   Undo2,
   X,
@@ -194,15 +194,17 @@ const resizeZoneClasses: Record<AnchoredResizeDirection, string> = {
   nw: "left-[-6px] top-[-6px] size-[12px] cursor-nw-resize",
 };
 
-// The default 750px agent window leaves a useful reading column beside the
-// persistent chat sidebar. Keep the compact rail for genuinely constrained
-// desktop widths, rather than applying a browser-level breakpoint.
 const COMPACT_WINDOW_MAX_WIDTH = 719;
-// Compact remains viable down to the 460px minimum agent-window width. Reserve
-// the single-pane mobile flow for genuinely phone-sized agent windows.
 const MOBILE_WINDOW_MAX_WIDTH = 479;
-const RAIL_WIDTH = 48;
 const MIN_CHAT_LIST_WIDTH = 240;
+const AUTO_HISTORY_WIDTH = 800;
+
+const readViewport = () => ({
+  width: window.innerWidth,
+  height: window.innerHeight,
+  visualHeight: window.visualViewport?.height ?? window.innerHeight,
+  visualTop: window.visualViewport?.offsetTop ?? 0,
+});
 const SIDEBAR_RESIZE_HANDLE_WIDTH = 4;
 
 interface AgentChatGroup {
@@ -427,10 +429,7 @@ export function AgentWindow() {
     }
   }, [preferencesOpen]);
 
-  const [viewportSize, setViewportSize] = useState({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  });
+  const [viewportSize, setViewportSize] = useState(readViewport);
   const [supportsFinePointer, setSupportsFinePointer] = useState(() =>
     supportsWindowBorderResize(window.matchMedia.bind(window))
   );
@@ -979,6 +978,36 @@ export function AgentWindow() {
   const dockBounds = useAgentDockBounds(
     visible && !minimized && ownerReady ? sqlEditorHost : undefined
   );
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const wasExpanded = useRef(false);
+  useLayoutEffect(() => {
+    if (!visible) {
+      if (
+        returnFocus.current?.isConnected &&
+        document.activeElement === document.body
+      ) {
+        returnFocus.current.focus({ preventScroll: true });
+      }
+      returnFocus.current = null;
+    } else if (ownerReady && !minimized) {
+      const trigger = document.activeElement;
+      if (
+        trigger instanceof HTMLElement &&
+        trigger !== document.body &&
+        !getLayerRoot("agent").contains(trigger)
+      ) {
+        returnFocus.current = trigger;
+      }
+      if (!windowRef.current?.contains(trigger))
+        windowRef.current?.focus({ preventScroll: true });
+    } else if (minimized && wasExpanded.current) {
+      getLayerRoot("agent")
+        .querySelector<HTMLButtonElement>("button[data-agent-window]")
+        ?.focus({ preventScroll: true });
+    }
+    wasExpanded.current = visible && ownerReady && !minimized;
+  }, [visible, minimized, ownerReady]);
+
   const presentation = dockBounds
     ? "sql-editor-docked"
     : sqlEditorHost
@@ -988,16 +1017,16 @@ export function AgentWindow() {
     () => getDisplaySize(size.width, size.height),
     [getDisplaySize, size.height, size.width]
   );
-  const displaySize = dockBounds ?? floatingSize;
+  const phone = !dockBounds && viewportSize.width <= MOBILE_WINDOW_MAX_WIDTH;
+  const displaySize = phone
+    ? { width: viewportSize.width, height: viewportSize.visualHeight }
+    : (dockBounds ?? floatingSize);
 
   const clampSidebarWidth = useCallback(
     (width: number, windowWidth = displaySize.width) => {
       const maxSW = Math.max(
         MIN_CHAT_LIST_WIDTH,
-        windowWidth -
-          RAIL_WIDTH -
-          MIN_MAIN_PANEL_WIDTH -
-          SIDEBAR_RESIZE_HANDLE_WIDTH
+        windowWidth - MIN_MAIN_PANEL_WIDTH - SIDEBAR_RESIZE_HANDLE_WIDTH
       );
       const minSW = Math.min(MIN_CHAT_LIST_WIDTH, maxSW);
       return Math.min(maxSW, Math.max(minSW, Math.round(width)));
@@ -1011,35 +1040,34 @@ export function AgentWindow() {
   );
 
   const windowStyle: React.CSSProperties = dockBounds ?? {
-    right: `${WINDOW_MARGIN}px`,
-    bottom: `${WINDOW_MARGIN}px`,
+    ...(phone
+      ? { top: viewportSize.visualTop, left: 0 }
+      : { right: WINDOW_MARGIN, bottom: WINDOW_MARGIN }),
     width: `${displaySize.width}px`,
     height: `${displaySize.height}px`,
   };
 
   const maxSidebarWidth = Math.max(
     MIN_CHAT_LIST_WIDTH,
-    displaySize.width -
-      RAIL_WIDTH -
-      MIN_MAIN_PANEL_WIDTH -
-      SIDEBAR_RESIZE_HANDLE_WIDTH
+    displaySize.width - MIN_MAIN_PANEL_WIDTH - SIDEBAR_RESIZE_HANDLE_WIDTH
   );
   const minSidebarWidth = Math.min(MIN_CHAT_LIST_WIDTH, maxSidebarWidth);
   const minMainPanelWidth = Math.min(
     MIN_MAIN_PANEL_WIDTH,
     Math.max(
       1,
-      displaySize.width -
-        RAIL_WIDTH -
-        minSidebarWidth -
-        SIDEBAR_RESIZE_HANDLE_WIDTH
+      displaySize.width - minSidebarWidth - SIDEBAR_RESIZE_HANDLE_WIDTH
     )
   );
   const isMobileWindow = displaySize.width <= MOBILE_WINDOW_MAX_WIDTH;
   const isCompactWindow =
     displaySize.width <= COMPACT_WINDOW_MAX_WIDTH && !isMobileWindow;
   const isCompactDrawerOpen = isCompactWindow && compactPanel !== null;
-  const showPersistentSidebar = !isMobileWindow && !isCompactWindow;
+  const historyVisible = useAgentStore((s) => s.preferences.historyVisible);
+  const showPersistentSidebar =
+    !isMobileWindow &&
+    !isCompactWindow &&
+    (historyVisible ?? displaySize.width >= AUTO_HISTORY_WIDTH);
 
   // --- Derived chat data ---
 
@@ -1166,7 +1194,8 @@ export function AgentWindow() {
     hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
   const isDeleteAllDisabled =
     hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
-  const canResizeWindow = supportsFinePointer && presentation === "floating";
+  const canResizeWindow =
+    !phone && supportsFinePointer && presentation === "floating";
 
   useEffect(() => {
     if (!visible || missingProjectContexts.length === 0) return;
@@ -1202,6 +1231,7 @@ export function AgentWindow() {
           const ask = pendingAskByChatId[chat.id];
           return {
             chatId: chat.id,
+            requestId: ask?.toolCallId ?? chat.runId,
             title: getEditableChatTitle(chat),
             prompt: ask?.apiPermission
               ? t("agent.attention.review-request")
@@ -2159,18 +2189,20 @@ export function AgentWindow() {
   useEffect(() => {
     const handler = () => {
       isViewportResizingRef.current = true;
-      setViewportSize({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
+      setViewportSize(readViewport());
       cancelAnimationFrame(viewportResizeFrameRef.current);
       viewportResizeFrameRef.current = window.requestAnimationFrame(() => {
         isViewportResizingRef.current = false;
       });
     };
     window.addEventListener("resize", handler);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", handler);
+    viewport?.addEventListener("scroll", handler);
     return () => {
       window.removeEventListener("resize", handler);
+      viewport?.removeEventListener("resize", handler);
+      viewport?.removeEventListener("scroll", handler);
       cancelAnimationFrame(viewportResizeFrameRef.current);
     };
   }, []);
@@ -2199,7 +2231,7 @@ export function AgentWindow() {
 
   useLayoutEffect(() => {
     const el = windowRef.current;
-    if (!el || presentation !== "floating") {
+    if (!el || phone || presentation !== "floating") {
       resizeObserverRef.current?.disconnect();
       return;
     }
@@ -2235,44 +2267,19 @@ export function AgentWindow() {
     visible,
     minimized,
     presentation,
+    phone,
     viewportSize.width,
     viewportSize.height,
   ]);
 
-  // --- Sync sidebar width when window width changes ---
-
   useEffect(() => {
-    if (isCompactWindow || isMobileWindow) return;
-    const store = useAgentStore.getState();
-    const windowWidth = displaySize.width;
-    const maxSW = Math.max(
-      MIN_CHAT_LIST_WIDTH,
-      windowWidth -
-        RAIL_WIDTH -
-        MIN_MAIN_PANEL_WIDTH -
-        SIDEBAR_RESIZE_HANDLE_WIDTH
-    );
-    const minSW = Math.min(MIN_CHAT_LIST_WIDTH, maxSW);
-    const clamped = Math.min(
-      maxSW,
-      Math.max(minSW, Math.round(store.sidebarWidth))
-    );
-    if (clamped !== store.sidebarWidth) {
-      useAgentStore.setState((state) => {
-        state.sidebarWidth = clamped;
-      });
-      store.saveWindowState();
-    }
-  }, [displaySize.width, isCompactWindow, isMobileWindow]);
-
-  useEffect(() => {
-    if (isCompactWindow || isMobileWindow) return;
+    if (!showPersistentSidebar) return;
     const panel = sidebarPanelRef.current;
     if (!panel) return;
     if (Math.round(panel.getSize().inPixels) !== clampedSidebarWidth) {
       panel.resize(clampedSidebarWidth);
     }
-  }, [clampedSidebarWidth, isCompactWindow, isMobileWindow]);
+  }, [clampedSidebarWidth, showPersistentSidebar]);
 
   useEffect(() => {
     if (!isCompactWindow) setCompactPanel(null);
@@ -2699,7 +2706,10 @@ export function AgentWindow() {
 
   const renderHistoryRetentionInfo = () => (
     <AgentPopover>
-      <AgentTooltip content={t("agent.storage.retention-info")}>
+      <AgentTooltip
+        content={t("agent.storage.retention-info")}
+        side={isMobileWindow ? "bottom" : "left"}
+      >
         <AgentPopoverTrigger
           render={
             <IconButton
@@ -2728,76 +2738,37 @@ export function AgentWindow() {
     </AgentPopover>
   );
 
-  const renderRail = () => (
-    <nav
-      className="flex size-full flex-col items-center gap-y-2 border-r border-block-border bg-control-bg py-3"
-      data-agent-compact-rail
-      aria-label={t("agent.chat-list-label")}
-    >
-      <AgentTooltip content={t("agent.chat-list-label")}>
+  const historyOpen = showPersistentSidebar || isCompactDrawerOpen;
+  const historyButton = (archived: boolean) => {
+    const label = t(
+      archived ? "agent.archived-only-chats" : "agent.chat-list-label"
+    );
+    const active = historyOpen && showArchivedOnly === archived;
+    return (
+      <AgentTooltip content={label}>
         <IconButton
           appearance="secondary"
           size="sm"
-          icon={MessageSquare}
-          className={cn(
-            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly) &&
-              "bg-accent/10 text-accent"
-          )}
-          aria-label={t("agent.chat-list-label")}
-          aria-current={
-            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly)
-              ? "page"
-              : undefined
-          }
+          icon={archived ? Archive : PanelLeft}
+          data-agent-window-action
+          className={cn(active && "bg-accent/10 text-accent")}
+          aria-label={label}
+          aria-expanded={active}
           onClick={(event) => {
-            setShowArchivedOnly(false);
+            setShowArchivedOnly(archived && !active);
             if (isCompactWindow) {
               compactPanelTriggerRef.current = event.currentTarget;
-              setCompactPanel("chats");
+              setCompactPanel(archived ? "archived" : "chats");
             } else {
-              setCompactPanel(null);
+              useAgentStore
+                .getState()
+                .updatePreferences({ historyVisible: !active });
             }
           }}
         />
       </AgentTooltip>
-      <AgentTooltip content={t("agent.new-chat")}>
-        <IconButton
-          appearance="secondary"
-          size="sm"
-          icon={Plus}
-          aria-label={t("agent.new-chat")}
-          onClick={createChat}
-        />
-      </AgentTooltip>
-      <AgentTooltip content={t("agent.archived-only-chats")}>
-        <IconButton
-          appearance="secondary"
-          size="sm"
-          icon={Archive}
-          className={cn(
-            (isCompactWindow
-              ? compactPanel === "archived"
-              : showArchivedOnly) && "bg-accent/10 text-accent"
-          )}
-          aria-label={t("agent.archived-only-chats")}
-          aria-current={
-            (isCompactWindow ? compactPanel === "archived" : showArchivedOnly)
-              ? "page"
-              : undefined
-          }
-          onClick={(event) => {
-            setShowArchivedOnly(true);
-            if (isCompactWindow) {
-              compactPanelTriggerRef.current = event.currentTarget;
-              setCompactPanel("archived");
-            } else {
-              setCompactPanel(null);
-            }
-          }}
-        />
-      </AgentTooltip>
-    </nav>
-  );
+    );
+  };
 
   // --- Render ---
 
@@ -2967,7 +2938,7 @@ export function AgentWindow() {
         <div
           className={cn(
             "flex size-full flex-col overflow-hidden border border-block-border bg-background",
-            !dockBounds && "rounded-sm"
+            !dockBounds && !phone && "rounded-sm"
           )}
         >
           {/* Header */}
@@ -2975,9 +2946,19 @@ export function AgentWindow() {
             data-agent-window-header
             aria-hidden={isCompactDrawerOpen || undefined}
             inert={isCompactDrawerOpen || undefined}
-            className="relative flex select-none items-center justify-between border-b bg-control-bg px-3 py-2"
+            className="relative flex select-none items-center justify-between border-b bg-control-bg px-3 py-2 pointer-coarse:px-1 pointer-coarse:py-1 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11"
           >
-            <div className="flex min-w-0 items-center gap-x-2">
+            <div className="flex min-w-0 items-center gap-x-2 pointer-coarse:gap-x-1">
+              {!preferencesOpen && !isMobileWindow && (
+                <nav
+                  className="flex shrink-0 items-center gap-1"
+                  data-agent-compact-rail
+                  aria-label={t("agent.chat-list-label")}
+                >
+                  {historyButton(false)}
+                  {historyButton(true)}
+                </nav>
+              )}
               {preferencesOpen && (
                 <AgentTooltip content={t("agent.preferences.back")}>
                   <IconButton
@@ -3002,7 +2983,7 @@ export function AgentWindow() {
                     <IconButton
                       appearance="secondary"
                       size="sm"
-                      icon={Menu}
+                      icon={PanelLeft}
                       data-agent-window-action
                       aria-label={t("agent.chat-list-label")}
                       onClick={(event) => {
@@ -3029,6 +3010,19 @@ export function AgentWindow() {
                     />
                   </AgentTooltip>
                 )}
+              {!preferencesOpen &&
+                isMobileWindow &&
+                mobileScreen === "chats" && (
+                  <IconButton
+                    appearance="secondary"
+                    size="sm"
+                    icon={ChevronLeft}
+                    data-agent-window-action
+                    title={t("common.back")}
+                    aria-label={t("common.back")}
+                    onClick={() => setMobileScreen("conversation")}
+                  />
+                )}
               <h2 className="truncate text-sm font-semibold">
                 {!preferencesOpen && isMobileWindow && mobileScreen === "chats"
                   ? t("agent.chat-list-label")
@@ -3036,14 +3030,38 @@ export function AgentWindow() {
                       isMobileWindow &&
                       mobileScreen === "archived"
                     ? t("agent.archived-only-chats")
-                    : t("agent.assistant-title")}
+                    : t("agent.self")}
               </h2>
+              {!preferencesOpen &&
+                !isMobileWindow &&
+                !contextualStart &&
+                currentChat?.title && (
+                  <span
+                    className="truncate border-l pl-2 text-sm text-control-light"
+                    title={currentChat.title}
+                  >
+                    {currentChat.title}
+                  </span>
+                )}
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen !== "conversation" &&
                 renderHistoryRetentionInfo()}
             </div>
-            <div className="flex shrink-0 items-center gap-x-2">
+            <div className="flex shrink-0 items-center gap-1 pointer-coarse:gap-0">
+              {!preferencesOpen &&
+                (!isMobileWindow || mobileScreen === "conversation") && (
+                  <AgentTooltip content={t("agent.new-chat")}>
+                    <IconButton
+                      appearance="secondary"
+                      size="sm"
+                      icon={SquarePen}
+                      data-agent-window-action
+                      aria-label={t("agent.new-chat")}
+                      onClick={createChat}
+                    />
+                  </AgentTooltip>
+                )}
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "chats" && (
@@ -3083,7 +3101,12 @@ export function AgentWindow() {
                   size="sm"
                   icon={Settings}
                   data-agent-window-action
-                  className={cn(preferencesOpen && "hidden")}
+                  className={cn(
+                    preferencesOpen && "hidden",
+                    isMobileWindow &&
+                      mobileScreen !== "conversation" &&
+                      "pointer-coarse:hidden"
+                  )}
                   hidden={preferencesOpen}
                   aria-label={t("agent.preferences.title")}
                   aria-pressed={preferencesOpen}
@@ -3102,7 +3125,9 @@ export function AgentWindow() {
                 className={cn(
                   preferencesOpen &&
                     "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-                  preferencesOpen && isMobileWindow && "pointer-coarse:hidden"
+                  isMobileWindow &&
+                    (preferencesOpen || mobileScreen !== "conversation") &&
+                    "pointer-coarse:hidden"
                 )}
                 aria-label={t("agent.minimize")}
                 title={t("agent.minimize")}
@@ -3235,9 +3260,6 @@ export function AgentWindow() {
                 data-agent-desktop-layout={isMobileWindow ? undefined : true}
                 data-agent-mobile-conversation={isMobileWindow || undefined}
               >
-                {!isMobileWindow && (
-                  <div className="w-12 shrink-0">{renderRail()}</div>
-                )}
                 <PanelGroup
                   orientation="horizontal"
                   className="relative z-0 min-w-0 flex-1 bg-background"
@@ -3245,11 +3267,7 @@ export function AgentWindow() {
                   aria-hidden={isCompactDrawerOpen || undefined}
                   inert={isCompactDrawerOpen || undefined}
                   onLayoutChanged={(_, meta) => {
-                    if (
-                      !isMobileWindow &&
-                      !isCompactWindow &&
-                      meta.isUserInteraction
-                    )
+                    if (showPersistentSidebar && meta.isUserInteraction)
                       saveSidebarWidth();
                   }}
                 >
@@ -3317,17 +3335,6 @@ export function AgentWindow() {
                                   className="flex shrink-0 items-center gap-x-2"
                                   data-agent-chat-sidebar-actions
                                 >
-                                  {!showArchivedOnly && (
-                                    <AgentTooltip content={t("agent.new-chat")}>
-                                      <IconButton
-                                        appearance="secondary"
-                                        size="sm"
-                                        icon={Plus}
-                                        aria-label={t("agent.new-chat")}
-                                        onClick={createChat}
-                                      />
-                                    </AgentTooltip>
-                                  )}
                                   <ChatListMenu
                                     key={JSON.stringify([
                                       Boolean(sqlEditorHost),

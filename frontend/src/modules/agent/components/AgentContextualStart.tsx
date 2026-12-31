@@ -320,7 +320,7 @@ export function AgentContextualStart({
             </p>
           ) : (
             <>
-              <div className="mt-4 text-xs font-medium text-control-light">
+              <div className="mt-6 text-xs font-medium text-control-light">
                 {t("agent.empty-chat.suggestions")}
               </div>
               <div
@@ -352,7 +352,7 @@ export function AgentContextualStart({
                   <Button
                     appearance="secondary"
                     size="sm"
-                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
+                    className="my-1 h-auto min-h-7 pointer-coarse:min-h-11 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
                     disabled={
                       !canStart || contextPending || loading || !reference
                     }
@@ -382,7 +382,7 @@ export function AgentContextualStart({
                     key={source ? text : (starter ?? text)}
                     appearance="secondary"
                     size="sm"
-                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
+                    className="my-1 h-auto min-h-7 pointer-coarse:min-h-11 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
                     disabled={
                       !canStart ||
                       contextPending ||
@@ -454,7 +454,12 @@ export function AgentContextualStart({
       >
         <AgentChatbox
           containerRef={composerRef}
-          placeholder={`${t("agent.input-placeholder")} · ${sendWithEnter ? t("agent.input-keyboard-hint") : t("agent.input-keyboard-hint-newline")}`}
+          placeholder={t("agent.input-placeholder")}
+          keyboardHint={
+            sendWithEnter
+              ? t("agent.input-keyboard-hint")
+              : t("agent.input-keyboard-hint-newline")
+          }
           footer={
             <AgentChatboxFooter
               context={context}

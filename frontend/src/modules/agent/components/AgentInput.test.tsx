@@ -5450,9 +5450,9 @@ describe("AgentInput", () => {
     const view = renderIntoContainer(<AgentInput />);
     view.render();
     try {
-      expect(view.container.querySelector("[data-agent-input-placeholder]")).toHaveTextContent("agent.input-keyboard-hint");
+      expect(view.container.querySelector("textarea")).toHaveAttribute("aria-description","agent.input-keyboard-hint");
       await act(async () => useAgentStore.setState({ preferences: { ...useAgentStore.getState().preferences, sendWithEnter: false } }));
-      expect(view.container.querySelector("[data-agent-input-placeholder]")).toHaveTextContent("agent.input-keyboard-hint-newline");
+      expect(view.container.querySelector("textarea")).toHaveAttribute("aria-description","agent.input-keyboard-hint-newline");
     } finally {
       view.unmount();
     }
@@ -6896,12 +6896,13 @@ describe("AgentInput", () => {
     unmount();
   });
 
-  test("shows the send and newline keyboard hint only in the empty input placeholder", () => {
+  test("exposes keyboard help without crowding the placeholder", () => {
     const view = renderIntoContainer(<AgentInput />);
     view.render();
-    expect(view.container.querySelector("[data-agent-input-placeholder]")?.textContent).toContain(
+    expect(view.container.querySelector("[data-agent-input-placeholder]")?.textContent).not.toContain(
       "agent.input-keyboard-hint"
     );
+    expect(view.container.querySelector("textarea")).toHaveAttribute("title","agent.input-keyboard-hint");
     const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
     act(() => {
       setTextareaValue(textarea, "List databases");
@@ -6921,7 +6922,7 @@ describe("AgentInput", () => {
     try {
       view.render();
       const placeholder = view.container.querySelector("[data-agent-input-placeholder]");
-      expect(placeholder).toHaveTextContent("agent.reply-placeholder · agent.input-keyboard-hint");
+      expect(placeholder).toHaveTextContent("agent.reply-placeholder");
       expect(placeholder).not.toHaveTextContent(prompt);
       expect(view.container.textContent).toContain(prompt);
       if (kind === "input")
@@ -6951,7 +6952,7 @@ describe("AgentInput", () => {
       view.render();
       act(() => screen.getByRole("radio", { name: "Another role" }).click());
       const hint = view.container.querySelector("[data-agent-input-placeholder]");
-      expect(hint).toHaveTextContent(`${placeholder ?? "agent.custom-input-placeholder"} · agent.input-keyboard-hint`);
+      expect(hint).toHaveTextContent(`${placeholder ?? "agent.custom-input-placeholder"}`);
       expect(hint).not.toHaveTextContent("agent.reply-placeholder");
       expect(screen.getByRole("textbox", { name: "agent.custom-input-label" })).toHaveValue("");
       expect(view.container.querySelector("[data-agent-send]")).toBeDisabled();
@@ -6979,7 +6980,7 @@ describe("AgentInput", () => {
 
     expect(
       view.container.querySelector("[data-agent-input-placeholder]")?.textContent
-    ).toBe("agent.input-placeholder · agent.input-keyboard-hint");
+    ).toBe("agent.input-placeholder");
     expect(view.container.querySelector("textarea")?.disabled).toBe(false);
     view.unmount();
   });
@@ -16632,13 +16633,13 @@ describe("AgentInput", () => {
       const view = renderIntoContainer(<AgentInput />);
       view.render();
       const cancel = [...view.container.querySelectorAll("button")].find(
-        (button) => button.textContent === "agent.cancel-request"
+        (button) => button.textContent === (kind === "confirm" ? "agent.stop" : "agent.cancel-request")
       );
       expect(cancel).toBeDefined();
       expect(cancel).toHaveClass(
         "h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5",
         "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere",
-        "border-control-border", "bg-background"
+        ...(kind==="confirm"?["mr-auto","text-control"]:["border-control-border","bg-background"])
       );
       expect(cancel).not.toHaveClass(
         "h-8", "h-7", "text-xs", "whitespace-nowrap", "bg-primary", "bg-control-bg"
@@ -17547,7 +17548,7 @@ describe("AgentInput", () => {
       "[data-agent-input-placeholder]"
     );
     expect(placeholder?.textContent).toBe(
-      "agent.input-placeholder · agent.input-keyboard-hint"
+      "agent.input-placeholder"
     );
     expect(placeholder?.className).toContain("truncate");
     expect(placeholder?.className).toContain("pointer-events-none");

@@ -512,6 +512,7 @@ beforeEach(async () => {
     minimized: false,
     size: { width: 1200, height: 450 },
     sidebarWidth: 200,
+    preferences: {...useAgentStore.getState().preferences, historyVisible: true},
   });
 
   mocks.useTranslation.mockReset();
@@ -576,8 +577,8 @@ test.each([1200, 700, 390])("uses compact neutral header controls at width %s", 
     const header = document.querySelector<HTMLElement>("[data-agent-window-header]")!;
     const close = within(header).getByRole("button", { name: "agent.close" });
     for (const control of within(header).getAllByRole("button")) {
-      expect(control).toHaveClass("h-7", "text-control");
-      expect(control).not.toHaveClass("text-accent", "text-control-placeholder");
+      expect(control).toHaveClass("h-7", control.getAttribute("aria-expanded")==="true" ? "text-accent" : "text-control");
+      expect(control).not.toHaveClass("text-control-placeholder");
       expect(control.querySelector("svg")).toHaveAttribute("width", "16");
       expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     }
@@ -1109,7 +1110,7 @@ test("opens preferences without unmounting the conversation and restores trigger
 
     expect(screen.getByRole("heading", { name: "agent.preferences.title" })).toBeInTheDocument();
     const header = document.body.querySelector<HTMLElement>("[data-agent-window-header]")!;
-    expect(within(header).getByRole("heading", { name: "agent.assistant-title" })).toBeInTheDocument();
+    expect(within(header).getByRole("heading", { name: "agent.self" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "agent.preferences.title" })).getByRole("heading", { name: "agent.preferences.title" })).toBeInTheDocument();
     expect(trigger).not.toBeVisible();
     expect(document.body.querySelector('[data-testid="agent-input"]')).toBe(input);
@@ -2896,8 +2897,13 @@ describe("AgentWindow", () => {
           const chatWindow = document.body.querySelector<HTMLElement>(
             "div[data-agent-window]"
           )!;
-          expect(chatWindow.style.right).toBe("16px");
-          expect(chatWindow.style.bottom).toBe("16px");
+          if(width===390){
+            expect(chatWindow.style.width).toBe("390px");
+            expect(chatWindow.style.height).toBe("844px");
+          }else{
+            expect(chatWindow.style.right).toBe("16px");
+            expect(chatWindow.style.bottom).toBe("16px");
+          }
           act(() => useAgentStore.getState().minimize());
           expect(getLauncher().style.right).toBe("116px");
           expect(getLauncher().style.bottom).toBe("116px");
@@ -3000,6 +3006,10 @@ describe("AgentWindow", () => {
         chatId = chat.id;
         store.addMessage({ chatId, role: "user", content: "Second member's question" });
       });
+      expect(useAgentStore.getState().preferences.historyVisible).toBeUndefined();
+      if(!document.querySelector("[data-agent-chat-sidebar]")){
+        act(() => screen.getByRole("button",{name:"agent.chat-list-label"}).click());
+      }
       act(() => {
         (document.body.querySelector(`[data-agent-chat-row="${chatId}"] button`) as HTMLButtonElement).click();
       });
@@ -4924,7 +4934,7 @@ describe("AgentWindow", () => {
     render();
 
     const newChat = document.body.querySelector(
-      '[data-agent-chat-sidebar-actions] [aria-label="agent.new-chat"]'
+      '[data-agent-window-header] [aria-label="agent.new-chat"]'
     ) as HTMLButtonElement;
     expect(newChat.disabled).toBe(false);
     act(() => newChat.click());
@@ -5528,6 +5538,68 @@ describe("AgentWindow", () => {
     }
   });
 
+  test("moves keyboard focus from the opener to Agent, the launcher and back", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const {render,unmount} = renderIntoContainer(<AgentWindow />);
+    render();
+    try {
+      expect(document.querySelector("div[data-agent-window]")).toHaveFocus();
+      act(()=> screen.getByRole("button",{name:"agent.minimize"}).click());
+      const launcher = screen.getByRole("button",{name:"agent.self"});
+      expect(launcher).toHaveFocus();
+      act(()=>launcher.click());
+      expect(document.querySelector("div[data-agent-window]")).toHaveFocus();
+      act(()=>screen.getByRole("button",{name:"agent.close"}).click());
+      expect(opener).toHaveFocus();
+    } finally {
+      unmount();
+    }
+  });
+
+  test("adapts history to the Agent width until the user chooses, then restores the choice across layouts and reloads", () => {
+    const store = useAgentStore.getState();
+    store.resetPreferences();
+    const resize = (width: number) => act(() => useAgentStore.setState({size: {width, height: 500}}));
+    const sidebar = () => document.querySelector("[data-agent-chat-sidebar]");
+    const chats = () => screen.getByRole("button", {name:"agent.chat-list-label"});
+    resize(750);
+    const {render, unmount} = renderIntoContainer(<AgentWindow />);
+    render();
+    try {
+      expect(sidebar()).toBeNull();
+      resize(800);
+      expect(sidebar()).toBeInTheDocument();
+      resize(750);
+      act(() => chats().click());
+      expect(sidebar()).toBeInTheDocument();
+      expect(chats()).toHaveAttribute("aria-expanded","true");
+      resize(640);
+      expect(sidebar()).toBeNull();
+      act(() => chats().click());
+      expect(document.querySelector("[data-agent-compact-drawer]")).toBeInTheDocument();
+      resize(390);
+      expect(sidebar()).toBeNull();
+      act(() => chats().click());
+      act(() => screen.getByRole("button",{name:"common.back"}).click());
+      resize(750);
+      expect(sidebar()).toBeInTheDocument();
+      act(() => chats().click());
+      resize(1000);
+      expect(sidebar()).toBeNull();
+      act(() => {
+        useAgentStore.setState({preferences:store.preferences});
+        store.syncPreferences();
+      });
+      expect(useAgentStore.getState().preferences.historyVisible).toBe(false);
+      act(() => store.resetPreferences());
+      expect(sidebar()).toBeInTheDocument();
+    } finally {
+      unmount();
+    }
+  });
+
   test("shows navigation rail, chat list, and conversation together when the agent window has room", () => {
     useAgentStore.setState({ size: { width: 750, height: 450 } });
 
@@ -5536,7 +5608,7 @@ describe("AgentWindow", () => {
 
     try {
       const body = document.body.querySelector("[data-agent-window-body]");
-      const rail = body?.querySelector("[data-agent-compact-rail]");
+      const rail = document.querySelector("[data-agent-compact-rail]");
       const list = body?.querySelector("[data-agent-chat-sidebar]");
       const panels = body?.querySelector("[data-agent-chat-panels]");
       expect(rail).toBeInstanceOf(HTMLElement);
@@ -5557,7 +5629,7 @@ describe("AgentWindow", () => {
     try {
       const rail = document.body.querySelector("[data-agent-compact-rail]")!;
       const controls = rail.querySelectorAll<HTMLButtonElement>("button");
-      expect(controls).toHaveLength(3);
+      expect(controls).toHaveLength(2);
       for (const control of controls) {
         expect(control).toHaveClass("h-7", "hover:bg-control-bg");
         expect(control).not.toHaveClass("h-6", "text-control-light", "hover:bg-control-bg-hover");
@@ -5565,14 +5637,14 @@ describe("AgentWindow", () => {
         expect(control.querySelector("svg")).toHaveAttribute("height", "16");
         expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
       }
-      const newChat = within(rail as HTMLElement).getByRole("button", { name: "agent.new-chat" });
+      const newChat = screen.getByRole("button", { name: "agent.new-chat" });
       expect(newChat).toHaveClass("text-control");
-      expect(newChat.querySelector("svg")).toHaveClass("lucide-plus");
+      expect(newChat.querySelector("svg")).toHaveClass("lucide-square-pen");
       const archived = within(rail as HTMLElement).getByRole("button", { name: "agent.archived-only-chats" });
       expect(archived).toHaveClass("text-control");
       act(() => archived.click());
       expect(archived).toHaveClass("bg-accent/10", "text-accent");
-      expect(archived).toHaveAttribute("aria-current", "page");
+      expect(archived).toHaveAttribute("aria-expanded", "true");
     } finally {
       unmount();
     }
@@ -5647,15 +5719,15 @@ describe("AgentWindow", () => {
       ) as HTMLButtonElement;
 
       if (width === 750) {
-        expect(chatsButton).toHaveAttribute("aria-current", "page");
+        expect(chatsButton).toHaveAttribute("aria-expanded", "true");
       } else {
-        expect(chatsButton).not.toHaveAttribute("aria-current");
+        expect(chatsButton).toHaveAttribute("aria-expanded","false");
       }
-      expect(archiveButton).not.toHaveAttribute("aria-current");
+      expect(archiveButton).toHaveAttribute("aria-expanded","false");
 
       act(() => archiveButton.click());
-      expect(chatsButton).not.toHaveAttribute("aria-current");
-      expect(archiveButton).toHaveAttribute("aria-current", "page");
+      expect(chatsButton).toHaveAttribute("aria-expanded","false");
+      expect(archiveButton).toHaveAttribute("aria-expanded", "true");
 
       if (width === 700) {
         const closeButton = document.body.querySelector(
@@ -5668,7 +5740,7 @@ describe("AgentWindow", () => {
           closeButton.click();
           await Promise.resolve();
         });
-        expect(archiveButton).not.toHaveAttribute("aria-current");
+        expect(archiveButton).toHaveAttribute("aria-expanded","false");
         expect(useAgentStore.getState().visible).toBe(true);
       }
     } finally {
@@ -5697,13 +5769,13 @@ describe("AgentWindow", () => {
       const archiveButton = rail?.querySelector(
         '[aria-label="agent.archived-only-chats"]'
       ) as HTMLButtonElement;
-      const newChatButton = rail?.querySelector(
+      const newChatButton = document.querySelector(
         '[aria-label="agent.new-chat"]'
       ) as HTMLButtonElement;
       expect(newChatButton).toBeInstanceOf(HTMLButtonElement);
 
       act(() => archiveButton.click());
-      expect(rail?.querySelector('[aria-label="agent.new-chat"]')).toBe(
+      expect(document.querySelector('[aria-label="agent.new-chat"]')).toBe(
         newChatButton
       );
 
@@ -6609,7 +6681,7 @@ describe("AgentWindow", () => {
       const menu = document.body.querySelector(
         '[aria-label="agent.chat-list-label"]'
       ) as HTMLButtonElement;
-      expect(menu.querySelector("svg.lucide-menu")).not.toBeNull();
+      expect(menu.querySelector("svg.lucide-panel-left")).not.toBeNull();
       expect(menu.querySelector("svg.lucide-chevron-left")).toBeNull();
       const matches = menu.matches.bind(menu);
       vi.spyOn(menu, "matches").mockImplementation(
@@ -7579,9 +7651,9 @@ describe("AgentWindow", () => {
     });
 
     try {
-      const rail = document.body.querySelector("[data-agent-compact-rail]");
+      const header = document.body.querySelector("[data-agent-window-header]");
       expect(
-        rail?.querySelector("[aria-label='agent.new-chat']")
+        header?.querySelector("[aria-label='agent.new-chat']")
       ).toBeInstanceOf(HTMLButtonElement);
       expect(
         document.body.querySelector(
@@ -7717,7 +7789,7 @@ describe("AgentWindow", () => {
     ) as HTMLDivElement | null;
     const controls = actions?.querySelectorAll("button");
 
-    expect(controls).toHaveLength(2);
+    expect(controls).toHaveLength(1);
     for (const control of controls ?? []) {
       expect(control).toHaveClass("h-7", "text-control");
       expect(control).not.toHaveClass("border");
@@ -7784,7 +7856,7 @@ describe("AgentWindow", () => {
     ) as HTMLDivElement | null;
 
     expect(header).toBeInstanceOf(HTMLDivElement);
-    expect(header?.textContent).toContain("agent.assistant-title");
+    expect(header?.textContent).toContain("agent.self");
     expect(header?.textContent).not.toContain("agent.chat-status-running");
     expect(header?.textContent).not.toContain("Tokens used");
 

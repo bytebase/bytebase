@@ -365,7 +365,6 @@
     "new-chat": "新しいチャット",
     "other-chats": "その他のチャット",
     "pending-choose-hint": "選択肢を選んでから「返信」をクリックしてください。",
-    "pending-confirm-hint": "上で確認またはキャンセルしてください",
     "permission": {
       "after": "変更後",
       "before": "変更前",

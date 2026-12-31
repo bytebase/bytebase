@@ -1529,7 +1529,7 @@ export function AgentChat({
   return (
     <div
       ref={chatContainerRef}
-      className={`flex min-w-0 flex-col overflow-y-auto gap-3 p-3 ${className ?? ""}`}
+      className={`flex min-w-0 flex-col overflow-y-auto gap-4 p-4 ${className ?? ""}`}
       data-agent-chat-scroll-area
     >
       {showEmptyChat && (
@@ -1551,7 +1551,7 @@ export function AgentChat({
           </h2>
           {!draftText?.trim() && (
             <>
-              <div className="mt-4 text-xs font-medium text-control-light">
+              <div className="mt-6 text-xs font-medium text-control-light">
                 {t("agent.empty-chat.suggestions")}
               </div>
               <div className="mt-2 divide-y divide-block-border border-y border-block-border">
@@ -1560,7 +1560,7 @@ export function AgentChat({
                     key={starterId}
                     appearance="secondary"
                     size="sm"
-                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs bg-transparent py-1 text-left whitespace-normal hover:text-accent"
+                    className="my-1 h-auto min-h-7 pointer-coarse:min-h-11 w-full min-w-0 justify-between gap-1.5 rounded-xs bg-transparent py-1 text-left whitespace-normal hover:text-accent"
                     onClick={() => onSelectSuggestion?.(starterId)}
                     data-agent-empty-suggestion
                     data-starter-id={starterId}
@@ -1770,7 +1770,7 @@ export function AgentChat({
                     </div>
                   ) : msg.content ? (
                     <div
-                      className="w-fit min-w-0 max-w-full rounded-sm bg-control-bg px-3 py-2 text-sm wrap-anywhere has-[pre]:w-full has-[table]:w-full has-[dl]:w-full has-[details]:w-full"
+                      className="w-fit min-w-0 max-w-full text-sm leading-relaxed wrap-anywhere has-[pre]:w-full has-[table]:w-full has-[dl]:w-full has-[details]:w-full"
                       data-agent-answer
                     >
                       <AgentMarkdownSqlContext.Provider
@@ -1834,13 +1834,19 @@ export function AgentChat({
                                 {children}
                               </Table>
                             ),
-                            th: ({ children }) => (
-                              <th className="border border-control-border px-2 py-1 text-xs font-medium">
+                            th: ({ children, style }) => (
+                              <th
+                                style={style}
+                                className="border border-block-border bg-control-bg px-3 py-2 text-left text-xs font-medium"
+                              >
                                 {children}
                               </th>
                             ),
-                            td: ({ children }) => (
-                              <td className="border border-control-border px-2 py-1">
+                            td: ({ children, style }) => (
+                              <td
+                                style={style}
+                                className="border border-block-border px-3 py-2 tabular-nums"
+                              >
                                 {children}
                               </td>
                             ),

@@ -181,7 +181,10 @@ function SettingsForm({
           />
         </div>
         {dirty && (
-          <div className="flex items-center justify-end gap-x-2">
+          <div
+            data-slot="inline-form-actions"
+            className="flex items-center justify-end gap-x-2"
+          >
             <Button
               ref={dom.revert}
               appearance="outline"

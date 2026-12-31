@@ -1,12 +1,14 @@
 import { getResourceId, workspaceNamePrefix } from "@/lib/resourceName";
 
 export interface AgentPreferences {
+  historyVisible?: boolean;
   sendWithEnter: boolean;
   tokenLimitPerRun: number;
   openingBehavior: "landing" | "continue";
 }
 
 export const DEFAULT_AGENT_PREFERENCES: Readonly<AgentPreferences> = {
+  historyVisible: undefined,
   sendWithEnter: true,
   tokenLimitPerRun: 100_000,
   openingBehavior: "landing",
@@ -30,6 +32,8 @@ export const normalizeAgentPreferences = (value: unknown): AgentPreferences => {
       ? (value as Record<string, unknown>)
       : {};
   return {
+    historyVisible:
+      typeof raw.historyVisible === "boolean" ? raw.historyVisible : undefined,
     sendWithEnter:
       typeof raw.sendWithEnter === "boolean"
         ? raw.sendWithEnter

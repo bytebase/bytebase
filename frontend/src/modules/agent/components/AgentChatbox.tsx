@@ -17,6 +17,7 @@ interface AgentChatboxProps {
   containerRef?: RefObject<HTMLDivElement | null>;
   textareaProps: AgentMentionTextareaProps;
   placeholder: string;
+  keyboardHint?: string;
   processing?: boolean;
   allowQueue?: boolean;
   footer: ReactNode;
@@ -44,6 +45,7 @@ export function AgentChatbox({
   containerRef,
   textareaProps,
   placeholder,
+  keyboardHint,
   processing = false,
   allowQueue = false,
   footer,
@@ -195,6 +197,7 @@ export function AgentChatbox({
         {!textareaProps.value && (
           <div
             className="pointer-events-none absolute inset-x-3 inset-y-0 z-10 flex items-start truncate pt-2 text-sm leading-5 text-control-light"
+            aria-hidden="true"
             data-agent-input-placeholder
           >
             {processing && !queueing
@@ -203,6 +206,8 @@ export function AgentChatbox({
           </div>
         )}
         <AgentMentionTextarea
+          aria-description={keyboardHint}
+          title={keyboardHint}
           {...textareaProps}
           size="md"
           rows={1}
