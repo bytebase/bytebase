@@ -6,6 +6,7 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -143,6 +144,18 @@ func adviceStatus(isError bool) storepb.Advice_Status {
 		return storepb.Advice_ERROR
 	}
 	return storepb.Advice_WARNING
+}
+
+// UpgradedMetadata returns meta in the form today's sync stores, for a snapshot
+// an older one may have stored. It leaves meta, which readers share, as it is.
+func UpgradedMetadata(engine storepb.Engine, meta *metadatapb.DatabaseSchemaMetadata) *metadatapb.DatabaseSchemaMetadata {
+	upgrader, ok := Capability[omnianalysis.MetadataUpgrader](engine)
+	if !ok || meta == nil {
+		return meta
+	}
+	upgraded := proto.CloneOf(meta)
+	upgrader.UpgradeMetadata(upgraded)
+	return upgraded
 }
 
 // DiffMigration computes the migration SQL between two database metadata states,

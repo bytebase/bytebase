@@ -18,6 +18,7 @@ import type {
   SchemaMetadata,
   TableMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
+import { triggerSource } from "@/utils";
 import { CodeViewer } from "../common/CodeViewer";
 import { PanelSearchBox } from "../common/PanelSearchBox";
 import { ColumnsTable } from "../common/tables/ColumnsTable";
@@ -124,7 +125,7 @@ export function TableDetail({ db, database, schema, table }: TableDetailProps) {
       <CodeViewer
         db={db}
         title={trigger.name}
-        code={trigger.body}
+        code={triggerSource(trigger)}
         onBack={deselectTrigger}
         titlePrefix={
           <Button

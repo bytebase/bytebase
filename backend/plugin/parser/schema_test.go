@@ -10,6 +10,7 @@ import (
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
@@ -291,4 +292,28 @@ func TestPGBackupSchemaIsLeftOut(t *testing.T) {
 	migration, err = SDLMigration(storepb.Engine_POSTGRES, sdl+"CREATE SCHEMA "+backup+";", snapshot(table("t")), "")
 	require.NoError(t, err)
 	require.Empty(t, migration)
+}
+
+func TestUpgradedMetadata(t *testing.T) {
+	stored := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
+		Events: []*metadatapb.EventMetadata{{
+			Name:       "purge",
+			TimeZone:   "SYSTEM",
+			Definition: "CREATE DEFINER=`admin`@`%` EVENT `purge` ON SCHEDULE EVERY 1 DAY STARTS '2026-01-01 00:00:00' ON COMPLETION PRESERVE DISABLE DO DELETE FROM logs",
+		}},
+	}}}
+	before := proto.CloneOf(stored)
+	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE} {
+		event := UpgradedMetadata(engine, stored).Schemas[0].Events[0]
+		require.Empty(t, event.Definition, engine)
+		require.Equal(t, "purge", event.Name, engine)
+		require.Equal(t, "SYSTEM", event.TimeZone, engine)
+		require.Equal(t, "1", event.IntervalValue, engine)
+		require.Equal(t, "DAY", event.IntervalField, engine)
+		require.Equal(t, metadatapb.EventMetadata_STATUS_DISABLED, event.Status, engine)
+		require.True(t, event.OnCompletionPreserve, engine)
+		require.Equal(t, "DELETE FROM logs", event.Body, engine)
+	}
+	require.Same(t, stored, UpgradedMetadata(storepb.Engine_POSTGRES, stored))
+	require.True(t, proto.Equal(before, stored))
 }

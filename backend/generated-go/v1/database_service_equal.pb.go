@@ -520,6 +520,30 @@ func (x *DatabaseMetadata) Equal(y *DatabaseMetadata) bool {
 			return false
 		}
 	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
+	}
+	if len(x.OtherObjects) != len(y.OtherObjects) {
+		return false
+	}
+	for i := 0; i < len(x.OtherObjects); i++ {
+		if !x.OtherObjects[i].Equal(y.OtherObjects[i]) {
+			return false
+		}
+	}
+	if len(x.GrantStatements) != len(y.GrantStatements) {
+		return false
+	}
+	for i := 0; i < len(x.GrantStatements); i++ {
+		if x.GrantStatements[i] != y.GrantStatements[i] {
+			return false
+		}
+	}
 	return true
 }
 
@@ -560,6 +584,9 @@ func (x *EventTriggerMetadata) Equal(y *EventTriggerMetadata) bool {
 		return false
 	}
 	if x.SkipDump != y.SkipDump {
+		return false
+	}
+	if x.EnableMode != y.EnableMode {
 		return false
 	}
 	return true
@@ -812,52 +839,65 @@ func (x *SchemaMetadata) Equal(y *SchemaMetadata) bool {
 			return false
 		}
 	}
-	if len(x.RowPolicies) != len(y.RowPolicies) {
+	if len(x.OtherObjects) != len(y.OtherObjects) {
 		return false
 	}
-	for i := 0; i < len(x.RowPolicies); i++ {
-		if !x.RowPolicies[i].Equal(y.RowPolicies[i]) {
+	for i := 0; i < len(x.OtherObjects); i++ {
+		if !x.OtherObjects[i].Equal(y.OtherObjects[i]) {
+			return false
+		}
+	}
+	if x.Kind != y.Kind {
+		return false
+	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
 			return false
 		}
 	}
 	return true
 }
 
-func (x *RowPolicyMetadata) Equal(y *RowPolicyMetadata) bool {
+func (x *ObjectMetadata) Equal(y *ObjectMetadata) bool {
 	if x == y {
 		return true
 	}
 	if x == nil || y == nil {
 		return x == nil && y == nil
 	}
+	if x.Type != y.Type {
+		return false
+	}
 	if x.Name != y.Name {
 		return false
 	}
-	if x.Table != y.Table {
+	if x.Definition != y.Definition {
 		return false
 	}
-	if x.Restrictive != y.Restrictive {
+	if len(x.Clauses) != len(y.Clauses) {
 		return false
 	}
-	if x.UsingExpression != y.UsingExpression {
-		return false
-	}
-	if x.ApplyToAll != y.ApplyToAll {
-		return false
-	}
-	if len(x.Roles) != len(y.Roles) {
-		return false
-	}
-	for i := 0; i < len(x.Roles); i++ {
-		if x.Roles[i] != y.Roles[i] {
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
 			return false
 		}
 	}
-	if len(x.ExceptRoles) != len(y.ExceptRoles) {
+	if len(x.Alters) != len(y.Alters) {
 		return false
 	}
-	for i := 0; i < len(x.ExceptRoles); i++ {
-		if x.ExceptRoles[i] != y.ExceptRoles[i] {
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
 			return false
 		}
 	}
@@ -1171,6 +1211,33 @@ func (x *EventMetadata) Equal(y *EventMetadata) bool {
 	if x.Comment != y.Comment {
 		return false
 	}
+	if x.Definer != y.Definer {
+		return false
+	}
+	if x.ExecuteAt != y.ExecuteAt {
+		return false
+	}
+	if x.IntervalValue != y.IntervalValue {
+		return false
+	}
+	if x.IntervalField != y.IntervalField {
+		return false
+	}
+	if x.Starts != y.Starts {
+		return false
+	}
+	if x.Ends != y.Ends {
+		return false
+	}
+	if x.Status != y.Status {
+		return false
+	}
+	if x.OnCompletionPreserve != y.OnCompletionPreserve {
+		return false
+	}
+	if x.Body != y.Body {
+		return false
+	}
 	return true
 }
 
@@ -1241,11 +1308,13 @@ func (x *SequenceMetadata) Equal(y *SequenceMetadata) bool {
 	if x.Unlogged != y.Unlogged {
 		return false
 	}
-	if x.NodeCacheSize != y.NodeCacheSize {
+	if len(x.Clauses) != len(y.Clauses) {
 		return false
 	}
-	if x.Virtual != y.Virtual {
-		return false
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
 	}
 	return true
 }
@@ -1286,6 +1355,34 @@ func (x *TriggerMetadata) Equal(y *TriggerMetadata) bool {
 	}
 	if x.Disabled != y.Disabled {
 		return false
+	}
+	if x.Level != y.Level {
+		return false
+	}
+	if x.Condition != y.Condition {
+		return false
+	}
+	if x.Referencing != y.Referencing {
+		return false
+	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if x.EnableMode != y.EnableMode {
+		return false
+	}
+	if len(x.FiringOrder) != len(y.FiringOrder) {
+		return false
+	}
+	for i := 0; i < len(x.FiringOrder); i++ {
+		if x.FiringOrder[i] != y.FiringOrder[i] {
+			return false
+		}
 	}
 	return true
 }
@@ -1356,14 +1453,57 @@ func (x *ExternalTableMetadata) Equal(y *ExternalTableMetadata) bool {
 	if x.Comment != y.Comment {
 		return false
 	}
-	if x.CreateOptions != y.CreateOptions {
-		return false
-	}
 	if len(x.Partitions) != len(y.Partitions) {
 		return false
 	}
 	for i := 0; i < len(x.Partitions); i++ {
 		if !x.Partitions[i].Equal(y.Partitions[i]) {
+			return false
+		}
+	}
+	if len(x.Indexes) != len(y.Indexes) {
+		return false
+	}
+	for i := 0; i < len(x.Indexes); i++ {
+		if !x.Indexes[i].Equal(y.Indexes[i]) {
+			return false
+		}
+	}
+	if len(x.ForeignKeys) != len(y.ForeignKeys) {
+		return false
+	}
+	for i := 0; i < len(x.ForeignKeys); i++ {
+		if !x.ForeignKeys[i].Equal(y.ForeignKeys[i]) {
+			return false
+		}
+	}
+	if len(x.SortingKeys) != len(y.SortingKeys) {
+		return false
+	}
+	for i := 0; i < len(x.SortingKeys); i++ {
+		if x.SortingKeys[i] != y.SortingKeys[i] {
+			return false
+		}
+	}
+	if x.Kind != y.Kind {
+		return false
+	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if x.PartitionBy != y.PartitionBy {
+		return false
+	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
 			return false
 		}
 	}
@@ -1588,48 +1728,40 @@ func (x *TableMetadata) Equal(y *TableMetadata) bool {
 			return false
 		}
 	}
-	if x.Locality != y.Locality {
+	if x.Kind != y.Kind {
 		return false
 	}
-	if len(x.UniqueConstraints) != len(y.UniqueConstraints) {
+	if len(x.Elements) != len(y.Elements) {
 		return false
 	}
-	for i := 0; i < len(x.UniqueConstraints); i++ {
-		if !x.UniqueConstraints[i].Equal(y.UniqueConstraints[i]) {
+	for i := 0; i < len(x.Elements); i++ {
+		if x.Elements[i] != y.Elements[i] {
 			return false
 		}
 	}
-	if x.PartitionAllBy != y.PartitionAllBy {
+	if len(x.Clauses) != len(y.Clauses) {
 		return false
 	}
-	return true
-}
-
-func (x *UniqueConstraintMetadata) Equal(y *UniqueConstraintMetadata) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if x.Name != y.Name {
-		return false
-	}
-	if len(x.Columns) != len(y.Columns) {
-		return false
-	}
-	for i := 0; i < len(x.Columns); i++ {
-		if x.Columns[i] != y.Columns[i] {
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
 			return false
 		}
 	}
-	if x.Predicate != y.Predicate {
+	if x.Query != y.Query {
 		return false
 	}
-	if x.NotValidated != y.NotValidated {
+	if x.PartitionBy != y.PartitionBy {
 		return false
 	}
-	if x.Comment != y.Comment {
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
+	}
+	if x.ColumnsOmitted != y.ColumnsOmitted {
 		return false
 	}
 	return true
@@ -1767,6 +1899,15 @@ func (x *CheckConstraintMetadata) Equal(y *CheckConstraintMetadata) bool {
 	if x.Inherited != y.Inherited {
 		return false
 	}
+	if x.Rely != y.Rely {
+		return false
+	}
+	if x.Deferrable != y.Deferrable {
+		return false
+	}
+	if x.InitiallyDeferred != y.InitiallyDeferred {
+		return false
+	}
 	return true
 }
 
@@ -1796,6 +1937,9 @@ func (x *RuleMetadata) Equal(y *RuleMetadata) bool {
 		return false
 	}
 	if x.Definition != y.Definition {
+		return false
+	}
+	if x.EnableMode != y.EnableMode {
 		return false
 	}
 	return true
@@ -1947,8 +2091,21 @@ func (x *TablePartitionMetadata) Equal(y *TablePartitionMetadata) bool {
 			return false
 		}
 	}
-	if x.Definition != y.Definition {
+	if len(x.Clauses) != len(y.Clauses) {
 		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
 	}
 	return true
 }
@@ -2070,6 +2227,17 @@ func (x *ColumnMetadata) Equal(y *ColumnMetadata) bool {
 	if x.NotNullConstraintComment != y.NotNullConstraintComment {
 		return false
 	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if x.DeclaredType != y.DeclaredType {
+		return false
+	}
 	return true
 }
 
@@ -2156,6 +2324,53 @@ func (x *ViewMetadata) Equal(y *ViewMetadata) bool {
 		if !x.Indexes[i].Equal(y.Indexes[i]) {
 			return false
 		}
+	}
+	if x.ListsColumns != y.ListsColumns {
+		return false
+	}
+	if !x.Mongodb.Equal(y.Mongodb) {
+		return false
+	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if x.Kind != y.Kind {
+		return false
+	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
+	}
+	if x.SqlMode != y.SqlMode {
+		return false
+	}
+	return true
+}
+
+func (x *MongoDBViewMetadata) Equal(y *MongoDBViewMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.ViewOn != y.ViewOn {
+		return false
+	}
+	if x.Pipeline != y.Pipeline {
+		return false
+	}
+	if x.Options != y.Options {
+		return false
 	}
 	return true
 }
@@ -2249,6 +2464,55 @@ func (x *MaterializedViewMetadata) Equal(y *MaterializedViewMetadata) bool {
 			return false
 		}
 	}
+	if x.Refresh != y.Refresh {
+		return false
+	}
+	if len(x.ForeignKeys) != len(y.ForeignKeys) {
+		return false
+	}
+	for i := 0; i < len(x.ForeignKeys); i++ {
+		if !x.ForeignKeys[i].Equal(y.ForeignKeys[i]) {
+			return false
+		}
+	}
+	if len(x.SortingKeys) != len(y.SortingKeys) {
+		return false
+	}
+	for i := 0; i < len(x.SortingKeys); i++ {
+		if x.SortingKeys[i] != y.SortingKeys[i] {
+			return false
+		}
+	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if x.PartitionBy != y.PartitionBy {
+		return false
+	}
+	if x.Kind != y.Kind {
+		return false
+	}
+	if len(x.Elements) != len(y.Elements) {
+		return false
+	}
+	for i := 0; i < len(x.Elements); i++ {
+		if x.Elements[i] != y.Elements[i] {
+			return false
+		}
+	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
+	}
 	return true
 }
 
@@ -2310,6 +2574,14 @@ func (x *FunctionMetadata) Equal(y *FunctionMetadata) bool {
 	if x.SkipDump != y.SkipDump {
 		return false
 	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
+	}
 	return true
 }
 
@@ -2346,6 +2618,14 @@ func (x *ProcedureMetadata) Equal(y *ProcedureMetadata) bool {
 	}
 	if x.SkipDump != y.SkipDump {
 		return false
+	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
 	}
 	return true
 }
@@ -2445,6 +2725,17 @@ func (x *TaskMetadata) Equal(y *TaskMetadata) bool {
 	if x.Definition != y.Definition {
 		return false
 	}
+	if x.Body != y.Body {
+		return false
+	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
 	return true
 }
 
@@ -2478,6 +2769,17 @@ func (x *StreamMetadata) Equal(y *StreamMetadata) bool {
 	}
 	if x.Definition != y.Definition {
 		return false
+	}
+	if x.SourceType != y.SourceType {
+		return false
+	}
+	if len(x.Alters) != len(y.Alters) {
+		return false
+	}
+	for i := 0; i < len(x.Alters); i++ {
+		if x.Alters[i] != y.Alters[i] {
+			return false
+		}
 	}
 	return true
 }
@@ -2612,9 +2914,6 @@ func (x *StorageConfig) Equal(y *StorageConfig) bool {
 	if x.SortInTempdb != y.SortInTempdb {
 		return false
 	}
-	if x.DropExisting != y.DropExisting {
-		return false
-	}
 	if x.Online != y.Online {
 		return false
 	}
@@ -2628,6 +2927,9 @@ func (x *StorageConfig) Equal(y *StorageConfig) bool {
 		return false
 	}
 	if x.DataCompression != y.DataCompression {
+		return false
+	}
+	if x.DropExisting != y.DropExisting {
 		return false
 	}
 	return true
@@ -2840,6 +3142,53 @@ func (x *IndexMetadata) Equal(y *IndexMetadata) bool {
 	if x.ConstraintComment != y.ConstraintComment {
 		return false
 	}
+	if x.Predicate != y.Predicate {
+		return false
+	}
+	if len(x.Options) != len(y.Options) {
+		return false
+	}
+	for i := 0; i < len(x.Options); i++ {
+		if x.Options[i] != y.Options[i] {
+			return false
+		}
+	}
+	if x.Rely != y.Rely {
+		return false
+	}
+	if len(x.Collations) != len(y.Collations) {
+		return false
+	}
+	for i := 0; i < len(x.Collations); i++ {
+		if x.Collations[i] != y.Collations[i] {
+			return false
+		}
+	}
+	if len(x.NullsFirst) != len(y.NullsFirst) {
+		return false
+	}
+	for i := 0; i < len(x.NullsFirst); i++ {
+		if x.NullsFirst[i] != y.NullsFirst[i] {
+			return false
+		}
+	}
+	if len(x.Clauses) != len(y.Clauses) {
+		return false
+	}
+	for i := 0; i < len(x.Clauses); i++ {
+		if x.Clauses[i] != y.Clauses[i] {
+			return false
+		}
+	}
+	if x.Disabled != y.Disabled {
+		return false
+	}
+	if x.NotEnforced != y.NotEnforced {
+		return false
+	}
+	if x.NotValidated != y.NotValidated {
+		return false
+	}
 	return true
 }
 
@@ -2949,6 +3298,12 @@ func (x *ForeignKeyMetadata) Equal(y *ForeignKeyMetadata) bool {
 		return false
 	}
 	if x.Period != y.Period {
+		return false
+	}
+	if x.Rely != y.Rely {
+		return false
+	}
+	if x.ReferencedDatabase != y.ReferencedDatabase {
 		return false
 	}
 	return true

@@ -43,6 +43,7 @@ import {
   instanceV1SupportsPackage,
   instanceV1SupportsSequence,
   instanceV1SupportsTrigger,
+  viewSource,
 } from "@/utils";
 import { instanceV1MaskingForNoSQL } from "@/utils/v1/instance";
 import {
@@ -294,7 +295,7 @@ export function DatabaseObjectExplorer({
   const viewRows: ObjectSectionRow[] = viewList.map((view) => ({
     key: view.name,
     name: view.name,
-    description: view.definition || "-",
+    description: viewSource(view) || "-",
     comment: view.comment,
   }));
 

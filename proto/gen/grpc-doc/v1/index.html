@@ -2420,7 +2420,15 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.MongoDBViewMetadata"><span class="badge">M</span>MongoDBViewMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.NotNullConstraintMetadata"><span class="badge">M</span>NotNullConstraintMetadata</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.ObjectMetadata"><span class="badge">M</span>ObjectMetadata</a>
                 </li>
               
                 <li>
@@ -2445,10 +2453,6 @@
               
                 <li>
                   <a href="#bytebase.v1.RangeTypeMetadata"><span class="badge">M</span>RangeTypeMetadata</a>
-                </li>
-              
-                <li>
-                  <a href="#bytebase.v1.RowPolicyMetadata"><span class="badge">M</span>RowPolicyMetadata</a>
                 </li>
               
                 <li>
@@ -2528,10 +2532,6 @@
                 </li>
               
                 <li>
-                  <a href="#bytebase.v1.UniqueConstraintMetadata"><span class="badge">M</span>UniqueConstraintMetadata</a>
-                </li>
-              
-                <li>
                   <a href="#bytebase.v1.UpdateDatabaseRequest"><span class="badge">M</span>UpdateDatabaseRequest</a>
                 </li>
               
@@ -2546,6 +2546,10 @@
               
                 <li>
                   <a href="#bytebase.v1.ColumnMetadata.IdentityGeneration"><span class="badge">E</span>ColumnMetadata.IdentityGeneration</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.EventMetadata.Status"><span class="badge">E</span>EventMetadata.Status</a>
                 </li>
               
                 <li>
@@ -25329,16 +25333,17 @@ A maximum of 1000 databases can be modified in a batch. </p></td>
                   <td>not_enforced</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether the check constraint is NOT ENFORCED, or disabled by SQL Server&#39;s
-NOCHECK CONSTRAINT. </p></td>
+                  <td><p>Whether the check constraint is not enforced: NOT ENFORCED, NOCHECK of SQL
+Server, or DISABLE of Hive and Oracle. </p></td>
                 </tr>
               
                 <tr>
                   <td>not_validated</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether the check constraint is enforced but the rows that existed when it
-was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). </p></td>
+                  <td><p>Whether the rows that existed when the check constraint was added or enabled
+were not validated: NOT VALID, WITH NOCHECK of SQL Server, or NOVALIDATE of
+Oracle. </p></td>
                 </tr>
               
                 <tr>
@@ -25355,6 +25360,27 @@ field. </p></td>
                   <td></td>
                   <td><p>Whether the table holds the check constraint only because a table it
 inherits from does. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>rely</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the optimizer relies on the check constraint. Hive and Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>deferrable</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the check constraint is DEFERRABLE. Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>initially_deferred</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the check constraint is INITIALLY DEFERRED. Oracle specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -25772,6 +25798,24 @@ table it inherits from does. PostgreSQL 18 and later. </p></td>
                   <td><p>The comment on the column&#39;s NOT NULL constraint. PostgreSQL 18 and later. </p></td>
                 </tr>
               
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what the CREATE states of the column beyond the other fields,
+each clause one entry, e.g. &#34;CODEC(ZSTD(1))&#34; of ClickHouse or &#34;MASKED WITH
+(FUNCTION = &#39;default()&#39;)&#34; of SQL Server. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>declared_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The declared_type is the type as the CREATE states it, with what type leaves
+out, such as the comments of nested fields. Databricks and Snowflake specific
+field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -26151,6 +26195,32 @@ specific field. </p></td>
 TiFlash replicas. TiDB specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The alters is what ALTER DATABASE sets on the database, each as the
+statement writes it after the name, e.g. &#34;SET TAG S.T=&#39;v&#39;&#34;. Snowflake and
+Spanner specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>other_objects</td>
+                  <td><a href="#bytebase.v1.ObjectMetadata">ObjectMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The other_objects is the list of objects of the database, not of a schema,
+that no other list holds: a PLACEMENT, LOCALITY GROUP or ROLE of Spanner, or
+a PARTITION FUNCTION or PARTITION SCHEME of SQL Server. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>grant_statements</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The grant_statements is what the database grants to its roles, each a whole
+statement. Spanner specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -26505,21 +26575,24 @@ returned and is ignored on input. </p></td>
                   <td>operator_class</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>PostgreSQL operator class, e.g. gist_geometry_ops_nd. </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
                   <td>layer_gtype</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Oracle geometry type constraint, e.g. POINT or POLYGON. </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
                   <td>parallel_build</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether the index is built in parallel. </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
             </tbody>
@@ -26545,6 +26618,21 @@ returned and is ignored on input. </p></td>
               
                 <tr>
                   <td>constraints</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>operator_class</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>layer_gtype</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>parallel_build</td>
                   <td><p>true</p></td>
                 </tr>
               
@@ -26606,9 +26694,7 @@ base type&#39;s. </p></td>
                   <td>check_constraints</td>
                   <td><a href="#bytebase.v1.CheckConstraintMetadata">CheckConstraintMetadata</a></td>
                   <td>repeated</td>
-                  <td><p>The check_constraints is the list of check constraints of a domain. An
-expression ends with NOT VALID for a constraint that has not validated
-existing values. </p></td>
+                  <td><p>The check_constraints is the list of check constraints of a domain. </p></td>
                 </tr>
               
                 <tr>
@@ -26698,7 +26784,9 @@ existing values. </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The schedule of the event. </p></td>
+                  <td><p><strong>Deprecated.</strong> The whole CREATE EVENT statement of a database that an older version synced,
+when its parts could not be read from it. Empty otherwise: the other fields
+state the event. </p></td>
                 </tr>
               
                 <tr>
@@ -26736,9 +26824,94 @@ existing values. </p></td>
                   <td><p>The comment is the comment of an event. </p></td>
                 </tr>
               
+                <tr>
+                  <td>definer</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The account the event runs as, as user@host. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>execute_at</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>When a one-time event runs, as &#34;YYYY-MM-DD hh:mm:ss&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>interval_value</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>How often a recurring event runs: a value and its unit, e.g. &#34;1&#34; and &#34;DAY&#34;,
+or &#34;1:30&#34; and &#34;MINUTE_SECOND&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>interval_field</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>starts</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>When a recurring event first may run, or empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>ends</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>When a recurring event last may run, or empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>status</td>
+                  <td><a href="#bytebase.v1.EventMetadata.Status">EventMetadata.Status</a></td>
+                  <td></td>
+                  <td><p>The status of the event. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>on_completion_preserve</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the event is kept after its last run (ON COMPLETION PRESERVE). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>body</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The statement the event runs. Empty where the account may not read it. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -26800,7 +26973,8 @@ existing values. </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The definition is the full CREATE EVENT TRIGGER statement. </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: the other fields state the event trigger, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
@@ -26817,9 +26991,38 @@ existing values. </p></td>
                   <td><p>Whether to skip this event trigger during schema dump operations. </p></td>
                 </tr>
               
+                <tr>
+                  <td>enable_mode</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The enable_mode is ALWAYS or REPLICA: whether the event trigger also, or only, fires
+for replicated changes. Empty for any other event trigger. PostgreSQL specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -26959,8 +27162,8 @@ the value unquoted. PostgreSQL specific field. </p></td>
                   <td>location</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The location is the LOCATION of an external table. OceanBase specific
-field. </p></td>
+                  <td><p>The location is the LOCATION of an external table. Databricks, Hive and
+OceanBase specific field. </p></td>
                 </tr>
               
                 <tr>
@@ -27018,20 +27221,63 @@ specific field. </p></td>
                 </tr>
               
                 <tr>
-                  <td>create_options</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The create_options is the statement that creates the external table, for
-an engine whose other fields do not state the table. Hive and Databricks
-specific field. </p></td>
-                </tr>
-              
-                <tr>
                   <td>partitions</td>
                   <td><a href="#bytebase.v1.TablePartitionMetadata">TablePartitionMetadata</a></td>
                   <td>repeated</td>
                   <td><p>The partitions is the list of partitions of an external table. Hive
 specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>indexes</td>
+                  <td><a href="#bytebase.v1.IndexMetadata">IndexMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The indexes is the list of primary and unique keys, which no engine enforces
+here. Databricks, Hive and Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>foreign_keys</td>
+                  <td><a href="#bytebase.v1.ForeignKeyMetadata">ForeignKeyMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The foreign_keys is the list of foreign keys. Databricks, Hive and Snowflake
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sorting_keys</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.sorting_keys. Databricks specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The kind is TABLE for a table that Hive stored as external and that only
+CREATE TABLE makes, or empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.clauses. Databricks, Hive and Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>partition_by</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>As TableMetadata.partition_by. Databricks, Hive and Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. Snowflake specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -27209,6 +27455,21 @@ added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). </p></td>
 and later. </p></td>
                 </tr>
               
+                <tr>
+                  <td>rely</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the optimizer relies on the foreign key. Databricks, Hive, Oracle and Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>referenced_database</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The referenced_database is the referenced table&#39;s database, when it is
+another one. Databricks, Hive and Snowflake specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -27350,6 +27611,13 @@ For PostgreSQL, it&#39;s the list of tables that the function depends on the ret
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. Snowflake specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -27753,7 +28021,9 @@ If the key length is not specified, it&#39;s -1. </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The definition of an index. </p></td>
+                  <td><p><strong>Deprecated.</strong> What an older version stored of an index, such as its CREATE INDEX statement
+in PostgreSQL. Empty for a database synced since: the other fields state the
+index. </p></td>
                 </tr>
               
                 <tr>
@@ -27921,9 +28191,102 @@ the engine keeps it apart from the comment on the index. CockroachDB
 specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>predicate</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The predicate is the condition of the rows the index holds, or empty for all
+rows. CockroachDB, PostgreSQL, Spanner and SQL Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>options</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The options is the list of the index&#39;s settings, each &#34;name=value&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>rely</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the optimizer relies on the key the index backs. Databricks, Hive, Oracle and
+Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collations</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The collations is the collation of each key as SQL, empty for a column&#39;s own.
+The list is empty when every key has its column&#39;s. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>nulls_first</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td>repeated</td>
+                  <td><p>The nulls_first is whether each key sorts nulls first. The list is empty when
+every key has the default: last ascending, first descending. PostgreSQL
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what the CREATE states beyond the other fields, each clause
+one entry, e.g. &#34;NULLS NOT DISTINCT&#34; of PostgreSQL. &#34;WITHOUT INDEX&#34; of
+CockroachDB is a unique constraint that no index backs. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>disabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether ALTER INDEX DISABLE turned the index off. SQL Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_enforced</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the constraint the index backs is not enforced. Oracle specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_validated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the rows that existed when the constraint the index backs was added
+were not validated. Oracle specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -28156,7 +28519,8 @@ If this field is omitted, there are no subsequent pages. </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The definition is the definition of a materialized view. </p></td>
+                  <td><p>The definition is the query of a materialized view. For an Oracle database
+that an older version synced, the refresh clause stands before it. </p></td>
                 </tr>
               
                 <tr>
@@ -28226,6 +28590,105 @@ container. Oracle specific field. </p></td>
 as TableMetadata states a table&#39;s. PostgreSQL specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>refresh</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The refresh is when the view is built and refreshed, e.g. &#34;REFRESH ASYNC&#34; of
+StarRocks or &#34;REFRESH FAST&#34; of Oracle. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>foreign_keys</td>
+                  <td><a href="#bytebase.v1.ForeignKeyMetadata">ForeignKeyMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The foreign_keys is the list of foreign keys. Databricks specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sorting_keys</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.sorting_keys. Databricks, Snowflake and StarRocks specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.clauses. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>partition_by</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>As TableMetadata.partition_by. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The kind is the words between CREATE and the name when they are not
+MATERIALIZED VIEW, e.g. &#34;STREAMING TABLE&#34; of Databricks or &#34;SECURE
+MATERIALIZED VIEW&#34; of Snowflake. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>elements</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.elements, e.g. the expectations of Databricks. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. Snowflake specific field. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.MongoDBViewMetadata">MongoDBViewMetadata</h3>
+        <p>MongoDBViewMetadata is what a MongoDB view runs.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>view_on</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The view_on is the collection or view the view reads. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>pipeline</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The pipeline is the aggregation pipeline, as an Extended JSON array. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>options</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The options is the view&#39;s other options, such as its collation, as an
+Extended JSON document. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -28276,6 +28739,61 @@ as TableMetadata states a table&#39;s. PostgreSQL specific field. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The comment on the constraint. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.ObjectMetadata">ObjectMetadata</h3>
+        <p>ObjectMetadata is the metadata for an object that has no message of its own.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The type is the kind of the object as its CREATE writes it, e.g. &#34;FILE
+FORMAT&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of the object. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The definition is the whole CREATE statement, for an object whose engine
+states nothing else. The clauses are then empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what follows the name in the CREATE, each clause one entry
+that starts with its keywords. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. </p></td>
                 </tr>
               
             </tbody>
@@ -28575,6 +29093,13 @@ procedure takes. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. Snowflake specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -28666,77 +29191,6 @@ beside the range type. </p></td>
 
         
       
-        <h3 id="bytebase.v1.RowPolicyMetadata">RowPolicyMetadata</h3>
-        <p>RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a</p><p>table its users and roles read.</p>
-
-        
-          <table class="field-table">
-            <thead>
-              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
-            </thead>
-            <tbody>
-              
-                <tr>
-                  <td>name</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The name is the name of the policy. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>table</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The table is the table the policy is on, or empty for every table of the
-database (ON db.*). </p></td>
-                </tr>
-              
-                <tr>
-                  <td>restrictive</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>using_expression</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The condition a row meets to be read, or empty for a policy that states
-none. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>apply_to_all</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the policy applies to every user and role but except_roles (TO
-ALL). False for a policy that applies to roles alone. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>roles</td>
-                  <td><a href="#string">string</a></td>
-                  <td>repeated</td>
-                  <td><p>The users and roles the policy applies to. Empty when apply_to_all is set,
-and for a policy that applies to nobody. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>except_roles</td>
-                  <td><a href="#string">string</a></td>
-                  <td>repeated</td>
-                  <td><p>The users and roles a policy that applies to all leaves out (TO ALL
-EXCEPT). </p></td>
-                </tr>
-              
-            </tbody>
-          </table>
-
-          
-
-        
-      
         <h3 id="bytebase.v1.RuleMetadata">RuleMetadata</h3>
         <p>RuleMetadata is the metadata for a PostgreSQL rule.</p>
 
@@ -28793,12 +29247,42 @@ EXCEPT). </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The definition is the full CREATE RULE statement. </p></td>
+                  <td><p><strong>Deprecated.</strong> The full CREATE RULE statement of a database that an older version synced,
+whose action holds it too. Empty otherwise: the other fields state the rule. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>enable_mode</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The enable_mode is ALWAYS or REPLICA: whether the rule also, or only, fires
+for replicated changes. Empty for any other rule. PostgreSQL specific field. </p></td>
                 </tr>
               
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -29026,12 +29510,34 @@ SQL Server specific field. </p></td>
                 </tr>
               
                 <tr>
-                  <td>row_policies</td>
-                  <td><a href="#bytebase.v1.RowPolicyMetadata">RowPolicyMetadata</a></td>
+                  <td>other_objects</td>
+                  <td><a href="#bytebase.v1.ObjectMetadata">ObjectMetadata</a></td>
                   <td>repeated</td>
-                  <td><p>The row_policies is the list of row policies on the tables of a schema. A
-policy can name a table the database does not have, or every table, so it
-belongs to the schema and not to a table. ClickHouse specific field. </p></td>
+                  <td><p>The other_objects is the list of objects in a schema that no other list
+holds, such as a FILE FORMAT or MASKING POLICY of Snowflake, a ROW POLICY of
+ClickHouse, or a CHANGE STREAM, MODEL or PROPERTY GRAPH of Spanner. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The kind is TRANSIENT SCHEMA, or empty. Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what the CREATE states beyond the other fields, e.g. &#34;WITH
+MANAGED ACCESS&#34;. Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. Snowflake specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -29278,20 +29784,12 @@ Oracle specific field. </p></td>
                 </tr>
               
                 <tr>
-                  <td>node_cache_size</td>
+                  <td>clauses</td>
                   <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The node_cache_size is how many values each node, rather than each
-session, caches (PER NODE CACHE). Empty when the sequence states none.
-CockroachDB specific field. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>virtual</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
-rather than counting. CockroachDB specific field. </p></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what the CREATE states beyond the other fields, e.g. &#34;OPTIONS
+(sequence_kind=&#39;bit_reversed_positive&#39;)&#34; of Spanner, or &#34;PER NODE CACHE 16&#34; or
+&#34;VIRTUAL&#34; of CockroachDB. </p></td>
                 </tr>
               
             </tbody>
@@ -29343,12 +29841,34 @@ rather than counting. CockroachDB specific field. </p></td>
                   <td>engine_specific</td>
                   <td><a href="#bytebase.v1.SpatialIndexConfig.EngineSpecificEntry">SpatialIndexConfig.EngineSpecificEntry</a></td>
                   <td>repeated</td>
-                  <td><p>Database-specific parameters as key-value pairs. </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>engine_specific</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -29405,35 +29925,40 @@ rather than counting. CockroachDB specific field. </p></td>
                   <td>buffering</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Buffering mode for PostgreSQL (auto, on, off) </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
                   <td>tablespace</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Tablespace configuration for Oracle </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
                   <td>work_tablespace</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
                   <td>sdo_level</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
                   <td>commit_interval</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
@@ -29448,13 +29973,6 @@ rather than counting. CockroachDB specific field. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>ON, OFF </p></td>
-                </tr>
-              
-                <tr>
-                  <td>drop_existing</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p> </p></td>
                 </tr>
               
                 <tr>
@@ -29492,9 +30010,63 @@ rather than counting. CockroachDB specific field. </p></td>
                   <td><p>NONE, ROW, PAGE </p></td>
                 </tr>
               
+                <tr>
+                  <td>drop_existing</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>buffering</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>tablespace</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>work_tablespace</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>sdo_level</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>commit_interval</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>drop_existing</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -29562,12 +30134,49 @@ rather than counting. CockroachDB specific field. </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The definition of the stream. </p></td>
+                  <td><p><strong>Deprecated.</strong> The whole CREATE STREAM statement of a database that an older version synced.
+Empty otherwise: the other fields state the stream. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>source_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The source_type is the kind of what the stream is on, e.g. &#34;Table&#34; or
+&#34;External Table&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. </p></td>
                 </tr>
               
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -29853,8 +30462,9 @@ MONTH or YEAR. Empty for INFINITE. </p></td>
                   <td>sorting_keys</td>
                   <td><a href="#string">string</a></td>
                   <td>repeated</td>
-                  <td><p>The sorting_keys is a tuple of column names or arbitrary expressions. ClickHouse specific field.
-Reference: https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/mergetree#order_by </p></td>
+                  <td><p>The sorting_keys is what the rows are sorted or clustered by, each key as SQL
+with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
+Databricks, Doris and Snowflake. </p></td>
                 </tr>
               
                 <tr>
@@ -30068,7 +30678,7 @@ field. </p></td>
                   <td>repeated</td>
                   <td><p>The storage_parameters are the table&#39;s storage parameters, each
 &#34;name=value&#34;, followed by its TOAST table&#39;s named &#34;toast.name&#34;.
-PostgreSQL specific field. </p></td>
+PostgreSQL and CockroachDB specific field. </p></td>
                 </tr>
               
                 <tr>
@@ -30089,30 +30699,61 @@ in the order the table names them. PostgreSQL specific field. </p></td>
                 </tr>
               
                 <tr>
-                  <td>locality</td>
+                  <td>kind</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The locality is the LOCALITY of a table of a multi-region database,
-without the keyword, e.g. &#34;REGIONAL BY ROW&#34;. Empty for the default,
-REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
-CockroachDB specific field. </p></td>
+                  <td><p>The kind is the words between CREATE and the name when they are not TABLE,
+e.g. &#34;TRANSIENT TABLE&#34; of Snowflake or &#34;DICTIONARY&#34; of ClickHouse. </p></td>
                 </tr>
               
                 <tr>
-                  <td>unique_constraints</td>
-                  <td><a href="#bytebase.v1.UniqueConstraintMetadata">UniqueConstraintMetadata</a></td>
+                  <td>elements</td>
+                  <td><a href="#string">string</a></td>
                   <td>repeated</td>
-                  <td><p>The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
-which no index of the table backs. CockroachDB specific field. </p></td>
+                  <td><p>The elements is what stands beside the columns, keys and checks, e.g.
+&#34;PROJECTION p (SELECT a ORDER BY b)&#34;. ClickHouse specific field. </p></td>
                 </tr>
               
                 <tr>
-                  <td>partition_all_by</td>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what the CREATE states beyond the other fields, each clause
+one entry that starts with its keywords, e.g. &#34;USING DELTA&#34; of Databricks or
+&#34;LOCALITY REGIONAL BY ROW&#34; of CockroachDB. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>query</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The partition_all_by is the PARTITION ALL BY clause, which partitions the
-table and every index of it. Empty for a table whose PARTITION BY
-partitions its primary key alone. CockroachDB specific field. </p></td>
+                  <td><p>The query is what follows AS, such as the query of a ClickHouse materialized
+view or a Snowflake dynamic table. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>partition_by</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The partition_by is the clause that partitions the table, e.g. &#34;PARTITION BY
+RANGE(`d`)&#34;, where the partitions alone do not state it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The alters is what an ALTER sets on the table, each as the statement writes
+it after the name, e.g. &#34;SET TAG S.T=&#39;v&#39;&#34; of Snowflake or &#34;READ ONLY&#34; of
+Oracle. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>columns_omitted</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the CREATE lists no columns, as they are those of an external
+catalog. Snowflake specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -30302,13 +30943,19 @@ parent&#39;s name. PostgreSQL 18 and later. </p></td>
                 </tr>
               
                 <tr>
-                  <td>definition</td>
+                  <td>clauses</td>
                   <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The definition is the statements that give the table this partition, for
-an engine whose table statement does not state its partitions, separated by
-a semicolon and a blank line. Empty for a partition without a statement,
-the one a null value lives in. Hive specific field. </p></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what follows the partition where a statement adds it, e.g.
+&#34;LOCATION &#39;...&#39;&#34; of Hive or &#34;MAX_ROWS = n&#34; of MySQL and MariaDB. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The alters is how the partition&#39;s files differ from its table&#39;s, e.g. &#34;SET
+SERDEPROPERTIES (&#39;k&#39;=&#39;v&#39;)&#34; of Hive, or as TableMetadata.alters in PostgreSQL. </p></td>
                 </tr>
               
             </tbody>
@@ -30396,12 +31043,49 @@ Example: 01ad32a0-1bb6-5e93-0000-000000000001 </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The definition of the task. </p></td>
+                  <td><p><strong>Deprecated.</strong> The whole CREATE TASK statement of a database that an older version synced.
+Empty otherwise: the other fields state the task. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>body</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The SQL the task runs. Empty where the role may not read it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what the CREATE states beyond the other fields, e.g.
+&#34;USER_TASK_TIMEOUT_MS=100000&#34;. </p></td>
                 </tr>
               
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -30472,8 +31156,8 @@ Example: 01ad32a0-1bb6-5e93-0000-000000000001 </p></td>
                   <td>event</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The event is the event of the trigger, such as INSERT, UPDATE, DELETE,
-TRUNCATE. </p></td>
+                  <td><p>The event is what fires the trigger, such as INSERT, or INSERT OR UPDATE OF
+a, b. </p></td>
                 </tr>
               
                 <tr>
@@ -30487,7 +31171,10 @@ TRUNCATE. </p></td>
                   <td>body</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The body is the body of the trigger. </p></td>
+                  <td><p>The body is what the trigger runs: its code, or &#34;EXECUTE FUNCTION f()&#34; in
+PostgreSQL and CockroachDB. For a PostgreSQL, CockroachDB, Oracle or SQL
+Server database that an older version synced, it is the whole CREATE TRIGGER
+statement, and the fields from level on are empty. </p></td>
                 </tr>
               
                 <tr>
@@ -30532,57 +31219,50 @@ TRUNCATE. </p></td>
                   <td><p>Whether the trigger is disabled and does not fire. </p></td>
                 </tr>
               
-            </tbody>
-          </table>
-
-          
-
-        
-      
-        <h3 id="bytebase.v1.UniqueConstraintMetadata">UniqueConstraintMetadata</h3>
-        <p>UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's</p><p>UNIQUE WITHOUT INDEX.</p>
-
-        
-          <table class="field-table">
-            <thead>
-              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
-            </thead>
-            <tbody>
-              
                 <tr>
-                  <td>name</td>
+                  <td>level</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The name is the name of the constraint. </p></td>
+                  <td><p>The level is ROW or STATEMENT, for an engine that has both. </p></td>
                 </tr>
               
                 <tr>
-                  <td>columns</td>
+                  <td>condition</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The condition is the condition of WHEN, without the parentheses. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>referencing</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The referencing is the names of the old and new rows, e.g. &#34;OLD TABLE AS o&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
                   <td><a href="#string">string</a></td>
                   <td>repeated</td>
-                  <td><p>The columns are the columns of the constraint. </p></td>
+                  <td><p>The clauses is what the CREATE states beyond the other fields, e.g.
+&#34;DEFERRABLE INITIALLY DEFERRED&#34; of PostgreSQL, &#34;FOLLOWS t&#34; of Oracle, or &#34;NOT
+FOR REPLICATION&#34; of SQL Server. </p></td>
                 </tr>
               
                 <tr>
-                  <td>predicate</td>
+                  <td>enable_mode</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The condition of the rows the constraint covers, or empty for all. </p></td>
+                  <td><p>The enable_mode is ALWAYS or REPLICA: whether the trigger also, or only, fires
+for replicated changes. Empty for any other trigger. PostgreSQL specific field. </p></td>
                 </tr>
               
                 <tr>
-                  <td>not_validated</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether the rows that existed when the constraint was added were not
-validated (NOT VALID). </p></td>
-                </tr>
-              
-                <tr>
-                  <td>comment</td>
+                  <td>firing_order</td>
                   <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The comment is the comment of the constraint. </p></td>
+                  <td>repeated</td>
+                  <td><p>The firing_order is the events the trigger fires first or last for, e.g.
+&#34;FIRST INSERT&#34;. SQL Server specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -30711,7 +31391,9 @@ which have no names. </p></td>
                   <td>definition</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The definition is the definition of a view. </p></td>
+                  <td><p>The definition is the query of a view. Empty for a MongoDB view, whose
+pipeline is in mongodb. For a SQL Server database that an older version
+synced, it is the whole CREATE VIEW statement. </p></td>
                 </tr>
               
                 <tr>
@@ -30760,14 +31442,16 @@ which have no names. </p></td>
                   <td>algorithm</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The algorithm is the view&#39;s ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE. </p></td>
+                  <td><p>The algorithm is the view&#39;s ALGORITHM: MERGE or TEMPTABLE, or empty for the
+default, UNDEFINED. </p></td>
                 </tr>
               
                 <tr>
                   <td>sql_security</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The sql_security is the view&#39;s SQL SECURITY: DEFINER or INVOKER. </p></td>
+                  <td><p>The sql_security is whose rights the view reads with, e.g. &#34;INVOKER&#34;. Empty
+for the default of the MySQL family and PostgreSQL, DEFINER. </p></td>
                 </tr>
               
                 <tr>
@@ -30783,6 +31467,52 @@ empty. </p></td>
                   <td><a href="#bytebase.v1.IndexMetadata">IndexMetadata</a></td>
                   <td>repeated</td>
                   <td><p>The indexes is the list of indexes on a view. SQL Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>lists_columns</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the CREATE lists the names of the view&#39;s columns. SQL Server specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>mongodb</td>
+                  <td><a href="#bytebase.v1.MongoDBViewMetadata">MongoDBViewMetadata</a></td>
+                  <td></td>
+                  <td><p>The mongodb is what a MongoDB view runs. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>clauses</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The clauses is what the CREATE states beyond the other fields, e.g. &#34;WITH
+SCHEMABINDING&#34; of SQL Server. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The kind is the words between CREATE and the name when they are not VIEW,
+e.g. &#34;SECURE VIEW&#34;. Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>alters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>As TableMetadata.alters. Snowflake specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sql_mode</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The sql_mode is what SET turns off before the CREATE, e.g. &#34;QUOTED_IDENTIFIER
+OFF&#34;. SQL Server specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -30818,6 +31548,41 @@ empty. </p></td>
                 <td>BY_DEFAULT</td>
                 <td>2</td>
                 <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="bytebase.v1.EventMetadata.Status">EventMetadata.Status</h3>
+        <p></p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>ENABLED</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>DISABLED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPLICA_DISABLED</td>
+                <td>3</td>
+                <td><p>Runs on the source and not on this replica (DISABLE ON SLAVE).</p></td>
               </tr>
             
           </tbody>
