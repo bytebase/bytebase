@@ -6555,13 +6555,23 @@ describe("AgentWindow", () => {
         expect(drawer).toContainElement(document.activeElement as HTMLElement)
       );
 
-      await act(async () => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-        );
-        await Promise.resolve();
-      });
+      const pressEscape = () =>
+        act(async () => {
+          document.activeElement?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+          );
+          await Promise.resolve();
+        });
 
+      // The focused button's tooltip is the top layer, so it takes the first Escape.
+      const tooltip = () =>
+        document.body.querySelector("[data-agent-tooltip-content]");
+      await waitFor(() => expect(tooltip()).not.toBeNull());
+      await pressEscape();
+      expect(tooltip()).toBeNull();
+      expect(drawer.isConnected).toBe(true);
+
+      await pressEscape();
       expect(
         document.body.querySelector("[data-agent-compact-drawer]")
       ).toBeNull();

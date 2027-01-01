@@ -65,8 +65,10 @@ describe("ConfirmationPopover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review deletion" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
     const other = screen.getByRole("button", { name: "Other" });
+    fireEvent.pointerDown(other, { pointerType: "mouse" });
     fireEvent.mouseDown(other);
     act(() => other.focus());
+    fireEvent.pointerUp(other, { pointerType: "mouse" });
     fireEvent.mouseUp(other);
     fireEvent.click(other);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
