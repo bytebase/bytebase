@@ -264,7 +264,7 @@ export function AgentWindow() {
     const chat = selectCurrentChat(s);
     return (
       !!chat &&
-      !chat.legacySqlImport &&
+      !chat.legacySqlImport?.readOnly &&
       supportsAgentRunRecovery() &&
       s.canUseAgentExecution() &&
       !s.storagePressure &&
@@ -975,6 +975,16 @@ export function AgentWindow() {
       storedWorkspaceName === workspace?.name &&
       storedUserEmail === userEmail
   );
+  useEffect(() => {
+    if (
+      visible &&
+      currentOwnerIdentity &&
+      ownerReady &&
+      !initializationFailure
+    ) {
+      void useAgentStore.getState().importLegacySqlChats();
+    }
+  }, [visible, ownerReady, initializationFailure, currentOwnerIdentity]);
   const dockBounds = useAgentDockBounds(
     visible && !minimized && ownerReady ? sqlEditorHost : undefined
   );
@@ -2627,7 +2637,7 @@ export function AgentWindow() {
               className={cn(
                 "min-h-0 flex-1",
                 // Keep the inset above alerts outside the scrollable composer.
-                !currentChat?.legacySqlImport &&
+                !currentChat?.legacySqlImport?.readOnly &&
                   !currentChat?.archived &&
                   "mb-3 border-b"
               )}
@@ -2656,7 +2666,7 @@ export function AgentWindow() {
               }
               onContinueAction={continueResponseAction}
             />
-            {currentChat?.legacySqlImport ? (
+            {currentChat?.legacySqlImport?.readOnly ? (
               <div className="flex shrink-0 items-center justify-between gap-3 border-t border-block-border p-3">
                 <span className="text-sm text-control-light">
                   {t("common.read-only")}

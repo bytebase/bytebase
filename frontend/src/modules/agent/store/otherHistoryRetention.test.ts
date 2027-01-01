@@ -384,6 +384,24 @@ describe("reclaimOtherAgentHistory", () => {
     expect(await reclaim({ mode: "confirmed" })).toBeGreaterThan(0);
     expect(storage.getItem(key)).toBeNull();
   });
+  test.each(["automatic", "confirmed"] as const)(
+    "keeps SQL import receipts during %s cleanup of a different workspace",
+    async (mode) => {
+      const peer = scopedKey("another");
+      const legacySqlSourceIds = ["removed"];
+      const source = { ...history(["old"], 5000), legacySqlSourceIds };
+      storage.setItem(peer, JSON.stringify(source));
+      expect(await reclaim({ mode, force: true })).toBeGreaterThan(0);
+      const retained = stateStorage.parseAgentStoredState(
+        storage.getItem(peer)!
+      );
+      expect(retained).toMatchObject({
+        legacySqlSourceIds,
+        chats: mode === "confirmed" ? [] : source.chats,
+      });
+    }
+  );
+
   test("compresses closed same-account workspace history without touching the current scope", async () => {
     const peer = scopedKey("another.workspace");
     const source = JSON.stringify(history(["old"], 1_100_000));

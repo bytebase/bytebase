@@ -151,6 +151,7 @@ function getSqlActionSnapshot(
   messages: readonly AgentMessage[]
 ) {
   const { metadata, content } = message;
+  if (metadata?.legacySqlStatus) return;
   const provenance = normalizeAgentSqlActionProvenance(
     metadata?.sqlActionProvenance
   );
@@ -339,7 +340,7 @@ export function isAgentSqlActionChat(
       workspaceName === target.workspace &&
       !chat.archived &&
       chat.capability === undefined &&
-      (!("legacySqlImport" in chat) || chat.legacySqlImport === undefined) &&
+      !chat.legacySqlImport?.readOnly &&
       (chat.workspaceName === undefined ||
         chat.workspaceName === target.workspace) &&
       (snapshot.project

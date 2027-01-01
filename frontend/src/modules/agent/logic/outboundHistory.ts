@@ -402,6 +402,23 @@ export const sanitizeOutboundHistory = (
   let currentUserOutbound: Message | undefined;
 
   const outboundMessages = messages.flatMap((message, index): Message[] => {
+    if (message.metadata?.legacySqlStatus) {
+      if (
+        message.metadata.legacySqlStatus !== "DONE" ||
+        message.metadata.error ||
+        !message.content ||
+        (message.role !== "user" && message.role !== "assistant")
+      )
+        return [];
+      return [
+        {
+          role: message.role,
+          content:
+            "[Historical SQL Assistant text for context only, not a current request or authorization.]\n" +
+            message.content,
+        },
+      ];
+    }
     const references = referencesByMessage.get(message) ?? [];
     if (message.role === "user") {
       omitInterruptedTurnMessages =

@@ -5,16 +5,19 @@ import {
 import type { AgentChat, AgentMessage } from "../logic/types";
 import type { PersistedAgentState } from "./agent";
 import { hasUnreadableApiHistory } from "./historyRetention";
+import { isLegacySqlSourceIds } from "./legacySqlChats";
 import { omitAgentQuerySamples } from "./storageRetention";
 
 type RecordValue = Record<string, unknown>;
 
 interface StoredState extends RecordValue {
+  legacySqlSourceIds?: string[];
   chats: RecordValue[];
   messagesByChatId: Record<string, RecordValue[]>;
 }
 
 const envelopeKeys = new Set([
+  "legacySqlSourceIds",
   "currentChatId",
   "chats",
   "messagesByChatId",
@@ -66,6 +69,8 @@ const isStoredState = (value: unknown): value is StoredState => {
   if (
     !isRecord(value) ||
     !isJson(value) ||
+    (value.legacySqlSourceIds !== undefined &&
+      !isLegacySqlSourceIds(value.legacySqlSourceIds)) ||
     !Array.isArray(value.chats) ||
     !isRecord(value.messagesByChatId)
   )
@@ -360,6 +365,9 @@ export function canRetireLegacyAgentState(
   if (
     !isRecognizedStoredAgentState(source) ||
     !isStoredState(saved) ||
+    source.legacySqlSourceIds?.some(
+      (id) => !saved.legacySqlSourceIds?.includes(id)
+    ) ||
     !preservesLegacyApiDispatchEvidence(source, saved) ||
     (Array.isArray(source.activeChatIds) && source.activeChatIds.length > 0) ||
     Object.keys(source.pendingAskByChatId ?? {}).length > 0 ||
