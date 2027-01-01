@@ -50,7 +50,7 @@ export function SplashLayout() {
       )}
       <div
         className={cn(
-          "relative flex-1 flex flex-col items-center px-4 sm:px-6",
+          "relative min-w-0 flex-1 flex flex-col items-center px-4 sm:px-6",
           pageOwnsPanel
             ? "justify-start bg-background py-12 pb-24 lg:pt-28 lg:flex-none lg:px-20 lg:w-1/2 xl:px-24"
             : "justify-center bg-control-bg py-8 sm:py-12"

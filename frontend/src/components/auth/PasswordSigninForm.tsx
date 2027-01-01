@@ -16,6 +16,7 @@ import {
 
 type Props = {
   readonly loading: boolean;
+  readonly returnTo?: string;
   readonly showForgotPassword?: boolean;
   readonly credentialLabel?: string;
   readonly credentialPlaceholder?: string;
@@ -26,6 +27,7 @@ type Props = {
 
 export function PasswordSigninForm({
   loading,
+  returnTo,
   showForgotPassword = true,
   credentialLabel,
   credentialPlaceholder = "jim@example.com",
@@ -89,7 +91,10 @@ export function PasswordSigninForm({
               <RouterLink
                 to={{
                   name: AUTH_PASSWORD_FORGOT_MODULE,
-                  query: { hint: router.currentRoute.value.query.hint },
+                  query: {
+                    hint: router.currentRoute.value.query.hint,
+                    redirect: returnTo,
+                  },
                 }}
                 className="rounded-xs text-sm font-normal text-accent hover:underline focus-visible:outline-2 focus-visible:outline-indicator"
               >
@@ -112,7 +117,8 @@ export function PasswordSigninForm({
               size="xs"
               className="absolute right-2.5 text-control-light hover:text-control"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label="Toggle password visibility"
+              aria-label={t("common.toggle-password-visibility")}
+              aria-pressed={showPassword}
             >
               {showPassword ? <Eye /> : <EyeOff />}
             </Button>

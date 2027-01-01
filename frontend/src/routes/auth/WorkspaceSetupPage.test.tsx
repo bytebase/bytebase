@@ -1243,6 +1243,27 @@ describe("WorkspaceSetupPage", () => {
       expect(skipOffered()).toBe(false);
     });
 
+    test("Skip setup resumes an explicit destination", async () => {
+      mocks.isSaaSMode = false;
+      const previous = window.location.href;
+      try {
+        window.history.replaceState(
+          null,
+          "",
+          "/auth/setup?redirect=%2Fprojects%3Fstate%3DACTIVE"
+        );
+        render(<WorkspaceSetupPage />);
+        fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
+        await waitFor(() =>
+          expect(mocks.routerReplace).toHaveBeenCalledWith(
+            "/projects?state=ACTIVE"
+          )
+        );
+      } finally {
+        window.history.replaceState(null, "", previous);
+      }
+    });
+
     test("is offered on the first step as Skip setup, which saves the workspace name and leaves", async () => {
       mocks.isSaaSMode = false;
       render(<WorkspaceSetupPage />);

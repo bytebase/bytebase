@@ -715,12 +715,15 @@
   },
   "auth": {
     "back-to-signin": "Volver a Iniciar sesión",
+    "challenge-expired": "Este intento de inicio de sesión ya no es válido. Vuelve a iniciar sesión.",
     "close-window": "Cerrar esta ventana",
+    "code-digit": "Código de verificación, dígito {{position}} de {{length}}",
     "inactive-modal": {
       "description": "Has estado inactivo un tiempo. Por tu seguridad, cerraremos tu sesión automáticamente en {{minutes}} minutos.",
       "stay-signed-in": "Permanecer conectado",
       "title": "Tu sesión está a punto de terminar"
     },
+    "invalid-code": "El código es incorrecto. Revísalo e inténtalo de nuevo.",
     "login-as-another": {
       "content": "Lo redirigiremos a la página de inicio.",
       "title": "Has iniciado sesión como otro usuario"
@@ -754,6 +757,8 @@
       "invalid-or-expired-code": "Código inválido o caducado. Por favor solicita uno nuevo.",
       "title": "Restablecer su contraseña"
     },
+    "reset-complete": "Se ha restablecido tu contraseña. Inicia sesión con tu nueva contraseña.",
+    "reset-failed": "No se pudo confirmar el restablecimiento de la contraseña. Solicita otro código antes de volver a intentarlo.",
     "sign-in": {
       "code-sent-hint": "Se ha enviado un código de verificación a {{email}}.",
       "continue-with-email": "Continuar con email",
@@ -800,7 +805,8 @@
       "unsupported-provider-type": "Este tipo de proveedor de identidad no admite la redirección SSO."
     },
     "token-expired-description": "El token ha expirado, por favor inicia sesión nuevamente",
-    "token-expired-title": "Token expirado"
+    "token-expired-title": "Token expirado",
+    "verification-failed": "No se pudo verificar el código. Inténtalo de nuevo."
   },
   "banner": {
     "external-url": "Bytebase no ha configurado --external-url",

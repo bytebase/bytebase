@@ -715,12 +715,15 @@
   },
   "auth": {
     "back-to-signin": "サインインに戻る",
+    "challenge-expired": "このログインは無効になりました。もう一度ログインしてください。",
     "close-window": "このウィンドウを閉じる",
+    "code-digit": "確認コード、全{{length}}桁のうち{{position}}桁目",
     "inactive-modal": {
       "description": "しばらく操作がありませんでした。セキュリティのため、{{minutes}}分後に自動的にログアウトします。",
       "stay-signed-in": "ログインしたままにする",
       "title": "セッションの有効期限が近づいています"
     },
+    "invalid-code": "コードが違います。確認してもう一度お試しください。",
     "login-as-another": {
       "content": "ホームページへリダイレクトさせていただきます。",
       "title": "別のユーザーとしてログインしています"
@@ -754,6 +757,8 @@
       "invalid-or-expired-code": "コードが無効または期限切れです。新しいコードをリクエストしてください。",
       "title": "あなたのパスワードをリセット"
     },
+    "reset-complete": "パスワードをリセットしました。新しいパスワードでログインしてください。",
+    "reset-failed": "パスワードのリセットを確認できませんでした。新しいコードを取得してからもう一度お試しください。",
     "sign-in": {
       "code-sent-hint": "{{email}} に認証コードを送信しました。",
       "continue-with-email": "メールで続行",
@@ -800,7 +805,8 @@
       "unsupported-provider-type": "このIDプロバイダーの種類はSSOリダイレクトに対応していません。"
     },
     "token-expired-description": "トークンの有効期限が切れています。再度ログインしてください。",
-    "token-expired-title": "トークンの期限切れ"
+    "token-expired-title": "トークンの期限切れ",
+    "verification-failed": "コードを確認できませんでした。もう一度お試しください。"
   },
   "banner": {
     "external-url": "Bytebase は --extern-url を設定していません",

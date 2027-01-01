@@ -1,9 +1,15 @@
 import { create } from "@bufbuild/protobuf";
-import type { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
+import { Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { authServiceClientConnect, userServiceClientConnect } from "@/api";
+import {
+  ignoredCodesContextKey,
+  skipErrorNotificationContextKey,
+} from "@/api/context-key";
 import { router } from "@/app/router";
+import { authReturnPath } from "@/app/router/authReturnPath";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { AuthDivider } from "@/components/auth/AuthDivider";
@@ -13,7 +19,9 @@ import { computePasswordValidation } from "@/components/auth/userPasswordValidat
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { credentialProofCallOptions } from "@/components/CredentialProofInput";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { OtpInput } from "@/components/ui/otp-input";
 import { useCurrentUser } from "@/hooks/useAppState";
@@ -33,6 +41,11 @@ export function PasswordResetPage() {
   const { t } = useTranslation();
   const [email, setEmail] = useState("");
   const [codeParts, setCodeParts] = useState<string[]>([]);
+  const [pending, setPending] = useState<"confirm" | "resend">();
+  const [needsSignin, setNeedsSignin] = useState(false);
+  const [invalidCode, setInvalidCode] = useState(false);
+  const [failure, setFailure] = useState<"" | "resend" | "reset">("");
+  const emailId = useId();
   const [currentPassword, setCurrentPassword] = useState("");
   const currentPasswordId = useId();
   const [password, setPassword] = useState("");
@@ -56,10 +69,8 @@ export function PasswordResetPage() {
     void useAppStore.getState().loadAuthenticationInfo();
   }, []);
 
-  const redirectQuery = () => {
-    const q = new URLSearchParams(window.location.search);
-    return q.get("redirect") || "/";
-  };
+  const returnTo = authReturnPath(query.redirect);
+  const signin = { name: AUTH_SIGNIN_MODULE, query: { redirect: returnTo } };
 
   const startCountdown = () => {
     setResendCountdown(60);
@@ -91,7 +102,7 @@ export function PasswordResetPage() {
       };
     }
     if (!requireResetPassword) {
-      router.replace(redirectQuery());
+      router.replace(returnTo ?? "/");
     }
     return () => {
       if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
@@ -112,86 +123,110 @@ export function PasswordResetPage() {
   })();
 
   const resendCode = async () => {
-    if (resendCountdown > 0 || !email) return;
+    if (resendCountdown > 0 || !email || pending) return;
+    setPending("resend");
+    setFailure("");
     try {
-      await authServiceClientConnect.requestPasswordReset({
-        email,
-        workspace: resolveWorkspaceName(),
-      });
+      await authServiceClientConnect.requestPasswordReset(
+        {
+          email,
+          workspace: resolveWorkspaceName(),
+        },
+        {
+          contextValues: createContextValues().set(
+            skipErrorNotificationContextKey,
+            true
+          ),
+        }
+      );
+      setInvalidCode(false);
+      setCodeParts([]);
       startCountdown();
     } catch {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("auth.password-forget.failed-to-send-code"),
-      });
+      setFailure("resend");
+    } finally {
+      setPending(undefined);
     }
   };
 
   const onConfirm = async () => {
-    if (codeMode) {
+    if (pending || !allowConfirm || needsSignin || invalidCode) return;
+    setPending("confirm");
+    setFailure("");
+    try {
+      if (codeMode) {
+        try {
+          await authServiceClientConnect.resetPassword(
+            create(ResetPasswordRequestSchema, {
+              email,
+              code: codeParts.join(""),
+              newPassword: password,
+            }),
+            {
+              contextValues: createContextValues()
+                .set(ignoredCodesContextKey, [Code.Unauthenticated])
+                .set(skipErrorNotificationContextKey, true),
+            }
+          );
+        } catch (error) {
+          if (ConnectError.from(error).code === Code.Unauthenticated)
+            setInvalidCode(true);
+          else setFailure("reset");
+          return;
+        }
+        try {
+          await useAppStore.getState().login({
+            silent: true,
+            request: create(LoginRequestSchema, {
+              email,
+              password,
+              workspace: resolveWorkspaceName(),
+            }),
+          });
+        } catch {
+          setNeedsSignin(true);
+          return;
+        }
+        if (useAppStore.getState().unauthenticatedOccurred)
+          setNeedsSignin(true);
+        return;
+      }
+
+      // Forced-reset mode: the caller just signed in with their password, so
+      // the current password is the proof ChangePassword requires.
+      if (!currentUser) return;
       try {
-        await authServiceClientConnect.resetPassword(
-          create(ResetPasswordRequestSchema, {
-            email,
-            code: codeParts.join(""),
+        const updated = await userServiceClientConnect.changePassword(
+          create(ChangePasswordRequestSchema, {
+            name: currentUser.name,
             newPassword: password,
-          })
-        );
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.updated"),
-        });
-        await useAppStore.getState().login({
-          request: create(LoginRequestSchema, {
-            email,
-            password,
-            workspace: resolveWorkspaceName(),
+            credential: create(CredentialProofSchema, {
+              proof: { case: "currentPassword", value: currentPassword },
+            }),
           }),
-        });
-      } catch {
+          credentialProofCallOptions()
+        );
+        // Adopt what the mutation answered with rather than refetching: the
+        // guard that stranded this user on this page reads the shared store.
+        useAppStore.getState().setCurrentUser(updated);
+      } catch (error) {
         pushNotification({
           module: "bytebase",
           style: "CRITICAL",
-          title: t("auth.password-reset.invalid-or-expired-code"),
+          title: (error as ConnectError).message,
         });
+        return;
       }
-      return;
-    }
-
-    // Forced-reset mode: the caller just signed in with their password, so
-    // the current password is the proof ChangePassword requires.
-    if (!currentUser) return;
-    try {
-      const updated = await userServiceClientConnect.changePassword(
-        create(ChangePasswordRequestSchema, {
-          name: currentUser.name,
-          newPassword: password,
-          credential: create(CredentialProofSchema, {
-            proof: { case: "currentPassword", value: currentPassword },
-          }),
-        }),
-        credentialProofCallOptions()
-      );
-      // Adopt what the mutation answered with rather than refetching: the
-      // guard that stranded this user on this page reads the shared store.
-      useAppStore.getState().setCurrentUser(updated);
-    } catch (error) {
       pushNotification({
         module: "bytebase",
-        style: "CRITICAL",
-        title: (error as ConnectError).message,
+        style: "SUCCESS",
+        title: t("common.updated"),
       });
-      return;
+      useAppStore.getState().setRequireResetPassword(false);
+      router.replace(returnTo ?? "/");
+    } finally {
+      setPending(undefined);
     }
-    pushNotification({
-      module: "bytebase",
-      style: "SUCCESS",
-      title: t("common.updated"),
-    });
-    useAppStore.getState().setRequireResetPassword(false);
-    router.replace(redirectQuery());
   };
 
   return (
@@ -201,108 +236,162 @@ export function PasswordResetPage() {
         <h1 className="text-center text-lg font-semibold text-main">
           {t("auth.password-reset.title")}
         </h1>
-        <p className="textinfo mt-2 text-center">
-          {t("auth.password-reset.content")}
-        </p>
+        {needsSignin ? (
+          <Alert
+            className="mt-6"
+            variant="info"
+            description={t("auth.reset-complete")}
+            actions={
+              <AlertActions>
+                <Button
+                  size="sm"
+                  appearance="outline"
+                  onClick={() => router.replace(signin)}
+                >
+                  {t("common.sign-in")}
+                </Button>
+              </AlertActions>
+            }
+          />
+        ) : (
+          <>
+            {!codeMode && (
+              <p className="textinfo mt-2 text-center">
+                {t("auth.password-reset.content")}
+              </p>
+            )}
 
-        <div className="mt-6 flex flex-col gap-y-4">
-          {codeMode && (
-            <>
-              <div>
-                <label className="block text-sm font-medium leading-5 text-control">
-                  {t("common.email")}
-                  <span className="text-error ml-0.5">*</span>
-                </label>
-                <Input
-                  className="mt-1"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  disabled
-                  required
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium leading-5 text-control">
-                  {t("auth.password-reset.code-label")}
-                  <span className="text-error ml-0.5">*</span>
-                </label>
-                <div className="mt-1">
-                  <OtpInput
-                    value={codeParts}
-                    onChange={setCodeParts}
-                    length={6}
+            <div className="mt-6 flex flex-col gap-y-4">
+              {codeMode && (
+                <>
+                  <div>
+                    <label
+                      htmlFor={emailId}
+                      className="block text-sm font-medium leading-5 text-control"
+                    >
+                      {t("common.email")}
+                      <span className="text-error ml-0.5">*</span>
+                    </label>
+                    <Input
+                      className="mt-1"
+                      type="email"
+                      id={emailId}
+                      autoComplete="email"
+                      value={email}
+                      disabled
+                      required
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium leading-5 text-control">
+                      {t("auth.password-reset.code-label")}
+                      <span className="text-error ml-0.5">*</span>
+                    </label>
+                    <div className="mt-1">
+                      <OtpInput
+                        value={codeParts}
+                        disabled={!!pending}
+                        onChange={(parts) => {
+                          setCodeParts(parts);
+                          setInvalidCode(false);
+                        }}
+                        length={6}
+                      />
+                    </div>
+                    {invalidCode && (
+                      <FormError role="alert">
+                        {t("auth.password-reset.invalid-or-expired-code")}
+                      </FormError>
+                    )}
+                    <div className="mt-2 flex items-center justify-end">
+                      <Button
+                        appearance="secondary"
+                        size="md"
+                        type="button"
+                        className="h-auto p-0 text-sm text-accent disabled:text-control-light disabled:cursor-not-allowed"
+                        disabled={resendCountdown > 0 || !!pending}
+                        aria-busy={pending === "resend"}
+                        onClick={resendCode}
+                      >
+                        {pending === "resend" && (
+                          <Loader2 className="animate-spin" />
+                        )}
+                        {resendCountdown > 0
+                          ? t("auth.sign-in.resend-in", {
+                              seconds: resendCountdown,
+                            })
+                          : t("auth.sign-in.resend-code")}
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {!codeMode && (
+                <div>
+                  <label
+                    htmlFor={currentPasswordId}
+                    className="block text-sm font-medium leading-5 text-control"
+                  >
+                    {t("credential-proof.password-label")}
+                    <span className="text-error ml-0.5">*</span>
+                  </label>
+                  <Input
+                    id={currentPasswordId}
+                    disabled={!!pending}
+                    className="mt-1"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    required
+                    onChange={(e) => setCurrentPassword(e.target.value)}
                   />
                 </div>
-                <div className="mt-2 flex items-center justify-end">
-                  <Button
-                    appearance="secondary"
-                    size="md"
-                    type="button"
-                    className="h-auto p-0 text-sm text-accent disabled:text-control-light disabled:cursor-not-allowed"
-                    disabled={resendCountdown > 0}
-                    onClick={resendCode}
-                  >
-                    {resendCountdown > 0
-                      ? t("auth.sign-in.resend-in", {
-                          seconds: resendCountdown,
-                        })
-                      : t("auth.sign-in.resend-code")}
-                  </Button>
-                </div>
-              </div>
-            </>
-          )}
+              )}
 
-          {!codeMode && (
-            <div>
-              <label
-                htmlFor={currentPasswordId}
-                className="block text-sm font-medium leading-5 text-control"
-              >
-                {t("credential-proof.password-label")}
-                <span className="text-error ml-0.5">*</span>
-              </label>
-              <Input
-                id={currentPasswordId}
-                className="mt-1"
-                type="password"
-                autoComplete="current-password"
-                value={currentPassword}
-                required
-                onChange={(e) => setCurrentPassword(e.target.value)}
+              <UserPasswordFields
+                disabled={!!pending}
+                password={password}
+                passwordConfirm={passwordConfirm}
+                onPasswordChange={setPassword}
+                onPasswordConfirmChange={setPasswordConfirm}
+                passwordRestriction={passwordRestriction}
               />
+
+              {failure && (
+                <Alert
+                  variant="error"
+                  description={
+                    failure === "reset"
+                      ? t("auth.reset-failed")
+                      : t("auth.password-forget.failed-to-send-code")
+                  }
+                />
+              )}
+              <Button
+                size="lg"
+                className="w-full"
+                disabled={!allowConfirm || !!pending || invalidCode}
+                aria-busy={pending === "confirm"}
+                onClick={onConfirm}
+              >
+                {pending === "confirm" && <Loader2 className="animate-spin" />}
+                {t("common.confirm")}
+              </Button>
             </div>
-          )}
 
-          <UserPasswordFields
-            password={password}
-            passwordConfirm={passwordConfirm}
-            onPasswordChange={setPassword}
-            onPasswordConfirmChange={setPasswordConfirm}
-            passwordRestriction={passwordRestriction}
-          />
-
-          <Button
-            size="lg"
-            className="w-full"
-            disabled={!allowConfirm}
-            onClick={onConfirm}
-          >
-            {t("common.confirm")}
-          </Button>
-        </div>
-
-        {codeMode && (
-          <AuthDivider className="mt-6">
-            <RouterLink
-              to={{ name: AUTH_SIGNIN_MODULE }}
-              className="accent-link bg-background px-2"
-            >
-              {t("auth.password-forget.return-to-sign-in")}
-            </RouterLink>
-          </AuthDivider>
+            {codeMode && (
+              <AuthDivider className="mt-6">
+                <RouterLink
+                  to={signin}
+                  className="accent-link bg-background px-2"
+                >
+                  {t("auth.password-forget.return-to-sign-in")}
+                </RouterLink>
+              </AuthDivider>
+            )}
+          </>
         )}
       </AuthCard>
 

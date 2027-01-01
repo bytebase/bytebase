@@ -132,6 +132,10 @@ describe("OAuthCallbackPage", () => {
     expect(container.textContent).toContain(
       "auth.oauth-callback.invalid-state"
     );
+    expect(container.querySelector('[role="alert"] button')?.textContent).toBe(
+      "auth.back-to-signin"
+    );
+    expect(container.querySelector("footer button")).not.toBeNull();
     const backBtn = Array.from(
       container.querySelectorAll<HTMLButtonElement>("button")
     ).find((b) => b.textContent === "auth.back-to-signin");
@@ -270,7 +274,9 @@ describe("OAuthCallbackPage", () => {
       popup: false,
       timestamp: Date.now(),
     });
-    mocks.login.mockRejectedValueOnce(new Error("identity provider unavailable"));
+    mocks.login.mockRejectedValueOnce(
+      new Error("identity provider unavailable")
+    );
 
     const { render, unmount } = renderIntoContainer(<OAuthCallbackPage />);
     render();

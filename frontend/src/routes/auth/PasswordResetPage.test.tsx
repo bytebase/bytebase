@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -181,8 +182,7 @@ const setInputValue = (input: HTMLInputElement, value: string) => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.currentRoute.value.query = {};
-  mocks.appStoreState.authenticationInfo.restriction.disallowPasswordSignin =
-    false;
+  mocks.appStoreState.authenticationInfo.restriction.disallowPasswordSignin = false;
   mocks.appStoreState.requireResetPassword = () => true;
   mocks.useAuthStore.mockReturnValue({
     setRequireResetPassword: vi.fn(),
@@ -202,8 +202,7 @@ describe("PasswordResetPage", () => {
 
   test("code mode: redirects to signin when password signin is disallowed", () => {
     mocks.currentRoute.value.query = { email: "u@e.com" };
-    mocks.appStoreState.authenticationInfo.restriction.disallowPasswordSignin =
-      true;
+    mocks.appStoreState.authenticationInfo.restriction.disallowPasswordSignin = true;
     const { render, unmount } = renderIntoContainer(<PasswordResetPage />);
     render();
     expect(mocks.routerReplace).toHaveBeenCalledWith({
@@ -298,9 +297,11 @@ describe("PasswordResetPage", () => {
     unmount();
   });
 
-  test("code mode: confirm calls resetPassword and logs in on success", async () => {
-    mocks.currentRoute.value.query = { email: "u@e.com" };
-    mocks.resetPassword.mockResolvedValue({});
+  function fillReset() {
+    mocks.currentRoute.value.query = {
+      email: "demo@example.com",
+      redirect: "/projects",
+    };
     const { container, render, unmount } = renderIntoContainer(
       <PasswordResetPage />
     );
@@ -319,18 +320,65 @@ describe("PasswordResetPage", () => {
     const confirmBtn = Array.from(
       container.querySelectorAll<HTMLButtonElement>("button")
     ).find((b) => b.textContent === "common.confirm")!;
-    act(() => {
-      confirmBtn.click();
-    });
+    return { container, confirmBtn, unmount };
+  }
+
+  test("code mode: confirm calls resetPassword and logs in on success", async () => {
+    mocks.resetPassword.mockResolvedValue({});
+    const { confirmBtn, container, unmount } = fillReset();
+    expect(container.textContent).not.toContain("auth.password-reset.content");
+    act(() => confirmBtn.click());
     await flushPromises();
     expect(mocks.resetPassword).toHaveBeenCalledWith(
       expect.objectContaining({
-        email: "u@e.com",
+        email: "demo@example.com",
         code: "111111",
         newPassword: "Passw0rd!",
-      })
+      }),
+      expect.anything()
     );
     expect(mocks.login).toHaveBeenCalled();
+    unmount();
+  });
+
+  test("a rejected code keeps the form editable and does not attempt sign-in", async () => {
+    mocks.resetPassword.mockRejectedValueOnce(
+      new ConnectError("invalid code", Code.Unauthenticated)
+    );
+    const { container, confirmBtn, unmount } = fillReset();
+    act(() => confirmBtn.click());
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "auth.password-reset.invalid-or-expired-code"
+    );
+    expect(mocks.login).not.toHaveBeenCalled();
+    expect(
+      container.querySelector<HTMLInputElement>('input[type="password"]')?.value
+    ).toBe("Passw0rd!");
+    unmount();
+  });
+
+  test("a completed reset cannot be repeated when automatic login fails", async () => {
+    const pending = Promise.withResolvers<void>();
+    mocks.resetPassword.mockReturnValueOnce(pending.promise);
+    mocks.login.mockRejectedValueOnce(new Error("offline"));
+    const { container, confirmBtn, unmount } = fillReset();
+    act(() => confirmBtn.click());
+    expect(confirmBtn.disabled).toBe(true);
+    act(() => confirmBtn.click());
+    expect(mocks.resetPassword).toHaveBeenCalledTimes(1);
+    pending.resolve();
+    await flushPromises();
+    expect(container.textContent).toContain("auth.reset-complete");
+    expect(container.textContent).not.toContain(
+      "auth.password-reset.invalid-or-expired-code"
+    );
+    expect(container.querySelector("input")).toBeNull();
+    act(() => container.querySelector("button")!.click());
+    expect(mocks.routerReplace).toHaveBeenCalledWith({
+      name: "auth.signin",
+      query: { redirect: "/projects" },
+    });
     unmount();
   });
 });

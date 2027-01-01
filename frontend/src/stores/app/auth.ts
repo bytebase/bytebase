@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { Code, createContextValues } from "@connectrpc/connect";
 import { authServiceClientConnect, userServiceClientConnect } from "@/api";
 import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
+import { authReturnPath } from "@/app/router/authReturnPath";
 import {
   AUTH_MFA_MODULE,
   AUTH_PASSWORD_RESET_MODULE,
@@ -161,8 +162,7 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     const redirectQuery = new URLSearchParams(window.location.search).get(
       "redirect"
     );
-    const explicitRedirect = redirectUrl ?? redirectQuery;
-    const nextPage = explicitRedirect || "/";
+    const nextPage = authReturnPath(redirectUrl ?? redirectQuery) ?? "/";
     if (resp.mfaTempToken) {
       set({ unauthenticatedOccurred: false });
       navigateByName(AUTH_MFA_MODULE, {
@@ -244,17 +244,20 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
         .catch(() => undefined),
     ]);
 
+    const redirectQuery = authReturnPath(
+      new URLSearchParams(window.location.search).get("redirect")
+    );
     if (get().enableOnboarding()) {
       if (get().isSaaSMode()) {
         saveWorkspaceSetupFinished(user?.workspace ?? "", false);
       }
-      navigateByName(AUTH_SETUP_MODULE, { replace: true });
+      navigateByName(AUTH_SETUP_MODULE, {
+        replace: true,
+        query: redirectQuery ? { redirect: redirectQuery } : undefined,
+      });
       return;
     }
 
-    const redirectQuery = new URLSearchParams(window.location.search).get(
-      "redirect"
-    );
     if (redirectQuery) {
       navigateToPath(redirectQuery, { replace: true });
       return;

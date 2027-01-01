@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { HelpPopover } from "@/components/ui/help-popover";
@@ -34,6 +34,8 @@ const CHECK_KEY_TO_I18N: Record<string, string> = {
 export function UserPasswordFields(props: Props) {
   const { t } = useTranslation();
   const [showPassword, setShowPassword] = useState(false);
+  const passwordId = useId();
+  const confirmId = useId();
   const validation: PasswordValidation = computePasswordValidation(
     props.password,
     props.passwordConfirm,
@@ -64,7 +66,10 @@ export function UserPasswordFields(props: Props) {
   return (
     <div className="flex flex-col gap-y-6">
       <div>
-        <label className="block text-sm font-medium leading-5 text-control">
+        <label
+          htmlFor={passwordId}
+          className="block text-sm font-medium leading-5 text-control"
+        >
           {t("settings.profile.password")}
           <span className="text-error ml-0.5">*</span>
         </label>
@@ -82,6 +87,7 @@ export function UserPasswordFields(props: Props) {
         <div className="w-full flex flex-col gap-y-1">
           <div className="mt-1 relative flex flex-row items-center">
             <Input
+              id={passwordId}
               type={showPassword ? "text" : "password"}
               value={props.password}
               placeholder={t("common.sensitive-placeholder")}
@@ -97,7 +103,8 @@ export function UserPasswordFields(props: Props) {
               size="sm"
               className="absolute right-1.5 w-7 p-0"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label="Toggle password visibility"
+              aria-label={t("common.toggle-password-visibility")}
+              aria-pressed={showPassword}
             >
               {showPassword ? (
                 <Eye className="w-4 h-4" />
@@ -109,13 +116,17 @@ export function UserPasswordFields(props: Props) {
         </div>
       </div>
       <div>
-        <label className="block text-sm font-medium leading-5 text-control">
+        <label
+          htmlFor={confirmId}
+          className="block text-sm font-medium leading-5 text-control"
+        >
           {t("settings.profile.password-confirm")}
           <span className="text-error ml-0.5">*</span>
         </label>
         <div className="w-full mt-1 flex flex-col justify-start items-start">
           <div className="w-full relative flex flex-row items-center">
             <Input
+              id={confirmId}
               type={showPassword ? "text" : "password"}
               value={props.passwordConfirm}
               placeholder={t("settings.profile.password-confirm-placeholder")}
@@ -131,7 +142,8 @@ export function UserPasswordFields(props: Props) {
               size="sm"
               className="absolute right-1.5 w-7 p-0"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label="Toggle password visibility"
+              aria-label={t("common.toggle-password-visibility")}
+              aria-pressed={showPassword}
             >
               {showPassword ? (
                 <Eye className="w-4 h-4" />

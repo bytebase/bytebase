@@ -39,7 +39,9 @@ vi.mock("@/stores", () => ({
 vi.mock("@/stores/app", () => {
   const getState = () => {
     const store = mocks.actuatorStore as Record<string, unknown>;
-    const info = store.authenticationInfo as Record<string, unknown> | undefined;
+    const info = store.authenticationInfo as
+      | Record<string, unknown>
+      | undefined;
     const isSaaSMode = store.isSaaSMode;
     return {
       ...store,
@@ -144,6 +146,28 @@ beforeEach(async () => {
 });
 
 describe("SigninPage", () => {
+  test("session recovery passes the current page to SSO", async () => {
+    const provider = {
+      name: "idps/test",
+      title: "Test",
+      type: IdentityProviderType.OIDC,
+    };
+    mocks.identityProviders = [provider];
+    const target = "/projects/app?tab=db#activity";
+    const { render, container, unmount } = renderIntoContainer(
+      <SigninPage redirect={false} redirectUrl={target} />
+    );
+    render();
+    await flushPromises();
+    act(() => container.querySelector("button")!.click());
+    await flushPromises();
+    expect(mocks.openWindowForSSO).toHaveBeenCalledWith(
+      provider,
+      false,
+      target
+    );
+    unmount();
+  });
   test("redirects to signup when initial admin setup is required", async () => {
     mocks.actuatorStore = {
       authenticationInfo: {

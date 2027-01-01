@@ -431,16 +431,16 @@ describe("rootGuard", () => {
     session.hasTwoFa = true;
     session.requireMfa = true;
     session.currentUser = { mfaEnabled: false };
-    expect(location(run(PROJECT_V1_ROUTE_DASHBOARD, "/projects/p1"))).toBe(
-      "/auth/2fa-setup"
-    );
+    expect(
+      location(run(PROJECT_V1_ROUTE_DASHBOARD, "/projects/p1?tab=db#details"))
+    ).toBe("/auth/2fa-setup?redirect=%2Fprojects%2Fp1%3Ftab%3Ddb%23details");
   });
 
   test("enforces password reset when required", () => {
     session.isLoggedIn = true;
     session.requireResetPassword = true;
     expect(location(run(PROJECT_V1_ROUTE_DASHBOARD, "/projects/p1"))).toBe(
-      "/auth/password-reset"
+      "/auth/password-reset?redirect=%2Fprojects%2Fp1"
     );
   });
 
@@ -470,7 +470,7 @@ describe("rootGuard", () => {
     session.workspaceSetupFinished = false;
 
     expect(location(run(PROJECT_V1_ROUTE_DASHBOARD, "/projects/p1"))).toBe(
-      "/auth/setup"
+      "/auth/setup?redirect=%2Fprojects%2Fp1"
     );
   });
 
@@ -497,7 +497,7 @@ describe("rootGuard", () => {
     session.workspaceSetupFinished = false;
 
     expect(location(run(PROJECT_V1_ROUTE_DASHBOARD, "/projects/p1"))).toBe(
-      "/auth/password-reset"
+      "/auth/password-reset?redirect=%2Fprojects%2Fp1"
     );
   });
 
