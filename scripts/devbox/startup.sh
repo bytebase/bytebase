@@ -117,7 +117,7 @@ for h in /home/*; do
 done
 
 # ---------- gh ----------
-# Upstream, not apt: Ubuntu 24.04 ships 2.45.0. /usr/local/bin is on the boot disk, so
+# Upstream, not apt: Ubuntu 26.04 ships 2.46.0. /usr/local/bin is on the boot disk, so
 # this is a no-op on a reboot and only refetches after a rebuild or a new release.
 # Never fatal -- gh is a convenience, and a boot must not turn on GitHub being reachable.
 GH=$(curl -sf --retry 3 --max-time 30 https://api.github.com/repos/cli/cli/releases/latest \
