@@ -171,7 +171,7 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
       return;
     }
 
-    const user = await get().fetchCurrentUser();
+    const user = await get().fetchCurrentUser(silent);
     set({ unauthenticatedOccurred: !user });
     if (get().unauthenticatedOccurred) {
       return;

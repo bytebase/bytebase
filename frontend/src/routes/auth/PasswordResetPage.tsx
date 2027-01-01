@@ -37,14 +37,17 @@ import {
   CredentialProofSchema,
 } from "@/types/proto-es/v1/user_service_pb";
 
+type Failure = "" | "resend" | "reset" | { readonly message: string };
+
 export function PasswordResetPage() {
   const { t } = useTranslation();
   const [email, setEmail] = useState("");
   const [codeParts, setCodeParts] = useState<string[]>([]);
   const [pending, setPending] = useState<"confirm" | "resend">();
+  const inFlight = useRef(false);
   const [needsSignin, setNeedsSignin] = useState(false);
   const [invalidCode, setInvalidCode] = useState(false);
-  const [failure, setFailure] = useState<"" | "resend" | "reset">("");
+  const [failure, setFailure] = useState<Failure>("");
   const emailId = useId();
   const [currentPassword, setCurrentPassword] = useState("");
   const currentPasswordId = useId();
@@ -90,11 +93,17 @@ export function PasswordResetPage() {
   };
 
   useEffect(() => {
+    if (codeMode && disallowPasswordSignin) {
+      router.replace({
+        name: AUTH_SIGNIN_MODULE,
+        query: { redirect: returnTo },
+      });
+    }
+  }, [codeMode, disallowPasswordSignin, returnTo]);
+
+  useEffect(() => {
     if (codeMode) {
-      if (disallowPasswordSignin) {
-        router.replace({ name: AUTH_SIGNIN_MODULE, query });
-        return;
-      }
+      if (disallowPasswordSignin) return;
       setEmail(query.email as string);
       startCountdown();
       return () => {
@@ -123,7 +132,8 @@ export function PasswordResetPage() {
   })();
 
   const resendCode = async () => {
-    if (resendCountdown > 0 || !email || pending) return;
+    if (resendCountdown > 0 || !email || inFlight.current) return;
+    inFlight.current = true;
     setPending("resend");
     setFailure("");
     try {
@@ -145,12 +155,14 @@ export function PasswordResetPage() {
     } catch {
       setFailure("resend");
     } finally {
+      inFlight.current = false;
       setPending(undefined);
     }
   };
 
   const onConfirm = async () => {
-    if (pending || !allowConfirm || needsSignin || invalidCode) return;
+    if (inFlight.current || !allowConfirm || needsSignin || invalidCode) return;
+    inFlight.current = true;
     setPending("confirm");
     setFailure("");
     try {
@@ -169,9 +181,18 @@ export function PasswordResetPage() {
             }
           );
         } catch (error) {
-          if (ConnectError.from(error).code === Code.Unauthenticated)
+          const connectError = ConnectError.from(error);
+          if (connectError.code === Code.Unauthenticated) {
             setInvalidCode(true);
-          else setFailure("reset");
+          } else if (
+            connectError.rawMessage &&
+            (connectError.code === Code.ResourceExhausted ||
+              connectError.code === Code.InvalidArgument)
+          ) {
+            setFailure({ message: connectError.rawMessage });
+          } else {
+            setFailure("reset");
+          }
           return;
         }
         try {
@@ -225,6 +246,7 @@ export function PasswordResetPage() {
       useAppStore.getState().setRequireResetPassword(false);
       router.replace(returnTo ?? "/");
     } finally {
+      inFlight.current = false;
       setPending(undefined);
     }
   };
@@ -295,6 +317,7 @@ export function PasswordResetPage() {
                         onChange={(parts) => {
                           setCodeParts(parts);
                           setInvalidCode(false);
+                          setFailure("");
                         }}
                         length={6}
                       />
@@ -354,8 +377,14 @@ export function PasswordResetPage() {
                 disabled={!!pending}
                 password={password}
                 passwordConfirm={passwordConfirm}
-                onPasswordChange={setPassword}
-                onPasswordConfirmChange={setPasswordConfirm}
+                onPasswordChange={(value) => {
+                  setPassword(value);
+                  setFailure("");
+                }}
+                onPasswordConfirmChange={(value) => {
+                  setPasswordConfirm(value);
+                  setFailure("");
+                }}
                 passwordRestriction={passwordRestriction}
               />
 
@@ -363,9 +392,11 @@ export function PasswordResetPage() {
                 <Alert
                   variant="error"
                   description={
-                    failure === "reset"
-                      ? t("auth.reset-failed")
-                      : t("auth.password-forget.failed-to-send-code")
+                    typeof failure === "string"
+                      ? failure === "reset"
+                        ? t("auth.reset-failed")
+                        : t("auth.password-forget.failed-to-send-code")
+                      : failure.message
                   }
                 />
               )}

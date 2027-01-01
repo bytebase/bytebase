@@ -19,6 +19,7 @@ import { useAppStore } from "@/stores/app";
 import { LoginRequestSchema } from "@/types/proto-es/v1/auth_service_pb";
 
 type MFAType = "OTP" | "RECOVERY_CODE";
+type Failure = "" | "code" | "verification" | { readonly message: string };
 
 export function MultiFactorPage() {
   const { t } = useTranslation();
@@ -30,7 +31,7 @@ export function MultiFactorPage() {
   const mfaTempToken =
     typeof query.mfaTempToken === "string" ? query.mfaTempToken : "";
   const [expired, setExpired] = useState(false);
-  const [failure, setFailure] = useState<"" | "code" | "verification">("");
+  const [failure, setFailure] = useState<Failure>("");
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const isComplete = (codes: string[]) =>
@@ -78,15 +79,24 @@ export function MultiFactorPage() {
           error.rawMessage.startsWith("invalid MFA temp token"))
       ) {
         setExpired(true);
+      } else if (
+        error.code === Code.Unauthenticated &&
+        ["invalid MFA code", "invalid recovery code"].includes(error.rawMessage)
+      ) {
+        // Clear OTP digits so correcting or retyping a code does not trigger
+        // OtpInput's auto-submit on the first edit and burn lockout attempts.
+        if (mfaType === "OTP") setOtpCodes([]);
+        setFailure("code");
+      } else if (
+        error.rawMessage &&
+        (error.code === Code.ResourceExhausted ||
+          error.code === Code.PermissionDenied ||
+          (error.code === Code.Unauthenticated &&
+            error.rawMessage.startsWith("user has been deactivated")))
+      ) {
+        setFailure({ message: error.rawMessage });
       } else {
-        setFailure(
-          error.code === Code.Unauthenticated &&
-            ["invalid MFA code", "invalid recovery code"].includes(
-              error.rawMessage
-            )
-            ? "code"
-            : "verification"
-        );
+        setFailure("verification");
       }
     } finally {
       inFlight.current = false;
@@ -167,9 +177,11 @@ export function MultiFactorPage() {
                   className="mt-3"
                   variant="error"
                   description={
-                    failure === "code"
-                      ? t("auth.invalid-code")
-                      : t("auth.verification-failed")
+                    typeof failure === "string"
+                      ? failure === "code"
+                        ? t("auth.invalid-code")
+                        : t("auth.verification-failed")
+                      : failure.message
                   }
                 />
               )}

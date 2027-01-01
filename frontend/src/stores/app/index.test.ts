@@ -565,6 +565,22 @@ describe("useAppStore", () => {
     ).toBe(true);
   });
 
+  test("forwards silent login to the follow-up current-user fetch", async () => {
+    mocks.login.mockResolvedValue({ requireResetPassword: false });
+    mocks.getCurrentUser.mockRejectedValue(new Error("offline"));
+    const store = createAppStore();
+
+    await store.getState().login({
+      request: { email: user.email, password: "secret" } as never,
+      silent: true,
+    });
+
+    expect(
+      mocks.getCurrentUser.mock.calls[0][1]?.contextValues.get(silentContextKey)
+    ).toBe(true);
+    expect(store.getState().unauthenticatedOccurred).toBe(true);
+  });
+
   test("auto logout preserves the full current path for signin redirect", async () => {
     const fakeLocation = {
       pathname: "/sql-editor/projects/prod/instances/pg/databases/app",

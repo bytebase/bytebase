@@ -99,7 +99,7 @@ export function OtpInput({
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
           onPaste={handlePaste}
-          className="flex-1 min-w-0 h-12 text-center text-lg font-mono border border-control-outline rounded-xs field-focus"
+          className="flex-1 min-w-0 h-12 text-center text-lg font-mono border border-control-outline rounded-xs field-focus disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50"
           autoComplete="one-time-code"
         />
       ))}

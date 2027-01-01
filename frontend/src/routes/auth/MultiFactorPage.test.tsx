@@ -238,7 +238,11 @@ describe("MultiFactorPage", () => {
     pending.reject(new ConnectError("invalid MFA code", Code.Unauthenticated));
     await flushPromises();
     expect(input.disabled).toBe(false);
+    expect(input.value).toBe("");
     expect(container.textContent).toContain("auth.invalid-code");
+    // Typing the first digit of a new code must not auto-submit a partial entry.
+    setInputValue(input, "6");
+    expect(mocks.login).toHaveBeenCalledTimes(1);
     mocks.login.mockRejectedValueOnce(
       new ConnectError("failed to parse claim", Code.Unauthenticated)
     );
@@ -246,6 +250,33 @@ describe("MultiFactorPage", () => {
     await flushPromises();
     expect(container.textContent).toContain("auth.challenge-expired");
     expect(container.querySelector("form")).toBeNull();
+    unmount();
+  });
+
+  test("surfaces lockout and permission errors instead of generic verification copy", async () => {
+    mocks.login
+      .mockRejectedValueOnce(
+        new ConnectError(
+          "too many failed MFA attempts, please try again later",
+          Code.ResourceExhausted
+        )
+      )
+      .mockRejectedValueOnce(new ConnectError("boom", Code.Internal));
+    const { render, container, unmount } = renderIntoContainer(
+      <MultiFactorPage />
+    );
+    render();
+    const input = container.querySelector("input")!;
+    setInputValue(input, "123456");
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "too many failed MFA attempts, please try again later"
+    );
+    setInputValue(input, "654321");
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "auth.verification-failed"
+    );
     unmount();
   });
 

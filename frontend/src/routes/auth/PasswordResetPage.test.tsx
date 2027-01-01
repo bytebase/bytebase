@@ -200,14 +200,17 @@ describe("PasswordResetPage", () => {
     unmount();
   });
 
-  test("code mode: redirects to signin when password signin is disallowed", () => {
-    mocks.currentRoute.value.query = { email: "u@e.com" };
+  test("code mode: redirects to signin without recovery email when password signin is disallowed", () => {
+    mocks.currentRoute.value.query = {
+      email: "u@e.com",
+      redirect: "/projects",
+    };
     mocks.appStoreState.authenticationInfo.restriction.disallowPasswordSignin = true;
     const { render, unmount } = renderIntoContainer(<PasswordResetPage />);
     render();
     expect(mocks.routerReplace).toHaveBeenCalledWith({
       name: "auth.signin",
-      query: { email: "u@e.com" },
+      query: { redirect: "/projects" },
     });
     unmount();
   });
@@ -358,14 +361,48 @@ describe("PasswordResetPage", () => {
     unmount();
   });
 
+  test("surfaces lockout and password validation errors instead of generic reset copy", async () => {
+    mocks.resetPassword
+      .mockRejectedValueOnce(
+        new ConnectError(
+          "too many attempts, please try again later",
+          Code.ResourceExhausted
+        )
+      )
+      .mockRejectedValueOnce(
+        new ConnectError("password too short", Code.InvalidArgument)
+      )
+      .mockRejectedValueOnce(new ConnectError("boom", Code.Internal));
+    const { container, confirmBtn, unmount } = fillReset();
+    act(() => confirmBtn.click());
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "too many attempts, please try again later"
+    );
+    act(() => confirmBtn.click());
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "password too short"
+    );
+    act(() => confirmBtn.click());
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "auth.reset-failed"
+    );
+    unmount();
+  });
+
   test("a completed reset cannot be repeated when automatic login fails", async () => {
     const pending = Promise.withResolvers<void>();
     mocks.resetPassword.mockReturnValueOnce(pending.promise);
     mocks.login.mockRejectedValueOnce(new Error("offline"));
     const { container, confirmBtn, unmount } = fillReset();
-    act(() => confirmBtn.click());
+    // Same-tick double-click must be blocked by the in-flight ref before React re-renders.
+    act(() => {
+      confirmBtn.click();
+      confirmBtn.click();
+    });
     expect(confirmBtn.disabled).toBe(true);
-    act(() => confirmBtn.click());
     expect(mocks.resetPassword).toHaveBeenCalledTimes(1);
     pending.resolve();
     await flushPromises();
