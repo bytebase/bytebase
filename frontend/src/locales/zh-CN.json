@@ -2914,6 +2914,7 @@
       "newest": "最新创建",
       "oldest": "最早创建",
       "recently-updated": "最近更新",
+      "relevance": "相关性",
       "sort": "排序"
     },
     "statement-exceeds-preview-limit": "该语句超出预览限制。重新加载后将只显示预览内容。",

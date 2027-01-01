@@ -2914,6 +2914,7 @@
       "newest": "Newest",
       "oldest": "Oldest",
       "recently-updated": "Recently updated",
+      "relevance": "Relevance",
       "sort": "Sort"
     },
     "statement-exceeds-preview-limit": "This statement exceeds the preview limit. After reloading, only a preview will be shown.",

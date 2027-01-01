@@ -101,6 +101,64 @@ describe("MyIssuesPage", () => {
     vi.clearAllMocks();
   });
 
+  const lastIssueFind = async () => {
+    const { fetchList } = mocks.usePagedData.mock.lastCall?.[0] as {
+      fetchList: (params: {
+        pageSize: number;
+        pageToken: string;
+      }) => Promise<unknown>;
+    };
+    await fetchList({ pageSize: 50, pageToken: "" });
+    return vi.mocked(useAppStore.getState().listIssues).mock.lastCall?.[0].find;
+  };
+
+  test("uses relevance for keyword searches and restores the linked order when cleared", async () => {
+    render(
+      <MemoryRouter initialEntries={["/issues?q=orders&order=create_time"]}>
+        <MyIssuesPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText("issue.sort.relevance")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /^issue\.sort\.sort/ })
+    ).toBeNull();
+    expect(await lastIssueFind()).toMatchObject({
+      query: "orders",
+      orderBy: "",
+    });
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: "issue.views.created-by-me" })
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "issue.sort.sort: issue.sort.oldest",
+      })
+    ).toBeVisible();
+    expect(await lastIssueFind()).toMatchObject({
+      query: "",
+      orderBy: "create_time asc",
+    });
+  });
+
+  test("keeps date sorting for punctuation-only searches", async () => {
+    render(
+      <MemoryRouter initialEntries={["/issues?q=%28&order=update_time"]}>
+        <MyIssuesPage />
+      </MemoryRouter>
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "issue.sort.sort: issue.sort.least-recently-updated",
+      })
+    ).toBeVisible();
+    expect(await lastIssueFind()).toMatchObject({
+      query: "(",
+      orderBy: "update_time asc",
+    });
+  });
+
   test("renders view tabs above search, omits project-only Label filter, and shows project name on rows", async () => {
     render(
       <MemoryRouter initialEntries={["/issues"]}>
@@ -117,17 +175,7 @@ describe("MyIssuesPage", () => {
     ).toBeNull();
     expect(screen.getByRole("link", { name: "Orders" })).toBeInTheDocument();
 
-    const { fetchList } = mocks.usePagedData.mock.lastCall?.[0] as {
-      fetchList: (params: { pageSize: number; pageToken: string }) => Promise<unknown>;
-    };
-    await fetchList({ pageSize: 50, pageToken: "" });
-    expect(useAppStore.getState().listIssues).toHaveBeenCalledWith(
-      expect.objectContaining({
-        find: expect.objectContaining({
-          orderBy: "create_time desc",
-        }),
-      })
-    );
+    expect(await lastIssueFind()).toMatchObject({ orderBy: "create_time desc" });
 
     fireEvent.click(
       screen.getByRole("tab", { name: "issue.views.all-issues" })

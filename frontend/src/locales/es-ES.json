@@ -2914,6 +2914,7 @@
       "newest": "Más recientes",
       "oldest": "Más antiguos",
       "recently-updated": "Actualizados recientemente",
+      "relevance": "Relevancia",
       "sort": "Ordenar"
     },
     "statement-exceeds-preview-limit": "Esta sentencia supera el límite de vista previa. Después de recargar, solo se mostrará una vista previa.",

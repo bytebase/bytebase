@@ -11,6 +11,11 @@ import { createElement, type ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useAppStore } from "@/stores/app";
+import {
+  ApprovalStatus,
+  IssueStatus,
+  RiskLevel,
+} from "@/types/proto-es/v1/common_pb";
 import { ProjectIssueDashboardPage } from "./ProjectIssueDashboardPage";
 
 const mocks = vi.hoisted(() => ({
@@ -128,6 +133,62 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+describe("ProjectIssueDashboardPage header filters", () => {
+  test("combines a linked risk with a menu selection without changing the text query", async () => {
+    renderPage("/projects/foo/issues?q=risk-level%3AMODERATE%20index");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^issue\.filter\.risk/ })
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "issue.risk-level.high" })
+    );
+
+    await waitFor(() => expect(q).toContain("risk-level:HIGH"));
+    expect(q).toContain("risk-level:MODERATE");
+    expect(await lastIssueFind()).toMatchObject({
+      project: "projects/foo",
+      query: "index",
+      riskLevelList: [RiskLevel.MODERATE, RiskLevel.HIGH],
+    });
+  });
+
+  test.each([
+    [
+      "issue.advanced-search.scope.approval.value.approved",
+      ApprovalStatus.APPROVED,
+    ],
+    [
+      "issue.advanced-search.scope.approval.value.skipped",
+      ApprovalStatus.SKIPPED,
+    ],
+    ["common.clear", undefined],
+  ] as const)(
+    "drops the default current approver when choosing %s",
+    async (name, approvalStatus) => {
+      renderPage();
+      expect(await lastIssueFind()).toMatchObject({
+        currentApprover: "users/me@example.com",
+        approvalStatus: ApprovalStatus.PENDING,
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /^issue\.filter\.approval/ })
+      );
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+
+      await waitFor(() => expect(q).toContain("status:OPEN"));
+      expect(q).not.toContain("current-approver:");
+      expect(await lastIssueFind()).toMatchObject({
+        project: "projects/foo",
+        statusList: [IssueStatus.OPEN],
+        currentApprover: "",
+        approvalStatus,
+      });
+    }
+  );
 });
 
 describe("ProjectIssueDashboardPage time range", () => {

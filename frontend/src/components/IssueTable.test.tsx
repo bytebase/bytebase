@@ -172,7 +172,6 @@ describe("IssueListPanel header filters, density, and selection", () => {
     <IssueListPanel
       params={emptySearchParams()}
       onParamsChange={vi.fn()}
-      orderBy=""
       onOrderByChange={vi.fn()}
       isLoading={false}
       onRetry={vi.fn()}
@@ -233,6 +232,21 @@ describe("IssueListPanel header filters, density, and selection", () => {
     expect(
       screen.getByRole("img", { name: "issue.risk-level.high-risk" })
     ).toBeInTheDocument();
+  });
+
+  test("keeps keyboard focus on select-all when entering and leaving bulk actions", () => {
+    useAppStore.setState({ hasWorkspacePermission: () => true });
+    render(panel([issue("one", 1), issue("one", 2)]));
+    const selectAll = screen.getByRole("checkbox", {
+      name: "list.select-loaded",
+    });
+    selectAll.focus();
+    for (const checked of [true, false]) {
+      fireEvent.keyDown(selectAll, { key: " ", code: "Space" });
+      fireEvent.keyUp(selectAll, { key: " ", code: "Space" });
+      expect(selectAll).toHaveFocus();
+      expect(selectAll).toHaveAttribute("aria-checked", String(checked));
+    }
   });
 
   test("turns the list header into bulk actions on selection and drops newly completed selections", () => {
@@ -392,6 +406,49 @@ describe("IssueListPanel header filters, density, and selection", () => {
     );
 
     expect(onOrderByChange).toHaveBeenCalledWith("create_time desc");
+  });
+
+  test("leaves arrow keys and Enter to the IME while composing an author search", async () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({
+        listUsers: vi.fn().mockResolvedValue({
+          users: [
+            {
+              email: "li@example.com",
+              title: "Li",
+              name: "users/li@example.com",
+            },
+          ],
+          nextPageToken: "",
+        }),
+      });
+      const onParamsChange = vi.fn();
+      render(panel([issue("one", 1)], { onParamsChange }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "issue.filter.author" })
+      );
+      const input = screen.getByLabelText("issue.filter.search-author");
+      fireEvent.compositionStart(input);
+      fireEvent.change(input, { target: { value: "li" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(screen.getByText("Li")).toBeInTheDocument();
+
+      for (const key of ["ArrowDown", "ArrowUp", "Enter"]) {
+        expect(fireEvent.keyDown(input, { key, isComposing: true })).toBe(true);
+      }
+      expect(onParamsChange).not.toHaveBeenCalled();
+      fireEvent.compositionEnd(input);
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onParamsChange).toHaveBeenCalledWith({
+        query: "",
+        scopes: [{ id: "creator", value: "li@example.com" }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("blocks Enter selection in Author filter while a new search is loading", async () => {

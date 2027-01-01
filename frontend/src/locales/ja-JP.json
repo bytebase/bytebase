@@ -2914,6 +2914,7 @@
       "newest": "新しい順",
       "oldest": "古い順",
       "recently-updated": "更新が新しい順",
+      "relevance": "関連度順",
       "sort": "並べ替え"
     },
     "statement-exceeds-preview-limit": "このステートメントはプレビューの上限を超えています。再読み込み後はプレビューのみ表示されます。",

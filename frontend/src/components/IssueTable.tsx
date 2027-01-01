@@ -73,6 +73,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import type { ListFailure } from "@/hooks/usePagedData";
+import { useURLSearchParam } from "@/hooks/useURLSearchParam";
 import { invalidateProjectPlansPagedDataCacheForIssues } from "@/lib/projectPagedDataCache";
 import { projectNamePrefix } from "@/lib/resourceName";
 import { displayRoleTitleFromList } from "@/lib/role";
@@ -109,7 +110,24 @@ import {
 
 export type IssueListDensity = "comfortable" | "compact";
 
-export const DEFAULT_ISSUE_ORDER_BY = "create_time desc";
+const DEFAULT_ISSUE_ORDER_BY = "create_time desc";
+
+export function useIssueOrderBy(query: string) {
+  const [orderBy, setOrderBy] = useURLSearchParam({
+    param: "order",
+    defaultValue: DEFAULT_ISSUE_ORDER_BY,
+  });
+
+  // SearchIssues ranks text matches, but getTSQuery drops punctuation, symbols
+  // and whitespace. Keep the date preference in the URL for when ranking ends.
+  if (/[^\p{P}\p{S}\p{White_Space}]/u.test(query)) {
+    return ["", setOrderBy] as const;
+  }
+
+  const key = orderBy.trim().replace(/\s+/g, " ") || DEFAULT_ISSUE_ORDER_BY;
+  const needsDirection = key === "create_time" || key === "update_time";
+  return [needsDirection ? `${key} asc` : key, setOrderBy] as const;
+}
 
 const DENSITY_STORAGE_KEY = "bb.issue-list.density";
 
@@ -447,6 +465,7 @@ function AuthorFilterMenu({
                 setActiveIndex(0);
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (loading || users.length === 0) return;
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
@@ -697,9 +716,16 @@ function IssueSortDropdown({
     [t]
   );
 
-  const effectiveKey = orderBy || DEFAULT_ISSUE_ORDER_BY;
-  const activeSort =
-    sortOptions.find((option) => option.key === effectiveKey) ?? sortOptions[0];
+  if (!orderBy) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 text-xs font-medium text-control-light">
+        <ArrowUpDown aria-hidden="true" className="size-3.5" />
+        <span className="sr-only">{t("issue.sort.sort")}: </span>
+        {t("issue.sort.relevance")}
+      </span>
+    );
+  }
+  const activeSort = sortOptions.find((option) => option.key === orderBy);
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -709,11 +735,15 @@ function IssueSortDropdown({
             type="button"
             appearance="secondary"
             size="sm"
-            aria-label={`${t("issue.sort.sort")}: ${activeSort.label}`}
+            aria-label={
+              activeSort
+                ? `${t("issue.sort.sort")}: ${activeSort.label}`
+                : t("issue.sort.sort")
+            }
             className="gap-1 px-2 font-medium text-control-light hover:bg-control-bg-hover hover:text-main"
           >
             <ArrowUpDown aria-hidden="true" className="size-3.5 shrink-0" />
-            <span>{activeSort.label}</span>
+            <span>{activeSort?.label ?? t("issue.sort.sort")}</span>
             <ChevronDown
               aria-hidden="true"
               className={cn(
@@ -735,7 +765,7 @@ function IssueSortDropdown({
               aria-hidden="true"
               className={cn(
                 "size-3.5 shrink-0",
-                effectiveKey === opt.key ? "text-accent" : "text-transparent"
+                orderBy === opt.key ? "text-accent" : "text-transparent"
               )}
             />
             {opt.label}
@@ -897,7 +927,7 @@ function canTransition(issues: Issue[], action: BatchAction) {
 export function IssueListPanel({
   params,
   onParamsChange,
-  orderBy = "",
+  orderBy = DEFAULT_ISSUE_ORDER_BY,
   onOrderByChange,
   projectName,
   onClear,
@@ -1112,13 +1142,8 @@ export function IssueListPanel({
     />
   );
 
-  const renderFilterHeader = (withBottomBorder: boolean) => (
-    <div
-      className={cn(
-        "flex min-h-10 flex-wrap items-center justify-between gap-2 bg-control-bg px-4 py-1.5",
-        withBottomBorder && "border-b border-block-border"
-      )}
-    >
+  const filterHeader = (
+    <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 px-4 py-1.5">
       <div className="flex items-center gap-x-2">
         {selectAllCheckbox}
         <div className="flex items-center gap-x-1">
@@ -1190,11 +1215,19 @@ export function IssueListPanel({
           label={t("issue.filter.approval")}
           value={getValueFromSearchParams(params, "approval") || undefined}
           options={approvalOptions}
-          onChange={(value) =>
+          onChange={(value) => {
+            const next = replaceScopeValues(
+              params,
+              "approval",
+              value ? [value] : []
+            );
+            // The waiting view's current approver requires a pending step.
             onParamsChange(
-              replaceScopeValues(params, "approval", value ? [value] : [])
-            )
-          }
+              value === ApprovalStatus[ApprovalStatus.PENDING]
+                ? next
+                : replaceScopeValues(next, "current-approver", [])
+            );
+          }}
         />
         {labelOptions.length > 0 && (
           <MultiOptionFilterMenu
@@ -1235,14 +1268,15 @@ export function IssueListPanel({
         failure={failure}
         onRetry={onRetry}
         fallback={
-          <div className="overflow-hidden rounded-sm border border-block-border">
-            {renderFilterHeader(false)}
+          <div className="overflow-hidden rounded-sm border border-block-border bg-control-bg">
+            {filterHeader}
           </div>
         }
       >
         <div className="overflow-hidden rounded-sm border border-block-border">
-          {selected.length > 0 ? (
-            <div className="border-b border-block-border bg-control-bg">
+          <div className="border-b border-block-border bg-control-bg">
+            {/* Keep select-all in the same DOM position so Space retains focus. */}
+            {selected.length > 0 ? (
               <div
                 role="group"
                 aria-label={t("common.n-selected", { n: selected.length })}
@@ -1298,23 +1332,23 @@ export function IssueListPanel({
                   />
                 </div>
               </div>
-              {blockedReason && (
-                <div
-                  id={warningId}
-                  role="status"
-                  className="flex items-center gap-2 border-t border-block-border bg-warning/5 px-4 py-2 text-xs text-control"
-                >
-                  <TriangleAlert
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-warning"
-                  />
-                  <span>{blockedReason}</span>
-                </div>
-              )}
-            </div>
-          ) : (
-            renderFilterHeader(true)
-          )}
+            ) : (
+              filterHeader
+            )}
+            {blockedReason && (
+              <div
+                id={warningId}
+                role="status"
+                className="flex items-center gap-2 border-t border-block-border bg-warning/5 px-4 py-2 text-xs text-control"
+              >
+                <TriangleAlert
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-warning"
+                />
+                <span>{blockedReason}</span>
+              </div>
+            )}
+          </div>
 
           {isLoading && !issues.length ? (
             <div className="flex justify-center py-8 text-control-light">
