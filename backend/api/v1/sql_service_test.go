@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -852,6 +853,99 @@ func TestExplainOfAWriteNamesItsTables(t *testing.T) {
 	call := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: omnianalysis.ColumnSet{}}
 	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "CALL p()", call))
 	requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "CALL p()", call), permission.SQLExplain, "instances/test/databases/db_a")
+}
+
+func TestSelectUsesTheOwningProjectPolicy(t *testing.T) {
+	t.Parallel()
+	const (
+		dbA  = "instances/test/databases/db_a"
+		dbB  = "instances/test/databases/db_b"
+		tInA = dbA + "/tables/t"
+		tInB = dbB + "/tables/t"
+	)
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	f := newExplainAccessFixture(ctx, t, storepb.Engine_MYSQL)
+	stores := f.service.store
+	_, err := stores.CreateRole(ctx, &store.RoleMessage{
+		ResourceID: "exporter", Workspace: "default", Name: "exporter",
+		Permissions: map[permission.Permission]bool{permission.SQLExport: true},
+	})
+	require.NoError(t, err)
+	for _, binding := range []struct {
+		policy    storepb.Policy_Resource
+		resource  string
+		role      string
+		email     string
+		condition string
+	}{
+		{policy: storepb.Policy_PROJECT, resource: common.FormatProject("project-a"), role: "exporter", email: "select-a@example.com"},
+		{policy: storepb.Policy_PROJECT, resource: common.FormatProject("project-a"), role: "selector", email: "select-ab@example.com", condition: `resource.database == "` + dbA + `"`},
+		{policy: storepb.Policy_PROJECT, resource: common.FormatProject("project-b"), role: "selector", email: "select-ab@example.com", condition: `resource.database == "` + dbB + `" && resource.table_name in ["t"]`},
+		{policy: storepb.Policy_PROJECT, resource: common.FormatProject("project-b"), role: "exporter", email: "select-ab@example.com"},
+		{policy: storepb.Policy_WORKSPACE, resource: common.FormatWorkspace("default"), role: "selector", email: "select-all@example.com"},
+	} {
+		_, err = stores.PatchIamPolicy(ctx, "default", binding.policy, binding.resource, func(policy *storepb.IamPolicy) error {
+			policy.Bindings = append(policy.Bindings, &storepb.Binding{
+				Role:      "roles/" + binding.role,
+				Members:   []string{common.FormatUserEmail(binding.email)},
+				Condition: &expr.Expr{Expression: binding.condition},
+			})
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	check := func(email string, export bool, grant *store.AccessGrantMessage, columns omnianalysis.ColumnSet) error {
+		span := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: columns}
+		return f.service.accessCheckWithGrant(&store.UserMessage{Email: email}, f.instance, f.database, db.QueryContext{}, grant, export)(ctx,
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), []omnianalysis.QuerySpanStatement{{Text: "SELECT 1"}}, false)
+	}
+	grant := &store.AccessGrantMessage{ProjectID: "project-a", Payload: &storepb.AccessGrantPayload{Targets: []string{dbA, dbB}, Export: true}}
+	otherTable := omnianalysis.ColumnSet{{Database: "db_b", Table: "other"}: true}
+
+	for _, tc := range []struct {
+		name    string
+		email   string
+		export  bool
+		grant   *store.AccessGrantMessage
+		columns omnianalysis.ColumnSet
+		// denied are the refused resources; none means the read is allowed.
+		denied []string
+	}{
+		{name: "own project", email: "select-a@example.com", columns: reads("db_a")},
+		{name: "own project spelled in another case", email: "select-ab@example.com", columns: reads("DB_A")},
+		{name: "another project", email: "select-a@example.com", columns: reads("db_b"), denied: []string{tInB}},
+		{name: "another project spelled in another case", email: "select-a@example.com", columns: reads("DB_B"), denied: []string{tInB}},
+		{name: "join with another project", email: "select-a@example.com", columns: reads("db_a", "db_b"), denied: []string{tInB}},
+		{name: "join with a role in each project", email: "select-ab@example.com", columns: reads("db_a", "db_b")},
+		{name: "table outside the other project's condition", email: "select-ab@example.com", columns: otherTable, denied: []string{dbB + "/tables/other"}},
+		{name: "workspace role", email: "select-all@example.com", columns: reads("db_a", "db_b")},
+		{name: "untracked database", email: "select-a@example.com", columns: reads("missing"), denied: []string{"instances/test/databases/missing/tables/t"}},
+		{name: "export from own project", email: "select-a@example.com", export: true, columns: reads("db_a")},
+		{name: "export from another project", email: "select-a@example.com", export: true, columns: reads("db_b"), denied: []string{tInB}},
+		{name: "export with a role in the other project only", email: "select-ab@example.com", export: true, columns: reads("db_a", "db_b"), denied: []string{tInA}},
+		{name: "access grant in own project", email: "grantee@example.com", grant: grant, columns: reads("db_a")},
+		{name: "access grant on a database another project owns", email: "grantee@example.com", grant: grant, columns: reads("db_a", "db_b"), denied: []string{tInB}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := check(tc.email, tc.export, tc.grant, tc.columns)
+			if len(tc.denied) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			perm := permission.SQLSelect
+			if tc.export {
+				perm = permission.SQLExport
+			}
+			requireDenied(t, err, perm, tc.denied...)
+		})
+	}
+
+	t.Run("archived project", func(t *testing.T) {
+		archived := true
+		require.NoError(t, stores.UpdateProjects(ctx, &store.UpdateProjectMessage{ResourceID: "project-b", Workspace: "default", Delete: &archived}))
+		requireDenied(t, check("select-ab@example.com", false, nil, reads("db_b")), permission.SQLSelect, tInB)
+		require.NoError(t, check("select-ab@example.com", false, nil, reads("db_a")))
+	})
 }
 
 func TestCheckRequestSchema(t *testing.T) {
