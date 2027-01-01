@@ -715,12 +715,15 @@
   },
   "auth": {
     "back-to-signin": "Quay lại Đăng nhập",
+    "challenge-expired": "Lần đăng nhập này không còn hợp lệ. Vui lòng đăng nhập lại.",
     "close-window": "Đóng cửa sổ này",
+    "code-digit": "Mã xác minh, chữ số thứ {{position}} trên {{length}}",
     "inactive-modal": {
       "description": "Bạn đã không hoạt động trong một thời gian. Để bảo mật cho bạn, chúng tôi sẽ tự động đăng xuất bạn sau {{minutes}} phút nữa.",
       "stay-signed-in": "Tiếp tục duy trì đăng nhập",
       "title": "Phiên của bạn sắp kết thúc"
     },
+    "invalid-code": "Mã không đúng. Kiểm tra và thử lại.",
     "login-as-another": {
       "content": "Chúng tôi sẽ chuyển hướng bạn đến trang chủ.",
       "title": "Bạn đã đăng nhập với tư cách người dùng khác"
@@ -750,10 +753,13 @@
     },
     "password-reset": {
       "code-label": "Mã xác minh",
+      "code-used": "Mã này đã được sử dụng. Hãy yêu cầu mã mới.",
       "content": "Bạn cần đặt lại mật khẩu của mình theo chính sách hạn chế mật khẩu.",
       "invalid-or-expired-code": "Mã không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu mã mới.",
       "title": "Đặt lại mật khẩu của bạn"
     },
+    "reset-complete": "Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.",
+    "reset-failed": "Không thể xác nhận việc đặt lại mật khẩu. Hãy yêu cầu mã mới trước khi thử lại.",
     "sign-in": {
       "code-sent-hint": "Mã xác minh đã được gửi đến {{email}}.",
       "continue-with-email": "Tiếp tục bằng email",
@@ -800,7 +806,8 @@
       "unsupported-provider-type": "Loại nhà cung cấp danh tính này không hỗ trợ chuyển hướng SSO."
     },
     "token-expired-description": "Mã thông báo đã hết hạn, vui lòng đăng nhập lại",
-    "token-expired-title": "Mã thông báo đã hết hạn"
+    "token-expired-title": "Mã thông báo đã hết hạn",
+    "verification-failed": "Không thể xác minh mã. Vui lòng thử lại."
   },
   "banner": {
     "external-url": "Bytebase chưa được cấu hình --external-url",

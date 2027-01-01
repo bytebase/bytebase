@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { router } from "@/app/router";
+import { authReturnPath } from "@/app/router/authReturnPath";
 import { AUTH_SIGNUP_MODULE } from "@/app/router/handles";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { AuthDivider } from "@/components/auth/AuthDivider";
@@ -64,6 +65,7 @@ export function SigninPage(props: SigninPageProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const query = router.currentRoute.value.query;
+  const returnTo = authReturnPath(redirectUrl ?? query.redirect);
   const initialSSOFailure = queryFailure(query);
   const [ssoFailure, setSSOFailure] = useState<SSOFailure | undefined>(
     initialSSOFailure
@@ -103,18 +105,21 @@ export function SigninPage(props: SigninPageProps) {
   useEffect(() => {
     if (!initialized) return;
     if (needsInitialSetup && !disallowSignup) {
-      router.replace({ name: AUTH_SIGNUP_MODULE });
+      router.replace({
+        name: AUTH_SIGNUP_MODULE,
+        query: returnTo ? { redirect: returnTo } : undefined,
+      });
     }
-  }, [initialized, needsInitialSetup, disallowSignup]);
+  }, [initialized, needsInitialSetup, disallowSignup, returnTo]);
 
   const trySigninWithIdp = async (idp: LoginIdentityProvider) => {
     try {
-      await openWindowForSSO(idp, false, query.redirect as string);
+      await openWindowForSSO(idp, false, returnTo);
     } catch (error) {
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
-        title: "Request error occurred",
+        title: t("common.error"),
         description: (error as Error).message,
       });
       setSSOFailure({ idpName: idp.name });
@@ -151,8 +156,7 @@ export function SigninPage(props: SigninPageProps) {
         pushNotification({
           module: "bytebase",
           style: "CRITICAL",
-          title: "Request error occurred",
-          description: t("auth.sign-in.load-failed"),
+          title: t("auth.sign-in.load-failed"),
         });
       }
       const idpQuery = query.idp;
@@ -189,7 +193,11 @@ export function SigninPage(props: SigninPageProps) {
       label: t("auth.sign-in.standard-tab"),
       panel: (
         <>
-          <PasswordSigninForm loading={isLoading} onSignin={trySignin} />
+          <PasswordSigninForm
+            loading={isLoading}
+            onSignin={trySignin}
+            returnTo={returnTo}
+          />
           {!disallowSignup && !hasCustomLogo && (
             <div className="mt-5 flex justify-center items-center text-sm text-control-light gap-x-1.5">
               <span>{t("auth.sign-in.new-user")}</span>
@@ -344,7 +352,7 @@ export function SigninPage(props: SigninPageProps) {
                 key={idp.name}
                 appearance="outline"
                 size="lg"
-                className="w-full"
+                className="h-auto min-h-10 w-full whitespace-normal wrap-anywhere py-2"
                 onClick={() => trySigninWithIdp(idp)}
               >
                 <IdpBrandIcon idp={idp} className="size-4 shrink-0" />

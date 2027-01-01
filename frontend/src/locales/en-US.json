@@ -715,12 +715,15 @@
   },
   "auth": {
     "back-to-signin": "Back to Sign in",
+    "challenge-expired": "This sign-in attempt is no longer valid. Sign in again to continue.",
     "close-window": "Close this window",
+    "code-digit": "Verification code, digit {{position}} of {{length}}",
     "inactive-modal": {
       "description": "You've been inactive for a while. For your security, we'll automatically sign you out in {{minutes}} minutes.",
       "stay-signed-in": "Stay signed in",
       "title": "Your session is about to end"
     },
+    "invalid-code": "That code is incorrect. Check it and try again.",
     "login-as-another": {
       "content": "We will redirect you to the home page.",
       "title": "You have logged in as another user"
@@ -750,10 +753,13 @@
     },
     "password-reset": {
       "code-label": "Verification code",
+      "code-used": "This code has already been used. Request a new one.",
       "content": "You need to reset your password according to the password restriction policy.",
       "invalid-or-expired-code": "Invalid or expired code. Please request a new one.",
       "title": "Reset your password"
     },
+    "reset-complete": "Your password was reset. Sign in with your new password to continue.",
+    "reset-failed": "Could not confirm the password reset. Request a new code before trying again.",
     "sign-in": {
       "code-sent-hint": "A verification code was sent to {{email}}.",
       "continue-with-email": "Continue with email",
@@ -800,7 +806,8 @@
       "unsupported-provider-type": "This identity provider type does not support SSO redirect."
     },
     "token-expired-description": "Your token has expired. Please sign in again.",
-    "token-expired-title": "Token expired"
+    "token-expired-title": "Token expired",
+    "verification-failed": "Could not verify the code. Please try again."
   },
   "banner": {
     "external-url": "Bytebase has not configured --external-url",

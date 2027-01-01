@@ -996,6 +996,13 @@ in normal flow below the card (`AuthFooter`). When a workspace sets a custom
 logo, omit the Bytebase `"New to Bytebase?"` prompt and Bytebase copyright line
 regardless of plan. `WorkspaceSetupPage` keeps its two-column wizard layout.
 
+Keep the original in-app destination through sign-in, recovery, and required
+setup. A wrong code allows another attempt; an expired sign-in challenge
+offers a fresh sign-in without carrying the challenge token. If a password
+reset succeeded but sign-in failed, confirm the reset and offer sign-in
+instead of asking for the code again. Give each verification digit an
+accessible label and fit the entire code on one row at phone widths.
+
 ## Choosing A Workflow Surface
 
 | Need | Surface |

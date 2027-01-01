@@ -9,6 +9,7 @@ import {
   storageKeyRecentVisit,
   workspaceCacheScope,
 } from "@/utils/storage-keys";
+import { authReturnPath } from "./authReturnPath";
 import {
   ACCOUNT_ROUTE,
   AUTH_2FA_SETUP_MODULE,
@@ -74,10 +75,13 @@ export function buildSigninRedirectQuery(url: URL): Record<string, string> {
     if (value) query[param] = value;
   }
   const fullPath = url.pathname + url.search + url.hash;
-  // Set redirect if not root and not already set; strip signin-only params.
-  if (fullPath !== "/" && !url.searchParams.get("redirect")) {
-    query["redirect"] = stripSigninQueryParams(fullPath);
-  }
+  // A required setup step can itself lose its session. Resume the original
+  // application page rather than sending the user back to the setup URL.
+  const returnTo = authReturnPath(
+    url.searchParams.get("redirect") ||
+      (fullPath !== "/" ? stripSigninQueryParams(fullPath) : undefined)
+  );
+  if (returnTo) query.redirect = returnTo;
   return query;
 }
 
@@ -118,13 +122,9 @@ export async function workspaceSetupGuard(url: URL): Promise<Response | null> {
     return null;
   }
 
-  const redirectParam = url.searchParams.get("redirect");
   const target =
-    redirectParam?.startsWith("/") &&
-    !redirectParam.startsWith("//") &&
-    !redirectParam.includes("\\")
-      ? redirectParam
-      : resolvePath(WORKSPACE_ROUTE_LANDING);
+    authReturnPath(url.searchParams.get("redirect")) ??
+    resolvePath(WORKSPACE_ROUTE_LANDING);
   return redirect(target);
 }
 
@@ -280,19 +280,9 @@ export function rootGuard({
   ) {
     const relayState = url.searchParams.get("relay_state") ?? undefined;
     const redirectParam = url.searchParams.get("redirect") ?? undefined;
-    let target = "/";
-    // Validate relay_state to prevent open redirect: relative URLs only,
-    // reject protocol-relative (//).
-    if (
-      relayState &&
-      relayState.startsWith("/") &&
-      !relayState.startsWith("//")
-    ) {
-      target = relayState;
-    } else if (redirectParam) {
-      target = redirectParam;
-    }
-    return redirect(target);
+    return redirect(
+      authReturnPath(relayState) ?? authReturnPath(redirectParam) ?? "/"
+    );
   }
 
   // Auth pages: reset caches and allow access.
@@ -312,6 +302,15 @@ export function rootGuard({
     );
   }
 
+  const requireStep = (name: string) =>
+    redirect(
+      resolvePath(name, {
+        query: {
+          redirect: authReturnPath(url.pathname + url.search + url.hash),
+        },
+      })
+    );
+
   // Enforce 2FA setup if required.
   const profile = store.getWorkspaceProfile();
   if (
@@ -321,12 +320,12 @@ export function rootGuard({
     !store.currentUser.mfaEnabled &&
     toName !== AUTH_2FA_SETUP_MODULE
   ) {
-    return redirect(resolvePath(AUTH_2FA_SETUP_MODULE));
+    return requireStep(AUTH_2FA_SETUP_MODULE);
   }
 
   // Enforce password reset if required.
   if (store.requireResetPassword() && toName !== AUTH_PASSWORD_RESET_MODULE) {
-    return redirect(resolvePath(AUTH_PASSWORD_RESET_MODULE));
+    return requireStep(AUTH_PASSWORD_RESET_MODULE);
   }
 
   if (
@@ -335,7 +334,7 @@ export function rootGuard({
       store.currentUser?.workspace ?? store.serverInfo?.workspace ?? ""
     ) === false
   ) {
-    return redirect(resolvePath(AUTH_SETUP_MODULE));
+    return requireStep(AUTH_SETUP_MODULE);
   }
 
   // The bare workspace root ("/") has no page, so always redirect.

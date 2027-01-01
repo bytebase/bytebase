@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,6 +9,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  replace: vi.fn(),
   login: vi.fn<(payload: unknown) => Promise<void>>(async () => {}),
   useAuthStore: vi.fn(),
   currentRoute: {
@@ -30,6 +32,7 @@ vi.mock("@/stores/app", () => ({
 vi.mock("@/app/router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/router")>()),
   router: {
+    replace: mocks.replace,
     currentRoute: mocks.currentRoute,
   },
   useCurrentRoute: () => ({
@@ -121,7 +124,7 @@ const setInputValue = (input: HTMLInputElement, value: string) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  mocks.currentRoute.value.query = {};
+  mocks.currentRoute.value.query = { mfaTempToken: "TOKEN" };
   mocks.login.mockResolvedValue(undefined);
   ({ MultiFactorPage } = await import("./MultiFactorPage"));
 });
@@ -186,7 +189,98 @@ describe("MultiFactorPage", () => {
     unmount();
   });
 
-  test("challenge submits otpCode when all 6 digits are entered and Verify is pressed", async () => {
+  test("missing challenge offers sign-in with only the original destination", () => {
+    mocks.currentRoute.value.query = {
+      redirect: "/projects",
+      email: "demo@example.com",
+    };
+    const { render, container, unmount } = renderIntoContainer(
+      <MultiFactorPage />
+    );
+    render();
+    expect(container.querySelector("form")).toBeNull();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[role="alert"] button')!
+        .click()
+    );
+    expect(mocks.replace).toHaveBeenCalledWith({
+      name: "auth.signin",
+      query: { redirect: "/projects" },
+    });
+    unmount();
+  });
+
+  test("prevents partial and duplicate submissions and allows retry after a wrong code", async () => {
+    const pending = Promise.withResolvers<void>();
+    mocks.login.mockReturnValueOnce(pending.promise);
+    const { render, container, unmount } = renderIntoContainer(
+      <MultiFactorPage />
+    );
+    render();
+    const input = container.querySelector("input")!;
+    expect(input.getAttribute("aria-label")).toBe("auth.code-digit");
+    const submit = () =>
+      act(() => {
+        container
+          .querySelector("form")!
+          .dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true })
+          );
+      });
+    setInputValue(input, "1");
+    submit();
+    expect(mocks.login).not.toHaveBeenCalled();
+    setInputValue(input, "123456");
+    submit();
+    expect(mocks.login).toHaveBeenCalledTimes(1);
+    expect(input.disabled).toBe(true);
+    pending.reject(new ConnectError("invalid MFA code", Code.Unauthenticated));
+    await flushPromises();
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe("");
+    expect(container.textContent).toContain("auth.invalid-code");
+    // Typing the first digit of a new code must not auto-submit a partial entry.
+    setInputValue(input, "6");
+    expect(mocks.login).toHaveBeenCalledTimes(1);
+    mocks.login.mockRejectedValueOnce(
+      new ConnectError("failed to parse claim", Code.Unauthenticated)
+    );
+    setInputValue(input, "654321");
+    await flushPromises();
+    expect(container.textContent).toContain("auth.challenge-expired");
+    expect(container.querySelector("form")).toBeNull();
+    unmount();
+  });
+
+  test("surfaces lockout and permission errors instead of generic verification copy", async () => {
+    mocks.login
+      .mockRejectedValueOnce(
+        new ConnectError(
+          "too many failed MFA attempts, please try again later",
+          Code.ResourceExhausted
+        )
+      )
+      .mockRejectedValueOnce(new ConnectError("boom", Code.Internal));
+    const { render, container, unmount } = renderIntoContainer(
+      <MultiFactorPage />
+    );
+    render();
+    const input = container.querySelector("input")!;
+    setInputValue(input, "123456");
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "too many failed MFA attempts, please try again later"
+    );
+    setInputValue(input, "654321");
+    await flushPromises();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "auth.verification-failed"
+    );
+    unmount();
+  });
+
+  test("challenge submits otpCode when all 6 digits are entered", async () => {
     mocks.currentRoute.value.query = { mfaTempToken: "TOKEN" };
     const { container, render, unmount } = renderIntoContainer(
       <MultiFactorPage />
@@ -207,6 +301,7 @@ describe("MultiFactorPage", () => {
         otpCode: "123456",
       }),
       redirect: true,
+      silent: true,
     });
     unmount();
   });
@@ -269,6 +364,7 @@ describe("MultiFactorPage", () => {
     expect(mocks.login).toHaveBeenCalledWith({
       request: expect.objectContaining({ mfaTempToken: "FROM-QUERY" }),
       redirect: true,
+      silent: true,
     });
     unmount();
   });

@@ -5,7 +5,9 @@ import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
 import { AuthCard } from "@/components/auth/AuthCard";
+import { AuthFooter } from "@/components/auth/AuthFooter";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { resolveWorkspaceName } from "@/lib/workspace";
 import { useAppStore } from "@/stores/app";
@@ -189,6 +191,9 @@ export function OAuthCallbackPage() {
           redirectUrl: state.redirect,
           silent: true,
         });
+        if (useAppStore.getState().unauthenticatedOccurred) {
+          returnToSigninAfterSSOFailure(state);
+        }
       } catch {
         returnToSigninAfterSSOFailure(state);
       }
@@ -213,24 +218,36 @@ export function OAuthCallbackPage() {
   };
 
   return (
-    <div className="min-h-screen bg-control-bg flex items-center justify-center p-4">
-      <AuthCard className="text-center">
+    <div className="min-h-screen bg-control-bg flex flex-col items-center justify-center p-4">
+      <AuthCard>
         <BytebaseLogo passive className="mx-auto mb-5 h-8" />
         {hasError ? (
-          <div className="flex flex-col items-center gap-y-4">
-            <p className="text-sm text-control">
-              {messageKey && t(messageKey)}
-            </p>
-            {oAuthState?.popup ? (
-              <Button onClick={() => window.close()}>
-                {t("common.close")}
-              </Button>
-            ) : (
-              <Button type="button" onClick={backToSignin}>
-                {t("auth.back-to-signin")}
-              </Button>
-            )}
-          </div>
+          <Alert
+            variant="error"
+            description={t(messageKey)}
+            actions={
+              <AlertActions>
+                {oAuthState?.popup ? (
+                  <Button
+                    size="sm"
+                    appearance="outline"
+                    onClick={() => window.close()}
+                  >
+                    {t("common.close")}
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    appearance="outline"
+                    type="button"
+                    onClick={backToSignin}
+                  >
+                    {t("auth.back-to-signin")}
+                  </Button>
+                )}
+              </AlertActions>
+            }
+          />
         ) : (
           <div className="flex flex-col items-center gap-y-4">
             <div className="flex items-center justify-center gap-x-2 text-sm text-control">
@@ -245,6 +262,7 @@ export function OAuthCallbackPage() {
           </div>
         )}
       </AuthCard>
+      <AuthFooter />
     </div>
   );
 }

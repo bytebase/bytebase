@@ -5,6 +5,7 @@ import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
 import { SplashPanel } from "@/app/layouts/SplashLayout";
 import { router } from "@/app/router";
+import { authReturnPath } from "@/app/router/authReturnPath";
 import {
   PROJECT_V1_ROUTE_DATABASES,
   PROJECT_V1_ROUTE_INSTANCES,
@@ -311,11 +312,18 @@ function WorkspaceSetupWizard() {
     workspaceTitle: workspaceTitle.trim(),
   };
 
-  // Self-hosted setup may finish without a project.
+  // "/" is the login fallback. Only an explicit destination takes precedence
+  // over the first-run project tour.
+  const target = authReturnPath(
+    new URLSearchParams(window.location.search).get("redirect")
+  );
+  const returnTo = target === "/" ? undefined : target;
   const leaveWithoutProject = () =>
-    router.replace({
-      name: WORKSPACE_ROUTE_LANDING,
-    });
+    router.replace(
+      returnTo ?? {
+        name: WORKSPACE_ROUTE_LANDING,
+      }
+    );
 
   // Self-hosted only: setup is offered once there and may be left for later.
   const skip = async () => {
@@ -448,6 +456,10 @@ function WorkspaceSetupWizard() {
     } catch {
       // Everything exists on the server; a browser that cannot store the
       // recent project must still leave the wizard.
+    }
+    if (returnTo) {
+      router.replace(returnTo);
+      return;
     }
     const projectId = extractProjectResourceName(result.project);
     const sampleInstanceName =
@@ -609,9 +621,7 @@ function WorkspaceSetupWizard() {
               : t("workspace-setup.elsewhere.saved")}
           </h1>
           {elsewhere === "ended" ? (
-            <Button
-              onClick={() => router.replace({ name: WORKSPACE_ROUTE_LANDING })}
-            >
+            <Button onClick={leaveWithoutProject}>
               {t("workspace-setup.elsewhere.workspace")}
             </Button>
           ) : (

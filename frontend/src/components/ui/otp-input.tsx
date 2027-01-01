@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
 interface OtpInputProps {
@@ -7,6 +8,7 @@ interface OtpInputProps {
   onFinish?: (value: string[]) => void;
   length?: number;
   className?: string;
+  disabled?: boolean;
 }
 
 export function OtpInput({
@@ -15,7 +17,9 @@ export function OtpInput({
   onFinish,
   length = 6,
   className,
+  disabled,
 }: OtpInputProps) {
+  const { t } = useTranslation();
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const handleChange = useCallback(
@@ -85,6 +89,9 @@ export function OtpInput({
             inputRefs.current[i] = el;
           }}
           type="text"
+          size={1}
+          disabled={disabled}
+          aria-label={t("auth.code-digit", { position: i + 1, length })}
           inputMode="numeric"
           name={i === 0 ? "otp" : undefined}
           maxLength={i === 0 ? length : 1}
@@ -92,7 +99,7 @@ export function OtpInput({
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
           onPaste={handlePaste}
-          className="flex-1 min-w-0 h-12 text-center text-lg font-mono border border-control-outline rounded-xs field-focus"
+          className="flex-1 min-w-0 h-12 text-center text-lg font-mono border border-control-outline rounded-xs field-focus disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50"
           autoComplete="one-time-code"
         />
       ))}

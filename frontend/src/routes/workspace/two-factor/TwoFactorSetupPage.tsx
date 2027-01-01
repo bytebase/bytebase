@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { userServiceClientConnect } from "@/api";
 import { router } from "@/app/router";
+import { authReturnPath } from "@/app/router/authReturnPath";
 import { ACCOUNT_ROUTE, AUTH_2FA_SETUP_MODULE } from "@/app/router/handles";
 import {
   buildCredentialProof,
@@ -271,7 +272,9 @@ export function TwoFactorSetupPage({ cancelAction }: TwoFactorSetupPageProps) {
     });
 
     if (router.currentRoute.value.name === AUTH_2FA_SETUP_MODULE) {
-      router.replace({ path: "/" });
+      router.replace(
+        authReturnPath(router.currentRoute.value.query.redirect) ?? "/"
+      );
     } else {
       router.replace({ name: ACCOUNT_ROUTE });
     }
@@ -365,18 +368,17 @@ export function TwoFactorSetupPage({ cancelAction }: TwoFactorSetupPageProps) {
               return (
                 <>
                   {raw.slice(0, idx)}
-                  <span
-                    className={
-                      !showSecretModal
-                        ? "cursor-pointer text-accent"
-                        : undefined
-                    }
+                  <Button
+                    type="button"
+                    appearance="secondary"
+                    size="sm"
+                    className="accent-link h-auto whitespace-normal p-0 text-sm"
                     onClick={() => setShowSecretModal(true)}
                   >
                     {t(
                       "two-factor.setup-steps.setup-auth-app.scan-qr-code.enter-the-text"
                     )}
-                  </span>
+                  </Button>
                   {raw.slice(idx + placeholder.length)}
                 </>
               );

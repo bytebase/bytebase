@@ -715,12 +715,15 @@
   },
   "auth": {
     "back-to-signin": "返回登录页面",
+    "challenge-expired": "本次登录已失效，请重新登录。",
     "close-window": "关闭此窗口",
+    "code-digit": "验证码，第 {{position}} 位，共 {{length}} 位",
     "inactive-modal": {
       "description": "您已有一段时间未活动。为了您的安全，我们将在{{minutes}}分钟后自动退出您的登录。",
       "stay-signed-in": "保持登录状态",
       "title": "您的会话即将结束"
     },
+    "invalid-code": "验证码错误，请检查后重试。",
     "login-as-another": {
       "content": "我们将把您重定向到主页。",
       "title": "您已以其他用户身份登录"
@@ -750,10 +753,13 @@
     },
     "password-reset": {
       "code-label": "验证码",
+      "code-used": "此验证码已使用，请获取新的验证码。",
       "content": "依据密码限制策略，您需要重置登录密码。",
       "invalid-or-expired-code": "验证码无效或已过期，请重新申请。",
       "title": "重置您的密码"
     },
+    "reset-complete": "密码已重置，请使用新密码登录。",
+    "reset-failed": "无法确认密码是否已重置。请获取新的验证码后重试。",
     "sign-in": {
       "code-sent-hint": "验证码已发送至 {{email}}。",
       "continue-with-email": "使用邮箱继续",
@@ -800,7 +806,8 @@
       "unsupported-provider-type": "该身份提供商类型不支持 SSO 跳转。"
     },
     "token-expired-description": "Token 已过期，请重新登录",
-    "token-expired-title": "令牌已过期"
+    "token-expired-title": "令牌已过期",
+    "verification-failed": "无法验证，请重试。"
   },
   "banner": {
     "external-url": "Bytebase 还没有配置 --external-url",
