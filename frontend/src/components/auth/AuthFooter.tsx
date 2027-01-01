@@ -25,6 +25,7 @@ const LANGUAGE_LIST: readonly LanguageOption[] = [
   { label: "Español", value: "es-ES" },
   { label: "日本語", value: "ja-JP" },
   { label: "Tiếng việt", value: "vi-VN" },
+  { label: "العربية", value: "ar-SA" },
 ];
 
 function resolveLabel(locale: string): string {
@@ -32,6 +33,7 @@ function resolveLabel(locale: string): string {
   if (locale === "es-ES" || locale === "es") return "Español";
   if (locale === "ja-JP" || locale === "ja") return "日本語";
   if (locale === "vi-VN" || locale === "vi") return "Tiếng việt";
+  if (locale === "ar-SA" || locale === "ar") return "العربية";
   return "English";
 }
 

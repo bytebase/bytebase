@@ -98,7 +98,7 @@ afterEach(() => {
 });
 
 describe("AuthFooter", () => {
-  test("consolidates all five languages into a single menu trigger", () => {
+  test("consolidates all six languages into a single menu trigger", () => {
     mocks.language.value = "ja-JP";
     render(<AuthFooter />);
 
@@ -112,6 +112,7 @@ describe("AuthFooter", () => {
       "Español",
       "日本語",
       "Tiếng việt",
+      "العربية",
     ]);
   });
 
