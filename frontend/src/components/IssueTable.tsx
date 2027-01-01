@@ -109,6 +109,8 @@ import {
 
 export type IssueListDensity = "comfortable" | "compact";
 
+export const DEFAULT_ISSUE_ORDER_BY = "create_time desc";
+
 const DENSITY_STORAGE_KEY = "bb.issue-list.density";
 
 function readStoredDensity(): IssueListDensity {
@@ -373,6 +375,8 @@ function AuthorFilterMenu({
     if (!open) return;
     let canceled = false;
     setLoading(true);
+    setUsers([]);
+    setActiveIndex(0);
     const timer = window.setTimeout(async () => {
       try {
         const resp = await listUsers({
@@ -401,7 +405,12 @@ function AuthorFilterMenu({
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
-    if (!next) setQuery("");
+    if (!next) {
+      setQuery("");
+      setUsers([]);
+      setActiveIndex(0);
+      setLoading(false);
+    }
   };
 
   const activeUser = useAppStore((state) =>
@@ -431,17 +440,23 @@ function AuthorFilterMenu({
               aria-label={t("issue.filter.search-author")}
               placeholder={t("issue.filter.search-author")}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setLoading(true);
+                setUsers([]);
+                setActiveIndex(0);
+              }}
               onKeyDown={(e) => {
-                if (e.key === "ArrowDown" && users.length > 0) {
+                if (loading || users.length === 0) return;
+                if (e.key === "ArrowDown") {
                   e.preventDefault();
                   setActiveIndex((idx) => (idx + 1) % users.length);
-                } else if (e.key === "ArrowUp" && users.length > 0) {
+                } else if (e.key === "ArrowUp") {
                   e.preventDefault();
                   setActiveIndex(
                     (idx) => (idx - 1 + users.length) % users.length
                   );
-                } else if (e.key === "Enter" && users.length > 0) {
+                } else if (e.key === "Enter") {
                   e.preventDefault();
                   const chosen = users[activeIndex] ?? users[0];
                   if (chosen) {
@@ -682,7 +697,7 @@ function IssueSortDropdown({
     [t]
   );
 
-  const effectiveKey = orderBy || "create_time desc";
+  const effectiveKey = orderBy || DEFAULT_ISSUE_ORDER_BY;
   const activeSort =
     sortOptions.find((option) => option.key === effectiveKey) ?? sortOptions[0];
 
@@ -714,9 +729,7 @@ function IssueSortDropdown({
           <DropdownMenuItem
             key={opt.key}
             className="gap-x-2"
-            onClick={() =>
-              onOrderByChange(opt.key === "create_time desc" ? "" : opt.key)
-            }
+            onClick={() => onOrderByChange(opt.key)}
           >
             <Check
               aria-hidden="true"
@@ -1088,18 +1101,145 @@ export function IssueListPanel({
     selection.selectedCount !== selection.loadedCount ||
     selection.eligibleCount !== selection.loadedCount;
 
+  const isFatalFailure = failure === "initial" || failure === "denied";
+
   const selectAllCheckbox = (
     <Checkbox
       aria-label={t("list.select-loaded", { n: selection.eligibleCount })}
-      checked={selection.checked}
-      disabled={eligible.length === 0}
+      checked={isFatalFailure ? false : selection.checked}
+      disabled={isFatalFailure || eligible.length === 0}
       onCheckedChange={() => setSelectedNames(selection.toggle())}
     />
   );
 
+  const renderFilterHeader = (withBottomBorder: boolean) => (
+    <div
+      className={cn(
+        "flex min-h-10 flex-wrap items-center justify-between gap-2 bg-control-bg px-4 py-1.5",
+        withBottomBorder && "border-b border-block-border"
+      )}
+    >
+      <div className="flex items-center gap-x-2">
+        {selectAllCheckbox}
+        <div className="flex items-center gap-x-1">
+          <Button
+            type="button"
+            appearance="secondary"
+            size="sm"
+            aria-pressed={isOpenActive}
+            className={cn(
+              "px-2",
+              isOpenActive
+                ? "font-semibold text-main"
+                : "font-normal text-control-light hover:text-main"
+            )}
+            onClick={toggleOpenStatus}
+          >
+            {t("issue.table.open")}
+          </Button>
+          <Button
+            type="button"
+            appearance="secondary"
+            size="sm"
+            aria-pressed={isClosedActive}
+            className={cn(
+              "px-2",
+              isClosedActive
+                ? "font-semibold text-main"
+                : "font-normal text-control-light hover:text-main"
+            )}
+            onClick={toggleClosedStatus}
+          >
+            {t("issue.table.closed")}
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1">
+        <AuthorFilterMenu
+          value={getValueFromSearchParams(params, "creator") || undefined}
+          onChange={(email) =>
+            onParamsChange(
+              replaceScopeValues(params, "creator", email ? [email] : [])
+            )
+          }
+        />
+        <MultiOptionFilterMenu
+          label={t("issue.filter.type")}
+          values={getValuesFromSearchParams(params, "issue-type")}
+          options={typeOptions}
+          onToggle={(value) =>
+            onParamsChange(toggleMultiScopeValue(params, "issue-type", value))
+          }
+          onClear={() =>
+            onParamsChange(replaceScopeValues(params, "issue-type", []))
+          }
+        />
+        <MultiOptionFilterMenu
+          label={t("issue.filter.risk")}
+          values={getValuesFromSearchParams(params, "risk-level")}
+          options={riskOptions}
+          onToggle={(value) =>
+            onParamsChange(toggleMultiScopeValue(params, "risk-level", value))
+          }
+          onClear={() =>
+            onParamsChange(replaceScopeValues(params, "risk-level", []))
+          }
+        />
+        <SingleOptionFilterMenu
+          label={t("issue.filter.approval")}
+          value={getValueFromSearchParams(params, "approval") || undefined}
+          options={approvalOptions}
+          onChange={(value) =>
+            onParamsChange(
+              replaceScopeValues(params, "approval", value ? [value] : [])
+            )
+          }
+        />
+        {labelOptions.length > 0 && (
+          <MultiOptionFilterMenu
+            label={t("issue.filter.label")}
+            values={getValuesFromSearchParams(params, "issue-label")}
+            options={labelOptions}
+            onToggle={(value) =>
+              onParamsChange(
+                toggleMultiScopeValue(params, "issue-label", value)
+              )
+            }
+            onClear={() =>
+              onParamsChange(replaceScopeValues(params, "issue-label", []))
+            }
+          />
+        )}
+        <TimeRangePicker
+          appearance="ghost"
+          params={params}
+          onParamsChange={onParamsChange}
+          label={t("common.created")}
+        />
+        {onOrderByChange && (
+          <IssueSortDropdown
+            orderBy={orderBy}
+            onOrderByChange={onOrderByChange}
+          />
+        )}
+        <DensityToggle density={density} onChange={handleDensityChange} />
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-4">
-      <ListResults resource="issues" failure={failure} onRetry={onRetry}>
+      <ListResults
+        resource="issues"
+        failure={failure}
+        onRetry={onRetry}
+        fallback={
+          <div className="overflow-hidden rounded-sm border border-block-border">
+            {renderFilterHeader(false)}
+          </div>
+        }
+      >
         <div className="overflow-hidden rounded-sm border border-block-border">
           {selected.length > 0 ? (
             <div className="border-b border-block-border bg-control-bg">
@@ -1173,135 +1313,7 @@ export function IssueListPanel({
               )}
             </div>
           ) : (
-            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-block-border bg-control-bg px-4 py-1.5">
-              <div className="flex items-center gap-x-2">
-                {selectAllCheckbox}
-                <div className="flex items-center gap-x-1">
-                  <Button
-                    type="button"
-                    appearance="secondary"
-                    size="sm"
-                    aria-pressed={isOpenActive}
-                    className={cn(
-                      "px-2",
-                      isOpenActive
-                        ? "font-semibold text-main"
-                        : "font-normal text-control-light hover:text-main"
-                    )}
-                    onClick={toggleOpenStatus}
-                  >
-                    {t("issue.table.open")}
-                  </Button>
-                  <Button
-                    type="button"
-                    appearance="secondary"
-                    size="sm"
-                    aria-pressed={isClosedActive}
-                    className={cn(
-                      "px-2",
-                      isClosedActive
-                        ? "font-semibold text-main"
-                        : "font-normal text-control-light hover:text-main"
-                    )}
-                    onClick={toggleClosedStatus}
-                  >
-                    {t("issue.table.closed")}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1">
-                <AuthorFilterMenu
-                  value={
-                    getValueFromSearchParams(params, "creator") || undefined
-                  }
-                  onChange={(email) =>
-                    onParamsChange(
-                      replaceScopeValues(
-                        params,
-                        "creator",
-                        email ? [email] : []
-                      )
-                    )
-                  }
-                />
-                <MultiOptionFilterMenu
-                  label={t("issue.filter.type")}
-                  values={getValuesFromSearchParams(params, "issue-type")}
-                  options={typeOptions}
-                  onToggle={(value) =>
-                    onParamsChange(
-                      toggleMultiScopeValue(params, "issue-type", value)
-                    )
-                  }
-                  onClear={() =>
-                    onParamsChange(replaceScopeValues(params, "issue-type", []))
-                  }
-                />
-                <MultiOptionFilterMenu
-                  label={t("issue.filter.risk")}
-                  values={getValuesFromSearchParams(params, "risk-level")}
-                  options={riskOptions}
-                  onToggle={(value) =>
-                    onParamsChange(
-                      toggleMultiScopeValue(params, "risk-level", value)
-                    )
-                  }
-                  onClear={() =>
-                    onParamsChange(replaceScopeValues(params, "risk-level", []))
-                  }
-                />
-                <SingleOptionFilterMenu
-                  label={t("issue.filter.approval")}
-                  value={
-                    getValueFromSearchParams(params, "approval") || undefined
-                  }
-                  options={approvalOptions}
-                  onChange={(value) =>
-                    onParamsChange(
-                      replaceScopeValues(
-                        params,
-                        "approval",
-                        value ? [value] : []
-                      )
-                    )
-                  }
-                />
-                {labelOptions.length > 0 && (
-                  <MultiOptionFilterMenu
-                    label={t("issue.filter.label")}
-                    values={getValuesFromSearchParams(params, "issue-label")}
-                    options={labelOptions}
-                    onToggle={(value) =>
-                      onParamsChange(
-                        toggleMultiScopeValue(params, "issue-label", value)
-                      )
-                    }
-                    onClear={() =>
-                      onParamsChange(
-                        replaceScopeValues(params, "issue-label", [])
-                      )
-                    }
-                  />
-                )}
-                <TimeRangePicker
-                  appearance="ghost"
-                  params={params}
-                  onParamsChange={onParamsChange}
-                  label={t("common.created")}
-                />
-                {onOrderByChange && (
-                  <IssueSortDropdown
-                    orderBy={orderBy}
-                    onOrderByChange={onOrderByChange}
-                  />
-                )}
-                <DensityToggle
-                  density={density}
-                  onChange={handleDensityChange}
-                />
-              </div>
-            </div>
+            renderFilterHeader(true)
           )}
 
           {isLoading && !issues.length ? (

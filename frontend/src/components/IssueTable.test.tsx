@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useAppStore } from "@/stores/app";
 import {
@@ -344,6 +344,130 @@ describe("IssueListPanel header filters, density, and selection", () => {
     expect(
       screen.getByRole("button", { name: "issue.batch-transition.reopen" })
     ).toBeEnabled();
+  });
+
+  test.each(["initial", "denied"] as const)(
+    "preserves header filters (including Created and Sort) when the read fails with %s",
+    (failure) => {
+      render(panel([], { failure }));
+
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "issue.table.open" })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "issue.table.closed" })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "issue.filter.author" })
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("time-range-picker")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: "issue.sort.sort: issue.sort.newest",
+        })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("checkbox", { name: "list.select-loaded" })
+      ).toHaveAttribute("aria-disabled", "true");
+    }
+  );
+
+  test("sends explicit create_time desc when choosing Newest in the sort menu", () => {
+    const onOrderByChange = vi.fn();
+    render(
+      panel([issue("one", 1)], {
+        orderBy: "update_time desc",
+        onOrderByChange,
+      })
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "issue.sort.sort: issue.sort.recently-updated",
+      })
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "issue.sort.newest" })
+    );
+
+    expect(onOrderByChange).toHaveBeenCalledWith("create_time desc");
+  });
+
+  test("blocks Enter selection in Author filter while a new search is loading", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveSecond!: (value: {
+        users: Array<{ email: string; title: string; name: string }>;
+        nextPageToken: string;
+      }) => void;
+      const listUsers = vi
+        .fn()
+        .mockResolvedValueOnce({
+          users: [
+            {
+              email: "sam@example.com",
+              title: "Sam Rivera",
+              name: "users/sam@example.com",
+            },
+          ],
+          nextPageToken: "",
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            })
+        );
+      useAppStore.setState({ listUsers } as Partial<
+        ReturnType<typeof useAppStore.getState>
+      >);
+
+      const onParamsChange = vi.fn();
+      render(panel([issue("one", 1)], { onParamsChange }));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "issue.filter.author" })
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(screen.getByText("Sam Rivera")).toBeInTheDocument();
+
+      const input = screen.getByLabelText("issue.filter.search-author");
+      fireEvent.change(input, { target: { value: "priya" } });
+      // Pressing Enter during the debounce/network wait must not pick the stale user.
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onParamsChange).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onParamsChange).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveSecond({
+          users: [
+            {
+              email: "priya@example.com",
+              title: "Priya Nair",
+              name: "users/priya@example.com",
+            },
+          ],
+          nextPageToken: "",
+        });
+      });
+
+      expect(screen.getByText("Priya Nair")).toBeInTheDocument();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onParamsChange).toHaveBeenCalledWith({
+        query: "",
+        scopes: [{ id: "creator", value: "priya@example.com" }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

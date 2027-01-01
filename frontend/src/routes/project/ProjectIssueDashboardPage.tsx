@@ -7,6 +7,7 @@ import {
 } from "@/app/router/NavigationScrollRestoration";
 import type { SearchParams, SearchScope } from "@/components/AdvancedSearch";
 import {
+  DEFAULT_ISSUE_ORDER_BY,
   IssueListPanel,
   IssueSearchBar,
   PresetButtons,
@@ -98,8 +99,9 @@ export function ProjectIssueDashboardPage({
   });
   const [orderBy, setOrderBy] = useURLSearchParam({
     param: "order",
-    defaultValue: "",
+    defaultValue: DEFAULT_ISSUE_ORDER_BY,
   });
+  const effectiveOrderBy = orderBy || DEFAULT_ISSUE_ORDER_BY;
   const search = serializeSearchParams(searchParams);
   const viewCacheKey = JSON.stringify([
     "project-issues",
@@ -107,7 +109,7 @@ export function ProjectIssueDashboardPage({
     me?.workspace,
     me?.email,
     search,
-    orderBy,
+    effectiveOrderBy,
   ]);
   const filtered =
     search !== "" && search !== serializeSearchParams(defaultSearchParams);
@@ -115,9 +117,9 @@ export function ProjectIssueDashboardPage({
   // Issue filter
   const issueFilter = useMemo(() => {
     const filter = buildIssueFilterBySearchParams(searchParams);
-    filter.orderBy = orderBy;
+    filter.orderBy = effectiveOrderBy;
     return filter;
-  }, [searchParams, orderBy]);
+  }, [searchParams, effectiveOrderBy]);
 
   const fetchIssueList = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
@@ -174,7 +176,7 @@ export function ProjectIssueDashboardPage({
         <IssueListPanel
           params={searchParams}
           onParamsChange={setSearchParams}
-          orderBy={orderBy}
+          orderBy={effectiveOrderBy}
           onOrderByChange={setOrderBy}
           projectName={projectName}
           onClear={

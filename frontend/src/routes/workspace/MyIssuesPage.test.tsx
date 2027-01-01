@@ -117,6 +117,18 @@ describe("MyIssuesPage", () => {
     ).toBeNull();
     expect(screen.getByRole("link", { name: "Orders" })).toBeInTheDocument();
 
+    const { fetchList } = mocks.usePagedData.mock.lastCall?.[0] as {
+      fetchList: (params: { pageSize: number; pageToken: string }) => Promise<unknown>;
+    };
+    await fetchList({ pageSize: 50, pageToken: "" });
+    expect(useAppStore.getState().listIssues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        find: expect.objectContaining({
+          orderBy: "create_time desc",
+        }),
+      })
+    );
+
     fireEvent.click(
       screen.getByRole("tab", { name: "issue.views.all-issues" })
     );
