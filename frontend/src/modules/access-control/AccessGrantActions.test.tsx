@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { act, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { toastManager } from "@/lib/toast";
 
@@ -61,6 +62,37 @@ describe("AccessGrantActions", () => {
     expect(link.querySelector("svg")).toBeInTheDocument();
     expect(link.textContent).toBe("");
     expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
+  });
+
+  test("opens the menu for a click made as soon as the button appears", async () => {
+    const container = document.body.appendChild(document.createElement("div"));
+    // Mutation observers run after the commit but before React's passive effects.
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      fireEvent.click(screen.getByRole("button", { name: "common.more" }));
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    // act() would run the passive effects before the observer.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    const root = createRoot(container);
+    try {
+      root.render(
+        <AccessGrantActions
+          status="ACTIVE"
+          canActivate
+          canRevoke
+          onActivate={vi.fn()}
+          onRevoke={vi.fn()}
+        />
+      );
+      await vi.waitFor(() => expect(container.childElementCount).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(screen.getByRole("menuitem")).toBeInTheDocument();
+    } finally {
+      root.unmount();
+      container.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   test.each([
