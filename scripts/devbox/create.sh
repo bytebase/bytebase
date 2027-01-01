@@ -47,7 +47,7 @@ gcloud compute instances create devbox --project=$PROJECT --zone=$ZONE \
   --address=devbox \
   --machine-type=n2-custom-20-32768 \
   --provisioning-model=SPOT --instance-termination-action=STOP \
-  --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
+  --image-family=ubuntu-2604-lts-amd64 --image-project=ubuntu-os-cloud \
   --boot-disk-size=150GB --boot-disk-type=pd-balanced --no-boot-disk-auto-delete \
   --local-ssd=interface=NVME --local-ssd=interface=NVME \
   `# two partitions, not one: N2 at 20 vCPU accepts only 0, 2, 4, 8, 16 or 24` \

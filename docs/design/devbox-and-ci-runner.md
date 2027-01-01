@@ -34,7 +34,7 @@ it hosts two self-hosted GitHub Actions runners for the whole org.
 | Project / zone | `bytebase-dev` / `northamerica-northeast2-a` (Toronto) |
 | Machine type | `n2-custom-20-32768` — 20 vCPU, 32 GB |
 | Provisioning | `SPOT`, `instanceTerminationAction=STOP` |
-| Image | `ubuntu-2404-lts-amd64` |
+| Image | `ubuntu-2604-lts-amd64` |
 | Boot disk | 150 GB pd-balanced, `--no-boot-disk-auto-delete` |
 | Scratch | 2 x 375 GB Local SSD (NVMe), striped into one 750 GB `/scratch` |
 | External IP | reserved; carries all egress, and inbound SSH |
