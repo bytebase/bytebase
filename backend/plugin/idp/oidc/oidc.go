@@ -82,10 +82,11 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURL, code 
 	}
 	oauth2Config.Endpoint.AuthStyle = authStyle
 
-	ctx = context.WithValue(ctx, oauth2.HTTPClient, p.client)
+	client, recorder := idp.RecordResponses(p.client)
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 	token, err := oauth2Config.Exchange(ctx, code)
 	if err != nil {
-		return nil, errors.Wrap(err, "exchange token")
+		return nil, errors.Wrap(recorder.Error("token endpoint", err), "exchange token")
 	}
 	return token, nil
 }
@@ -105,13 +106,14 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	verifier := p.provider.Verifier(&oidc.Config{ClientID: p.config.ClientId})
 	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "verify raw ID Token")
+		return nil, nil, errors.Wrap(idTokenError(err), "verify raw ID Token")
 	}
 
 	// Parse ID token claims - these are authoritative and verified
 	var idTokenClaims map[string]any
 	if err := idToken.Claims(&idTokenClaims); err != nil {
-		return nil, nil, errors.Wrap(err, "parse ID token claims")
+		// The decoder can quote a claim, so its error is left out.
+		return nil, nil, errors.New("failed to parse ID token claims")
 	}
 
 	// NOTE: Skip checking nonce if the expected nonce is empty. It is OK because
@@ -119,7 +121,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	// and some IdP implementations are just behaving strangely that would return a
 	// random nonce when we send an empty nonce to them.
 	if nonce != "" && nonce != idToken.Nonce {
-		return nil, nil, errors.Errorf("mismatched nonce, want %q but got %q", nonce, idToken.Nonce)
+		return nil, nil, errors.New("mismatched nonce")
 	}
 
 	// Start with ID token claims as the base
@@ -130,8 +132,10 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 
 	// Try to fetch UserInfo to get additional/updated claims
 	// But if it fails, we can still proceed with ID token claims
-	rawUserInfo, err := p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	client, recorder := idp.RecordResponses(p.client)
+	rawUserInfo, err := p.provider.UserInfo(context.WithValue(ctx, oauth2.HTTPClient, client), oauth2.StaticTokenSource(token))
 	if err != nil {
+		err = recorder.Error("user info endpoint", err)
 		// Log as warning, not error, since we can proceed with ID token claims
 		slog.Warn("Failed to fetch UserInfo endpoint, using ID token claims only",
 			slog.String("error", err.Error()),
@@ -140,6 +144,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 		var userInfoClaims map[string]any
 		err = rawUserInfo.Claims(&userInfoClaims)
 		if err != nil {
+			err = recorder.Error("user info endpoint", err)
 			slog.Warn("Failed to parse UserInfo claims, using ID token claims only",
 				slog.String("error", err.Error()))
 		} else {
@@ -150,8 +155,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 		}
 	}
 
-	// Log the merged claims for debugging
-	slog.Debug("OIDC merged claims", slog.Any("claims", claims))
+	slog.Debug("OIDC merged claims", slog.Any("claims", idp.ClaimNames(claims)))
 
 	userInfo := &storepb.IdentityProviderUserInfo{}
 	if v, ok := idp.GetValueWithKey(claims, p.config.FieldMapping.Identifier).(string); ok {
@@ -175,7 +179,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	}
 	if p.config.FieldMapping.Groups != "" {
 		if v, ok := idp.GetValueWithKey(claims, p.config.FieldMapping.Groups).([]any); ok {
-			slog.Debug("User groups", slog.Any("groups", v))
+			slog.Debug("User groups", slog.Int("count", len(v)))
 			userInfo.HasGroups = true
 			for _, group := range v {
 				// Only handle string type here.
@@ -197,6 +201,44 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 		}
 	}
 	return userInfo, claims, nil
+}
+
+// loggableIDTokenErrors are the prefixes of the verifier errors that do not
+// quote the user's claims. The library returns plain text, not typed errors.
+var loggableIDTokenErrors = []string{
+	"failed to verify signature",
+	"oidc: current time",
+	"oidc: expected audience",
+	"oidc: id token issued by a different provider",
+	"oidc: token is expired",
+}
+
+// The verifier quotes the token's algorithm before it checks the signature, so
+// the value can be any text. Only a registered name is safe to log.
+const unsupportedAlgorithmError = "oidc: id token signed with unsupported algorithm"
+
+var loggableAlgorithms = []string{
+	"none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512",
+	"ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA",
+}
+
+// idTokenError returns err, a failure to verify an ID token, in a form that is
+// safe to log.
+func idTokenError(err error) error {
+	for _, prefix := range loggableIDTokenErrors {
+		if strings.HasPrefix(err.Error(), prefix) {
+			return err
+		}
+	}
+	if strings.HasPrefix(err.Error(), unsupportedAlgorithmError) {
+		for _, algorithm := range loggableAlgorithms {
+			if strings.HasSuffix(err.Error(), fmt.Sprintf(" got %q", algorithm)) {
+				return err
+			}
+		}
+		return errors.New("ID token signed with unsupported algorithm")
+	}
+	return errors.New("malformed ID token")
 }
 
 // The common OIDC configuration response.

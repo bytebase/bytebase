@@ -71,17 +71,23 @@ func NewIdentityProvider(config IdentityProviderConfig) (*IdentityProvider, erro
 		}
 	}
 
-	if config.Port <= 0 {
-		if config.SecurityProtocol == storepb.LDAPIdentityProviderConfig_LDAPS {
-			config.Port = 636
-		} else {
-			config.Port = 389
-		}
-	}
+	config.Port = EffectivePort(config.Port, config.SecurityProtocol)
 
 	return &IdentityProvider{
 		config: config,
 	}, nil
+}
+
+// EffectivePort returns the port to connect to: port, or the default of the
+// security protocol when port is not set.
+func EffectivePort(port int, protocol storepb.LDAPIdentityProviderConfig_SecurityProtocol) int {
+	if port > 0 {
+		return port
+	}
+	if protocol == storepb.LDAPIdentityProviderConfig_LDAPS {
+		return 636
+	}
+	return 389
 }
 
 func (p *IdentityProvider) dial() (*ldap.Conn, error) {

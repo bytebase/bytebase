@@ -1152,7 +1152,11 @@ paths:
             type: string
         - name: updateMask
           in: query
-          description: The list of fields to update.
+          description: |-
+            The list of fields to update.
+             Supported fields: title, domain, config
+             `config` replaces the whole config. A secret left out of it keeps its saved
+             value, but is required when the address or TLS settings it is used with change.
           schema:
             type: string
         - name: allowMissing
@@ -35957,6 +35961,8 @@ components:
             FieldMapping is the mapping of the user attributes returned by the LDAP
              server.
       title: LDAPIdentityProviderConfig
+      required:
+        - fieldMapping
       additionalProperties: false
       description: LDAPIdentityProviderConfig is the structure for LDAP identity provider config.
     bytebase.v1.LDAPIdentityProviderConfig.SecurityProtocol:
@@ -38255,6 +38261,8 @@ components:
           title: auth_style
           description: The authentication style for client credentials.
       title: OAuth2IdentityProviderConfig
+      required:
+        - fieldMapping
       additionalProperties: false
       description: OAuth2IdentityProviderConfig is the structure for OAuth2 identity provider config.
     bytebase.v1.OAuth2IdentityProviderContext:
@@ -38322,6 +38330,8 @@ components:
              Should be fetched from the well-known configuration file of the OIDC provider.
           readOnly: true
       title: OIDCIdentityProviderConfig
+      required:
+        - fieldMapping
       additionalProperties: false
       description: OIDCIdentityProviderConfig is the structure for OIDC identity provider config.
     bytebase.v1.OIDCIdentityProviderContext:
@@ -45672,7 +45682,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.FieldMask'
           title: update_mask
-          description: The list of fields to update.
+          description: |-
+            The list of fields to update.
+             Supported fields: title, domain, config
+             `config` replaces the whole config. A secret left out of it keeps its saved
+             value, but is required when the address or TLS settings it is used with change.
         allowMissing:
           type: boolean
           title: allow_missing

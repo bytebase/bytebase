@@ -120,6 +120,9 @@ export declare type UpdateIdentityProviderRequest = Message<"bytebase.v1.UpdateI
 
   /**
    * The list of fields to update.
+   * Supported fields: title, domain, config
+   * `config` replaces the whole config. A secret left out of it keeps its saved
+   * value, but is required when the address or TLS settings it is used with change.
    *
    * @generated from field: google.protobuf.FieldMask update_mask = 2;
    */
