@@ -313,6 +313,9 @@ func TestUpgradedMetadata(t *testing.T) {
 		require.Equal(t, metadatapb.EventMetadata_STATUS_DISABLED, event.Status, engine)
 		require.True(t, event.OnCompletionPreserve, engine)
 		require.Equal(t, "DELETE FROM logs", event.Body, engine)
+
+		current := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Events: []*metadatapb.EventMetadata{event}}}}
+		require.Same(t, current, UpgradedMetadata(engine, current), engine)
 	}
 	require.Same(t, stored, UpgradedMetadata(storepb.Engine_POSTGRES, stored))
 	require.True(t, proto.Equal(before, stored))

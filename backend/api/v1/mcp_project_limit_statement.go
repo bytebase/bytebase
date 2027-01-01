@@ -312,6 +312,8 @@ func systemObject(engine storepb.Engine, object omnianalysis.ColumnResource) boo
 	case storepb.Engine_BIGQUERY, storepb.Engine_SPANNER:
 		schema := strings.ToLower(object.Schema)
 		return schema == "information_schema" || schema == "spanner_sys"
+	case storepb.Engine_DATABRICKS:
+		return strings.EqualFold(object.Database, "system") || strings.EqualFold(object.Schema, "information_schema")
 	default:
 		return false
 	}

@@ -980,6 +980,10 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		},
 	}}, nil, time.Now())
 	require.NoError(t, err)
+	_, err = in.store.UpsertDatabase(ctx, &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "system", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{}})
+	require.NoError(t, err)
+	_, err = in.store.UpsertDBSchema(ctx, "shared", "system", &omnimetadata.DatabaseSchemaMetadata{Name: "system"}, nil, time.Now())
+	require.NoError(t, err)
 	allProjects := mcpCtx(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
 	console := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{})
 
@@ -1229,6 +1233,12 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		{"Spanner system tables behind a view", storepb.Engine_SPANNER,
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true},
 				TablesBehindViews: omnianalysis.ColumnSet{{Database: "orders", Schema: "spanner_sys", Table: "query_stats_top_hour"}: true}}}, cannotPlace},
+		{"Databricks system catalog", storepb.Engine_DATABRICKS,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "system", Schema: "access", Table: "audit"}: true}}}, cannotPlace},
+		{"Databricks information_schema", storepb.Engine_DATABRICKS,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "information_schema", Table: "tables"}: true}}}, cannotPlace},
+		{"Databricks read of a user table", storepb.Engine_DATABRICKS,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}}, ok},
 		{"TiDB plain explain, whose system tables the analysis drops", storepb.Engine_TIDB,
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, cannotPlace},
 		{"MySQL view, whose tables the analysis reports", storepb.Engine_MYSQL,
