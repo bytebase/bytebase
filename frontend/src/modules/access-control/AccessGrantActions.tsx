@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Ban, CircleCheck, Ellipsis, ExternalLink } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RouterLink } from "@/components/RouterLink";
 import { Alert } from "@/components/ui/alert";
@@ -61,7 +61,8 @@ export function AccessGrantActions({
       : t("sql-editor.activate-access");
   const ActionIcon = action === "revoke" ? Ban : CircleCheck;
 
-  useEffect(() => {
+  // A passive effect could run after the first click and close the menu it opened.
+  useLayoutEffect(() => {
     setMenuOpen(false);
     setConfirmAction(null);
     setUnconfirmed(false);
