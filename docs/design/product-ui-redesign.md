@@ -59,7 +59,7 @@ and its finish line, so a person or an agent can pick one up without reading the
 | **C** | [Size and shape](#5-size-and-shape-c) | A | `tailwind.css`, `styles.stylex.ts`, `button.tsx`, `lib/utils.ts` |
 | **D** | [Shared components](#6-shared-components-d) | A, C | `components/ui/*` |
 | **E** | [Left sidebar and top bar](#7-left-sidebar-and-top-bar-e) | A | `DashboardBodyShell`, both sidebars, `components/header/*` |
-| **F1** | [Issues](#f1-issues) | D, E | `IssueTable.tsx` and its two pages |
+| **F1** | [Issues](#f1-issues) (Stage 3.2 list views implemented) | D, E | `IssueTable.tsx` and its two pages |
 | **F2** | [Plan review](#f2-plan-review) | D, E | `routes/project/plan-detail/` |
 | **F3** | [Deploy](#f3-deploy) | F2 | `plan-detail/components/deploy/` |
 | **F4** | [Releases](#f4-releases) | F1; F3 for the detail page | `ProjectReleaseDashboardPage.tsx`, `plan-detail/components/release/` |
@@ -939,6 +939,8 @@ See [layout acceptance checks](../agents/frontend-ux.md#dashboard-layouts).
 
 ### F1. Issues
 
+**Stage 3.2 list views implemented.**
+
 ![Issues](product-ui-redesign/issues.webp)
 
 **Files:** [`IssueTable.tsx`](../../frontend/src/components/IssueTable.tsx),
@@ -1268,7 +1270,7 @@ Each one blocks only the work in the last column.
 | --- | --- | --- | --- |
 | 1 | What color is production by default? Environment colors are stored, and today's default is saved as `#4f46e5`, so existing workspaces hold it. | For an environment whose color is empty or still `#4f46e5`: violet `#681b92` when it is marked as protected, neutral otherwise. Never touch a color an admin picked. | Violet badges. Everything else in A can land. |
 | 2 | Should Home show Agent to self-hosted workspaces that set up AI? It's limited to Cloud on purpose today. | Yes, but as a product decision in its own PR. | That case in F5 |
-| 3 | Are issue labels round, so a team's own labels look different from Bytebase's status? The contract bans round text badges. | Yes, with one named component as the exception in `check-ui-guideline.mjs`. | Labels in F1 and F2 |
+| 3 | Are issue labels round, so a team's own labels look different from Bytebase's status? The contract bans round text badges. | Yes (decided in F1 via `IssueLabel` as the named exception in `check-ui-guideline.mjs`). | Implemented in F1; reuse in F2 |
 | 4 | Does the copyright line go away on a sign-in page with a custom logo? | Yes (decided in F9) | Implemented in F9 |
 | 5 | Does Admin mode belong in the ⋯ menu, or on the toolbar with its name? | ⋯ menu, as drawn | F6 |
 | 6 | Does the SQL Editor keep the green dot for a live connection? | Show it only when the connection drops. | F6 |

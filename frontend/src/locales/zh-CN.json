@@ -2861,9 +2861,23 @@
       },
       "write": "编辑"
     },
+    "filter": {
+      "all-authors": "全部作者",
+      "approval": "审批",
+      "author": "作者",
+      "label": "标签",
+      "risk": "风险",
+      "search-author": "搜索作者",
+      "type": "类型"
+    },
     "issue-name": "工单名称",
     "labels": "工单标签",
     "leave-a-comment": "发表一条评论…",
+    "list": {
+      "comfortable": "舒适视图",
+      "compact": "紧凑视图",
+      "density": "行密度"
+    },
     "my-issues": "我的工单",
     "no-description-provided": "未提供描述",
     "options-disabled-due-to-oversize": "由于 SQL 文件过大，选项已禁用。",
@@ -2896,11 +2910,12 @@
       "use-cel": "使用 CEL 表达式"
     },
     "sort": {
-      "ascending": "正序",
-      "created": "创建时间",
-      "descending": "倒序",
-      "sort": "排序",
-      "updated": "更新时间"
+      "least-recently-updated": "最早更新",
+      "newest": "最新创建",
+      "oldest": "最早创建",
+      "recently-updated": "最近更新",
+      "relevance": "相关性",
+      "sort": "排序"
     },
     "statement-exceeds-preview-limit": "该语句超出预览限制。重新加载后将只显示预览内容。",
     "statement-from-sheet-warning": "该 SQL 来自较大的 Sheet，预览内容可能已截断。",
@@ -2910,7 +2925,6 @@
         "reopen": "重开工单？"
       }
     },
-    "subtitle": "工单涵盖数据库变更、数据导出和访问授权。执行前需审查和审批。",
     "table": {
       "approval-progress": "{{approved}}/{{total}} 已审批",
       "approved": "已审批",
@@ -2918,8 +2932,7 @@
       "creator": "创建人",
       "name": "名称",
       "open": "开启中",
-      "updated": "更新于",
-      "waiting-role": "等待: {{role}}"
+      "updated": "更新于"
     },
     "task-run": {
       "logs": "日志",
@@ -2937,7 +2950,11 @@
     },
     "upload-sql": "上传 SQL",
     "upload-sql-file-max-size-exceeded": "上传文件大小不能超过 {{size}}。",
-    "waiting-approval": "等待审批"
+    "views": {
+      "all-issues": "全部工单",
+      "created-by-me": "由我创建",
+      "waiting-for-my-approval": "待我审批"
+    }
   },
   "label": {
     "add-label": "添加标签",

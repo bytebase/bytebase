@@ -22,6 +22,7 @@ export const AllSearchScopeIdList = [
   // issue related search scopes.
   "issue-label",
   "issue-type",
+  "risk-level",
   "taskType",
   "current-approver",
   "approval",

@@ -9,12 +9,13 @@ import type { SearchParams, SearchScope } from "@/components/AdvancedSearch";
 import {
   IssueListPanel,
   IssueSearchBar,
+  PresetButtons,
+  useIssueOrderBy,
   useIssueSearchScopeOptions,
 } from "@/components/IssueTable";
 import {
   ProjectPageContent,
   ProjectPageFooter,
-  ProjectPageInfo,
   ProjectPageLayout,
 } from "@/components/ProjectPageLayout";
 import { useCurrentUser } from "@/hooks/useAppState";
@@ -96,10 +97,7 @@ export function ProjectIssueDashboardPage({
     serialize: serializeSearchParams,
     defaultValue: defaultSearchParams,
   });
-  const [orderBy, setOrderBy] = useURLSearchParam({
-    param: "order",
-    defaultValue: "",
-  });
+  const [orderBy, setOrderBy] = useIssueOrderBy(searchParams.query);
   const search = serializeSearchParams(searchParams);
   const viewCacheKey = JSON.stringify([
     "project-issues",
@@ -161,13 +159,11 @@ export function ProjectIssueDashboardPage({
 
   return (
     <ProjectPageLayout>
-      <div className="flex flex-col gap-y-2">
-        <ProjectPageInfo description={t("issue.subtitle")} />
+      <div className="flex flex-col gap-y-3">
+        <PresetButtons params={searchParams} onParamsChange={setSearchParams} />
         <IssueSearchBar
           params={searchParams}
           onParamsChange={setSearchParams}
-          orderBy={orderBy}
-          onOrderByChange={setOrderBy}
           scopeOptions={scopeOptions}
         />
       </div>
@@ -176,6 +172,9 @@ export function ProjectIssueDashboardPage({
         <IssueListPanel
           params={searchParams}
           onParamsChange={setSearchParams}
+          orderBy={orderBy}
+          onOrderByChange={setOrderBy}
+          projectName={projectName}
           onClear={
             filtered ? () => setSearchParams(defaultSearchParams) : undefined
           }

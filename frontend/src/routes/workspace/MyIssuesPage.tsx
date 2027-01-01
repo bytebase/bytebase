@@ -9,6 +9,8 @@ import type { SearchParams } from "@/components/AdvancedSearch";
 import {
   IssueListPanel,
   IssueSearchBar,
+  PresetButtons,
+  useIssueOrderBy,
   useIssueSearchScopeOptions,
 } from "@/components/IssueTable";
 import {
@@ -63,10 +65,7 @@ export function MyIssuesPage() {
     serialize: serializeSearchParams,
     defaultValue: defaultSearchParams,
   });
-  const [orderBy, setOrderBy] = useURLSearchParam({
-    param: "order",
-    defaultValue: "",
-  });
+  const [orderBy, setOrderBy] = useIssueOrderBy(searchParams.query);
   const search = serializeSearchParams(searchParams);
   const viewCacheKey = JSON.stringify([
     "my-issues",
@@ -127,18 +126,21 @@ export function MyIssuesPage() {
 
   return (
     <WorkspacePageLayout>
-      <IssueSearchBar
-        params={searchParams}
-        onParamsChange={setSearchParams}
-        orderBy={orderBy}
-        onOrderByChange={setOrderBy}
-        scopeOptions={scopeOptions}
-      />
+      <div className="flex flex-col gap-y-3">
+        <PresetButtons params={searchParams} onParamsChange={setSearchParams} />
+        <IssueSearchBar
+          params={searchParams}
+          onParamsChange={setSearchParams}
+          scopeOptions={scopeOptions}
+        />
+      </div>
 
       <WorkspacePageContent>
         <IssueListPanel
           params={searchParams}
           onParamsChange={setSearchParams}
+          orderBy={orderBy}
+          onOrderByChange={setOrderBy}
           onClear={
             filtered ? () => setSearchParams(defaultSearchParams) : undefined
           }

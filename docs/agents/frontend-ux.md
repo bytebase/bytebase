@@ -347,7 +347,10 @@ read-only fact. Choose the variant by meaning, not by page:
   not the user row as well. Use a button for a command. Do not nest controls.
 - Keep removable [selection chips](#select-and-combobox), team labels and
   environment identities separate from status. Preserve configured colors
-  and the protected-environment indicator.
+  and the protected-environment indicator. Team-defined issue labels render
+  as round tinted pills through [`IssueLabel`](../../frontend/src/components/IssueLabel.tsx)
+  (the named `no-text-pill` exception in `check-ui-guideline.mjs`) so they
+  stay visually distinct from Bytebase's square status badges.
 
 ### Icons
 
@@ -1689,6 +1692,10 @@ A resource table is composed in this order:
   move secondary actions into More.
   Reserve its actual height so the last row and pagination controls remain
   reachable, including when labels wrap. Release the space when selection clears.
+  On the Issues lists (My Issues and project Issues), ticking a row replaces
+  the list header filter controls with the selection count, scope, Close and
+  Reopen actions, and the shared blocked-reason warning row while keeping the
+  search bar visible above the list.
 - When one prerequisite blocks every bulk action, put one full-width warning
   row below the controls, separated by a top border and a subtle warning tint.
   Align the warning icon with the checkbox and the explanation with the count.

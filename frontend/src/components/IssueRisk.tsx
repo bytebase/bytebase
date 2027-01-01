@@ -36,10 +36,12 @@ export function IssueRisk({
   riskLevel,
   presentation,
   title,
+  showLabel = false,
 }: {
   riskLevel: RiskLevel;
   presentation: "list" | "approval" | "review";
   title?: string;
+  showLabel?: boolean;
 }) {
   const { t } = useTranslation();
   const level = riskPresentation(riskLevel, t);
@@ -53,6 +55,14 @@ export function IssueRisk({
         <Icon aria-hidden="true" size={14} className={`shrink-0 ${color}`} />
         <span>{name}</span>
       </Badge>
+    );
+  }
+  if (presentation === "list" && showLabel) {
+    return (
+      <span className={`inline-flex shrink-0 items-center gap-x-1 ${color}`}>
+        <Icon aria-hidden="true" size={14} className="shrink-0" />
+        <span>{name}</span>
+      </span>
     );
   }
   return (

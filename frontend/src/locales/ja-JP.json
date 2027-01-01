@@ -2861,9 +2861,23 @@
       },
       "write": "作成"
     },
+    "filter": {
+      "all-authors": "すべての作成者",
+      "approval": "承認",
+      "author": "作成者",
+      "label": "ラベル",
+      "risk": "リスク",
+      "search-author": "作成者を検索",
+      "type": "種類"
+    },
     "issue-name": "イシュー名",
     "labels": "イシューラベル",
     "leave-a-comment": "コメントを残す…",
+    "list": {
+      "comfortable": "標準行",
+      "compact": "コンパクト行",
+      "density": "行の表示密度"
+    },
     "my-issues": "自分の Issue",
     "no-description-provided": "説明なし",
     "options-disabled-due-to-oversize": "SQL が大きすぎるため、オプションは無効になっています。",
@@ -2896,11 +2910,12 @@
       "use-cel": "CEL式を使用"
     },
     "sort": {
-      "ascending": "昇順",
-      "created": "作成日時",
-      "descending": "降順",
-      "sort": "並べ替え",
-      "updated": "更新日時"
+      "least-recently-updated": "更新が古い順",
+      "newest": "新しい順",
+      "oldest": "古い順",
+      "recently-updated": "更新が新しい順",
+      "relevance": "関連度順",
+      "sort": "並べ替え"
     },
     "statement-exceeds-preview-limit": "このステートメントはプレビューの上限を超えています。再読み込み後はプレビューのみ表示されます。",
     "statement-from-sheet-warning": "このステートメントは大きなシートから読み込まれています。プレビューは切り詰められる場合があります。",
@@ -2910,7 +2925,6 @@
         "reopen": "イシューを再開しますか?"
       }
     },
-    "subtitle": "イシューには、データベースの変更、データのエクスポート、アクセス付与が含まれます。実行前に確認と承認が必要です。",
     "table": {
       "approval-progress": "{{approved}}/{{total}} 件承認",
       "approved": "承認済み",
@@ -2918,8 +2932,7 @@
       "creator": "作成者",
       "name": "名前",
       "open": "オープン",
-      "updated": "更新日時",
-      "waiting-role": "待機中: {{role}}"
+      "updated": "更新日時"
     },
     "task-run": {
       "logs": "ログ",
@@ -2937,7 +2950,11 @@
     },
     "upload-sql": "SQL をアップロード",
     "upload-sql-file-max-size-exceeded": "アップロード ファイルのサイズは {{size}} を超えることはできません。",
-    "waiting-approval": "承認待ち"
+    "views": {
+      "all-issues": "すべての Issue",
+      "created-by-me": "自分が作成",
+      "waiting-for-my-approval": "承認待ち"
+    }
   },
   "label": {
     "add-label": "タグ付けする",
