@@ -753,6 +753,7 @@
     },
     "password-reset": {
       "code-label": "验证码",
+      "code-used": "此验证码已使用，请获取新的验证码。",
       "content": "依据密码限制策略，您需要重置登录密码。",
       "invalid-or-expired-code": "验证码无效或已过期，请重新申请。",
       "title": "重置您的密码"

@@ -753,6 +753,7 @@
     },
     "password-reset": {
       "code-label": "Verification code",
+      "code-used": "This code has already been used. Request a new one.",
       "content": "You need to reset your password according to the password restriction policy.",
       "invalid-or-expired-code": "Invalid or expired code. Please request a new one.",
       "title": "Reset your password"

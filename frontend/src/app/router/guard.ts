@@ -75,10 +75,13 @@ export function buildSigninRedirectQuery(url: URL): Record<string, string> {
     if (value) query[param] = value;
   }
   const fullPath = url.pathname + url.search + url.hash;
-  // Set redirect if not root and not already set; strip signin-only params.
-  if (fullPath !== "/" && !url.searchParams.get("redirect")) {
-    query["redirect"] = stripSigninQueryParams(fullPath);
-  }
+  // A required setup step can itself lose its session. Resume the original
+  // application page rather than sending the user back to the setup URL.
+  const returnTo = authReturnPath(
+    url.searchParams.get("redirect") ||
+      (fullPath !== "/" ? stripSigninQueryParams(fullPath) : undefined)
+  );
+  if (returnTo) query.redirect = returnTo;
   return query;
 }
 

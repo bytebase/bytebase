@@ -753,6 +753,7 @@
     },
     "password-reset": {
       "code-label": "Mã xác minh",
+      "code-used": "Mã này đã được sử dụng. Hãy yêu cầu mã mới.",
       "content": "Bạn cần đặt lại mật khẩu của mình theo chính sách hạn chế mật khẩu.",
       "invalid-or-expired-code": "Mã không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu mã mới.",
       "title": "Đặt lại mật khẩu của bạn"

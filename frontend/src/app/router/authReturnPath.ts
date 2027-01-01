@@ -20,18 +20,17 @@ export function authReturnPath(value: unknown): string | undefined {
   } catch {
     return;
   }
-  // Re-resolve after decoding so percent-encoded characters or dot segments
-  // (e.g. `/%61uth/mfa`, `/%2f/example.com`) cannot smuggle a blocked route.
-  const normalizedPath = new URL(decodedPath, "https://example.com").pathname;
+  // Reject authority-like paths before parsing again: even an empty host
+  // (e.g. `/%2f`) would make the URL constructor throw during sign-in.
   if (
-    rawPath.startsWith("//") ||
     decodedPath.startsWith("//") ||
     decodedPath.includes("\\") ||
-    normalizedPath.startsWith("//") ||
-    BLOCKED_AUTH_PATH.test(rawPath) ||
-    BLOCKED_AUTH_PATH.test(decodedPath) ||
-    BLOCKED_AUTH_PATH.test(normalizedPath)
+    /[\r\n\t]/.test(decodedPath) ||
+    BLOCKED_AUTH_PATH.test(decodedPath)
   )
+    return;
+  const normalizedPath = new URL(decodedPath, "https://example.com").pathname;
+  if (normalizedPath.startsWith("//") || BLOCKED_AUTH_PATH.test(normalizedPath))
     return;
   return value;
 }

@@ -753,6 +753,7 @@
     },
     "password-reset": {
       "code-label": "Código de verificación",
+      "code-used": "Este código ya se ha utilizado. Solicita uno nuevo.",
       "content": "Debe restablecer su contraseña de acuerdo con la política de restricción de contraseña.",
       "invalid-or-expired-code": "Código inválido o caducado. Por favor solicita uno nuevo.",
       "title": "Restablecer su contraseña"

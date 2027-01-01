@@ -46,7 +46,7 @@ export function PasswordResetPage() {
   const [pending, setPending] = useState<"confirm" | "resend">();
   const inFlight = useRef(false);
   const [needsSignin, setNeedsSignin] = useState(false);
-  const [invalidCode, setInvalidCode] = useState(false);
+  const [codeError, setCodeError] = useState<"invalid" | "used">();
   const [failure, setFailure] = useState<Failure>("");
   const emailId = useId();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -149,7 +149,7 @@ export function PasswordResetPage() {
           ),
         }
       );
-      setInvalidCode(false);
+      setCodeError(undefined);
       setCodeParts([]);
       startCountdown();
     } catch {
@@ -161,7 +161,7 @@ export function PasswordResetPage() {
   };
 
   const onConfirm = async () => {
-    if (inFlight.current || !allowConfirm || needsSignin || invalidCode) return;
+    if (inFlight.current || !allowConfirm || needsSignin || codeError) return;
     inFlight.current = true;
     setPending("confirm");
     setFailure("");
@@ -183,12 +183,18 @@ export function PasswordResetPage() {
         } catch (error) {
           const connectError = ConnectError.from(error);
           if (connectError.code === Code.Unauthenticated) {
-            setInvalidCode(true);
+            setCodeError("invalid");
           } else if (
             connectError.rawMessage &&
             (connectError.code === Code.ResourceExhausted ||
               connectError.code === Code.InvalidArgument)
           ) {
+            // ResetPassword consumes the code before validating the new
+            // password. A rate limit, in contrast, precedes verification.
+            if (connectError.code === Code.InvalidArgument) {
+              setCodeParts([]);
+              setCodeError("used");
+            }
             setFailure({ message: connectError.rawMessage });
           } else {
             setFailure("reset");
@@ -316,15 +322,17 @@ export function PasswordResetPage() {
                         disabled={!!pending}
                         onChange={(parts) => {
                           setCodeParts(parts);
-                          setInvalidCode(false);
+                          setCodeError(undefined);
                           setFailure("");
                         }}
                         length={6}
                       />
                     </div>
-                    {invalidCode && (
+                    {codeError && (
                       <FormError role="alert">
-                        {t("auth.password-reset.invalid-or-expired-code")}
+                        {codeError === "used"
+                          ? t("auth.password-reset.code-used")
+                          : t("auth.password-reset.invalid-or-expired-code")}
                       </FormError>
                     )}
                     <div className="mt-2 flex items-center justify-end">
@@ -403,7 +411,7 @@ export function PasswordResetPage() {
               <Button
                 size="lg"
                 className="w-full"
-                disabled={!allowConfirm || !!pending || invalidCode}
+                disabled={!allowConfirm || !!pending || !!codeError}
                 aria-busy={pending === "confirm"}
                 onClick={onConfirm}
               >

@@ -379,11 +379,17 @@ describe("PasswordResetPage", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "too many attempts, please try again later"
     );
+    expect(confirmBtn.disabled).toBe(false);
     act(() => confirmBtn.click());
     await flushPromises();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "password too short"
-    );
+    expect(container.textContent).toContain("password too short");
+    expect(container.textContent).toContain("auth.password-reset.code-used");
+    const otp = container.querySelector<HTMLInputElement>('input[name="otp"]')!;
+    expect(otp.value).toBe("");
+    expect(confirmBtn.disabled).toBe(true);
+    expect(mocks.resetPassword).toHaveBeenCalledTimes(2);
+    setInputValue(otp, "222222");
+    expect(container.textContent).not.toContain("auth.password-reset.code-used");
     act(() => confirmBtn.click());
     await flushPromises();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
