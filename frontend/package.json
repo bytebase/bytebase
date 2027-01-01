@@ -121,7 +121,7 @@
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "rollup": "4.71.1",
-    "tailwindcss": "4.3.3",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "typescript-6": "npm:typescript@6.0.3",
     "unified": "^11.0.5",
