@@ -220,7 +220,7 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *v1p
 	// a later rule edit cannot change whether this request waits for a person.
 	approval, riskLevel, err := review.EvaluateAccessGrantApproval(ctx, s.store, project, payload)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to evaluate the approval rules for this access grant: %v", err).WithCause(err)
+		return nil, approvalRulesError(ctx, connect.CodeInternal, "failed to evaluate the approval rules for this access grant", err)
 	}
 	if err := confirmUnattendedAccess(ctx, v1connect.AccessGrantServiceCreateAccessGrantProcedure, req, approval, ag); err != nil {
 		return nil, err
@@ -293,6 +293,9 @@ func confirmUnattendedAccess(ctx context.Context, procedure string, request prot
 	}
 	if !approved {
 		return refuseAnsweredRequest(ctx)
+	}
+	if err := refuseMCPConfirmation(ctx, procedure, request); err != nil {
+		return err
 	}
 	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestAccess}}}
 	what := "access"

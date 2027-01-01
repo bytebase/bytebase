@@ -201,6 +201,59 @@ describe("workspace AI setting cache", () => {
     expect(store.serverInfo?.aiEnabled).toBe(false);
   });
 
+  test("reads a cached setting again only when asked to", async () => {
+    const store = createStore();
+    store.settingsByName = {};
+    store.settingRequests = {};
+    mocks.getSetting.mockResolvedValueOnce(aiSetting(true));
+    await store.getOrFetchSettingByName(Setting_SettingName.AI);
+    await store.getOrFetchSettingByName(Setting_SettingName.AI);
+    expect(mocks.getSetting).toHaveBeenCalledOnce();
+
+    const later = aiSetting(false);
+    mocks.getSetting.mockResolvedValueOnce(later);
+    expect(await store.fetchSettingByName(Setting_SettingName.AI)).toBe(later);
+    expect(await store.getOrFetchSettingByName(Setting_SettingName.AI)).toBe(
+      later
+    );
+  });
+
+  test("tells a setting that is not stored from one it could not read", async () => {
+    const store = createStore();
+    store.settingsByName = {};
+    store.settingRequests = {};
+    mocks.getSetting.mockRejectedValueOnce(
+      new ConnectError("missing", Code.NotFound)
+    );
+    expect(
+      await store.fetchSettingByName(Setting_SettingName.AI)
+    ).toBeUndefined();
+
+    const unavailable = new ConnectError("down", Code.Unavailable);
+    mocks.getSetting.mockRejectedValue(unavailable);
+    await expect(store.fetchSettingByName(Setting_SettingName.AI)).rejects.toBe(
+      unavailable
+    );
+    expect(
+      await store.getOrFetchSettingByName(Setting_SettingName.AI)
+    ).toBeUndefined();
+  });
+
+  test("a shared read tells each caller of a missing setting in its own way", async () => {
+    const store = createStore();
+    store.settingsByName = {};
+    store.settingRequests = {};
+    const missing = new ConnectError("missing", Code.NotFound);
+    mocks.getSetting.mockRejectedValueOnce(missing);
+    const byCaller = store.getOrFetchSettingByName(Setting_SettingName.EXPORT, {
+      byCaller: true,
+    });
+    const again = store.fetchSettingByName(Setting_SettingName.EXPORT);
+    await expect(byCaller).rejects.toBe(missing);
+    await expect(again).resolves.toBeUndefined();
+    expect(mocks.getSetting).toHaveBeenCalledOnce();
+  });
+
   test("updates Ask AI availability from a successful setting response", async () => {
     const store = createStore();
     const enabled = aiSetting(true);

@@ -355,6 +355,97 @@ func TestUpdateMCPSettingProjectScope(t *testing.T) {
 	require.Empty(t, got.AllowedProjects)
 }
 
+func TestUpdateMCPSettingCustomized(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO project (resource_id, workspace, name) VALUES ('alpha', 'default', 'Alpha')`)
+	require.NoError(t, err)
+	var audited []*anypb.Any
+	callerCtx := withSetServiceData(settingCallerContext("admin@example.com", false), func(a *anypb.Any) { audited = append(audited, a) })
+	save := func(validateOnly bool, setting *v1pb.MCPSetting, paths ...string) (*v1pb.MCPSetting, error) {
+		resp, err := service.UpdateSetting(callerCtx, &v1pb.UpdateSettingRequest{
+			AllowMissing: true,
+			ValidateOnly: validateOnly,
+			Setting: &v1pb.Setting{
+				Name:  common.SettingNamePrefix + v1pb.Setting_MCP.String(),
+				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: setting}},
+			},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: paths},
+		})
+		if err != nil {
+			return nil, err
+		}
+		return resp.GetValue().GetMcp(), nil
+	}
+	list := func(rows ...v1pb.MCPSetting_Customized_Row) *v1pb.MCPSetting_Customized {
+		return &v1pb.MCPSetting_Customized{AllowedRows: rows}
+	}
+	const (
+		workspace = v1pb.MCPSetting_Customized_READ_WORKSPACE
+		propose   = v1pb.MCPSetting_Customized_PROPOSE_CHANGES
+		mode      = "value.mcp.capability"
+		listPath  = "value.mcp.customized"
+	)
+
+	for name, tc := range map[string]struct {
+		setting *v1pb.MCPSetting
+		paths   []string
+		says    string
+	}{
+		"no list, and none stored":       {&v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED}, []string{mode}, "customized"},
+		"an empty list":                  {&v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED, Customized: list()}, []string{mode, listPath}, "READ_WORKSPACE"},
+		"a list without the basics":      {&v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED, Customized: list(propose)}, []string{mode, listPath}, "READ_WORKSPACE"},
+		"a row that is not one":          {&v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED, Customized: list(workspace, 999)}, []string{mode, listPath}, "999"},
+		"an unspecified row":             {&v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED, Customized: list(workspace, 0)}, []string{mode, listPath}, "ROW_UNSPECIFIED"},
+		"a list under Read-only":         {&v1pb.MCPSetting{Capability: v1pb.MCPSetting_READ_ONLY, Customized: list(workspace)}, []string{mode, listPath}, "CUSTOMIZED"},
+		"a list alone, under Read-write": {&v1pb.MCPSetting{Customized: list(workspace)}, []string{listPath}, "CUSTOMIZED"},
+	} {
+		_, err := save(false, tc.setting, tc.paths...)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), name)
+		require.ErrorContains(t, err, tc.says, name)
+	}
+
+	// Proposing works with reading changes, which is off: the page advises, and
+	// the API saves it.
+	want := []v1pb.MCPSetting_Customized_Row{workspace, propose}
+	got, err := save(true, &v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED, Customized: list(want...)}, mode, listPath)
+	require.NoError(t, err)
+	require.Equal(t, want, got.GetCustomized().GetAllowedRows())
+	stored, err := stores.GetSetting(ctx, "default", storepb.SettingName_MCP)
+	require.NoError(t, err)
+	require.Nil(t, stored, "a check saves nothing")
+
+	got, err = save(false, &v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED, Customized: list(propose, workspace, propose)}, mode, listPath)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.MCPSetting_CUSTOMIZED, got.GetCapability())
+	require.Equal(t, want, got.GetCustomized().GetAllowedRows(), "a row is stored once, in one order")
+
+	got, err = save(false, &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/alpha"}},
+		"value.mcp.project_scope", "value.mcp.allowed_projects")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.MCPSetting_CUSTOMIZED, got.GetCapability(), "a save of the projects keeps the mode")
+	require.Equal(t, want, got.GetCustomized().GetAllowedRows(), "and its list")
+
+	for _, other := range []v1pb.MCPSetting_Capability{v1pb.MCPSetting_DISABLED, v1pb.MCPSetting_READ_WRITE} {
+		got, err = save(false, &v1pb.MCPSetting{Capability: other}, mode)
+		require.NoError(t, err)
+		require.Equal(t, other, got.GetCapability())
+		require.Equal(t, want, got.GetCustomized().GetAllowedRows(), "another mode keeps the list")
+	}
+
+	got, err = save(false, &v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED}, mode)
+	require.NoError(t, err)
+	require.Equal(t, want, got.GetCustomized().GetAllowedRows(), "coming back uses the stored list")
+	require.Equal(t, []string{"projects/alpha"}, got.GetAllowedProjects())
+
+	_, err = save(false, &v1pb.MCPSetting{Customized: list(workspace)}, listPath)
+	require.NoError(t, err)
+	before := &v1pb.Setting{}
+	require.NoError(t, audited[len(audited)-1].UnmarshalTo(before))
+	require.Equal(t, want, before.GetValue().GetMcp().GetCustomized().GetAllowedRows(), "the audit log has the list before the change")
+}
+
 func TestListSettingsForMCPSessions(t *testing.T) {
 	t.Parallel()
 	const salt = "mcp-test-salt-7f3a"
@@ -641,7 +732,7 @@ func TestRemovingAnEnvironment(t *testing.T) {
 
 func TestMCPConfirmationOfASettingThatIsReplacedWhole(t *testing.T) {
 	t.Parallel()
-	callerCtx := settingCallerContext("admin@example.com", true)
+	callerCtx := overMCP(settingCallerContext("admin@example.com", true))
 	for name, tc := range map[string]struct {
 		request       *v1pb.UpdateSettingRequest
 		before, since proto.Message

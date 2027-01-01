@@ -295,6 +295,16 @@ func getApprovalTemplate(approvalSetting *storepb.WorkspaceApprovalSetting, risk
 	return template, nil
 }
 
+// RuleError is a stored rule that does not compile. Its text can quote the rule.
+type RuleError struct {
+	Err error
+}
+
+func (e *RuleError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the compiler's error.
+func (e *RuleError) Unwrap() error { return e.Err }
+
 // matchRulesForSource evaluates rules for a specific source type.
 func matchRulesForSource(rules []*storepb.WorkspaceApprovalSetting_Rule, source storepb.WorkspaceApprovalSetting_Rule_Source, celVarsList []map[string]any, celFactors []cel.EnvOption) (*storepb.ApprovalTemplate, error) {
 	e, err := cel.NewEnv(celFactors...)
@@ -320,12 +330,12 @@ func matchRulesForSource(rules []*storepb.WorkspaceApprovalSetting_Rule, source 
 
 		ast, issues := e.Compile(rule.Condition.Expression)
 		if issues != nil && issues.Err() != nil {
-			return nil, issues.Err()
+			return nil, &RuleError{Err: issues.Err()}
 		}
 
 		prg, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to compile expression")
+			return nil, &RuleError{Err: errors.Wrap(err, "failed to compile expression")}
 		}
 
 		// Check if ANY of the CEL variable maps matches this rule's condition

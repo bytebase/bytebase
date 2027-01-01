@@ -119,7 +119,7 @@ test("MCP policy cards keep visible radios, focus and selection when stacked", a
     policy.mode["read-only"].caption
   );
   const cards = group.locator("label");
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(4);
   await expect(cards.nth(1)).toHaveCSS("padding", "12px");
   await expect(cards.nth(1)).toHaveCSS("border-width", "1px");
   await expect(cards.nth(1)).toHaveCSS("box-shadow", "none");

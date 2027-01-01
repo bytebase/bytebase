@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -693,8 +695,8 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 	databases := []map[string]any{
 		makeDatabase("projects/hr/instances/prod-pg/databases/employee_db", "projects/hr/instances/prod-pg", "projects/hr", "POSTGRES", "ds-admin-1"),
 	}
-	const wantGrant = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
-		"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+	const wantGrant = "request an access grant for failedStatement with request_access_grant and, " +
+		"once approved, run it by itself (the project must allow just-in-time access)"
 	for name, tt := range map[string]struct {
 		statement string
 		result    map[string]any
@@ -782,8 +784,8 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 					"databases": []string{"projects/hr/instances/prod-pg/databases/employee_db"},
 				},
 			},
-			want: whatRanUnknown + "; to run it as written, in a Read-write session, request an access grant with unmask for failedStatement with request_access_grant and, " +
-				"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests unmasked access in the SQL Editor",
+			want: whatRanUnknown + "; to run it as written, request an access grant with unmask for failedStatement with request_access_grant and, " +
+				"once approved, run it by itself (the project must allow just-in-time access)",
 		},
 		"masking refused the conditions of a read across databases": {
 			result: map[string]any{
@@ -806,7 +808,7 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 				"maskingRefusal": map[string]any{"reason": "MASKED_CONDITION", "objects": []string{"employee_db.dbo.employee.ssn"}},
 			},
 			want: whatRanUnknown + "; no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
-				"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too",
+				"run the query by itself, with values in place of variables; if masking refuses it too, request an access grant for it",
 		},
 		"a statement the engine rejected": {
 			result: map[string]any{"error": `syntax error at or near "SELEC"`},
@@ -838,6 +840,68 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcpsdk.TextContent).Text), &denial))
 			require.Equal(t, tt.result["error"], denial.Message)
 			require.Equal(t, tt.want, denial.Suggestion)
+		})
+	}
+}
+
+func TestQueryDatabase_DenialNamesTheConsoleWhereRequestingIsOff(t *testing.T) {
+	const database = "projects/hr/instances/prod-pg/databases/employee_db"
+	masked := func(databases ...string) map[string]any {
+		return map[string]any{"maskingRefusal": map[string]any{"reason": "MASKED_CONDITION", "databases": databases}}
+	}
+	for name, tt := range map[string]struct {
+		result    map[string]any
+		on, off   string
+		namesTool bool
+	}{
+		"the access check refused the tables": {
+			result: map[string]any{"permissionDenied": map[string]any{
+				"requiredPermissions": []string{"bb.sql.select"}, "resources": []string{database + "/schemas/public/tables/employee"},
+			}},
+			on:        "request an access grant for failedStatement with request_access_grant",
+			off:       "this session may not request access over MCP, so the user requests access to failedStatement in the SQL Editor",
+			namesTool: true,
+		},
+		"masking refused the conditions": {
+			result:    masked(database),
+			on:        "to run it as written, request an access grant with unmask for failedStatement with request_access_grant",
+			off:       "this session may not request access over MCP, so to run it as written, the user requests unmasked access to failedStatement in the SQL Editor",
+			namesTool: true,
+		},
+		"masking refused a read across databases": {
+			result: masked(database, "projects/hr/instances/prod-pg/databases/payroll"),
+			on:     "the user requests unmasked access in the SQL Editor",
+			off:    "the user requests unmasked access in the SQL Editor",
+		},
+		"masking refused a script no grant can cover": {
+			result: masked(),
+			on:     "if masking refuses it too, request an access grant for it",
+			off:    "if masking refuses it too, the user requests access to it in the SQL Editor",
+		},
+	} {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "SQLService/Query") {
+				result := map[string]any{"error": "refused", "statement": "SELECT 1 FROM employee"}
+				maps.Copy(result, tt.result)
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{result}})
+				return
+			}
+			mockListDatabases([]map[string]any{makeDatabase(database, "projects/hr/instances/prod-pg", "projects/hr", "POSTGRES", "ds-admin-1")}).ServeHTTP(w, r)
+		})
+		call := &mcpsdk.CallToolParams{Name: "query_database", Arguments: map[string]any{"database": "employee_db", "statement": "SELECT 1 FROM employee"}}
+		t.Run(name+"/requesting is on", func(t *testing.T) {
+			_, _, session := connectToGatedServer(t, handler, newCustomizedStore(), nil)
+			text := resultText(t, callConfirmedTool(t, session, call))
+			require.Contains(t, text, tt.on)
+			require.Equal(t, tt.namesTool, strings.Contains(text, "request_access_grant"), text)
+		})
+		t.Run(name+"/requesting is off", func(t *testing.T) {
+			_, _, session := connectToGatedServer(t, handler, newCustomizedStore(storepb.MCPSetting_Customized_REQUEST_ACCESS), nil)
+			text := resultText(t, callConfirmedTool(t, session, call))
+			require.Contains(t, text, tt.off)
+			require.NotContains(t, text, "request_access_grant")
+			require.NotContains(t, text, "request an access grant")
 		})
 	}
 }
@@ -909,8 +973,8 @@ func TestQueryDatabase_FailureReportsWhatRan(t *testing.T) {
 		ranAdvice     = "Bytebase ran the statements in ran, in a session that has since closed; check the data before you retry"
 		unknownAdvice = "Bytebase cannot always tell which statements of a failed request ran; if it held a write, check the data before you retry"
 		withheld      = "Rows returned by a procedure call or an OUTPUT clause are hidden because data masking can't be applied to them."
-		wantGrant     = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
-			"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+		wantGrant     = "request an access grant for failedStatement with request_access_grant and, " +
+			"once approved, run it by itself (the project must allow just-in-time access)"
 	)
 	for name, tt := range map[string]struct {
 		statement      string

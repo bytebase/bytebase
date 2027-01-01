@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +49,13 @@ type administration struct {
 	token    string
 	// beforeSave, when set, runs after the confirmation check and before the handler.
 	beforeSave func()
-	profile    *config.Profile
+	// refuse, when set, answers a request before the server does.
+	refuse func(procedure string) error
+	// failWrite, when set, runs on a confirmed write after each interceptor of the
+	// server's chain, named by its place in it. The last place is the handler's.
+	failWrite func(place int) error
+	places    int
+	profile   *config.Profile
 }
 
 type sampleManager struct{ sample.Manager }
@@ -93,13 +100,26 @@ func newAdministration(t *testing.T) *administration {
 	require.NoError(t, err)
 
 	w := &administration{db: db, stores: stores, profile: profile}
-	server := connect.NewServer(
-		apiv1.ErrorInterceptor,
-		auth.NewInternalMCPAuthInterceptor(stores, revalidationSecret, profile).Intercept,
-		apiv1.NewInternalMCPGateInterceptor(stores),
-		apiv1.NewMCPProjectLimitInterceptor(stores),
-		apiv1.NewACLInterceptor(stores, revalidationSecret, iamManager, profile).Intercept,
-		apiv1.NewMCPConfirmInterceptor(stores, licenses, iamManager, profile, sampleManager{}),
+	var chain []connect.ServerInterceptor
+	for place, interceptor := range apiv1.NewInternalMCPInterceptors(stores, revalidationSecret, licenses, iamManager, profile, sampleManager{}) {
+		chain = append(chain, interceptor, func(next connect.ServerFunc) connect.ServerFunc {
+			return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+				if w.refuse != nil && place == 1 {
+					if err := w.refuse(spec.Procedure); err != nil {
+						return err
+					}
+				}
+				return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(any) error {
+					if _, confirmed := auth.MCPConfirmedDecisionFromContext(ctx); confirmed && w.failWrite != nil {
+						return w.failWrite(place)
+					}
+					return nil
+				}})
+			}
+		})
+		w.places = place + 1
+	}
+	chain = append(chain,
 		func(next connect.ServerFunc) connect.ServerFunc {
 			return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 				return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(any) error {
@@ -111,6 +131,7 @@ func newAdministration(t *testing.T) *administration {
 			}
 		},
 	)
+	server := connect.NewServer(chain...)
 	v1connect.RegisterProjectServiceHandler(server, apiv1.NewProjectService(stores, profile, iamManager, nil, licenses))
 	v1connect.RegisterSettingServiceHandler(server, apiv1.NewSettingService(stores, profile, licenses, iamManager))
 	v1connect.RegisterServiceAccountServiceHandler(server, apiv1.NewServiceAccountService(stores, profile))
@@ -154,6 +175,15 @@ func (w *administration) exec(t *testing.T, statement string) {
 	require.NoError(t, err)
 }
 
+// allow sets the workspace's policy to Customized with rows.
+func (w *administration) allow(t *testing.T, rows ...auth.MCPRow) {
+	t.Helper()
+	_, err := w.stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_MCP, Workspace: "ws-test", Value: &storepb.MCPSetting{
+		Capability: storepb.MCPSetting_CUSTOMIZED, Customized: &storepb.MCPSetting_Customized{AllowedRows: rows},
+	}})
+	require.NoError(t, err)
+}
+
 func (w *administration) one(t *testing.T, query string) string {
 	t.Helper()
 	var value string
@@ -173,7 +203,12 @@ func (w *administration) call(t *testing.T, user *asker, tool, operation string,
 	if user != nil {
 		options.ElicitationHandler = user.handle
 	}
-	res, err := connectLegacy(t, w.endpoint, w.token, options).CallTool(context.Background(), &mcp.CallToolParams{
+	settings := func() *storepb.MCPSetting {
+		current, err := w.stores.GetMCPSettings(context.Background(), "ws-test")
+		require.NoError(t, err)
+		return current
+	}
+	res, err := connectLegacy(t, w.endpoint, w.token, options, namesOnlyOpenSteps(t, settings, "")).CallTool(context.Background(), &mcp.CallToolParams{
 		Name: tool, Arguments: map[string]any{"operationId": operation, "body": body},
 	})
 	require.NoError(t, err)
@@ -515,14 +550,14 @@ func TestAdministerWorkspaceSaysABatchMayHaveChangedInPart(t *testing.T) {
 	require.NoError(t, w.db.QueryRowContext(context.Background(), `SELECT environment FROM db WHERE instance = 'pg' AND name = 'a'`).Scan(&environment))
 	require.Equal(t, "test", environment)
 
-	require.Contains(t, refusal.Message, "may have saved more", "the server failed on the second")
+	require.Contains(t, refusal.Message, "may have saved more, "+checkSaved, "the server failed on the second")
 
 	res = w.administer(t, user, "bytebase.v1.DatabaseService.BatchUpdateDatabases", map[string]any{"parent": "-", "requests": []any{update("a"), update("a")}})
 	require.Contains(t, resultToolError(t, res).Message, "nothing changed", "a refusal saves nothing")
 	res = w.administer(t, user, "DatabaseService/UpdateDatabase", update("b"))
-	require.Contains(t, resultToolError(t, res).Message, "the server failed and may have saved some of this")
+	require.Contains(t, resultToolError(t, res).Message, "the server failed and may have saved some of this, "+checkSaved)
 	require.NotContains(t, resultToolError(t, res).Message, "nothing changed")
-	res, _, err := administered(AdministerWorkspaceInput{}, &apiResponse{Status: http.StatusInternalServerError}, nil, true)
+	res, _, err := administered(AdministerWorkspaceInput{}, &apiResponse{Status: http.StatusInternalServerError}, nil, true, unaskedWrite{notDone: "nothing changed"})
 	require.NoError(t, err)
 	require.Contains(t, resultToolError(t, res).Message, "nothing changed", "a check saves nothing")
 
@@ -1178,6 +1213,24 @@ func TestAdministerWorkspaceTestsAConnectionBeforeSavingIt(t *testing.T) {
 		require.Equal(t, int32(1), user.asked.Load(), tc.name)
 		require.Equal(t, tc.before, port(), tc.name)
 
+		// A request that never reaches the test says nothing about the connection.
+		for code, reported := range map[connect.Code]string{connect.CodeUnavailable: "CEILING_UNAVAILABLE", connect.CodePermissionDenied: "PERMISSION_DENIED"} {
+			user, answered := &asker{answer: confirmAnswer(confirmChoiceApply)}, atomic.Int32{}
+			w.refuse = func(string) error {
+				// The first request after the answer checks the change itself.
+				if user.asked.Load() == 0 || answered.Add(1) == 1 {
+					return nil
+				}
+				return connect.NewError(code, "stopped at the gate")
+			}
+			refused := resultToolError(t, w.administer(t, user, tc.operation, tc.body(target.GetPort())))
+			require.Equal(t, reported, refused.Code, "%s: %s", tc.name, refused.Message)
+			require.Equal(t, 1, strings.Count(refused.Message, "nothing changed"), "%s: %s", tc.name, refused.Message)
+			require.Equal(t, code == connect.CodePermissionDenied, strings.Contains(refused.Suggestion, "Bytebase console"), tc.name)
+			require.Equal(t, tc.before, port(), tc.name)
+		}
+		w.refuse = nil
+
 		res = w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, tc.operation, tc.body(target.GetPort()))
 		require.False(t, res.IsError, "%s: %s", tc.name, resultText(t, res))
 		require.Equal(t, target.GetPort(), port(), tc.name)
@@ -1647,6 +1700,25 @@ func TestAdministerWorkspaceRefusesWhatThePlanLacksBeforeItAsks(t *testing.T) {
 		require.Zero(t, user.asked.Load(), "%s: %s", tc.operation, resultText(t, res))
 		require.True(t, res.IsError, "%s: %s", tc.operation, resultText(t, res))
 		require.Contains(t, resultText(t, res), "please upgrade", tc.operation)
+	}
+}
+
+// The administration tool and call_api leave the same record of a refused request.
+func TestARefusedAdministrationIsAuditedWithItsRequest(t *testing.T) {
+	w := newAdministration(t)
+	w.profile.RuntimeEnableAuditLogStdout.Store(true)
+	_, err := w.stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_MCP, Workspace: "ws-test", Value: &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY}})
+	require.NoError(t, err)
+	lines := auditLines(t)
+	for _, tool := range []string{"call_api", "administer_workspace"} {
+		res := w.call(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, tool, "ProjectService/DeleteProject", map[string]any{"name": "projects/hr"})
+		require.Contains(t, allText(res), "READ_ONLY", tool)
+	}
+	got := lines()
+	require.Len(t, got, 2)
+	for _, line := range got {
+		require.Equal(t, "projects/hr", line["resource"])
+		require.Contains(t, line["request"], "projects/hr")
 	}
 }
 

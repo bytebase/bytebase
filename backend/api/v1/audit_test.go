@@ -1023,6 +1023,7 @@ func TestAuditOfWhatTheUserIsAsked(t *testing.T) {
 			DelegatedGrant: grant,
 		})
 		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+		ctx = withMCPSettings(ctx, &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
 		if tc.confirmed {
 			change, _, err := confirm.forms.describe(ctx, tc.procedure, tc.request)
 			require.NoError(t, err, tc.name)

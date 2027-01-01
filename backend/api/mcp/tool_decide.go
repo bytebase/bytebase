@@ -91,6 +91,10 @@ func (d *issueDecision) confirmedProcedure() string { return d.procedure }
 
 func (d *issueDecision) confirmedResource() string { return d.issue }
 
+func (*issueDecision) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionDecideIssues}
+}
+
 func (d *issueDecision) confirmedRequest() proto.Message {
 	if d.procedure == v1connect.IssueServiceApproveIssueProcedure {
 		return &v1pb.ApproveIssueRequest{Name: d.issue}
@@ -121,28 +125,41 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 		return refused, nil, nil
 	}
 
-	// Read on both rounds, so a type this tool does not decide is refused before
-	// any answer is acted on, and an answer is acted on only while the issue
-	// reads as it did when the user was asked.
 	var issue issueView
-	if err := s.readResource(ctx, "/bytebase.v1.IssueService/GetIssue", decision.issue, "get issues", "bb.issues.get", &issue); err != nil {
-		return formatToolError(err), nil, nil
+	var view *confirmationView
+	answer := s.decisionAnswer(ctx, decision, unasked, link)
+	// Read on both rounds, so a type this tool does not decide is refused before
+	// a confirmed answer is acted on, and only while the issue reads as it did
+	// when the user was asked.
+	answer.load = func() error {
+		if err := s.readResource(ctx, "/bytebase.v1.IssueService/GetIssue", decision.issue, "get issues", "bb.issues.get", &issue); err != nil {
+			return err
+		}
+		if refusal := refuseIssueType(issue, decision, link); refusal != nil {
+			s.recordRefusedDecision(ctx, decision, refusal.Message)
+			return refusal
+		}
+		var err error
+		view, err = s.readConfirmationView(ctx, decision, issue)
+		return err
 	}
-	if refusal := refuseIssueType(issue, decision, link); refusal != nil {
-		s.recordRefusedDecision(ctx, decision, refusal.Message)
-		return formatToolError(refusal), nil, nil
-	}
-	view, err := s.readConfirmationView(ctx, decision, issue)
+	reply, ended, err := s.readAnswer(ctx, req, decision, answer)
 	if err != nil {
 		return formatToolError(err), nil, nil
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	digest, err := view.digest()
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
 
-	if reply, answered := s.signedReply(ctx, req, decision, digest); answered {
-		result, output := s.decideOnAnswer(ctx, decision, reply, issue.UpdateTime, link)
+	if reply != nil {
+		if err := answer.checkStillAsked(reply, digest, fmt.Sprintf("what the user confirmed no longer matches %s as it is now", decision.issue)); err != nil {
+			return formatToolError(err), nil, nil
+		}
+		result, output := s.applyIssueDecision(ctx, decision, issue.UpdateTime, unasked, link)
 		return result, output, nil
 	}
 
@@ -208,32 +225,30 @@ func (s *Server) recordRefusedDecision(ctx context.Context, decision *issueDecis
 	audit.RecordOutOfBandAudit(ctx, s.store, s.profile.RuntimeEnableAuditLogStdout.Load(), getWorkspaceID(ctx), row)
 }
 
-// decideOnAnswer acts on the answer to a form this server sent. Only the
-// form's action decides, and only while what the user was asked about still
-// matches the issue. A decline is reported before staleness is checked, so a
-// user who said no is not asked again.
-func (s *Server) decideOnAnswer(ctx context.Context, decision *issueDecision, reply *confirmationReply, issueUpdateTime, link string) (*mcp.CallToolResult, any) {
-	switch choice, why := confirmationOutcome(reply.response); choice {
-	case confirmChoiceApply:
-	case confirmChoiceChange:
-		return textResult(fmt.Sprintf("Not %s: %s. Ask them what to change, such as the decision or its comment, then call decide_issue again.\nIssue: %s",
-			decision.pastTense(), why, link)), nil
-	default:
-		return textResult(fmt.Sprintf("Not %s: %s, so nothing changed. Do not retry unless the user asks.\nIssue: %s",
-			decision.pastTense(), why, link)), nil
+// decisionAnswer reads the answer to a form this server sent, all but its load.
+func (s *Server) decisionAnswer(ctx context.Context, decision *issueDecision, unasked unaskedWrite, link string) answerReader {
+	return answerReader{
+		unasked: unasked,
+		admit:   func() error { return s.admitWrite(ctx, decision, unasked) },
+		check:   func() error { return s.checkBeforeAsking(ctx, decision, unasked) },
+		declined: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("Not %s: %s, so nothing changed. Do not retry unless the user asks.\nIssue: %s", decision.pastTense(), why, link))
+		},
+		revise: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("Not %s: %s. Ask them what to change, such as the decision or its comment, then call decide_issue again.\nIssue: %s", decision.pastTense(), why, link))
+		},
+		stale: func(why string) error {
+			return &toolError{
+				Code:       "STALE_CONFIRMATION",
+				Message:    fmt.Sprintf("%s, so it was not %s and nothing changed", why, decision.pastTense()),
+				Suggestion: "call decide_issue again to ask the user about the issue as it is now",
+			}
+		},
 	}
-	if why := reply.staleReason(fmt.Sprintf("what the user confirmed no longer matches %s as it is now", decision.issue)); why != "" {
-		return formatToolError(&toolError{
-			Code:       "STALE_CONFIRMATION",
-			Message:    fmt.Sprintf("%s, so it was not %s and nothing changed", why, decision.pastTense()),
-			Suggestion: "call decide_issue again to ask the user about the issue as it is now",
-		}), nil
-	}
-	return s.applyIssueDecision(ctx, decision, issueUpdateTime, link)
 }
 
 // applyIssueDecision records the confirmed decision.
-func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision, issueUpdateTime, link string) (*mcp.CallToolResult, any) {
+func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision, issueUpdateTime string, unasked unaskedWrite, link string) (*mcp.CallToolResult, any) {
 	confirmedAt, err := time.Parse(time.RFC3339Nano, issueUpdateTime)
 	if err != nil {
 		return formatToolError(errors.Wrapf(err, "failed to read the update time of %s, so it was not %s", decision.issue, decision.pastTense())), nil
@@ -246,7 +261,7 @@ func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision
 		Procedure:       decision.procedure,
 		Resource:        decision.issue,
 		IssueUpdateTime: confirmedAt,
-		Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
+		Actions:         decision.actions(),
 	})
 	resp, err := s.apiRequest(confirmedCtx, decision.procedure, map[string]any{
 		"name":    decision.issue,
@@ -256,8 +271,7 @@ func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision
 		return formatToolError(errors.Wrapf(err, "failed to %s %s", decision.verb(), decision.issue)), nil
 	}
 	if resp.Status >= 400 {
-		return formatToolError(errors.Errorf("failed to %s %s: HTTP %d: %s; check the issue's current state: %s",
-			decision.verb(), decision.issue, resp.Status, parseError(resp.Body), link)), nil
+		return formatToolError(failedWrite(resp, fmt.Sprintf("failed to %s %s (check the issue's current state: %s)", decision.verb(), decision.issue, link), unasked)), nil
 	}
 
 	var decided issueView

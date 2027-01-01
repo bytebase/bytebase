@@ -2,24 +2,41 @@ package v1
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path"
+	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/api/annotations"
+	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -245,8 +262,8 @@ var mcpDeniedClasses = []v1pb.MCPMethodClass{v1pb.MCPMethodClass_FORBIDDEN, v1pb
 // a check that cannot fail. What can drift is the vocabulary. So this reads the
 // two enums out of the compiled descriptors and holds the tables against them:
 // every class is served by some mode or denied, never both and never neither,
-// and every ceiling mode says what it serves. Add a fifth class to
-// MCPMethodClass, or a fourth mode to MCPCapability, and the build fails until
+// and every ceiling mode says what it serves. Add a class to
+// MCPMethodClass, or a mode to MCPCapability, and the build fails until
 // somebody decides who serves it — which is the decision that would otherwise
 // be made by whichever `switch` in the gate happened to have a default arm.
 //
@@ -385,7 +402,10 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 	values := storepb.MCPSetting_Capability(0).Descriptor().Values()
 	for i := range values.Len() {
 		capability := storepb.MCPSetting_Capability(values.Get(i).Number())
-		verdict := auth.ClassifyMCPCeiling(&storepb.MCPSetting{Capability: capability}, nil)
+		// The list is what CUSTOMIZED needs to serve; the other modes ignore it.
+		setting := customizedCeiling(storepb.MCPSetting_Customized_READ_WORKSPACE).setting
+		setting.Capability = capability
+		verdict := auth.ClassifyMCPCeiling(setting, nil)
 		require.Equal(t, len(auth.MCPServingClasses()[capability]) > 0, verdict == auth.MCPCeilingServes,
 			"%v: the serving table and auth.ClassifyMCPCeiling disagree about whether this ceiling serves anything", capability)
 	}
@@ -418,6 +438,7 @@ func TestMCPCapabilityEnumsAgree(t *testing.T) {
 		}
 		require.Equal(t, stored.String(), convertToV1MCPCapability(stored).String(), "stored mode %v has no API mode", stored)
 	}
+	require.Equal(t, storepb.MCPSetting_Customized_Row_name, v1pb.MCPSetting_Customized_Row_name, "rows convert by number")
 }
 
 // TestLintClausesFireWhenBroken is the RED half: one mutation per clause,
@@ -495,6 +516,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 			storepb.MCPSetting_READ_WRITE: {
 				v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE, v1pb.MCPMethodClass_EXCLUDED,
 			},
+			storepb.MCPSetting_CUSTOMIZED: {},
 		}
 		// The real rows are passed deliberately: dozens of them carry EXCLUDED,
 		// and the diagnosis worth reading is the one about the table, not one per
@@ -518,6 +540,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 			storepb.MCPSetting_DISABLED:   {},
 			storepb.MCPSetting_READ_ONLY:  {v1pb.MCPMethodClass_READ},
 			storepb.MCPSetting_READ_WRITE: {v1pb.MCPMethodClass_READ},
+			storepb.MCPSetting_CUSTOMIZED: {v1pb.MCPMethodClass_READ},
 		}, mcpDeniedClasses, classes, modes))
 	})
 
@@ -526,6 +549,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 			checkEveryClassHasAServingDecision(nil, map[storepb.MCPSetting_Capability][]v1pb.MCPMethodClass{
 				storepb.MCPSetting_READ_ONLY:  {v1pb.MCPMethodClass_READ},
 				storepb.MCPSetting_READ_WRITE: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
+				storepb.MCPSetting_CUSTOMIZED: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
 			}, mcpDeniedClasses, classes, modes))
 	})
 
@@ -574,6 +598,198 @@ func TestMCPRequestKindTableCoversServedMethods(t *testing.T) {
 	require.ElementsMatch(t, served, slices.Collect(maps.Keys(mcpRequestKindTable)))
 }
 
+// TestMCPRowsHoldTheseMethods is the list the capability ladder publishes, written
+// out apart from the table, so that a method moves to another row only on purpose.
+// It takes an empty request: TestMCPGateServesOnlyAllowedRows has the ones whose
+// fields choose the row.
+func TestMCPRowsHoldTheseMethods(t *testing.T) {
+	t.Parallel()
+	want := map[mcpRow]string{
+		mcpRowReadSchemas: `
+			DatabaseService/DiffMetadata DatabaseService/DiffSchema DatabaseService/GetDatabaseMetadata DatabaseService/GetDatabaseSDLSchema
+			DatabaseService/GetDatabaseSchema DatabaseService/GetSchemaString ReleaseService/CheckRelease`,
+		mcpRowRunQueries: `
+			QueryHistoryService/GetQueryHistory QueryHistoryService/SearchQueryHistories ReleaseService/CheckRelease SQLService/Export
+			SQLService/GetQueryHistory SQLService/Query SQLService/SearchQueryHistories SavedQueryService/GetSavedQuery SavedQueryService/GetSavedQueryPolicy
+			SavedQueryService/SearchSavedQueries SavedQueryService/SearchSavedQueryFolders`,
+		mcpRowReadChanges: `
+			AccessGrantService/GetAccessGrant AccessGrantService/ListAccessGrants AccessGrantService/SearchMyAccessGrants ChangelogService/GetChangelog
+			ChangelogService/ListChangelogs IssueService/GetIssue IssueService/GetIssueComment IssueService/GetReviewRun IssueService/ListIssueComments
+			IssueService/ListIssues IssueService/SearchIssues PlanService/GetPlan PlanService/GetPlanCheckRun PlanService/ListPlans ReleaseService/CheckRelease
+			ReleaseService/GetRelease ReleaseService/ListReleaseCategories ReleaseService/ListReleases RevisionService/BatchCreateRevisions RevisionService/GetRevision
+			RevisionService/ListRevisions RolloutService/GetRollout RolloutService/GetTaskRun RolloutService/GetTaskRunLog RolloutService/GetTaskRunSession
+			RolloutService/ListRollouts RolloutService/ListTaskRuns RolloutService/PreviewTaskRunRollback SheetService/GetSheet`,
+		mcpRowReadWorkspace: `
+			ActuatorService/GetActuatorInfo AuthService/GetAuthenticationInfo DatabaseGroupService/GetDatabaseGroup DatabaseGroupService/ListDatabaseGroups
+			DatabaseService/BatchGetDatabases DatabaseService/GetDatabase DatabaseService/ListDatabases DatabaseService/SearchDatabases
+			InstanceRoleService/ListInstanceRoles InstanceService/GetInstance InstanceService/ListInstances ProjectService/BatchGetProjects
+			ProjectService/GetProject ProjectService/ListProjects ProjectService/SearchProjects SubscriptionService/GetSubscription UserService/GetCurrentUser
+			WorkspaceService/GetWorkspace WorkspaceService/ListWorkspaces`,
+		mcpRowReadAuditLog: `
+			AuditLogService/ExportAuditLogs AuditLogService/SearchAuditLogs QueryHistoryService/ListQueryHistories SQLService/ListQueryHistories`,
+		mcpRowReadPolicies: `
+			CelService/BatchDeparse CelService/BatchParse DatabaseCatalogService/GetDatabaseCatalog GroupService/BatchGetGroups GroupService/GetGroup
+			GroupService/ListGroups GroupService/SearchGroups IdentityProviderService/GetIdentityProvider IdentityProviderService/ListIdentityProviders
+			OrgPolicyService/GetPolicy OrgPolicyService/ListPolicies ProjectService/GetIamPolicy ReviewConfigService/GetReviewConfig
+			ReviewConfigService/ListReviewConfigs RoleService/GetRole RoleService/ListRoles ServiceAccountService/GetServiceAccount
+			ServiceAccountService/ListServiceAccounts SettingService/GetSetting SettingService/ListSettings UserService/BatchGetUsers UserService/GetUser
+			UserService/ListUsers WorkloadIdentityService/GetWorkloadIdentity WorkloadIdentityService/ListWorkloadIdentities
+			WorkspaceService/GetIamPolicy`,
+		mcpRowRunStatements: `
+			SQLService/Query`,
+		mcpRowExport: `
+			SQLService/Export`,
+		mcpRowSavedQueries: `
+			SavedQueryService/CreateSavedQuery SavedQueryService/DeleteSavedQuery SavedQueryService/GetSavedQuery SavedQueryService/GetSavedQueryPolicy
+			SavedQueryService/MoveMySavedQueries SavedQueryService/SearchSavedQueries SavedQueryService/SearchSavedQueryFolders
+			SavedQueryService/SetSavedQueryPolicy SavedQueryService/UpdateSavedQuery SavedQueryService/UpdateSavedQueryStar`,
+		mcpRowPropose: `
+			DatabaseService/DiffMetadata DatabaseService/DiffSchema IssueService/BatchUpdateIssuesStatus IssueService/CreateIssue
+			IssueService/CreateIssueComment IssueService/RequestIssue IssueService/RetryIssueApproval IssueService/RunReview IssueService/UpdateIssue
+			IssueService/UpdateIssueComment PlanService/CancelPlanCheckRun PlanService/CreatePlan PlanService/RunPlanChecks PlanService/UpdatePlan
+			ReleaseService/CheckRelease ReleaseService/CreateRelease ReleaseService/DeleteRelease ReleaseService/UndeleteRelease ReleaseService/UpdateRelease
+			RevisionService/BatchCreateRevisions RevisionService/DeleteRevision SheetService/BatchCreateSheets SheetService/CreateSheet`,
+		mcpRowRollOut: `
+			RolloutService/BatchCancelTaskRuns RolloutService/BatchRunTasks RolloutService/BatchSkipTasks RolloutService/CreateRollout`,
+		mcpRowApprove: `
+			IssueService/ApproveIssue IssueService/RejectIssue`,
+		mcpRowRequestAccess: `
+			AccessGrantService/CreateAccessGrant IssueService/RequestIssue IssueService/RetryIssueApproval`,
+		mcpRowDataAccess: `
+			AccessGrantService/ActivateAccessGrant AccessGrantService/RevokeAccessGrant`,
+		mcpRowInstances: `
+			InstanceService/AddDataSource InstanceService/BatchSyncInstances InstanceService/BatchUpdateInstances InstanceService/CreateInstance
+			InstanceService/DeleteInstance InstanceService/DiscoverNeonBranches InstanceService/ImportInstances InstanceService/ListInstanceDatabase
+			InstanceService/PrepareSampleProjectInstance InstanceService/RemoveDataSource InstanceService/SyncInstance InstanceService/UndeleteInstance
+			InstanceService/UpdateDataSource InstanceService/UpdateInstance`,
+		mcpRowDatabases: `
+			DatabaseGroupService/CreateDatabaseGroup DatabaseGroupService/DeleteDatabaseGroup DatabaseGroupService/UpdateDatabaseGroup
+			DatabaseService/BatchSyncDatabases DatabaseService/BatchUpdateDatabases DatabaseService/SyncDatabase DatabaseService/UpdateDatabase`,
+		mcpRowProjects: `
+			ProjectService/AddWebhook ProjectService/BatchDeleteProjects ProjectService/CreateProject ProjectService/DeleteProject ProjectService/RemoveWebhook
+			ProjectService/TestWebhook ProjectService/UndeleteProject ProjectService/UpdateProject ProjectService/UpdateWebhook`,
+		mcpRowAccounts: `
+			ProjectService/SetIamPolicy ServiceAccountService/CreateServiceAccount ServiceAccountService/DeleteServiceAccount
+			ServiceAccountService/UndeleteServiceAccount ServiceAccountService/UpdateServiceAccount WorkloadIdentityService/CreateWorkloadIdentity
+			WorkloadIdentityService/DeleteWorkloadIdentity WorkloadIdentityService/UndeleteWorkloadIdentity WorkloadIdentityService/UpdateWorkloadIdentity`,
+		mcpRowWorkspaceSettings: `
+			WorkspaceService/UpdateWorkspace`,
+		mcpRowConnectedServices: `
+			SettingService/TestEmailSetting`,
+		mcpRowUsers: `
+			GroupService/CreateGroup GroupService/DeleteGroup GroupService/UpdateGroup ProjectService/SetIamPolicy UserService/DeleteUser
+			UserService/UndeleteUser WorkspaceService/SetIamPolicy`,
+		mcpRowCustomRoles: `
+			RoleService/CreateRole RoleService/DeleteRole RoleService/UpdateRole`,
+		mcpRowSignIn: `
+			IdentityProviderService/CreateIdentityProvider IdentityProviderService/DeleteIdentityProvider IdentityProviderService/TestIdentityProvider
+			IdentityProviderService/UpdateIdentityProvider WorkspaceService/RotateDirectorySyncToken`,
+		mcpRowChangePolicies: `
+			ReviewConfigService/CreateReviewConfig ReviewConfigService/DeleteReviewConfig ReviewConfigService/UpdateReviewConfig`,
+		mcpRowDataPolicies: `
+			DatabaseCatalogService/UpdateDatabaseCatalog`,
+	}
+	// Their name or type chooses the row, and an empty request has none.
+	byName := []string{"OrgPolicyService/CreatePolicy", "OrgPolicyService/DeletePolicy", "OrgPolicyService/UpdatePolicy", "SettingService/UpdateSetting"}
+	got := map[mcpRow][]string{}
+	for procedure, kindsOf := range mcpRequestKindTable {
+		name := strings.TrimPrefix(procedure, "/bytebase.v1.")
+		kinds := kindsOf(newRequestOf(t, procedure))
+		require.Equal(t, slices.Contains(byName, name), kinds.refused != "", name)
+		rows := slices.Concat(rowsOf(kinds.all), rowsOf(kinds.oneOf), rowsOf(kinds.later))
+		slices.Sort(rows)
+		for _, row := range slices.Compact(rows) {
+			got[row] = append(got[row], name)
+		}
+	}
+	for row, names := range want {
+		require.ElementsMatch(t, strings.Fields(names), got[row], auth.MCPRowLabel(row))
+	}
+	require.Len(t, got, len(want))
+}
+
+// TestMCPFiltersMatchOnlyOnWhatTheirRowReads lists what every list filter can
+// match on. A match tells what is stored, so a field that belongs to another row
+// needs that row, as listDatabasesKinds does for a table.
+func TestMCPFiltersMatchOnlyOnWhatTheirRowReads(t *testing.T) {
+	t.Parallel()
+	want := map[string]string{
+		"GetListDatabaseFilter":              "engine environment exclude_unassigned instance name project table",
+		"GetListInstanceFilter":              "engine environment host name port project resource_id state",
+		"GetListProjectFilter":               "exclude_default name resource_id state",
+		"GetAccountListFilter":               "email name project state",
+		"GetListGroupFilter":                 "email name project title",
+		"GetListPlanFilter":                  "change_database_config create_database_config create_time creator has_release has_rollout release spec_type state task_status title",
+		"GetListRolloutFilter":               "task_type update_time",
+		"GetIssueCommentListFilter":          "",
+		"GetListAccessGrantFilter":           "container create_time creator expire_time export issue name query query_hash schema status target unmask",
+		"GetSearchAuditLogsFilter":           "create_time",
+		"GetListQueryHistoryFilter":          "database instance project statement type",
+		"GetListQueryHistoriesCreatorFilter": "creator",
+		"GetSearchSavedQueryFilter":          "creator folder name shared starred title",
+		"GetListSavedQueryFilter":            "creator",
+		"parseChangelogFilter":               "create_time has_schema_snapshot status",
+		"getDatabaseMetadataFilter":          "schema table",
+		"validateProjectInstanceListFilter":  "project",
+		"getIssueFind":                       "approval_status create_time creator current_approver labels risk_level status type",
+		"parseCategoryFilter":                "",
+		// These only choose the request's rows and its projects.
+		"listDatabasesKinds": "",
+		"filterTermProjects": "project",
+	}
+	got := map[string]string{}
+	inStore, err := filepath.Glob("../../store/*.go")
+	require.NoError(t, err)
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, name := range append(files, inStore...) {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			parses, fields := false, []string{}
+			add := func(nodes ...ast.Expr) {
+				for _, node := range nodes {
+					if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
+						fields = append(fields, strings.Trim(literal.Value, `"`))
+					}
+				}
+			}
+			ast.Inspect(fn.Body, func(node ast.Node) bool {
+				switch node := node.(type) {
+				case *ast.SelectorExpr:
+					parses = parses || node.Sel.Name == "ParseCELFilter"
+				case *ast.CaseClause:
+					add(node.List...)
+				case *ast.BinaryExpr:
+					if on, ok := node.X.(*ast.Ident); ok && on.Name == "variable" {
+						add(node.Y)
+					}
+				default:
+				}
+				return true
+			})
+			if parses {
+				for _, param := range fn.Type.Params.List {
+					if pointer, ok := param.Type.(*ast.StarExpr); ok {
+						on, ok := pointer.X.(*ast.Ident)
+						require.False(t, ok && on.Name == "Store", "%s looks something up for a filter, where TestMCPLookupsUseTheRowOfWhatTheyRead does not see it", fn.Name.Name)
+					}
+				}
+				slices.Sort(fields)
+				got[fn.Name.Name] = strings.Join(slices.Compact(fields), " ")
+			}
+		}
+	}
+	require.Equal(t, want, got)
+}
+
 func TestMCPIssueRequestRows(t *testing.T) {
 	t.Parallel()
 	roleRequest, change := &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}, &v1pb.Issue{Type: v1pb.Issue_DATABASE_CHANGE}
@@ -588,7 +804,7 @@ func TestMCPIssueRequestRows(t *testing.T) {
 		{"an update that may create another issue", v1connect.IssueServiceUpdateIssueProcedure, &v1pb.UpdateIssueRequest{Issue: change, AllowMissing: true}, mcpRowPropose},
 		{"an edit of a role request", v1connect.IssueServiceUpdateIssueProcedure, &v1pb.UpdateIssueRequest{Issue: roleRequest}, mcpRowPropose},
 	} {
-		require.Equal(t, mcpRequestKinds{all: []mcpRequestKind{quietKind(tc.want)}}, mcpRequestKindTable[tc.procedure](tc.request), tc.name)
+		require.Equal(t, []mcpRequestKind{quietKind(tc.want)}, mcpRequestKindTable[tc.procedure](tc.request).all, tc.name)
 	}
 }
 
@@ -602,7 +818,7 @@ func TestMCPGeneralFormsCoverWhatAsks(t *testing.T) {
 	}
 	for procedure, kindsOf := range mcpRequestKindTable {
 		kinds := kindsOf(newRequestOf(t, procedure))
-		if kinds.refused != "" || len(kinds.actions())+len(kinds.oneOf) == 0 {
+		if kinds.refused != "" || len(kinds.actions())+len(actionsOf(kinds.oneOf)) == 0 {
 			continue
 		}
 		if ownTool[procedure] == "" {
@@ -614,6 +830,25 @@ func TestMCPGeneralFormsCoverWhatAsks(t *testing.T) {
 	}
 }
 
+// An answered request only finds out whether it still asks, so one that does not
+// ask stops before its handler, whatever method it is sent to.
+func TestMCPAnsweredRequestReachesOnlyAHandlerThatAsks(t *testing.T) {
+	t.Parallel()
+	in := &mcpConfirmInterceptor{forms: &mcpForms{}}
+	reached := map[string]bool{}
+	for procedure := range mcpRequestKindTable {
+		if mcpAsksWithGeneralForm(procedure) {
+			continue // TestMCPGeneralForms holds these, which read what is stored.
+		}
+		if _, err := in.confirm(auth.WithMCPAnswered(context.Background()), procedure, newRequestOf(t, procedure)); err == nil {
+			reached[procedure] = true
+		} else {
+			require.Empty(t, changeToConfirm(t, err).Digest, procedure)
+		}
+	}
+	require.Equal(t, mcpHandlerAsks, reached)
+}
+
 func newRequestOf(t *testing.T, procedure string) proto.Message {
 	t.Helper()
 	name := protoreflect.FullName(strings.ReplaceAll(strings.TrimPrefix(procedure, "/"), "/", "."))
@@ -622,6 +857,1525 @@ func newRequestOf(t *testing.T, procedure string) proto.Message {
 	message, err := protoregistry.GlobalTypes.FindMessageByName(descriptor.(protoreflect.MethodDescriptor).Input().FullName())
 	require.NoError(t, err)
 	return message.New().Interface()
+}
+
+// customizedCeiling is a workspace on Customized with rows on.
+func customizedCeiling(rows ...auth.MCPRow) mcpGateStore {
+	return mcpGateStore{setting: &storepb.MCPSetting{Capability: storepb.MCPSetting_CUSTOMIZED, Customized: &storepb.MCPSetting_Customized{AllowedRows: rows}}}
+}
+
+// everyMCPRow reads the rows off the proto, not off the server's own list.
+func everyMCPRow() []auth.MCPRow {
+	var rows []auth.MCPRow
+	for number := range storepb.MCPSetting_Customized_Row_name {
+		if number != 0 {
+			rows = append(rows, auth.MCPRow(number))
+		}
+	}
+	slices.Sort(rows)
+	return rows
+}
+
+func mcpRowsWithout(off ...auth.MCPRow) []auth.MCPRow {
+	return slices.DeleteFunc(everyMCPRow(), func(row auth.MCPRow) bool { return slices.Contains(off, row) })
+}
+
+// TestMCPGateServesOnlyAllowedRows has the rows each kind of request uses, as
+// docs/design/mcp-customized-mode.md gives them. Every request carries the user's
+// confirmation, so a refusal is the row's.
+func mailTest(password string, authentication v1pb.EmailSetting_SMTPConfig_Authentication) *v1pb.TestEmailSettingRequest {
+	return &v1pb.TestEmailSettingRequest{EmailSetting: &v1pb.EmailSetting{Config: &v1pb.EmailSetting_Smtp{Smtp: &v1pb.EmailSetting_SMTPConfig{Host: "smtp.example.com", Password: password, Authentication: authentication}}}}
+}
+
+func TestMCPGateServesOnlyAllowedRows(t *testing.T) {
+	t.Parallel()
+	const (
+		schemas     = storepb.MCPSetting_Customized_READ_SCHEMAS
+		queries     = storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES
+		readChanges = storepb.MCPSetting_Customized_READ_CHANGES
+		basics      = storepb.MCPSetting_Customized_READ_WORKSPACE
+		auditLog    = storepb.MCPSetting_Customized_READ_AUDIT_LOG
+		policies    = storepb.MCPSetting_Customized_READ_POLICIES
+		export      = storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS
+		saved       = storepb.MCPSetting_Customized_MANAGE_SAVED_QUERIES
+		propose     = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+		rollOut     = storepb.MCPSetting_Customized_ROLL_OUT_CHANGES
+		decide      = storepb.MCPSetting_Customized_DECIDE_ISSUES
+		request     = storepb.MCPSetting_Customized_REQUEST_ACCESS
+		dataAccess  = storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS
+		instances   = storepb.MCPSetting_Customized_MANAGE_INSTANCES
+		databases   = storepb.MCPSetting_Customized_MANAGE_DATABASES
+		projects    = storepb.MCPSetting_Customized_MANAGE_PROJECTS
+		accounts    = storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS
+		workspace   = storepb.MCPSetting_Customized_MANAGE_WORKSPACE_SETTINGS
+		services    = storepb.MCPSetting_Customized_MANAGE_CONNECTED_SERVICES
+		users       = storepb.MCPSetting_Customized_MANAGE_USERS
+		roles       = storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES
+		signIn      = storepb.MCPSetting_Customized_MANAGE_SIGN_IN
+		changeRules = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES
+		dataRules   = storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES
+		full        = v1pb.ChangelogView_CHANGELOG_VIEW_FULL
+	)
+	rows := func(rows ...auth.MCPRow) []auth.MCPRow { return rows }
+	profile := func(paths ...string) *v1pb.UpdateSettingRequest {
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_PROFILE"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}}
+	}
+	covered := map[auth.MCPRow]bool{}
+	for _, tc := range []struct {
+		name      string
+		procedure string
+		request   proto.Message
+		// uses are the rows the request needs, all of them, and either the rows of
+		// which it needs one.
+		uses, either []auth.MCPRow
+	}{
+		{"a database's tables", v1connect.DatabaseServiceGetDatabaseMetadataProcedure, nil, rows(schemas), nil},
+		{"a database's schema", v1connect.DatabaseServiceGetDatabaseSchemaProcedure, nil, rows(schemas), nil},
+		{"a database's schema as files", v1connect.DatabaseServiceGetDatabaseSDLSchemaProcedure, nil, rows(schemas), nil},
+		{"one object's schema", v1connect.DatabaseServiceGetSchemaStringProcedure, nil, rows(schemas), nil},
+		{"a query", v1connect.SQLServiceQueryProcedure, nil, rows(queries), nil},
+		{"the user's own query history", v1connect.QueryHistoryServiceSearchQueryHistoriesProcedure, nil, rows(queries), nil},
+		{"one of the user's queries", v1connect.QueryHistoryServiceGetQueryHistoryProcedure, nil, rows(queries), nil},
+		{"the user's own query history, by its old name", v1connect.SQLServiceSearchQueryHistoriesProcedure, nil, rows(queries), nil},
+		{"one of the user's queries, by its old name", v1connect.SQLServiceGetQueryHistoryProcedure, nil, rows(queries), nil},
+		{"a saved query", v1connect.SavedQueryServiceGetSavedQueryProcedure, nil, nil, rows(queries, saved)},
+		{"finding saved queries", v1connect.SavedQueryServiceSearchSavedQueriesProcedure, nil, nil, rows(queries, saved)},
+		{"the folders of saved queries", v1connect.SavedQueryServiceSearchSavedQueryFoldersProcedure, nil, nil, rows(queries, saved)},
+		{"who a saved query is shared with", v1connect.SavedQueryServiceGetSavedQueryPolicyProcedure, nil, nil, rows(queries, saved)},
+		{"an instance's database roles", v1connect.InstanceRoleServiceListInstanceRolesProcedure, nil, rows(basics), nil},
+		{"a project", v1connect.ProjectServiceGetProjectProcedure, nil, rows(basics), nil},
+		{"an issue", v1connect.IssueServiceGetIssueProcedure, nil, rows(readChanges), nil},
+		{"a changelog", v1connect.ChangelogServiceGetChangelogProcedure, &v1pb.GetChangelogRequest{}, rows(readChanges), nil},
+		{"a changelog with its schema", v1connect.ChangelogServiceGetChangelogProcedure, &v1pb.GetChangelogRequest{View: full}, rows(readChanges, schemas), nil},
+		{"changelogs with their schemas", v1connect.ChangelogServiceListChangelogsProcedure, &v1pb.ListChangelogsRequest{View: full}, rows(readChanges, schemas), nil},
+		{"the audit log", v1connect.AuditLogServiceSearchAuditLogsProcedure, nil, rows(auditLog), nil},
+		{"other people's query history", v1connect.QueryHistoryServiceListQueryHistoriesProcedure, nil, rows(auditLog), nil},
+		{"other people's query history, by its old name", v1connect.SQLServiceListQueryHistoriesProcedure, nil, rows(auditLog), nil},
+		{"the workspace's roles", v1connect.RoleServiceListRolesProcedure, nil, rows(policies), nil},
+
+		{"an export", v1connect.SQLServiceExportProcedure, nil, rows(export, queries), nil},
+		{"a new saved query", v1connect.SavedQueryServiceCreateSavedQueryProcedure, nil, rows(saved), nil},
+		{"a new plan", v1connect.PlanServiceCreatePlanProcedure, nil, rows(propose), nil},
+		{"a comment", v1connect.IssueServiceCreateIssueCommentProcedure, &v1pb.CreateIssueCommentRequest{IssueComment: &v1pb.IssueComment{Comment: "c"}}, rows(propose), nil},
+		{"a comment on a line of a stored statement", v1connect.IssueServiceCreateIssueCommentProcedure, &v1pb.CreateIssueCommentRequest{IssueComment: &v1pb.IssueComment{StatementAnchor: &v1pb.StatementAnchor{}}}, rows(propose, readChanges), nil},
+		{"a reply in a thread", v1connect.IssueServiceCreateIssueCommentProcedure, &v1pb.CreateIssueCommentRequest{IssueComment: &v1pb.IssueComment{Root: new("projects/p/issues/1/issueComments/1")}}, rows(propose, readChanges), nil},
+		{"an edited comment", v1connect.IssueServiceUpdateIssueCommentProcedure, &v1pb.UpdateIssueCommentRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}}}, rows(propose), nil},
+		{"a resolved thread", v1connect.IssueServiceUpdateIssueCommentProcedure, &v1pb.UpdateIssueCommentRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"thread_state"}}}, rows(propose, readChanges), nil},
+		{"a comment on a stored statement that an update creates", v1connect.IssueServiceUpdateIssueCommentProcedure, &v1pb.UpdateIssueCommentRequest{AllowMissing: true, IssueComment: &v1pb.IssueComment{StatementAnchor: &v1pb.StatementAnchor{}}}, rows(propose, readChanges), nil},
+		{"a revision", v1connect.RevisionServiceBatchCreateRevisionsProcedure, &v1pb.BatchCreateRevisionsRequest{Requests: []*v1pb.CreateRevisionRequest{{Revision: &v1pb.Revision{Version: "1"}}}}, rows(propose, readChanges), nil},
+		{"a new change issue", v1connect.IssueServiceCreateIssueProcedure, &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Type: v1pb.Issue_DATABASE_CHANGE}}, rows(propose), nil},
+		{"comparing two schemas", v1connect.DatabaseServiceDiffSchemaProcedure, nil, rows(propose, schemas), nil},
+		{"comparing two versions of the tables", v1connect.DatabaseServiceDiffMetadataProcedure, nil, rows(propose, schemas), nil},
+		{"comparing with an earlier schema", v1connect.DatabaseServiceDiffSchemaProcedure, &v1pb.DiffSchemaRequest{Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: "instances/i/databases/d/changelogs/1"}}, rows(propose, schemas, readChanges), nil},
+		{"comparing from an earlier schema", v1connect.DatabaseServiceDiffSchemaProcedure, &v1pb.DiffSchemaRequest{Name: "instances/i/databases/d/changelogs/1"}, rows(propose, schemas, readChanges), nil},
+		{"checking a versioned release", v1connect.ReleaseServiceCheckReleaseProcedure, &v1pb.CheckReleaseRequest{Release: &v1pb.Release{Type: v1pb.Release_VERSIONED}}, rows(propose, schemas, readChanges, queries), nil},
+		{"checking a declarative release", v1connect.ReleaseServiceCheckReleaseProcedure, &v1pb.CheckReleaseRequest{Release: &v1pb.Release{Type: v1pb.Release_DECLARATIVE}}, rows(propose, schemas, readChanges), nil},
+		{"a new policy of review rules", v1connect.OrgPolicyServiceCreatePolicyProcedure, &v1pb.CreatePolicyRequest{Policy: &v1pb.Policy{Type: v1pb.PolicyType_REVIEW_RULE}}, rows(changeRules, policies), nil},
+		{"a new rollout policy", v1connect.OrgPolicyServiceCreatePolicyProcedure, &v1pb.CreatePolicyRequest{Policy: &v1pb.Policy{Type: v1pb.PolicyType_ROLLOUT_POLICY}}, rows(changeRules), nil},
+		{"a sign-in provider test with the stored secret", v1connect.IdentityProviderServiceTestIdentityProviderProcedure, nil, rows(signIn, policies), nil},
+		{"a new rollout", v1connect.RolloutServiceCreateRolloutProcedure, nil, rows(rollOut), nil},
+		{"running tasks", v1connect.RolloutServiceBatchRunTasksProcedure, nil, rows(rollOut, readChanges), nil},
+		{"skipping tasks", v1connect.RolloutServiceBatchSkipTasksProcedure, nil, rows(rollOut), nil},
+		{"canceling task runs", v1connect.RolloutServiceBatchCancelTaskRunsProcedure, nil, rows(rollOut), nil},
+		{"approving an issue", v1connect.IssueServiceApproveIssueProcedure, nil, rows(decide, readChanges), nil},
+		{"a new role request", v1connect.IssueServiceCreateIssueProcedure, &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}}, rows(request), nil},
+		{"a new access request", v1connect.AccessGrantServiceCreateAccessGrantProcedure, nil, rows(request), nil},
+		{"a retried approval check", v1connect.IssueServiceRetryIssueApprovalProcedure, nil, nil, rows(propose, request)},
+		{"an issue sent back for review", v1connect.IssueServiceRequestIssueProcedure, nil, nil, rows(propose, request)},
+		{"a reactivated access grant", v1connect.AccessGrantServiceActivateAccessGrantProcedure, nil, rows(dataAccess, readChanges), nil},
+
+		{"a new instance", v1connect.InstanceServiceCreateInstanceProcedure, nil, rows(instances), nil},
+		{"a new database group", v1connect.DatabaseGroupServiceCreateDatabaseGroupProcedure, nil, rows(databases), nil},
+		{"an archived project", v1connect.ProjectServiceDeleteProjectProcedure, nil, rows(projects), nil},
+		{"a project's members", v1connect.ProjectServiceSetIamPolicyProcedure, nil, rows(policies), rows(users, accounts)},
+		{"a new service account", v1connect.ServiceAccountServiceCreateServiceAccountProcedure, nil, rows(accounts), nil},
+		{"the mail server test", v1connect.SettingServiceTestEmailSettingProcedure, mailTest("sent", v1pb.EmailSetting_SMTPConfig_PLAIN), rows(services), nil},
+		{"the mail server test with the stored password", v1connect.SettingServiceTestEmailSettingProcedure, mailTest("", v1pb.EmailSetting_SMTPConfig_PLAIN), rows(services, policies), nil},
+		{"a test of a mail server that takes no password", v1connect.SettingServiceTestEmailSettingProcedure, mailTest("", v1pb.EmailSetting_SMTPConfig_AUTHENTICATION_NONE), rows(services), nil},
+		{"databases by name", v1connect.DatabaseServiceListDatabasesProcedure, &v1pb.ListDatabasesRequest{Filter: `name.contains("table") || name == "table"`}, rows(basics), nil},
+		{"databases by table", v1connect.DatabaseServiceListDatabasesProcedure, &v1pb.ListDatabasesRequest{Filter: `engine == "POSTGRES" && (name == "hr" || table == "salary")`}, rows(basics, schemas), nil},
+		{"databases by part of a table's name", v1connect.DatabaseServiceSearchDatabasesProcedure, &v1pb.SearchDatabasesRequest{Filter: `table.contains("sal")`}, rows(basics, schemas), nil},
+		{"a new group", v1connect.GroupServiceCreateGroupProcedure, nil, rows(users), nil},
+		{"a new group with members", v1connect.GroupServiceCreateGroupProcedure, &v1pb.CreateGroupRequest{Group: &v1pb.Group{Members: []*v1pb.GroupMember{{Member: "users/a@example.com"}}}}, rows(users, policies), nil},
+		{"a project's title", v1connect.ProjectServiceUpdateProjectProcedure, &v1pb.UpdateProjectRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, rows(projects), nil},
+		{"a project's classification", v1connect.ProjectServiceUpdateProjectProcedure, &v1pb.UpdateProjectRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title", "data_classification_config_id"}}}, rows(projects, policies), nil},
+		{"a changed role", v1connect.RoleServiceUpdateRoleProcedure, nil, rows(roles, policies), nil},
+		{"a deleted sign-in provider", v1connect.IdentityProviderServiceDeleteIdentityProviderProcedure, nil, rows(signIn, policies), nil},
+		{"a service account's name", v1connect.ServiceAccountServiceUpdateServiceAccountProcedure, &v1pb.UpdateServiceAccountRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, rows(accounts), nil},
+		{"a new role", v1connect.RoleServiceCreateRoleProcedure, nil, rows(roles), nil},
+		{"the external URL", v1connect.SettingServiceUpdateSettingProcedure, profile("value.workspace_profile.external_url"), rows(workspace, policies), nil},
+		{"the external URL and MFA", v1connect.SettingServiceUpdateSettingProcedure,
+			profile("value.workspace_profile.external_url", "value.workspace_profile.require_mfa"), rows(workspace, signIn, policies), nil},
+		{"the approval rules", v1connect.SettingServiceUpdateSettingProcedure, &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL"}}, rows(policies), rows(changeRules, dataRules)},
+		{"environments", v1connect.SettingServiceUpdateSettingProcedure, &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/ENVIRONMENT"}}, rows(changeRules, policies), nil},
+		{"semantic types", v1connect.SettingServiceUpdateSettingProcedure, &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/SEMANTIC_TYPES"}}, rows(dataRules, policies), nil},
+	} {
+		for _, row := range append(slices.Clone(tc.uses), tc.either...) {
+			covered[row] = true
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			message := tc.request
+			if message == nil {
+				message = newRequestOf(t, tc.procedure)
+			}
+			send := func(scope string, on ...auth.MCPRow) mcpGateResult {
+				ctx := auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{
+					Procedure: tc.procedure, Request: auth.MCPRequestDigest(message), Actions: auth.MCPActions(),
+				})
+				return invokeMCPGateFrom(ctx, t, customizedCeiling(on...),
+					&common.AuthContext{MCPMethodClass: mcpClassOf(t, tc.procedure), DelegatedGrant: &common.DelegatedGrant{Scope: scope}}, tc.procedure, message)
+			}
+			refused := func(got mcpGateResult, off auth.MCPRow) {
+				t.Helper()
+				require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+				require.False(t, got.dispatched)
+				require.True(t, got.auditMarked)
+				require.Contains(t, got.err.Error(), `"`+auth.MCPRowLabel(off)+`"`)
+				require.Contains(t, got.err.Error(), auth.MCPCeilingLocation)
+			}
+
+			for _, off := range tc.uses {
+				refused(send("", mcpRowsWithout(off)...), off)
+				if isRead := mcpClassOf(t, tc.procedure) == v1pb.MCPMethodClass_READ; isRead || off != policies && off != readChanges {
+					// The admin turned it off, so connecting again would not help.
+					refused(send(auth.MCPScopeReadOnly, mcpRowsWithout(off)...), off)
+				}
+			}
+			if len(tc.either) > 0 {
+				got := send("", mcpRowsWithout(tc.either...)...)
+				for _, row := range tc.either {
+					refused(got, row)
+				}
+			}
+			for _, one := range tc.either {
+				require.NoError(t, send("", append(slices.Clone(tc.uses), one)...).err, "%v is enough", one)
+			}
+			if len(tc.either) == 0 {
+				require.NoError(t, send("", tc.uses...).err, "no other row is needed")
+			}
+			if tc.procedure == v1connect.SavedQueryServiceGetSavedQueryProcedure {
+				require.NoError(t, send(auth.MCPScopeReadOnly, queries).err)
+				got := send(auth.MCPScopeReadOnly, saved)
+				require.False(t, got.dispatched)
+				require.ErrorContains(t, got.err, "approved as Read only")
+			}
+			if mcpClassOf(t, tc.procedure) == v1pb.MCPMethodClass_WRITE {
+				got := send(auth.MCPScopeReadOnly, everyMCPRow()...)
+				require.False(t, got.dispatched)
+				require.True(t, got.auditMarked)
+				require.ErrorContains(t, got.err, "approved as Read only")
+			}
+		})
+	}
+	// The statement check holds this row: every query is one method.
+	covered[storepb.MCPSetting_Customized_RUN_DML_DDL] = true
+	require.ElementsMatch(t, everyMCPRow(), slices.Collect(maps.Keys(covered)), "every row has a request here")
+}
+
+// A form shows what the request changes, so asking uses the row that reads it.
+// The proto says which method reads the resource of each write.
+func TestMCPAskingUsesTheRowOfWhatTheFormShows(t *testing.T) {
+	t.Parallel()
+	readOf := map[protoreflect.Name]string{}
+	for _, method := range mcpClassificationsFromDescriptors(t) {
+		if name := path.Base(method.procedure); method.class == v1pb.MCPMethodClass_READ && strings.HasPrefix(name, "Get") {
+			readOf[protoreflect.Name(path.Dir(method.procedure)+strings.TrimPrefix(name, "Get"))] = method.procedure
+		}
+	}
+	checked := 0
+	for _, method := range mcpClassificationsFromDescriptors(t) {
+		service, name := path.Dir(method.procedure), path.Base(method.procedure)
+		verb := regexp.MustCompile(`^(Update|Set|Delete|Undelete|Activate|Approve|Reject)`).FindString(name)
+		read, ok := readOf[protoreflect.Name(service+strings.TrimPrefix(name, verb))]
+		asks := mcpAsksWithGeneralForm(method.procedure) || verb == "Approve" || verb == "Reject"
+		if verb == "" || !ok || !asks {
+			continue
+		}
+		row := mcpRequestKindTable[read](nil).all[0].row
+		if row == mcpRowReadWorkspace {
+			continue
+		}
+		checked++
+		step, _ := auth.MCPConfirmingStep(method.procedure, newRequestOf(t, method.procedure))
+		gotRead, gotRow := step.Read()
+		require.Equal(t, read, gotRead, method.procedure)
+		require.Equal(t, row, gotRow, method.procedure)
+	}
+	require.Equal(t, 25, checked)
+}
+
+// mcpFormReads are the reads of the forms that no RPC of their own gives a row:
+// the row that covers what the form then shows, or zero for a read that shows
+// nothing stored, with the reason.
+var mcpFormReads = map[string]struct {
+	row mcpRow
+	why string
+}{
+	"store.GetEffectiveReviewRulePolicy":   {row: mcpRowReadPolicies},
+	"providers.getIdentityProviderMessage": {row: mcpRowReadPolicies},
+	"store.GetSetting":                     {row: mcpRowReadPolicies},
+	"store.GetUserByEmail":                 {row: mcpRowReadPolicies},
+	"store.ListIdentityProviders":          {row: mcpRowReadPolicies},
+	"store.ListProjectWebhooks":            {row: mcpRowReadWorkspace},
+	"store.GetDatabase":                    {row: mcpRowReadWorkspace},
+	"store.GetInstance":                    {row: mcpRowReadWorkspace},
+	"store.GetDatabaseGroup":               {row: mcpRowReadWorkspace},
+	"store.ListInstances":                  {row: mcpRowReadWorkspace},
+	"store.ListDatabases":                  {row: mcpRowReadWorkspace},
+	"store.ListDatabaseGroups":             {row: mcpRowReadWorkspace},
+	"store.GetProject":                     {row: mcpRowReadWorkspace},
+	"store.ListProjects":                   {row: mcpRowReadWorkspace},
+	"store.ListDatabasesInEnvironments":    {row: mcpRowReadWorkspace},
+	"store.ProjectsWithHistoryOnInstance":  {row: mcpRowReadWorkspace},
+	"projects.getProjectMessage":           {row: mcpRowReadWorkspace},
+
+	"store.GetDefaultProjectID":          {why: "the default project is named by no form"},
+	"store.CountActiveAccessGrants":      {why: "counts what the change stops or starts"},
+	"store.CountChangedByPurge":          {why: "counts what the change deletes"},
+	"store.CountInstancesInEnvironments": {why: "counts what the change affects"},
+	"store.CountMCPConnections":          {why: "counts what the change stops"},
+	"store.CountOpenPlansTargeting":      {why: "counts what the change stops"},
+	"store.CountWaitingTaskRuns":         {why: "counts what the change starts"},
+	"store.GetGroupByName":               {why: "says whether the user loses access"},
+	"store.GetWorkspaceIamPolicy":        {why: "says whether the user loses access"},
+	"store.ListPolicies":                 {why: "counts the roles and exemptions the change gives back or takes"},
+	"store.GetResourcesUsedByRole":       {why: "counts where the changed role is held"},
+	"store.GetWorkspaceApprovalSetting":  {why: "says whether requests are then granted at once"},
+	"store.GetDataClassificationSetting": {why: "counts the columns the change unmasks"},
+	"store.GetMaskingRulePolicy":         {why: "counts the columns the change unmasks"},
+	"store.GetSemanticTypesSetting":      {why: "counts the columns the change unmasks"},
+	"store.ListCatalogedDatabases":       {why: "counts the columns the change unmasks"},
+	"store.ListDBSchemas":                {why: "counts the columns the change unmasks"},
+	"projects.iamManager":                {why: "says what the roles in the request allow"},
+	"policies.findPolicyMessage":         {why: "refuses to create what is there already"},
+	"accounts.parentProject":             {why: "checks the parent the request names"},
+	"workloads.parentProject":            {why: "checks the parent the request names"},
+	"instances.getProjectInstanceParent": {why: "checks the parent the request names"},
+}
+
+// TestMCPFormsReadNothingWithoutItsRow follows the code of every general form
+// and warning to what it reads, so a new read fails until someone gives it a
+// row or says why it needs none.
+func TestMCPFormsReadNothingWithoutItsRow(t *testing.T) {
+	t.Parallel()
+	services := map[string]string{}
+	for field := range reflect.TypeFor[mcpForms]().Fields() {
+		services[field.Name] = strings.TrimPrefix(field.Type.String(), "*v1.")
+	}
+	delete(services, "licenseService")
+	delete(services, "profile")
+
+	functions := map[string]ast.Node{}
+	forms := map[string][]ast.Node{}
+	procedures := map[string]string{}
+	for procedure := range mcpRequestKindTable {
+		name := strings.TrimPrefix(procedure, "/bytebase.v1.")
+		procedures[strings.ReplaceAll(name, "/", "")+"Procedure"] = procedure
+	}
+	files, err := filepath.Glob("mcp_confirm*.go")
+	require.NoError(t, err)
+	for _, name := range append(files, "org_policy_service.go", "mcp_console_parity.go") {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncDecl:
+				if strings.HasPrefix(name, "mcp_co") {
+					name := node.Name.Name
+					if node.Recv != nil {
+						name = "." + name
+					}
+					functions[name] = node.Body
+				}
+			case *ast.KeyValueExpr:
+				// mcpSaveChecks runs the save itself, which shows nothing.
+				key, ok := node.Key.(*ast.SelectorExpr)
+				if ok && name != "mcp_confirm_check.go" && procedures[key.Sel.Name] != "" {
+					forms[procedures[key.Sel.Name]] = append(forms[procedures[key.Sel.Name]], node.Value)
+				}
+			default:
+			}
+			return true
+		})
+	}
+	readsOf := func(nodes []ast.Node) map[string]bool {
+		reads, seen := map[string]bool{}, map[string]bool{}
+		var follow func(ast.Node)
+		follow = func(root ast.Node) {
+			ast.Inspect(root, func(node ast.Node) bool {
+				var called string
+				switch node := node.(type) {
+				case *ast.CallExpr:
+					// createForm only asks its reader whether the name is taken.
+					if form, ok := node.Fun.(*ast.Ident); ok && form.Name == "createForm" {
+						for i, arg := range node.Args {
+							if i != 2 {
+								follow(arg)
+							}
+						}
+						called = form.Name
+						if !seen[called] {
+							seen[called] = true
+							follow(functions[called])
+						}
+						return false
+					}
+				case *ast.SelectorExpr:
+					if on, ok := node.X.(*ast.SelectorExpr); ok && services[on.Sel.Name] != "" {
+						reads[on.Sel.Name+"."+node.Sel.Name] = true
+						return false
+					}
+					called = "." + node.Sel.Name
+				case *ast.Ident:
+					called = node.Name
+				default:
+				}
+				if body, ok := functions[called]; ok && !seen[called] {
+					seen[called] = true
+					follow(body)
+				}
+				return true
+			})
+		}
+		for _, node := range nodes {
+			follow(node)
+		}
+		return reads
+	}
+
+	// A request whose form reads what is stored, where another one would not.
+	requests := map[string]proto.Message{
+		v1connect.OrgPolicyServiceCreatePolicyProcedure: &v1pb.CreatePolicyRequest{Policy: &v1pb.Policy{Type: v1pb.PolicyType_REVIEW_RULE}},
+		v1connect.GroupServiceCreateGroupProcedure:      &v1pb.CreateGroupRequest{Group: &v1pb.Group{Members: []*v1pb.GroupMember{{}}}},
+	}
+	used := map[string]bool{}
+	for procedure := range mcpGeneralForms {
+		request := requests[procedure]
+		if request == nil {
+			request = newRequestOf(t, procedure)
+		}
+		step, _ := auth.MCPConfirmingStep(procedure, request)
+		covered := append(step.Rows(), mcpRowReadWorkspace)
+		require.NotEmpty(t, forms[procedure], procedure)
+		for read := range readsOf(forms[procedure]) {
+			field, method, _ := strings.Cut(read, ".")
+			row := mcpFormReads[read].row
+			if _, listed := mcpFormReads[read]; listed {
+				used[read] = true
+				require.True(t, (row == 0) != (mcpFormReads[read].why == ""), "%s has a row, or a reason to have none", read)
+			} else {
+				kindsOf, ok := mcpRequestKindTable["/bytebase.v1."+services[field]+"/"+method]
+				require.True(t, ok, "the form of %s reads %s: give it a row in mcpFormReads, or say why it needs none", procedure, read)
+				row = kindsOf(nil).all[0].row
+			}
+			if row != 0 {
+				require.Contains(t, covered, row, "the form of %s shows what %s reads", procedure, read)
+			}
+		}
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(mcpFormReads)), slices.Collect(maps.Keys(used)), "every entry is still read")
+}
+
+// mcpCheckRows is the row that covers what each read of the store returns. A
+// read that is not listed belongs to the workspace basics, which are always on,
+// and mcpBasicReads names those.
+var mcpCheckRows = map[mcpRow][]string{
+	mcpRowReadChanges: {
+		"GetAccessGrant", "GetActiveTaskRunCountForInstance", "GetChangelog", "GetIssue", "GetIssueComment", "GetPlan",
+		"GetPlanCheckRun", "GetRelease", "GetReviewRun", "GetRevision", "GetSheetForProject", "GetSheetsForProject", "GetSyncHistory",
+		"GetTaskRunV1", "ListAccessGrants", "ListActiveAccessGrants", "ListChangelogs", "ListIssueComment", "ListIssues", "ListPlanCheckRuns",
+		"ListPlans", "ListReleaseCategories", "ListReleases", "ListRevisions", "ListTaskRunLogs", "ListTaskRuns",
+		"ListTaskStatusCountByPlanIDs", "ListTasks", "MissingSheetsForProject",
+	},
+	mcpRowReadPolicies: {
+		"BatchGetGroupsByName", "BatchGetUserGroups", "BatchGetUsersByEmails", "CountActivePrincipals", "CountActiveVCSProviderUsers",
+		"CountSeatOccupyingUsers", "GetAISetting", "GetAccountByEmail",
+		"GetDataClassificationSetting", "GetEffectiveQueryDataPolicy", "GetExportSetting", "GetGroupByName", "GetIdentityProvider",
+		"GetMCPSettings", "GetPolicy", "GetProjectIamPolicy", "GetResourcesUsedByRole", "GetReviewConfig",
+		"GetReviewConfigForDatabase", "GetRole", "GetRolloutPolicy", "GetServiceAccount", "GetSetting", "GetUserByEmail",
+		"GetUserGroups", "GetWorkloadIdentity", "GetWorkspaceIamPolicy", "GetWorkspaceProfileSetting", "ListGroups",
+		"ListIdentityProviders", "ListPolicies", "ListProjectIamPolicies", "ListReviewConfigs", "ListRoles", "ListServiceAccounts",
+		"ListSettings", "ListUsers", "ListWorkloadIdentities",
+	},
+	mcpRowReadAuditLog: {
+		"SearchAuditLogs",
+	},
+	mcpRowRunQueries: {
+		"GetQueryHistory", "ListQueryHistories",
+	},
+	mcpRowReadSchemas: {
+		"GetDBSchema", "GetDBSchemaSnapshot",
+	},
+	mcpRowSavedQueries: {
+		"GetSavedQuery", "ListSavedQueries", "ListSavedQueryFolderPaths",
+	},
+}
+
+var mcpBasicReads = []string{
+	"CountActiveInstances", "FindWorkspace", "GetDatabase", "GetDatabaseGroup", "GetDefaultProjectID", "GetEnvironment", "GetEnvironmentByID", "GetInstance", "GetProject",
+	"GetProjectByResourceID", "GetProjectWebhook", "GetSampleInstanceSetup", "GetWorkspaceByID", "GetWorkspaceID",
+	"ListDatabaseGroups", "ListDatabases", "ListInstances", "ListProjectWebhooks", "ListProjects", "ListWorkspacesByEmail",
+}
+
+// mcpInTheReplyOnly is the reason of a read that a write does for its reply. A
+// create is cut only where mcpNewResources says so, and
+// TestMCPLookupsUseTheRowOfWhatTheyRead asks that of each.
+const mcpInTheReplyOnly = "in the reply only, which leaveOutUnreadable cuts"
+
+// mcpServerNames are the creates whose resource gets a number from the server, so
+// nothing stored can point at it before.
+var mcpServerNames = []string{v1connect.PlanServiceCreatePlanProcedure}
+
+// mcpLookupsWithoutTheirRow are the reads that a method does without the row of
+// what they return, as "function read", by why neither its reply nor a refusal
+// gives any of it away.
+var mcpLookupsWithoutTheirRow = func() map[string]string {
+	reasons := map[string]string{}
+	for why, reads := range map[string][]string{
+		"the request acts on it: a refusal says it is not there, or the state that rules the request out": {
+			"AccessGrantService.CreateAccessGrant GetAccessGrant",
+			"AccessGrantService.RevokeAccessGrant GetAccessGrant",
+			"InstanceService.UndeleteInstance GetActiveTaskRunCountForInstance",
+			"IssueService.RetryIssueApproval GetIssue",
+			"IssueService.RetryIssueApproval GetPlan",
+			"IssueService.RunReview GetIssue",
+			"IssueService.UpdateIssueComment GetIssueComment",
+			"IssueService.buildIssueMessage GetPlan",
+			"IssueService.findLinkedIssueForCreate GetIssue",
+			"IssueService.getIssueMessage GetIssue",
+			"IssueService.reviewIssue GetIssue",
+			"PlanService.CancelPlanCheckRun GetPlanCheckRun",
+			"PlanService.RunPlanChecks GetPlan",
+			"PlanService.UpdatePlan GetPlan",
+			"ReleaseService.DeleteRelease GetRelease",
+			"ReleaseService.UndeleteRelease GetRelease",
+			"RolloutService.BatchCancelTaskRuns GetIssue",
+			"RolloutService.BatchCancelTaskRuns GetPlan",
+			"RolloutService.BatchCancelTaskRuns ListTaskRuns",
+			"RolloutService.CreateRollout GetIssue",
+			"RolloutService.CreateRollout GetPlan",
+			"RolloutService.CreateRollout ListTasks",
+			"RolloutService.refuseUnconfirmedMCPRolloutCreation ListTasks",
+			"RolloutService.BatchSkipTasks GetIssue",
+			"RolloutService.BatchSkipTasks GetPlan",
+			"RolloutService.BatchSkipTasks ListTasks",
+			"checkReviewable GetPlan",
+			"getAccessGrant GetAccessGrant",
+		},
+		"the request is made of it: a refusal says only that there is none of that name": {
+			"IssueService.validateRequestedRole GetRole",
+			"ReleaseService.CreateRelease MissingSheetsForProject",
+			"validateSpecs GetRelease",
+			"validateSpecs MissingSheetsForProject",
+		},
+		"a create says only that the name is taken": {
+			"ServiceAccountService.CreateServiceAccount GetServiceAccount",
+			"WorkloadIdentityService.CreateWorkloadIdentity GetWorkloadIdentity",
+		},
+		"the row is required when the request sends what is checked: TestMCPGateServesOnlyAllowedRows, TestMCPRoleRequestForSomeoneElseReadsUsers, TestMCPIssueFiltersOnSomeoneElseReadUsers": {
+			"DatabaseService.getChangelogMetadata GetChangelog",
+			"DatabaseService.getChangelogMetadata GetSyncHistory",
+			"IssueService.buildIssueMessage GetUserByEmail",
+			"IssueService.getUserByEmail GetAccountByEmail",
+			"IssueService.setNextApproverRoles GetWorkspaceIamPolicy",
+			"IssueService.setNextApproverRoles ListProjectIamPolicies",
+			"IssueService.validateStatementAnchor GetSheetForProject",
+			"IssueService.validateStatementAnchorSpec GetPlan",
+			"ProjectService.UpdateProject GetDataClassificationSetting",
+			"SettingService.TestEmailSetting GetSetting",
+		},
+		"a limit or a missing setting the refusal is about": {
+			"AccessGrantService.CreateAccessGrant GetWorkspaceProfileSetting",
+			"IssueService.buildIssueMessage GetWorkspaceProfileSetting",
+			"IssueService.checkAReviewerRuns GetAISetting",
+			"ProjectService.resolveSharePointDestination GetExportSetting",
+			"SQLService.getQueryRestriction GetEffectiveQueryDataPolicy",
+			"SQLService.prepareExportDestination GetExportSetting",
+			"validateEmailWithDomains GetWorkspaceProfileSetting",
+		},
+		"the caller's own access": {
+			"GetValidRolloutPolicyForEnvironment GetRolloutPolicy",
+			"ProjectService.TestWebhook GetUserByEmail",
+			"RolloutService.canUserRunEnvironmentTasks GetProjectIamPolicy",
+			"RolloutService.canUserRunEnvironmentTasks GetWorkspaceIamPolicy",
+			"SQLService.getQueryBindings GetProjectIamPolicy",
+			"SQLService.getQueryBindings GetWorkspaceIamPolicy",
+			"SQLService.preCheckAccess ListActiveAccessGrants",
+			"SavedQueryService.callerGroups GetUserGroups",
+			"ProjectService.mcpProjects GetMCPSettings",
+			"convertToUsers BatchGetUserGroups",
+		},
+		"anyone may read it before signing in": {
+			"AuthService.listLoginIdentityProviders ListIdentityProviders",
+			"getAccountRestriction GetWorkspaceProfileSetting",
+			"resolvePreLoginEmailSetting GetSetting",
+		},
+		"a count, the workspace's address, or whether a feature is on, which every signed-in user may read": {
+			"ActuatorService.getActiveVCSUserCount CountActiveVCSProviderUsers",
+			"ActuatorService.getServerInfo CountSeatOccupyingUsers",
+			"ActuatorService.getServerInfo GetAISetting",
+			"ActuatorService.getServerInfo GetWorkspaceProfileSetting",
+			"ActuatorService.getUsedFeatures GetWorkspaceProfileSetting",
+			"listAvailableIdentityProviders ListIdentityProviders",
+		},
+		"the part of it that the method's own row covers": {
+			"DatabaseCatalogService.GetDatabaseCatalog GetDBSchema",
+			"QueryHistoryService.paginatedQueryHistories ListQueryHistories",
+		},
+		"applied to the request, and no refusal compares the two": {
+			"DatabaseCatalogService.UpdateDatabaseCatalog GetDBSchema",
+			"IssueService.reviewIssue GetAccountByEmail",
+			"ProjectService.CreateProject GetDataClassificationSetting",
+			"ReleaseService.checkVersionedFiles GetReviewConfigForDatabase",
+			"ReleaseService.runAIPoweredLintBatch GetAISetting",
+			"RolloutService.refuseUnconfirmedMCPRolloutCreation GetRolloutPolicy",
+			"SQLService.readsAView GetDBSchemaSnapshot",
+			"SQLService.refuseStatementOutsideMCPProjects GetDBSchemaSnapshot",
+			"SQLService.resolveWriteTargets GetDBSchemaSnapshot",
+			"aiReviewStarts GetAISetting",
+			"aiReviewStarts GetReviewRun",
+			"createRolloutStarting GetRolloutPolicy",
+			"getSheetContentBySha256 GetSheetForProject",
+			"getVersionedRelease GetRelease",
+			"requestRolloutCheck GetIssue",
+			"startIssueWorkflow GetIssue",
+		},
+		mcpInTheReplyOnly: {
+			"ReviewConfigService.convertToV1ReviewConfigs ListPolicies",
+			"convertToPlans ListIssues",
+			"convertToPlans ListPlanCheckRuns",
+			"convertToPlans ListTaskStatusCountByPlanIDs",
+		},
+	} {
+		for _, read := range reads {
+			reasons[read] = why
+		}
+	}
+	return reasons
+}()
+
+// TestMCPLookupsUseTheRowOfWhatTheyRead follows the handler of every method, in
+// this package, to what it reads from the store. Comparing the request with
+// something stored answers a question about it, also when a list only resolves
+// its filter. So each read is under a row the method holds, or says why it tells
+// nothing.
+func TestMCPLookupsUseTheRowOfWhatTheyRead(t *testing.T) {
+	t.Parallel()
+	type function struct {
+		name, receiver string
+		body           ast.Node
+	}
+	functions := map[string]*function{}
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			decl, ok := decl.(*ast.FuncDecl)
+			if !ok || decl.Body == nil {
+				continue
+			}
+			f := &function{name: decl.Name.Name, body: decl.Body}
+			if decl.Recv != nil && len(decl.Recv.List[0].Names) == 1 {
+				on := decl.Recv.List[0].Type
+				if pointer, ok := on.(*ast.StarExpr); ok {
+					on = pointer.X
+				}
+				if named, ok := on.(*ast.Ident); ok {
+					f.name = named.Name + "." + f.name
+					f.receiver = decl.Recv.List[0].Names[0].Name
+				}
+			}
+			functions[f.name] = f
+		}
+	}
+	storeReads := map[string]bool{}
+	for method := range reflect.TypeFor[*store.Store]().Methods() {
+		if regexp.MustCompile(`^(Get|List|Find|Count|Missing|Search|Has|BatchGet)`).MatchString(method.Name) {
+			storeReads[method.Name] = true
+		}
+	}
+	// The reads of a function, each as "function read", with what it calls.
+	var follow func(f *function, seen map[*function]bool, reads map[string]bool)
+	follow = func(f *function, seen map[*function]bool, reads map[string]bool) {
+		if f == nil || seen[f] {
+			return
+		}
+		seen[f] = true
+		service, _, _ := strings.Cut(f.name, ".")
+		ast.Inspect(f.body, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.SelectorExpr:
+				name := node.Sel.Name
+				on, _ := node.X.(*ast.Ident)
+				if on != nil && f.receiver != "" && on.Name == f.receiver && functions[service+"."+name] != nil {
+					follow(functions[service+"."+name], seen, reads)
+					return true
+				}
+				owner := ""
+				if on != nil {
+					owner = on.Name
+				} else if field, ok := node.X.(*ast.SelectorExpr); ok {
+					owner = field.Sel.Name
+				}
+				if storeReads[name] && slices.Contains([]string{"store", "stores", "s", "storeInstance"}, owner) {
+					reads[f.name+" "+name] = true
+				}
+			case *ast.Ident:
+				follow(functions[node.Name], seen, reads)
+			default:
+			}
+			return true
+		})
+	}
+
+	rowOf := map[string]mcpRow{}
+	for row, reads := range mcpCheckRows {
+		for _, read := range reads {
+			rowOf[read] = row
+		}
+	}
+	// Whether these ask depends on what they change, which an empty request does not say.
+	requests := map[string]proto.Message{
+		v1connect.SettingServiceUpdateSettingProcedure:  &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/AI"}},
+		v1connect.OrgPolicyServiceUpdatePolicyProcedure: &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: "workspaces/w/policies/masking_rule", Type: v1pb.PolicyType_MASKING_RULE}},
+		v1connect.OrgPolicyServiceDeletePolicyProcedure: &v1pb.DeletePolicyRequest{Name: "workspaces/w/policies/masking_rule"},
+	}
+	used := map[string]bool{}
+	checked := 0
+	for procedure, kindsOf := range mcpRequestKindTable {
+		service, method := path.Split(strings.TrimPrefix(procedure, "/bytebase.v1."))
+		handler := functions[strings.TrimSuffix(service, "/")+"."+method]
+		if handler == nil {
+			continue
+		}
+		checked++
+		request := requests[procedure]
+		if request == nil {
+			request = newRequestOf(t, procedure)
+		}
+		kinds := kindsOf(request)
+		step, _ := auth.MCPConfirmingStep(procedure, request)
+		held := rowsOf(kinds.all)
+		if mcpClassOf(t, procedure) == v1pb.MCPMethodClass_READ {
+			held = append(held, rowsOf(kinds.oneOf)...)
+		}
+		if len(kinds.actions())+len(actionsOf(kinds.oneOf)) > 0 || kinds.alwaysAsks {
+			held = append(held, step.Rows()...)
+		}
+		reads := map[string]bool{}
+		follow(handler, map[*function]bool{}, reads)
+		for read := range reads {
+			_, method, _ := strings.Cut(read, " ")
+			if slices.Contains(mcpBasicReads, method) {
+				used[method] = true
+				continue
+			}
+			row, ok := rowOf[method]
+			if !ok {
+				t.Errorf("%s reads %s: give it its row in mcpCheckRows, or list it as a workspace basic", procedure, read)
+				continue
+			}
+			used[method] = true
+			if slices.Contains(held, row) {
+				continue
+			}
+			used[read] = true
+			if mcpLookupsWithoutTheirRow[read] == "" {
+				t.Errorf("%s looks up what %s reads, and does not use %q: require the row, or say why it tells nothing", procedure, read, auth.MCPRowLabel(row))
+			}
+			if _, cut := mcpNewResources[procedure]; mcpLookupsWithoutTheirRow[read] == mcpInTheReplyOnly && mcpCreates(procedure) && !cut && !slices.Contains(mcpServerNames, procedure) {
+				t.Errorf("%s replies with what %s finds under a name the request picked: add it to mcpNewResources", procedure, read)
+			}
+		}
+	}
+	require.Greater(t, checked, 150)
+	listed := slices.Concat(mcpBasicReads, slices.Collect(maps.Keys(rowOf)), slices.Collect(maps.Keys(mcpLookupsWithoutTheirRow)))
+	require.ElementsMatch(t, listed, slices.Collect(maps.Keys(used)), "every entry is still read")
+}
+
+// TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow covers the questions no general
+// form asks. The request table names every method whose handler asks.
+func TestMCPHandlersThatAskHoldTheRowOfWhatTheyShow(t *testing.T) {
+	t.Parallel()
+	showsOnlyTheRequest := []string{
+		v1connect.AccessGrantServiceCreateAccessGrantProcedure,
+		v1connect.IssueServiceCreateIssueProcedure,
+		v1connect.IssueServiceUpdateIssueProcedure,
+		v1connect.SQLServiceQueryProcedure,
+	}
+	role := &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}
+	requests := map[string]proto.Message{
+		v1connect.IssueServiceCreateIssueProcedure: &v1pb.CreateIssueRequest{Issue: role},
+		v1connect.IssueServiceUpdateIssueProcedure: &v1pb.UpdateIssueRequest{Issue: role, AllowMissing: true},
+	}
+	asks := []string{}
+	for procedure, kindsOf := range mcpRequestKindTable {
+		request := requests[procedure]
+		if request == nil {
+			request = newRequestOf(t, procedure)
+		}
+		if len(kindsOf(request).later) == 0 && !mcpHandlerAsks[procedure] {
+			continue
+		}
+		asks = append(asks, procedure)
+		step, _ := auth.MCPConfirmingStep(procedure, request)
+		_, row := step.Read()
+		require.Equal(t, slices.Contains(showsOnlyTheRequest, procedure), row == 0, procedure)
+	}
+	require.Subset(t, asks, showsOnlyTheRequest)
+	require.Subset(t, asks, []string{v1connect.RolloutServiceCreateRolloutProcedure, v1connect.RolloutServiceBatchRunTasksProcedure})
+}
+
+// TestMCPComputedRepliesUseTheRowsTheyRead covers the replies to a write that
+// leaveOutUnreadable cannot cut, since they are no stored resource.
+func TestMCPComputedRepliesUseTheRowsTheyRead(t *testing.T) {
+	t.Parallel()
+	want := map[string]struct {
+		rows []mcpRow
+		why  string
+	}{
+		"DatabaseService/DiffSchema":   {rows: []mcpRow{mcpRowReadSchemas}},
+		"DatabaseService/DiffMetadata": {rows: []mcpRow{mcpRowReadSchemas}},
+		"ReleaseService/CheckRelease":  {rows: []mcpRow{mcpRowReadSchemas, mcpRowReadChanges, mcpRowRunQueries}},
+		"SQLService/Export":            {rows: []mcpRow{mcpRowRunQueries}},
+
+		"InstanceService/ImportInstances":              {why: "the instances it made"},
+		"InstanceService/ListInstanceDatabase":         {why: "database names, which every session may read"},
+		"InstanceService/SyncInstance":                 {why: "database names, which every session may read"},
+		"InstanceService/DiscoverNeonBranches":         {why: "what the API key in the request opens"},
+		"IdentityProviderService/TestIdentityProvider": {why: "what the provider says about the person who just signed in to it"},
+		"ProjectService/TestWebhook":                   {why: "whether the test message was sent"},
+		"SettingService/TestEmailSetting":              {why: "whether the test message was sent"},
+		"SavedQueryService/CreateSavedQuery":           {why: "managing saved queries is enough to read them"},
+		"SavedQueryService/UpdateSavedQuery":           {why: "managing saved queries is enough to read them"},
+		"SavedQueryService/UpdateSavedQueryStar":       {why: "managing saved queries is enough to read them"},
+		"SavedQueryService/SetSavedQueryPolicy":        {why: "managing saved queries is enough to read them"},
+		"SavedQueryService/MoveMySavedQueries":         {why: "how many it moved"},
+		"WorkspaceService/RotateDirectorySyncToken":    {why: "the token it made"},
+	}
+	got := map[string]bool{}
+	for _, method := range mcpClassificationsFromDescriptors(t) {
+		if method.class != v1pb.MCPMethodClass_WRITE {
+			continue
+		}
+		descriptor, err := methodOf(method.procedure)
+		require.NoError(t, err)
+		reply := descriptor.Output()
+		if _, stored := mcpReadRows[reply.FullName()]; stored || reply.Fields().Len() == 0 {
+			continue
+		}
+		onlyStored := true
+		for i := range reply.Fields().Len() {
+			message := reply.Fields().Get(i).Message()
+			if message == nil {
+				onlyStored = false
+			} else if _, stored := mcpReadRows[message.FullName()]; !stored {
+				onlyStored = false
+			}
+		}
+		if onlyStored {
+			continue
+		}
+		name := strings.TrimPrefix(method.procedure, "/bytebase.v1.")
+		got[name] = true
+		entry, listed := want[name]
+		require.True(t, listed, "%s replies with something it works out: give the rows it reads, or say why it needs none", name)
+		require.True(t, (len(entry.rows) == 0) != (entry.why == ""), name)
+		require.Subset(t, rowsOf(mcpRequestKindTable[method.procedure](newRequestOf(t, method.procedure)).all), entry.rows, name)
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(want)), slices.Collect(maps.Keys(got)))
+}
+
+// TestMCPReadsUseTheRowOfWhatTheyReturn holds every read to the row of each
+// stored resource in its reply, however deep. The server has no other list of
+// them, so a resource whose row is off could otherwise be read inside another.
+func TestMCPReadsUseTheRowOfWhatTheyReturn(t *testing.T) {
+	t.Parallel()
+	const own = "the caller's own account"
+	const history = "the audit log's row covers other people's query history"
+	why := map[string]string{
+		"UserService/GetCurrentUser User":                     own,
+		"QueryHistoryService/ListQueryHistories QueryHistory": history,
+		"SQLService/ListQueryHistories QueryHistory":          history,
+	}
+	// mcpReadRows has no row for a resource that no method gets on its own.
+	noRow := map[string]string{
+		"InstanceRole": "a workspace basic", "Webhook": "part of its project, a workspace basic",
+		"Stage": "only inside its rollout", "Task": "only inside its rollout",
+		"SavedQuery": "either of two rows reads it",
+	}
+	used, unmapped := map[string]bool{}, map[string]bool{}
+	for _, method := range mcpClassificationsFromDescriptors(t) {
+		if method.class != v1pb.MCPMethodClass_READ {
+			continue
+		}
+		descriptor, err := methodOf(method.procedure)
+		require.NoError(t, err)
+		kinds := mcpRequestKindTable[method.procedure](newRequestOf(t, method.procedure))
+		rows := append(rowsOf(kinds.all), rowsOf(kinds.oneOf)...)
+		seen := map[protoreflect.FullName]bool{}
+		var walk func(message protoreflect.MessageDescriptor)
+		walk = func(message protoreflect.MessageDescriptor) {
+			if seen[message.FullName()] {
+				return
+			}
+			seen[message.FullName()] = true
+			if row, stored := mcpReadRows[message.FullName()]; stored && row != mcpRowReadWorkspace && !slices.Contains(rows, row) {
+				name := fmt.Sprintf("%s %s", strings.TrimPrefix(method.procedure, "/bytebase.v1."), message.Name())
+				used[name] = true
+				require.NotEmpty(t, why[name], "%s: the reply holds it, and the request does not use its row", name)
+			} else if !stored && proto.HasExtension(message.Options(), annotations.E_Resource) {
+				unmapped[string(message.Name())] = true
+				require.NotEmpty(t, noRow[string(message.Name())], "%s has no row", message.Name())
+			}
+			for i := range message.Fields().Len() {
+				if nested := message.Fields().Get(i).Message(); nested != nil {
+					walk(nested)
+				}
+			}
+		}
+		walk(descriptor.Output())
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(why)), slices.Collect(maps.Keys(used)))
+	require.ElementsMatch(t, slices.Collect(maps.Keys(noRow)), slices.Collect(maps.Keys(unmapped)))
+}
+
+// TestMCPMethodsThatOpenADatabase lists the code of this package that connects to
+// a database. SQL that a request brings may only run under a query row (R2, R3).
+func TestMCPMethodsThatOpenADatabase(t *testing.T) {
+	t.Parallel()
+	want := map[string]string{
+		"instance_service.go checkAndLogInstanceConnection": "tests the connection",
+		"instance_service.go ListInstanceDatabase":          "lists the databases",
+		"instance_service.go createInstanceWithSync":        "lists the databases",
+		"rollout_service.go GetTaskRunSession":              "reads the sessions of a task run",
+		"release_service_check.go checkVersionedFiles":      "estimates the release's SQL: checkReleaseKinds adds the query row",
+		"sql_service.go AdminExecute":                       "never served over MCP",
+		"sql_service.go Query":                              "runs the request's SQL, under the query row",
+		"sql_service.go doExport":                           "runs the request's SQL, under the query row",
+	}
+	got := []string{}
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.SelectorExpr); ok && slices.Contains([]string{"GetAdminDatabaseDriver", "GetDataSourceDriver", "GetInstanceMeta"}, call.Sel.Name) {
+					got = append(got, name+" "+fn.Name.Name)
+				}
+				return true
+			})
+		}
+	}
+	slices.Sort(got)
+	require.ElementsMatch(t, slices.Collect(maps.Keys(want)), slices.Compact(got))
+}
+
+// A write replies with the whole resource, also when it changed nothing of it.
+func TestMCPWriteRepliesWithNothingTheSessionMayNotRead(t *testing.T) {
+	t.Parallel()
+	const secret = "stored by someone else"
+	stored := func(m proto.Message) proto.Message {
+		var fill func(m protoreflect.Message, depth int)
+		fill = func(m protoreflect.Message, depth int) {
+			fields := m.Descriptor().Fields()
+			for i := range fields.Len() {
+				field := fields.Get(i)
+				value := func() (protoreflect.Value, bool) {
+					switch {
+					case field.Kind() == protoreflect.StringKind && field.Name() == "name":
+						return protoreflect.ValueOfString("its-name"), true
+					case field.Kind() == protoreflect.StringKind:
+						return protoreflect.ValueOfString(secret), true
+					case field.Kind() == protoreflect.EnumKind && field.Enum().Values().Len() > 1:
+						return protoreflect.ValueOfEnum(field.Enum().Values().Get(1).Number()), true
+					case field.Kind() == protoreflect.BoolKind:
+						return protoreflect.ValueOfBool(true), true
+					default:
+						return protoreflect.Value{}, false
+					}
+				}
+				switch {
+				case field.IsMap():
+				case field.Message() != nil && depth == 0:
+				case field.IsList() && field.Message() != nil:
+					fill(m.Mutable(field).List().AppendMutable().Message(), depth-1)
+				case field.Message() != nil:
+					fill(m.Mutable(field).Message(), depth-1)
+				case field.IsList():
+					if v, ok := value(); ok {
+						m.Mutable(field).List().Append(v)
+					}
+				default:
+					if v, ok := value(); ok {
+						m.Set(field, v)
+					}
+				}
+			}
+		}
+		fill(m.ProtoReflect(), 3)
+		return m
+	}
+	readable := []auth.MCPRow{mcpRowReadChanges, mcpRowReadPolicies}
+	var shortened []string
+	for _, method := range mcpClassificationsFromDescriptors(t) {
+		if method.class != v1pb.MCPMethodClass_WRITE {
+			continue
+		}
+		send := func(rows ...auth.MCPRow) (reply proto.Message, note string) {
+			descriptor, err := methodOf(method.procedure)
+			require.NoError(t, err)
+			output, err := protoregistry.GlobalTypes.FindMessageByName(descriptor.Output().FullName())
+			require.NoError(t, err)
+			reply = stored(output.New().Interface())
+			ctx := withMCPSettings(context.Background(), customizedCeiling(rows...).setting)
+			return reply, leaveOutUnreadable(ctx, method.procedure, reply)
+		}
+		whole, note := send(everyMCPRow()...)
+		require.Empty(t, note, method.procedure)
+		reply, note := send(mcpRowsWithout(readable...)...)
+		if proto.Equal(whole, reply) {
+			require.Empty(t, note, method.procedure)
+			continue
+		}
+		shortened = append(shortened, strings.TrimPrefix(method.procedure, "/bytebase.v1."))
+		require.Regexp(t, "shows only the name|always leaves out", note, method.procedure)
+		text := prototext.Format(reply)
+		if created, ok := mcpNewResources[method.procedure]; ok {
+			reply.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+				require.Contains(t, created.own, field.Name(), method.procedure)
+				return true
+			})
+			continue
+		}
+		require.NotContains(t, text, secret, method.procedure)
+		// Only names are left, whatever the type of what was there.
+		for line := range strings.Lines(text) {
+			require.Regexp(t, `^\s*(name:\s*"its-name"|\w+:?\s*\{|\}|)\s*$`, line, method.procedure)
+		}
+	}
+	require.Equal(t, []string{
+		"AccessGrantService/ActivateAccessGrant", "AccessGrantService/RevokeAccessGrant",
+		"DatabaseCatalogService/UpdateDatabaseCatalog", "GroupService/UpdateGroup", "IdentityProviderService/UpdateIdentityProvider",
+		"IssueService/ApproveIssue", "IssueService/CreateIssue", "IssueService/RejectIssue", "IssueService/RequestIssue", "IssueService/RetryIssueApproval",
+		"IssueService/RunReview", "IssueService/UpdateIssue", "IssueService/UpdateIssueComment",
+		"OrgPolicyService/UpdatePolicy", "PlanService/UpdatePlan", "ProjectService/SetIamPolicy",
+		"ReleaseService/UndeleteRelease", "ReleaseService/UpdateRelease", "ReviewConfigService/CreateReviewConfig", "ReviewConfigService/UpdateReviewConfig",
+		"RoleService/UpdateRole", "RolloutService/CreateRollout",
+		"ServiceAccountService/UndeleteServiceAccount", "ServiceAccountService/UpdateServiceAccount", "SettingService/UpdateSetting",
+		"UserService/UndeleteUser", "WorkloadIdentityService/UndeleteWorkloadIdentity", "WorkloadIdentityService/UpdateWorkloadIdentity",
+		"WorkspaceService/SetIamPolicy",
+	}, shortened)
+}
+
+// TestMCPCreatesReplyWithWhatTheyWereSent names every create, whose reply is
+// shown whole: say of a new one that it takes nothing from what is stored, or cut
+// what it takes in leaveOutUnreadable.
+func TestMCPCreatesReplyWithWhatTheyWereSent(t *testing.T) {
+	t.Parallel()
+	var got []string
+	for procedure := range mcpRequestKindTable {
+		if mcpCreates(procedure) {
+			got = append(got, strings.TrimPrefix(procedure, "/bytebase.v1."))
+		}
+	}
+	require.ElementsMatch(t, []string{
+		"AccessGrantService/CreateAccessGrant", "DatabaseGroupService/CreateDatabaseGroup", "GroupService/CreateGroup",
+		"IdentityProviderService/CreateIdentityProvider", "InstanceService/CreateInstance", "IssueService/CreateIssueComment",
+		"OrgPolicyService/CreatePolicy", "PlanService/CreatePlan", "ProjectService/CreateProject", "ReleaseService/CreateRelease",
+		"RevisionService/BatchCreateRevisions", "RoleService/CreateRole",
+		"SavedQueryService/CreateSavedQuery", "ServiceAccountService/CreateServiceAccount", "SheetService/BatchCreateSheets",
+		"SheetService/CreateSheet", "WorkloadIdentityService/CreateWorkloadIdentity",
+		// These take something from their plan, or from the approval rule they match.
+		"IssueService/CreateIssue", "RolloutService/CreateRollout",
+		// This one is listed with the tag policies that name it.
+		"ReviewConfigService/CreateReviewConfig",
+	}, got)
+
+	without := withMCPSettings(context.Background(), customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting)
+	created := &v1pb.Issue{
+		Name: "projects/hr/issues/1", Title: "the plan's", Description: "the plan's", Labels: []string{"a"}, Plan: "projects/hr/plans/101", Draft: true,
+		ApprovalStatus: v1pb.ApprovalStatus_PENDING, RiskLevel: v1pb.RiskLevel_HIGH, Approvers: []*v1pb.Issue_Approver{{Principal: "users/dba@example.com"}},
+		ApprovalTemplate: &v1pb.ApprovalTemplate{Title: "a rule", Flow: &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceDBA"}}},
+	}
+	want := &v1pb.Issue{Name: "projects/hr/issues/1", Plan: "projects/hr/plans/101", Draft: true, ApprovalStatus: v1pb.ApprovalStatus_PENDING}
+	reply := proto.CloneOf(created)
+	note := leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, reply)
+	require.True(t, proto.Equal(want, reply), reply)
+	require.Contains(t, note, auth.MCPRowLabel(mcpRowReadChanges))
+	require.Equal(t, note, leaveOutUnreadable(without, v1connect.IssueServiceCreateIssueProcedure, proto.CloneOf(want)), "the note does not tell whether anything was there")
+	every := withMCPSettings(context.Background(), customizedCeiling(everyMCPRow()...).setting)
+	reply = proto.CloneOf(created)
+	require.Empty(t, leaveOutUnreadable(every, v1connect.IssueServiceCreateIssueProcedure, reply))
+	require.True(t, proto.Equal(created, reply))
+}
+
+// TestMCPAPanicOfTheConfirmationCheckRanNothing covers the check that runs after
+// the permission check reports the handler reached.
+func TestMCPAPanicOfTheConfirmationCheckRanNothing(t *testing.T) {
+	t.Parallel()
+	reached := func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			setHandlerReached(ctx, true)
+			return next(ctx, spec, stream)
+		}
+	}
+	ctx := withMCPSettings(context.Background(), customizedCeiling(everyMCPRow()...).setting)
+	ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	broken := &mcpConfirmInterceptor{}
+	err := callUnary(ctx, v1connect.RoleServiceUpdateRoleProcedure, &v1pb.UpdateRoleRequest{Role: &v1pb.Role{Name: "roles/auditor", Title: "Reader"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, func(context.Context) (proto.Message, error) {
+		return nil, errors.New("the handler ran")
+	}, markNotRun, reached, broken.intercept)
+	var notRun *notRunError
+	require.ErrorAs(t, err, &notRun)
+	require.ErrorContains(t, err, "internal error")
+}
+
+// TestMCPErrorsQuoteNoStoredText finds every error of the API that quotes a text
+// someone wrote, since the gate cuts replies and not errors. An error names a
+// resource as the request does.
+func TestMCPErrorsQuoteNoStoredText(t *testing.T) {
+	t.Parallel()
+	allowed := map[string]string{
+		"auth_service_idp.go: idp.Title":    "a sign-in, which no MCP session makes",
+		"setting_service.go: tp.Title":      "the request's own",
+		"project_service.go: project.Title": "project names are workspace basics",
+	}
+	raises := regexp.MustCompile(`(?:Errorf|Wrapf|NewError|workflowError|workflowWrap)$|^errors\.New$`)
+	texts := []string{"Title", "Description", "Statement", "Comment", "Expression"}
+	got := map[string]bool{}
+	for _, pattern := range []string{"*.go", "../../component/review/*.go"} {
+		files, err := filepath.Glob(pattern)
+		require.NoError(t, err)
+		for _, name := range files {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+			require.NoError(t, err)
+			ast.Inspect(file, func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok || !raises.MatchString(types.ExprString(call.Fun)) {
+					return true
+				}
+				for _, argument := range call.Args {
+					ast.Inspect(argument, func(node ast.Node) bool {
+						selected, ok := node.(*ast.SelectorExpr)
+						if !ok {
+							return true
+						}
+						owner := types.ExprString(selected.X)
+						// The store keeps a plan's title in its Name.
+						quotes := slices.Contains(texts, strings.TrimPrefix(selected.Sel.Name, "Get")) || selected.Sel.Name == "Name" && owner == "plan"
+						if quotes && !strings.HasPrefix(owner, "req") {
+							got[filepath.Base(name)+": "+types.ExprString(selected)] = true
+						}
+						return true
+					})
+				}
+				return true
+			})
+		}
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(allowed)), slices.Collect(maps.Keys(got)))
+}
+
+// TestMCPErrorsLeaveOutWhatAStoredChangeHolds finds every function that works
+// something out from a plan or a request for access, since the error can name what
+// it holds. One about something stored leaves the reason out where it may not be
+// read.
+func TestMCPErrorsLeaveOutWhatAStoredChangeHolds(t *testing.T) {
+	t.Parallel()
+	works := regexp.MustCompile(`^(review\.(Evaluate\w+Approval|FindAndApplyApprovalTemplate)|plancheck\.(HasReviewTargets|DeriveCheckTargets)|GetPipelineCreate|createRolloutStarting|getPlanCheckRunFromPlan|getDatabaseGroupByName|getDatabaseMessagesByTargets)$`)
+	leavesOut := []string{"changeContentsError", "retryApprovalError"}
+	notStored := map[string]string{
+		"CreateAccessGrant":    "the request's own",
+		"settleMCPRoleRequest": "the request's own",
+		"CreatePlan":           "the request's own",
+		"UpdatePlan":           "the request's own",
+		"GetDatabaseGroup":     "the group it names",
+		"validateSpecs":        "the request's own",
+
+		"createRolloutStarting":                  "returned to CreateRollout",
+		"getPlanCheckRunFromPlan":                "returned to a function that is held to this",
+		"getDatabaseMessagesByTargets":           "returned to a function that is held to this",
+		"startIssueWorkflow":                     "logged",
+		"getTaskCreatesFromChangeDatabaseConfig": "returned to GetPipelineCreate",
+		"CreateRolloutAndPendingTasks":           "run by the server itself",
+	}
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	got := map[string]bool{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			function, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			worked, leftOut := 0, 0
+			ast.Inspect(function, func(node ast.Node) bool {
+				if call, ok := node.(*ast.CallExpr); ok {
+					called := types.ExprString(call.Fun)
+					if works.MatchString(called) {
+						worked++
+					}
+					if slices.Contains(leavesOut, called) {
+						leftOut++
+					}
+				}
+				return true
+			})
+			if worked > leftOut {
+				got[function.Name.Name] = true
+			}
+		}
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(notStored)), slices.Collect(maps.Keys(got)))
+}
+
+// TestMCPApprovalRuleErrorsQuoteNoRule finds every place of this package that
+// evaluates approval rules, since the error can quote a stored rule.
+func TestMCPApprovalRuleErrorsQuoteNoRule(t *testing.T) {
+	t.Parallel()
+	evaluates := regexp.MustCompile(`review\.(Evaluate\w+Approval|FindAndApplyApprovalTemplate)\(`)
+	found := 0
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, name := range files {
+		// issue_hook.go only logs it.
+		if strings.HasSuffix(name, "_test.go") || name == "issue_hook.go" {
+			continue
+		}
+		source, err := os.ReadFile(name)
+		require.NoError(t, err)
+		calls := len(evaluates.FindAll(source, -1))
+		if name == "mcp_request_kind.go" {
+			calls++ // retryApprovalError passes on what a retry evaluated.
+		}
+		require.Equal(t, calls, strings.Count(string(source), "approvalRulesError(ctx, connect.")+strings.Count(string(source), "retryApprovalError(ctx, err)"), name)
+		found += calls
+	}
+	require.NotZero(t, found)
+
+	cause := errors.Wrap(&review.RuleError{Err: errors.New(`undeclared reference: resource.secret_factor == "payroll-db"`)}, "failed")
+	for name, tc := range map[string]struct {
+		ctx    context.Context
+		quotes bool
+	}{
+		"in the console":        {context.Background(), true},
+		"the rules may be read": {withMCPSettings(context.Background(), customizedCeiling(everyMCPRow()...).setting), true},
+		"they may not":          {withMCPSettings(context.Background(), customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting), false},
+	} {
+		err := approvalRulesError(tc.ctx, connect.CodeFailedPrecondition, "not filed", cause)
+		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), name)
+		require.Equal(t, tc.quotes, strings.Contains(err.Error(), "secret_factor"), name)
+		require.ErrorContains(t, approvalRulesError(tc.ctx, connect.CodeFailedPrecondition, "not filed", errors.New("no such database")), "no such database", "a mistake in the request")
+	}
+}
+
+// TestMCPRowsThatStoredDataSettles covers the requests the gate serves because
+// one of two rows is on, and that turn out to use the other.
+//
+//nolint:tparallel // Subtests share one store and one record of the audit stream.
+func TestMCPRowsThatStoredDataSettles(t *testing.T) {
+	t.Parallel()
+	const (
+		changeRules = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES
+		dataRules   = storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES
+		users       = storepb.MCPSetting_Customized_MANAGE_USERS
+		accounts    = storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS
+		propose     = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+		requests    = storepb.MCPSetting_Customized_REQUEST_ACCESS
+	)
+	service, stores := environmentSettingFixture(t)
+	_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: &storepb.WorkspaceApprovalSetting{}})
+	require.NoError(t, err)
+	_, err = stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
+	require.NoError(t, err)
+	confirm := &mcpConfirmInterceptor{forms: newMCPForms(stores, service.licenseService, service.iamManager, service.profile, nil)}
+	streamed := false
+	withRows := func(rows ...auth.MCPRow) context.Context {
+		streamed = false
+		ctx := common.WithSetPermissionDenied(settingCallerContext("admin@example.com", true), func() { streamed = true })
+		return withMCPSettings(ctx, customizedCeiling(rows...).setting)
+	}
+	refusedFor := func(t *testing.T, err error, off auth.MCPRow) {
+		t.Helper()
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), err)
+		require.ErrorContains(t, err, `"`+auth.MCPRowLabel(off)+`"`)
+		require.ErrorContains(t, err, auth.MCPCeilingLocation)
+		require.True(t, streamed, "the refusal reaches the audit stream")
+	}
+
+	rule := func(source v1pb.WorkspaceApprovalSetting_Rule_Source) *v1pb.UpdateSettingRequest {
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL", Value: &v1pb.SettingValue{
+			Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{Rules: []*v1pb.WorkspaceApprovalSetting_Rule{{
+				Source: source, Condition: &expr.Expr{Expression: "true"},
+				Template: &v1pb.ApprovalTemplate{Title: "Owner", Flow: &v1pb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			}}}},
+		}}}
+	}
+	members := &v1pb.SetIamPolicyRequest{Resource: "projects/hr", Policy: &v1pb.IamPolicy{Bindings: []*v1pb.Binding{{Role: "roles/projectOwner", Members: []string{"user:admin@example.com"}}}}}
+	for _, tc := range []struct {
+		name, procedure string
+		request         proto.Message
+		resource        string
+		action          auth.MCPAction
+		uses, other     auth.MCPRow
+	}{
+		{"an approval rule for changes", v1connect.SettingServiceUpdateSettingProcedure, rule(v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE), "settings/WORKSPACE_APPROVAL", auth.MCPActionManageChangePolicies, changeRules, dataRules},
+		{"an approval rule for access requests", v1connect.SettingServiceUpdateSettingProcedure, rule(v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS), "settings/WORKSPACE_APPROVAL", auth.MCPActionManageDataPolicies, dataRules, changeRules},
+		{"a project's members", v1connect.ProjectServiceSetIamPolicyProcedure, members, "projects/hr", auth.MCPActionManageUsers, users, accounts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := confirm.confirm(withRows(tc.other), tc.procedure, tc.request)
+			refusedFor(t, err, tc.uses)
+			_, err = confirm.confirm(withRows(tc.uses), tc.procedure, tc.request)
+			require.Equal(t, []auth.MCPAction{tc.action}, changeToConfirm(t, err).Actions, "the user is asked")
+
+			// A tool with a form of its own has asked already.
+			ownForm := func(ctx context.Context) context.Context {
+				return auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: tc.procedure, Resource: tc.resource, Actions: []auth.MCPAction{tc.action}})
+			}
+			_, err = confirm.confirm(ownForm(withRows(tc.other)), tc.procedure, tc.request)
+			refusedFor(t, err, tc.uses)
+			_, err = confirm.confirm(ownForm(withRows(tc.uses)), tc.procedure, tc.request)
+			require.NoError(t, err)
+		})
+	}
+
+	invalidRule := rule(v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS)
+	invalidRule.GetSetting().GetValue().GetWorkspaceApproval().GetRules()[0].Condition.Expression = "not a condition"
+	unknownRole := proto.CloneOf(members)
+	unknownRole.Policy.Bindings[0].Role = "roles/doesNotExist"
+	for _, tc := range []struct {
+		name, procedure string
+		request         proto.Message
+		uses, other     auth.MCPRow
+	}{
+		{"an approval rule the save would refuse", v1connect.SettingServiceUpdateSettingProcedure, invalidRule, dataRules, changeRules},
+		{"a project role that does not exist", v1connect.ProjectServiceSetIamPolicyProcedure, unknownRole, users, accounts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := confirm.confirm(withRows(tc.other), tc.procedure, tc.request)
+			refusedFor(t, err, tc.uses)
+			_, err = confirm.confirm(withRows(tc.uses), tc.procedure, tc.request)
+			require.Error(t, err)
+			require.False(t, streamed, "with the row on, the contents are refused: %v", err)
+		})
+	}
+
+	t.Run("approval rules that stay the same need either row", func(t *testing.T) {
+		same := &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL", Value: &v1pb.SettingValue{
+			Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{}},
+		}}}
+		for row, action := range map[auth.MCPRow]auth.MCPAction{changeRules: auth.MCPActionManageChangePolicies, dataRules: auth.MCPActionManageDataPolicies} {
+			_, err := confirm.confirm(withRows(row), v1connect.SettingServiceUpdateSettingProcedure, same)
+			require.Equal(t, []auth.MCPAction{action}, changeToConfirm(t, err).Actions, auth.MCPRowLabel(row))
+			require.False(t, streamed, "nothing was refused")
+		}
+	})
+
+	t.Run("an approval rule whose condition is renamed", func(t *testing.T) {
+		stored := &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
+			Source: storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE, Condition: &expr.Expr{Expression: "true", Title: "Before"},
+			Template: &storepb.ApprovalTemplate{Title: "Owner", Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+		}}}
+		_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: stored})
+		require.NoError(t, err)
+		renamed := rule(v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE)
+		renamed.GetSetting().GetValue().GetWorkspaceApproval().GetRules()[0].Condition.Title = "After"
+
+		_, err = confirm.confirm(withRows(dataRules), v1connect.SettingServiceUpdateSettingProcedure, renamed)
+		refusedFor(t, err, changeRules)
+		_, err = confirm.confirm(withRows(changeRules), v1connect.SettingServiceUpdateSettingProcedure, renamed)
+		facts := fmt.Sprint(changeToConfirm(t, err).Facts)
+		require.Contains(t, facts, "After")
+		require.Contains(t, facts, "Before")
+	})
+
+	t.Run("an approval rule sent back with an empty condition for none", func(t *testing.T) {
+		for name, conditions := range map[string][2]*expr.Expr{"none stored": {nil, {}}, "an empty one stored": {{}, nil}} {
+			stored := &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
+				Condition: conditions[0], Template: &storepb.ApprovalTemplate{Title: "Fallback Rule", Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			}}}
+			_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: stored})
+			require.NoError(t, err)
+			request := rule(v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS)
+			rules := request.GetSetting().GetValue().GetWorkspaceApproval()
+			rules.Rules = append(rules.Rules, &v1pb.WorkspaceApprovalSetting_Rule{
+				Condition: conditions[1], Template: &v1pb.ApprovalTemplate{Title: "Fallback Rule", Flow: &v1pb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			})
+
+			_, err = confirm.confirm(withRows(dataRules), v1connect.SettingServiceUpdateSettingProcedure, request)
+			change := changeToConfirm(t, err)
+			require.Equal(t, []auth.MCPAction{auth.MCPActionManageDataPolicies}, change.Actions, name)
+			require.NotContains(t, fmt.Sprint(change.Facts), "Fallback Rule", name)
+		}
+	})
+
+	issues := newIssueServiceForTest(t, stores)
+	issues.licenseService = service.licenseService
+	grant, err := stores.CreateAccessGrant(context.Background(), &store.AccessGrantMessage{
+		ProjectID: "hr", Creator: "admin@example.com", Status: storepb.AccessGrant_PENDING,
+		Payload: &storepb.AccessGrantPayload{Targets: []string{"instances/test-pg/databases/app"}, Query: "SELECT 1", RequestedDuration: durationpb.New(time.Hour)},
+	})
+	require.NoError(t, err)
+	approver := &storepb.WorkspaceApprovalSetting{}
+	for _, source := range []storepb.WorkspaceApprovalSetting_Rule_Source{
+		storepb.WorkspaceApprovalSetting_Rule_REQUEST_ROLE, storepb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS,
+	} {
+		approver.Rules = append(approver.Rules, &storepb.WorkspaceApprovalSetting_Rule{
+			Source: source, Condition: &expr.Expr{Expression: "true"}, Template: &storepb.ApprovalTemplate{Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+		})
+	}
+	_, err = stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: approver})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name        string
+		issue       *store.IssueMessage
+		uses, other auth.MCPRow
+	}{
+		{"a retry for a change", &store.IssueMessage{Type: storepb.Issue_DATABASE_CHANGE, Payload: &storepb.Issue{}}, propose, requests},
+		// An approver decides these, so nobody is asked about the retry.
+		{"a retry for a role request", &store.IssueMessage{Type: storepb.Issue_ROLE_GRANT, Payload: &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/admin@example.com"}}}, requests, propose},
+		{"a retry for an access request", &store.IssueMessage{Type: storepb.Issue_ACCESS_GRANT, Payload: &storepb.Issue{AccessGrantId: grant.ID}}, requests, propose},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.issue.ProjectID, tc.issue.CreatorEmail, tc.issue.Title = "hr", "admin@example.com", tc.name
+			tc.issue.Payload.Approval = &storepb.IssuePayloadApproval{}
+			issue, err := stores.CreateIssue(context.Background(), tc.issue)
+			require.NoError(t, err)
+			request := &v1pb.RetryIssueApprovalRequest{Name: common.FormatIssue("hr", int64(issue.UID))}
+			_, err = issues.RetryIssueApproval(withRows(tc.other), request)
+			refusedFor(t, err, tc.uses)
+			require.NoError(t, issues.checkMCPApprovalRetry(withRows(tc.uses), request, issue))
+
+			resubmission := &v1pb.RequestIssueRequest{Name: request.Name}
+			_, err = issues.RequestIssue(withRows(tc.other), resubmission)
+			refusedFor(t, err, tc.uses)
+			_, err = issues.RequestIssue(withRows(tc.uses), resubmission)
+			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the issue was not rejected")
+
+			tc.issue.Payload.Approval = &storepb.IssuePayloadApproval{ApprovalFindingDone: true}
+			checked, err := stores.CreateIssue(context.Background(), tc.issue)
+			require.NoError(t, err)
+			request.Name = common.FormatIssue("hr", int64(checked.UID))
+			_, err = issues.RetryIssueApproval(withRows(tc.other), request)
+			refusedFor(t, err, tc.uses)
+			_, err = issues.RetryIssueApproval(withRows(tc.uses), request)
+			require.NoError(t, err, "nothing is left to check again")
+
+			create := func(change func(*store.IssueMessage)) string {
+				unready := *tc.issue
+				unready.Payload = proto.CloneOf(tc.issue.Payload)
+				change(&unready)
+				created, err := stores.CreateIssue(context.Background(), &unready)
+				require.NoError(t, err)
+				return common.FormatIssue("hr", int64(created.UID))
+			}
+			draft := create(func(issue *store.IssueMessage) { issue.Payload.Draft = true })
+			_, err = issues.RetryIssueApproval(withRows(tc.other), &v1pb.RetryIssueApprovalRequest{Name: draft})
+			refusedFor(t, err, tc.uses)
+
+			// Only the creator may act on the issue. Anyone else learns neither its type nor its state.
+			for _, isDraft := range []bool{false, true} {
+				others := create(func(issue *store.IssueMessage) {
+					issue.CreatorEmail, issue.Payload.Draft = "other@example.com", isDraft
+				})
+				for _, row := range []auth.MCPRow{tc.uses, tc.other} {
+					_, err = issues.RetryIssueApproval(withRows(row), &v1pb.RetryIssueApprovalRequest{Name: others})
+					require.ErrorContains(t, err, "only the issue creator")
+					_, err = issues.RequestIssue(withRows(row), &v1pb.RequestIssueRequest{Name: others})
+					require.ErrorContains(t, err, "you are not the issue creator")
+				}
+			}
+		})
+	}
+
+	t.Run("an update that calls a stored change a role request", func(t *testing.T) {
+		change, err := stores.CreateIssue(context.Background(), &store.IssueMessage{
+			ProjectID: "hr", CreatorEmail: "admin@example.com", Title: "Add a column", Type: storepb.Issue_DATABASE_CHANGE, Payload: &storepb.Issue{},
+		})
+		require.NoError(t, err)
+		request := &v1pb.UpdateIssueRequest{
+			AllowMissing: true, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+			Issue: &v1pb.Issue{Name: common.FormatIssue("hr", int64(change.UID)), Type: v1pb.Issue_ROLE_GRANT, Title: "Drop a column"},
+		}
+		require.NoError(t, refuseByRequestRow(withRows(requests), v1connect.IssueServiceUpdateIssueProcedure, request), "the request alone reads as a role request")
+		_, err = issues.UpdateIssue(withRows(requests), request)
+		refusedFor(t, err, propose)
+		stored, err := stores.GetIssue(context.Background(), &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{"hr"}, UID: &change.UID})
+		require.NoError(t, err)
+		require.Equal(t, "Add a column", stored.Title)
+	})
+}
+
+// TestMCPGateAnswersAlikeForTheSameRows holds the principle that the same rows
+// allow the same requests whichever mode they come from.
+func TestMCPGateAnswersAlikeForTheSameRows(t *testing.T) {
+	t.Parallel()
+	reads := auth.MCPAllowedRows(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY}, "")
+	for procedure := range mcpRequestKindTable {
+		message, class := newRequestOf(t, procedure), classContext(mcpClassOf(t, procedure))
+		readWrite, every := invokeMCPGate(t, readWriteCeiling(), class, procedure, message), invokeMCPGate(t, customizedCeiling(everyMCPRow()...), class, procedure, message)
+		require.Equal(t, readWrite.err, every.err, procedure)
+		readOnly, onlyReads := invokeMCPGate(t, readOnlyCeiling(), class, procedure, message), invokeMCPGate(t, customizedCeiling(reads...), class, procedure, message)
+		require.Equal(t, readOnly.dispatched, onlyReads.dispatched, procedure)
+		require.Equal(t, readOnly.auditMarked, onlyReads.auditMarked, procedure)
+		require.False(t, invokeMCPGate(t, customizedCeiling(999), class, procedure, message).dispatched, "%s uses no row", procedure)
+	}
+}
+
+// TestMCPRowsMatchThePages holds the server's name for a row to its title, since
+// a refusal sends an admin to look for it.
+func TestMCPRowsMatchThePages(t *testing.T) {
+	t.Parallel()
+	var locale struct {
+		Settings struct {
+			MCP struct {
+				Ladder struct {
+					Row map[string]struct{ Title string }
+				}
+			}
+		}
+	}
+	content, err := os.ReadFile("../../../frontend/src/locales/en-US.json")
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(content, &locale))
+	var titles []string
+	for _, row := range locale.Settings.MCP.Ladder.Row {
+		short, _, _ := strings.Cut(row.Title, ":")
+		titles = append(titles, short)
+	}
+	var labels []string
+	for _, row := range everyMCPRow() {
+		labels = append(labels, auth.MCPRowLabel(row))
+	}
+	require.ElementsMatch(t, titles, labels)
 }
 
 func TestMCPActionLabels(t *testing.T) {
@@ -1021,6 +2775,22 @@ func TestMCPGateServesARoleGrantOnlyWithItsConfirmation(t *testing.T) {
 		require.True(t, got.auditMarked)
 	})
 
+	t.Run("the row for accounts serves it only for a new identity", func(t *testing.T) {
+		accounts := customizedCeiling(mcpRowsWithout(mcpRowUsers)...)
+		got := invokeMCPGate(t, accounts, write, procedure, request("projects/hr"))
+		require.False(t, got.dispatched)
+		require.ErrorContains(t, got.err, `"`+auth.MCPRowLabel(mcpRowUsers)+`"`)
+		require.NotContains(t, got.err.Error(), "administer_workspace", "that tool refuses it too")
+		require.NotContains(t, got.err.Error(), auth.MCPRowLabel(mcpRowAccounts), "that row does not allow it")
+
+		for name, ctx := range map[string]context.Context{
+			"its form":         auth.WithMCPFormPreview(context.Background(), auth.MCPActionManageServiceAccounts),
+			"its confirmation": confirmed(procedure, "projects/hr"),
+		} {
+			require.NoError(t, invokeMCPGateFrom(ctx, t, accounts, write, procedure, request("projects/hr")).err, name)
+		}
+	})
+
 	t.Run("the confirmed request is served", func(t *testing.T) {
 		got := invokeMCPGateFrom(confirmed(procedure, "projects/hr"), t, readWriteCeiling(), write, procedure, request("projects/hr"))
 		require.NoError(t, got.err)
@@ -1348,6 +3118,56 @@ func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 // TestMCPGateFailsClosedOnTheCeiling covers the two states where the workspace
 // has a ceiling the gate cannot act on. Both refuse: a policy that cannot be
 // read is not a policy that permits.
+// unavailableProjectService is a handler that is reached and then fails.
+type unavailableProjectService struct {
+	v1connect.UnimplementedProjectServiceHandler
+}
+
+func (unavailableProjectService) GetProject(context.Context, *v1pb.GetProjectRequest) (*v1pb.Project, error) {
+	return nil, connect.NewError(connect.CodeUnavailable, "the handler is down")
+}
+
+// TestMCPGateMarksAnOutageOfItsOwn tells an outage before the handler from one
+// in it, which can follow a write that was saved.
+func TestMCPGateMarksAnOutageOfItsOwn(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		stores mcpGateStore
+		want   string
+	}{
+		"the policy cannot be read": {mcpGateStore{err: errors.New("db unreachable")}, "true"},
+		"the handler is down":       {readWriteCeiling(), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// The permission check reports this.
+			reached := func(next connect.ServerFunc) connect.ServerFunc {
+				return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+					setHandlerReached(ctx, true)
+					return next(ctx, spec, stream)
+				}
+			}
+			withCaller := func(next connect.ServerFunc) connect.ServerFunc {
+				return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+					ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+					return next(context.WithValue(ctx, common.AuthContextKey, classContext(v1pb.MCPMethodClass_READ)), spec, stream)
+				}
+			}
+			connectServer := connect.NewServer(ErrorInterceptor, markNotRun, withCaller, NewInternalMCPGateInterceptor(tc.stores), reached)
+			v1connect.RegisterProjectServiceHandler(connectServer, unavailableProjectService{})
+			mux := http.NewServeMux()
+			connecthttp.Mount(mux, connectServer)
+			server := httptest.NewServer(mux)
+			defer server.Close()
+			resp, err := server.Client().Post(server.URL+v1connect.ProjectServiceGetProjectProcedure, "application/json", strings.NewReader(`{"name":"projects/hr"}`))
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+			require.Equal(t, tc.want, resp.Header.Get(auth.MCPNotRunHeader))
+		})
+	}
+}
+
 func TestMCPGateFailsClosedOnTheCeiling(t *testing.T) {
 	t.Run("a failed read refuses, as an outage rather than a verdict", func(t *testing.T) {
 		got := invokeMCPGate(t, mcpGateStore{err: errors.New("db unreachable")},
@@ -1533,6 +3353,27 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 		})
 	}
 
+	t.Run("CreateIssue names no tool the policy refuses", func(t *testing.T) {
+		got := invokeMCPGate(t, customizedCeiling(mcpRowsWithout(mcpRowRequestAccess)...), write, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/p", Issue: &v1pb.Issue{Type: v1pb.Issue_ACCESS_GRANT}})
+		require.False(t, got.dispatched)
+		require.ErrorContains(t, got.err, mcpConsoleWayOut)
+		require.NotContains(t, got.err.Error(), "request_access_grant")
+	})
+
+	t.Run("CreateIssue blames a Read only connection for its own limit", func(t *testing.T) {
+		readOnly := &common.AuthContext{MCPMethodClass: v1pb.MCPMethodClass_WRITE, DelegatedGrant: &common.DelegatedGrant{Scope: auth.MCPScopeReadOnly}}
+		got := invokeMCPGate(t, customizedCeiling(everyMCPRow()...), readOnly, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/p", Issue: &v1pb.Issue{Type: v1pb.Issue_ACCESS_GRANT}})
+		require.False(t, got.dispatched)
+		require.ErrorContains(t, got.err, "approved as Read only")
+		// Connecting again allows the tool, and this call never.
+		require.ErrorContains(t, got.err, "To use request_access_grant instead, connect again and choose Read and write")
+		require.NotContains(t, got.err.Error(), "To allow it")
+		require.NotContains(t, got.err.Error(), "access policy does not allow")
+		require.NotContains(t, got.err.Error(), auth.MCPCeilingLocation)
+	})
+
 	t.Run("an issue type this build does not know is refused", func(t *testing.T) {
 		// The allow-list's whole point: a type added after this build shipped
 		// is refused rather than served, without anyone remembering to come
@@ -1592,6 +3433,56 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 	})
+}
+
+// TestMCPGateNamesAConfirmingToolOnlyWhereItCanFinish turns off a row the tool
+// reads with, which the refused request does not use itself.
+func TestMCPGateNamesAConfirmingToolOnlyWhereItCanFinish(t *testing.T) {
+	t.Parallel()
+	setting := func(name string) proto.Message {
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: name}}
+	}
+	for name, tc := range map[string]struct {
+		procedure string
+		request   proto.Message
+		reads     auth.MCPRow
+		tool      string
+	}{
+		"approve an issue":   {v1connect.IssueServiceApproveIssueProcedure, &v1pb.ApproveIssueRequest{Name: "projects/p/issues/1"}, mcpRowReadChanges, "decide_issue"},
+		"reject an issue":    {v1connect.IssueServiceRejectIssueProcedure, &v1pb.RejectIssueRequest{Name: "projects/p/issues/1"}, mcpRowReadChanges, "decide_issue"},
+		"masking exemptions": {v1connect.OrgPolicyServiceUpdatePolicyProcedure, &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: "projects/p/policies/masking_exemption"}}, mcpRowReadPolicies, "grant_masking_exemption"},
+		"masking rules":      {v1connect.OrgPolicyServiceUpdatePolicyProcedure, &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: "workspaces/w/policies/masking_rule"}}, mcpRowReadPolicies, "administer_workspace"},
+		"approval rules":     {v1connect.SettingServiceUpdateSettingProcedure, setting("settings/WORKSPACE_APPROVAL"), mcpRowReadPolicies, "administer_workspace"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			write := classContext(v1pb.MCPMethodClass_WRITE)
+			require.ErrorContains(t, invokeMCPGate(t, customizedCeiling(everyMCPRow()...), write, tc.procedure, tc.request).err, tc.tool)
+			got := invokeMCPGate(t, customizedCeiling(mcpRowsWithout(tc.reads)...), write, tc.procedure, tc.request)
+			require.ErrorContains(t, got.err, auth.MCPRowLabel(tc.reads))
+			require.ErrorContains(t, got.err, auth.MCPCeilingLocation)
+			require.ErrorContains(t, got.err, "signed in to the Bytebase console")
+			require.NotContains(t, got.err.Error(), tc.tool)
+			require.True(t, got.auditMarked)
+		})
+	}
+}
+
+// A step that is one operation needs the rows the gate asks for it.
+func TestMCPStepsNeedTheRowsOfTheirOperation(t *testing.T) {
+	t.Parallel()
+	for procedure, step := range map[string]auth.MCPStep{
+		v1connect.SQLServiceExportProcedure:                    auth.MCPStepExport,
+		v1connect.RolloutServiceListTaskRunsProcedure:          auth.MCPStepListTaskRuns,
+		v1connect.DatabaseServiceSyncDatabaseProcedure:         auth.MCPStepSyncDatabase,
+		v1connect.IssueServiceCreateIssueProcedure:             auth.MCPStepCreateIssue,
+		v1connect.RolloutServiceCreateRolloutProcedure:         auth.MCPStepCreateRollout,
+		v1connect.DatabaseServiceGetDatabaseMetadataProcedure:  auth.MCPStepGetSchema,
+		v1connect.AccessGrantServiceCreateAccessGrantProcedure: auth.MCPStepRequestAccess,
+	} {
+		asked, _ := auth.MCPConfirmingStep(procedure, nil)
+		require.ElementsMatch(t, append(rowsOf(mcpRequestKindTable[procedure](nil).all), asked.Rows()...), step.Rows(), procedure)
+	}
 }
 
 func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
@@ -2083,8 +3974,10 @@ func TestLintDenialRequestsAreReviewedForRedaction(t *testing.T) {
 }
 
 func TestRejectMCPOriginatedGrantIssue(t *testing.T) {
-	mcpCtx := context.WithValue(context.Background(), common.AuthContextKey,
+	session := context.WithValue(context.Background(), common.AuthContextKey,
 		&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{CorrelationID: "corr-issue"}})
+	mcpCtx := withMCPSettings(session, &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
+	noRequests := withMCPSettings(session, customizedCeiling(mcpRowsWithout(mcpRowRequestAccess)...).setting)
 	console := context.WithValue(context.Background(), common.AuthContextKey, &common.AuthContext{})
 
 	for name, tt := range map[string]struct {
@@ -2097,11 +3990,12 @@ func TestRejectMCPOriginatedGrantIssue(t *testing.T) {
 		"an MCP session files a role request": {mcpCtx, v1pb.Issue_ROLE_GRANT, nil, ""},
 		"an MCP session may not create an access grant": {mcpCtx, v1pb.Issue_ACCESS_GRANT,
 			[]string{v1connect.AccessGrantServiceCreateAccessGrantProcedure, "request_access_grant"}, mcpConsoleWayOut},
-		"an MCP session may not create an unknown type": {mcpCtx, v1pb.Issue_Type(9999), []string{mcpConsoleWayOut}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
-		"an MCP session composes database changes":      {mcpCtx, v1pb.Issue_DATABASE_CHANGE, nil, ""},
-		"an unset type is left to buildIssueMessage":    {mcpCtx, v1pb.Issue_TYPE_UNSPECIFIED, nil, ""},
-		"the console creates a role grant":              {console, v1pb.Issue_ROLE_GRANT, nil, ""},
-		"a request with no auth context at all":         {context.Background(), v1pb.Issue_ROLE_GRANT, nil, ""},
+		"an MCP session that may not request access either": {noRequests, v1pb.Issue_ACCESS_GRANT, []string{mcpConsoleWayOut}, "request_access_grant"},
+		"an MCP session may not create an unknown type":     {mcpCtx, v1pb.Issue_Type(9999), []string{mcpConsoleWayOut}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
+		"an MCP session composes database changes":          {mcpCtx, v1pb.Issue_DATABASE_CHANGE, nil, ""},
+		"an unset type is left to buildIssueMessage":        {mcpCtx, v1pb.Issue_TYPE_UNSPECIFIED, nil, ""},
+		"the console creates a role grant":                  {console, v1pb.Issue_ROLE_GRANT, nil, ""},
+		"a request with no auth context at all":             {context.Background(), v1pb.Issue_ROLE_GRANT, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := rejectMCPOriginatedGrantIssue(tt.ctx, tt.issueType)

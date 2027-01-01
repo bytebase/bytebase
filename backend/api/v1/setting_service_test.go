@@ -320,6 +320,20 @@ func TestMergeMCPSetting(t *testing.T) {
 			paths:   []string{"value.mcp.other"},
 			wantErr: "update mask",
 		},
+		{
+			name:    "a path inside customized is refused with the path to use",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED},
+			paths:   []string{capabilityPath, "value.mcp.customized.allowed_rows"},
+			wantErr: "value.mcp.capability, value.mcp.customized, value.mcp.project_scope and value.mcp.allowed_projects",
+		},
+		{
+			name:    "customized without a list in the mask names the path that is missing",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_CUSTOMIZED},
+			paths:   []string{capabilityPath},
+			wantErr: "value.mcp.customized in the update mask",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

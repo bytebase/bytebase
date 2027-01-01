@@ -18,7 +18,7 @@ import (
 // that always comes back 403 burns turns on it and writes a policy-denial audit
 // row each time — which dilutes the very signal those rows exist to carry.
 func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
-	idx, err := NewOpenAPIIndex()
+	idx, err := embeddedOpenAPIIndex()
 	require.NoError(t, err)
 
 	const forbidden = "bytebase.v1.AuthService.Login"

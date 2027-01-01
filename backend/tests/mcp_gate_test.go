@@ -87,6 +87,77 @@ func TestMCPGateServesAndRefusesByClass(t *testing.T) {
 		"a served, audited MCP call is stored")
 }
 
+// TestMCPCustomizedModeFilesChangesAndRunsNone is Customized as an agent meets
+// it: a workspace that has it propose changes and run none directly.
+func TestMCPCustomizedModeFilesChangesAndRunsNone(t *testing.T) {
+	t.Parallel()
+	a := require.New(t)
+	ctx := context.Background()
+	ctl, ctx := startWorkspace(ctx, t)
+	resourceName := ctl.createTestDatabase(ctx, t).Name
+	database := resourceName[strings.LastIndex(resourceName, "/")+1:]
+
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
+		AllowMissing: true,
+		Setting: &v1pb.Setting{
+			Name: "settings/" + v1pb.Setting_MCP.String(),
+			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{
+				Capability: v1pb.MCPSetting_CUSTOMIZED,
+				Customized: &v1pb.MCPSetting_Customized{AllowedRows: []v1pb.MCPSetting_Customized_Row{
+					v1pb.MCPSetting_Customized_READ_WORKSPACE,
+					v1pb.MCPSetting_Customized_READ_CHANGES,
+					v1pb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES,
+					v1pb.MCPSetting_Customized_PROPOSE_CHANGES,
+				}},
+			}}},
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability", "value.mcp.customized"}},
+	})
+	a.NoError(err)
+
+	var asked atomic.Int32
+	session := openMCPSessionWithOptions(ctx, t, ctl, ctl.authInterceptor.token, &mcp.ClientOptions{
+		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			asked.Add(1)
+			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"choice": "run"}}, nil
+		},
+	})
+	defer session.Close()
+
+	failed, text := callToolOnSession(ctx, t, session, "query_database", map[string]any{"database": database, "statement": "SELECT 1"})
+	a.False(failed, text)
+
+	const createTable = "CREATE TABLE direct (id INT)"
+	failed, text = callToolOnSession(ctx, t, session, "query_database", map[string]any{"database": database, "statement": createTable})
+	a.True(failed, text)
+	a.Contains(text, "Run DML and DDL statements")
+
+	off := `which this workspace's MCP access policy does not allow`
+	schema := callAPIOnSession(ctx, t, session, "DatabaseService/GetDatabaseMetadata", map[string]any{"name": resourceName + "/metadata"})
+	a.Equal(http.StatusForbidden, schema.Status)
+	a.Contains(schema.Error, `"Read database schemas", `+off)
+	created := callAPIOnSession(ctx, t, session, "ProjectService/CreateProject", map[string]any{"projectId": "mcp-off", "project": map[string]any{"title": "Off"}})
+	a.Equal(http.StatusForbidden, created.Status)
+	a.Contains(created.Error, `"Manage projects", `+off)
+
+	failed, text = callToolOnSession(ctx, t, session, "propose_database_change", map[string]any{
+		"database": database, "sql": "CREATE TABLE proposed (id INT)", "title": "Add a table",
+	})
+	a.False(failed, text)
+	issues, err := ctl.issueServiceClient.ListIssues(ctx, &v1pb.ListIssuesRequest{Parent: ctl.project.Name, PageSize: 10})
+	a.NoError(err)
+	a.Len(issues.Issues, 1, "the change is filed")
+	rollout := callAPIOnSession(ctx, t, session, "RolloutService/CreateRollout", map[string]any{"parent": issues.Issues[0].Plan})
+	a.Equal(http.StatusForbidden, rollout.Status)
+	a.Contains(rollout.Error, `"Roll out database changes", `+off)
+	a.Zero(asked.Load(), "nothing that is off is asked about")
+
+	info, err := ctl.actuatorServiceClient.GetActuatorInfo(ctx, &v1pb.GetActuatorInfoRequest{})
+	a.NoError(err)
+	a.Equal(v1pb.MCPSetting_CUSTOMIZED, info.GetMcpSetting().GetCapability())
+	a.Len(info.GetMcpSetting().GetCustomized().GetAllowedRows(), 4)
+}
+
 // TestMCPGrantIssuesAndAccessRequests covers, over one live MCP session, the
 // grant issues a session may not create, the access request it may file
 // instead (in a project that allows just-in-time access), and deciding that

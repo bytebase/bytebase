@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
+import { MCPReveal } from "@/components/mcp/MCPMotion";
+import { servedRows } from "@/components/mcp/mcpCapabilityRows";
 import { isServingMode, readConsentCeiling } from "@/components/mcp/mcpPolicy";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,6 @@ import {
 import { useCurrentUser, useWorkspace } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import type { MCPSetting } from "@/types/proto-es/v1/setting_service_pb";
-import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 import { confirmedClientName, consentClientName } from "./consentClientName";
 import {
   MCP_CONSENT_ACTION_CLASS,
@@ -31,13 +32,12 @@ import {
 } from "./MCPConsentCard";
 import type { MCPConsentPermissionScope } from "./MCPConsentCeiling";
 import {
-  consentPermissionMode,
   MCPConsentCaption,
   MCPConsentFullList,
   MCPConsentPermission,
+  MCPConsentWriteCaution,
 } from "./MCPConsentCeiling";
 import { MCPConsentDisabled } from "./MCPConsentDisabled";
-import { MCPConsentReveal } from "./MCPConsentMotion";
 import {
   ALL_CONSENT_PROJECTS,
   type ConsentProjects,
@@ -393,14 +393,19 @@ export function OAuth2ConsentPage() {
   }
   // The person chooses only where the workspace serves writes and the client
   // did not ask for reads alone; the form posts what the page shows (D13, D14).
+  const policyRows = servedRows(
+    ceiling.mode,
+    mcpSetting?.customized?.allowedRows
+  );
   const choice =
-    ceiling.mode === MCPSetting_Capability.READ_WRITE &&
-    !asksForReadsOnly(scope);
+    policyRows.some((row) => row.tier === "write") && !asksForReadsOnly(scope);
   const postedScope: MCPConsentPermissionScope = choice
     ? permission
     : "mcp:read-only";
-  const mode = consentPermissionMode(postedScope);
-  const writes = mode === MCPSetting_Capability.READ_WRITE;
+  const writes = postedScope === "mcp:read-write";
+  const allowed = writes
+    ? policyRows
+    : policyRows.filter((row) => row.tier === "read");
   const noProject = pickedNoProject(projects);
   const allowDescribedBy = [
     noProject && MCP_CONSENT_PROJECTS_VALUE_ID,
@@ -448,14 +453,14 @@ export function OAuth2ConsentPage() {
               <Input key={name} type="hidden" name="project" value={name} />
             ))}
           <MCPConsentCaption />
-          <MCPConsentReveal shown={writes}>
+          <MCPReveal shown={writes}>
             <Alert
               id={CAUTION_ID}
               variant="warning"
               className="rounded-none border-x-0 border-b-0 py-2 shadow-none sm:px-6 sm:py-3"
-              description={t("oauth2.consent.mcp.write-caution")}
+              description={<MCPConsentWriteCaution allowed={policyRows} />}
             />
-          </MCPConsentReveal>
+          </MCPReveal>
           {!confirmedName && (
             <p
               data-testid="oauth2-consent-name-line"
@@ -497,8 +502,12 @@ export function OAuth2ConsentPage() {
         onChange={setPermission}
       />
       <MCPConsentFolds>
-        <MCPConsentProjects value={projects} onChange={setProjects} />
-        <MCPConsentFullList mode={mode} />
+        <MCPConsentProjects
+          value={projects}
+          onChange={setProjects}
+          allowed={allowed}
+        />
+        <MCPConsentFullList allowed={allowed} />
       </MCPConsentFolds>
     </MCPConsentCard>
   );

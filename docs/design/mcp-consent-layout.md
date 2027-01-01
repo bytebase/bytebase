@@ -1,7 +1,7 @@
 # MCP consent page: short, with a permission and a projects choice
 
 Status: implemented in this pull request · 2026-12-23 (layout accepted 2026-11-30, title 2026-12-18, short page and permission
-choice 2026-12-20, projects 2026-12-21)
+choice 2026-12-20, projects 2026-12-21, Customized 2026-12-27)
 
 The OAuth consent page for MCP sessions (`/oauth2/consent`) is the page a person sees when an AI tool
 asks to connect to Bytebase. **It becomes a short page: the title names the AI tool, the person picks
@@ -66,8 +66,8 @@ locale and for windows at least 320px wide:
 - **I5** The card is min(672px, window width - 32px) wide and centered, as before.
 - **I6** The body is a tab stop with a name only while it scrolls on its own. The keyboard order is
   the workspace switcher where there is one, the body while it is a tab stop, the permission choice
-  where there is one, the projects toggle and, while it is open, its controls, the full list's toggle,
-  Cancel, Allow access.
+  where there is one, the projects toggle and, while it is open, its controls, the capabilities toggle
+  and, while it is open, its switch, Cancel, Allow access.
 - **I7** On the card with a grant to offer, the title is "Connect <AI tool> to Bytebase", where
   <AI tool> is the name of D7, and only the title and the name line (D10) name the tool. The name is plain
   text: no icon, mark or wording says Bytebase checked it, whether or not the name line shows.
@@ -180,11 +180,15 @@ in as" with the account's email. A person with two accounts sees which one the A
 [mcp-wider-read-write.md](mcp-wider-read-write.md)). This changes D10 of
 [mcp-capability-ladder.md](mcp-capability-ladder.md).
 
-- **"Capabilities"** is folded on load. Its toggle shows "All 23" when every row is allowed, and "N of
-  23" otherwise. Opened, it has three groups by the plan's plain names: Database access (`databases`),
-  Changes and approvals (`changes`), Workspace administration (`workspace` and `policies`). Each says
-  how many of its rows are allowed. A row keeps its place under either permission, and only its mark
-  changes. "Never allowed over MCP" ends the list.
+- **"Capabilities"** is folded on load. Its toggle shows "All 25" when every row is allowed, and "N of
+  25" otherwise, with the arrow at the right, like the Projects row.
+- **Opened, it is the settings page's list** (Peter Zhu, 2026-12-28): the allowed rows only, in three
+  groups that each say how many of their rows are allowed, and a switch above them that adds the rest
+  and "Never allowed over MCP". One component renders both pages. D2 of
+  [mcp-capability-ladder.md](mcp-capability-ladder.md) describes it. The person approving wants to know
+  what the AI tool will be able to do, and the page has to stay short on a phone.
+- **"Not allowed" covers two causes:** what the workspace's policy refuses, and what the person gave up
+  by picking Read only. The switch shows them together. It keeps its state when the permission changes.
 - **No summary.** Until 2026-12-23 "What this allows" repeated the picked permission once per
   category. It added no fact to the choice above it, and the caution names what matters most.
 - **The bound and audit lines become one caption,** "Limited by your own Bytebase permissions.
@@ -203,6 +207,8 @@ permission, the caption and the caution always show.
 | Read-write | Nothing, `mcp:read-write`, or both | "Permission" with Read only and Read and write, Read and write selected |
 | Read-write | `mcp:read-only` | "Permission: Read only", no control |
 | Read-only | Anything | "Permission: Read only", no control |
+| [Customized](mcp-customized-mode.md) with a write row | As for Read-write | As for Read-write. The list and the caution cover only what the policy allows, and the page does not name the mode |
+| Customized with read rows only | Anything | "Permission: Read only", no control |
 | Disabled | Anything | The card that says MCP is off, as today |
 
 Each option has one line under it: Read only "Reads what this workspace allows.", Read and write
@@ -228,6 +234,8 @@ way.
 | Read-write | `mcp:read-write`, or none | Read-write |
 | Read-write | `mcp:read-only`, or one this build does not know | Read-only |
 | Read-only | Any | Read-only |
+| Customized | `mcp:read-write`, or none | The rows the policy allows |
+| Customized | `mcp:read-only`, or one this build does not know | The read rows among them |
 | Disabled | Any | Refused, as today |
 
 - **The grant is a limit of its own, applied beside the workspace's setting and never written into
@@ -286,19 +294,21 @@ decide by.
 | The choice | The toggle shows | Opened |
 |---|---|---|
 | All, as on load | "All available" | The switch on, then the names of the available projects |
-| Some, one picked | The project's title | The switch off, "Add projects" beside it, then a label for each pick |
+| Some, one picked | The project's title | The switch off, then one row: "Add projects", and a label for each pick |
 | Some, several picked | "N projects" | Same |
 | Some, none picked | "Pick at least one", as an error | The switch off and "Add projects"; Allow access is disabled and refers to this line |
 
 - **Picking works as on the admin's MCP page** (Peter Zhu, 2026-12-22), with the same component. "Add
-  projects" opens a panel with a search box and a checkbox for each available project. The panel stays at
-  its button and inside the window while the picks make the page taller.
+  projects" comes first in the row, so no pick pushes it along (Peter Zhu, 2026-12-28). It opens a panel
+  with a search box and a checkbox for each available project. The panel stays at its button and inside
+  the window while the picks make the page taller.
 - **Each pick is a small label with a button that removes it** (Peter Zhu, 2026-12-22), under the switch
-  and wrapping like the names shown while it is on. The admin page keeps its table. In a 375px window three
-  picks took 265px as a table and take about 114px as labels, and the body has about 170px there. Considered
-  and not taken: a two-row box that scrolls, which hides most picks, and one line of names, which cuts them
-  off and needs the panel to remove one. A long name wraps, picks that share a title also show their ID,
-  and a project with a blank title is named by its ID everywhere on the page.
+  and wrapping like the names shown while it is on. The admin page shows the same labels (Peter Zhu,
+  2026-12-28). In a 375px window three picks took 265px as a table and take about 114px as labels, and the
+  body has about 170px there. Considered and not taken: a two-row box that scrolls, which hides most
+  picks, and one line of names, which cuts them off and needs the panel to remove one. A long name wraps,
+  picks that share a title also show their ID, and a project with a blank title is named by its ID
+  everywhere on the page.
 - **The default project comes last,** as on the admin page (Peter Zhu, 2026-12-22): in the panel, below a
   line, in view while the list above it scrolls, and before every page is loaded; among the names under
   the switch; and among the picks. It holds what nobody assigned, so it is rarely the one to pick. The
@@ -313,8 +323,9 @@ decide by.
 - **The switch reads "All available projects", with "Includes projects you can access later."** Off, the
   line reads "Only the projects you pick. Workspace settings, users and roles are not limited.": a project limit
   covers projects and what they hold, while workspace configuration stays under the mode and the person's
-  permissions (R3 of [mcp-allowed-projects.md](mcp-allowed-projects.md)). It is on by default: that is
-  what a connection gets today, and most people have no reason to narrow it.
+  permissions (R3 of [mcp-allowed-projects.md](mcp-allowed-projects.md)). Where the policy allows none of
+  those, the line is its first sentence alone. It is on by default: that is what a connection gets today,
+  and most people have no reason to narrow it.
 - **At most 50 can be picked.** The access token carries the list on every request, and proxies commonly
   refuse a header line over 8 KB; 50 IDs of the longest kind stay under it. At 50 the other checkboxes
   are disabled and a line in the panel says why.
@@ -410,6 +421,8 @@ centered, so a height that changes in one frame moves the whole card in that fra
   the move below the fold and the card would jump. So a move ends, or starts, at the footer's edge.
 - **A longer move takes longer:** from about 160ms for a line to at most 300ms, and a quarter less on the
   way out.
+- **Rows that change sides swap at once.** With the not allowed rows shown, picking Read only moves rows
+  from one part of a group to the other. Only the fold's height eases, once and one way.
 - **A fold that opens or closes is always full:** it shows its content cut at its edge, never an empty
   band.
 - **One click is one move.** All the sections a click changes are measured together, before any of them
@@ -433,7 +446,7 @@ centered, so a height that changes in one frame moves the whole card in that fra
 - A second click during a move starts from where the move is.
 - The choice itself is never delayed: what the form posts and whether Allow access works change at once.
 - **A new section moves the same way without code of its own.** A row that folds is an `MCPConsentFold`.
-  Anything that comes and goes sits in an `MCPConsentReveal`, with its rule and spacing inside, so that
+  Anything that comes and goes sits in an `MCPReveal`, with its rule and spacing inside, so that
   nothing is left when it is gone. "Skip confirmations"
   ([#22496](https://github.com/bytebase/bytebase/pull/22496)) is both. The motion test opens and closes
   every fold it finds, so it covers a new row without a change.
@@ -442,9 +455,9 @@ centered, so a height that changes in one frame moves the whole card in that fra
 
 | State | Header | Body | Footer |
 |---|---|---|---|
-| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, "All 23" | Caption, caution, name line (D10), Cancel, Allow access |
-| Read-write workspace, Read only selected | Same | Permission choice, "N of 23" | Caption, name line (D10), Cancel, Allow access |
-| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", "N of 23" | Caption, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, "All 25" | Caption, caution, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read only selected | Same | Permission choice, "N of 25" | Caption, name line (D10), Cancel, Allow access |
+| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", "N of 25" | Caption, name line (D10), Cancel, Allow access |
 | Projects opened, any of the above | Same | The switch, then the available projects or the picks (D18) | Same; Allow access disabled while none is picked |
 | MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
 | Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |

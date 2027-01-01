@@ -31,6 +31,10 @@ type administrationChange struct {
 	// what is stored. What is stored then decides which form asks, so both sign the
 	// same resource and each reads an answer to the other's form.
 	resource string
+	// step is set for a call that reads something before the server sees the
+	// request. The server's answer then says nothing about the read's row, and it
+	// cannot be asked at all about a request that a failed read leaves unbuilt.
+	step auth.MCPStep
 }
 
 func (c *administrationChange) confirmedProcedure() string { return c.procedure }
@@ -40,6 +44,22 @@ func (c *administrationChange) confirmedProcedure() string { return c.procedure 
 func (c *administrationChange) confirmedResource() string { return c.resource }
 
 func (c *administrationChange) confirmedRequest() proto.Message { return c.request }
+
+// actions is empty but for a catalog, which the tool reads first: only the server
+// knows what the request does, and it checks those rows before it asks.
+func (c *administrationChange) actions() []auth.MCPAction {
+	if _, ok := c.request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
+		return []auth.MCPAction{auth.MCPActionManageDataPolicies}
+	}
+	return nil
+}
+
+func (c *administrationChange) auditedResource() string {
+	if catalog, ok := c.request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
+		return catalog.GetCatalog().GetName()
+	}
+	return c.resource
+}
 
 var administrationSubject = creationSubject{nothing: "nothing changed"}
 
@@ -65,20 +85,31 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if catalog, ok := request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
-		if request, err = s.mergedCatalogRequest(ctx, catalog, input.Body); err != nil {
-			return formatToolError(err), nil, nil
+	change := &administrationChange{procedure: procedure, request: request, resource: resource}
+	load := func() error { return nil }
+	catalog, ok := request.(*v1pb.UpdateDatabaseCatalogRequest)
+	if ok || resource != "" {
+		change.step, _ = auth.MCPConfirmingStep(procedure, request)
+	}
+	if ok {
+		load = func() error {
+			merged, err := s.mergedCatalogRequest(ctx, catalog, input.Body)
+			if err == nil {
+				change.request = merged
+			}
+			return err
 		}
 	}
 	validated := false
 	if field := request.ProtoReflect().Descriptor().Fields().ByName("validate_only"); field != nil {
 		validated = request.ProtoReflect().Get(field).Bool()
 	}
-	resp, asked, ended, err := s.sendAsking(ctx, req, &administrationChange{procedure: procedure, request: request, resource: resource}, administrationSubject, unaskedWrite{
+	unasked := unaskedWrite{
 		tool:      "administer_workspace",
 		notDone:   "nothing changed",
 		inConsole: "make the change signed in to the Bytebase console: " + s.consoleLink(ctx, ""),
-	})
+	}
+	resp, asked, ended, err := s.sendAsking(ctx, req, change, load, administrationSubject, unasked)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
@@ -89,63 +120,39 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 		// The answer is the whole catalog, however few columns changed.
 		resp.Body = json.RawMessage("{}")
 	}
-	return administered(input, resp, asked, validated)
+	return administered(input, resp, asked, validated, unasked)
 }
 
 // sendAsking sends change's request, and asks the user first when the server
 // wants it confirmed. It returns the server's answer and what the user confirmed,
-// if anything, or the result that ends the call.
-func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, subject creationSubject, unasked unaskedWrite) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
-	procedure, request := change.procedure, change.request
-	body, err := protojson.Marshal(request)
-	if err != nil {
-		return nil, nil, nil, errors.Wrap(err, "failed to build the request")
+// if anything, or the result that ends the call. load completes change's request
+// with what it reads.
+func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, load func() error, subject creationSubject, unasked unaskedWrite) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
+	answer := s.adminAnswer(ctx, change, subject, unasked)
+	if len(change.actions()) == 0 {
+		// The server refuses the request itself, and its audit line holds all of it.
+		answer.admit = nil
 	}
-	preview := auth.WithMCPFormPreview(ctx)
-	// Read first: what asked before may not ask now, and would then be made.
-	if reply, answered := s.signedReply(ctx, req, change, nil); answered {
-		if result := notConfirmed(reply, "", subject, unasked); result != nil {
-			return nil, nil, result, nil
-		}
-		if reply.expired {
-			return nil, nil, nil, staleConfirmation(reply.staleReason(""), subject)
-		}
-		preview = auth.WithMCPAnswered(preview)
+	answer.load = load
+	answer.check = func() error { return s.checkAnsweredChange(ctx, change, unasked) }
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
+	if err != nil || ended != nil {
+		return nil, nil, ended, err
 	}
-	resp, err := s.apiRequest(preview, procedure, json.RawMessage(body))
-	if err != nil {
-		return nil, nil, nil, err
+	resp, asked, ended, err := s.settleChange(ctx, req, change, reply, answer, subject)
+	if err != nil && reply != nil {
+		err = notSaved(err, unasked)
 	}
-	asked := auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body))
-	if asked == nil {
-		return resp, nil, nil, nil
-	}
-	// The server checked the policy, the limit and the permission before it asked.
-	if !canShowConfirmation(req) {
-		return nil, nil, nil, &toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", unasked.tool, unasked.notDone),
-			Suggestion: unasked.inConsole,
-		}
-	}
-	form, err := changeForm(ctx, asked)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	subject.verb = asked.Verb
-	if result := s.confirmAdminChange(ctx, req, change, asked.Digest, form, subject, unasked, "this request and what it changes"); result != nil {
-		return nil, nil, result, nil
-	}
-	if err := s.testConnections(ctx, procedure, request, asked.Actions); err != nil {
-		return nil, nil, nil, err
+	if err != nil || ended != nil || asked == nil {
+		return resp, nil, ended, err
 	}
 	confirmed := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
-		Procedure: procedure,
-		Request:   auth.MCPRequestDigest(request),
+		Procedure: change.procedure,
+		Request:   auth.MCPRequestDigest(change.request),
 		Actions:   asked.Actions,
 		Digest:    asked.Digest,
 	})
-	resp, err = s.apiRequest(confirmed, procedure, json.RawMessage(body))
+	resp, err = s.sendChange(confirmed, change)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -155,24 +162,152 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, chang
 	return resp, asked, nil, nil
 }
 
+// settleChange does everything that comes before the confirmed write. It returns
+// what the user confirmed, or else the server's answer to a request that needs no
+// confirmation, or the result that ends the call. With a reply it saves nothing.
+func (s *Server) settleChange(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, reply *confirmationReply, answer answerReader, subject creationSubject) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
+	preview := auth.WithMCPFormPreview(ctx)
+	if reply != nil {
+		// What asked before may not ask now, and would then be made.
+		preview = auth.WithMCPAnswered(preview)
+	}
+	resp, err := s.sendChange(preview, change)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	asked := auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body))
+	if asked == nil {
+		if reply != nil && resp.Status >= http.StatusBadRequest {
+			return nil, nil, nil, failedUnsaved(resp, answer.unasked)
+		}
+		return resp, nil, nil, nil
+	}
+	// The server checked the policy, the limit and the permission before it asked.
+	if !canShowConfirmation(req) {
+		return nil, nil, nil, &toolError{
+			Code:       "CONFIRMATION_UNAVAILABLE",
+			Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", answer.unasked.tool, answer.unasked.notDone),
+			Suggestion: answer.unasked.inConsole,
+		}
+	}
+	form, err := changeForm(ctx, asked)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	subject.verb = asked.Verb
+	if result := s.confirmAdminChange(ctx, reply, answer, change, asked.Digest, form, subject, "this request and what it changes"); result != nil {
+		return nil, nil, result, nil
+	}
+	if err := s.testConnections(ctx, change.procedure, change.request, asked.Actions, answer.unasked); err != nil {
+		return nil, nil, nil, err
+	}
+	return nil, asked, nil, nil
+}
+
+func (s *Server) sendChange(ctx context.Context, change *administrationChange) (*apiResponse, error) {
+	body, err := protojson.Marshal(change.request)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to build the request")
+	}
+	return s.apiRequest(ctx, change.procedure, json.RawMessage(body))
+}
+
+// checkAnsweredChange refuses a new call of change that would not get to ask. The
+// server knows the rows of its request. It makes no change.
+func (s *Server) checkAnsweredChange(ctx context.Context, change *administrationChange, unasked unaskedWrite) error {
+	if err := s.checkStep(ctx, change.procedure, change.step); err != nil {
+		return notSaved(err, unasked)
+	}
+	if change.request == nil {
+		return nil
+	}
+	resp, err := s.sendChange(auth.WithMCPAnswered(auth.WithMCPFormPreview(ctx)), change)
+	if err != nil {
+		return notSaved(err, unasked)
+	}
+	return neverReached(resp.refused(), unasked.failed(resp), unasked)
+}
+
+// failed says that nothing was done, and what the server answered.
+func (u unaskedWrite) failed(resp *apiResponse) string {
+	return fmt.Sprintf("%s: HTTP %d: %s", u.notDone, resp.Status, parseError(resp.Body))
+}
+
+// failedUnsaved reports a request that failed before the user's answer was acted
+// on. The server runs no answered request unconfirmed, so nothing was saved,
+// unlike after a failed write.
+func failedUnsaved(resp *apiResponse, unasked unaskedWrite) error {
+	message := unasked.failed(resp)
+	if stopped := neverReached(resp.refused(), message, unasked); stopped != nil {
+		return stopped
+	}
+	return &toolError{Code: "CHANGE_REFUSED", Message: message}
+}
+
+// stoppedWrite is neverReached for a write that would run once it arrived. A
+// handler's own failure can follow a write that was saved, so only one marked as
+// not run counts. The refusal's own words say what helps, since the console may
+// refuse the write too.
+func stoppedWrite(resp *apiResponse, unasked unaskedWrite) error {
+	unasked.inConsole = ""
+	if resp.Status >= http.StatusInternalServerError && !resp.notRun() {
+		return nil
+	}
+	return neverReached(resp.refused(), unasked.failed(resp), unasked)
+}
+
+// failedWrite reports a confirmed write that the server answered with an error.
+// what names the write that failed.
+func failedWrite(resp *apiResponse, what string, unasked unaskedWrite) error {
+	if stopped := stoppedWrite(resp, unasked); stopped != nil {
+		return stopped
+	}
+	message := fmt.Sprintf("%s: HTTP %d: %s", what, resp.Status, parseError(resp.Body))
+	if resp.Status >= http.StatusInternalServerError {
+		message = "the server failed and may have saved this, " + checkSaved + ": " + message
+	}
+	return errors.New(message)
+}
+
+// neverReached returns the error for a request stopped before the server looked
+// at what it asks for, or nil: the server failed before its handler, or the
+// caller may not send it.
+func neverReached(refused *apiRefusal, message string, unasked unaskedWrite) error {
+	switch {
+	case refused.notRun || refused.status == http.StatusServiceUnavailable:
+		return &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
+	case refused.status == http.StatusForbidden || refused.status == http.StatusUnauthorized:
+		return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
+	default:
+		return nil
+	}
+}
+
+// checkSaved holds for every session, since only some may read what was saved.
+const checkSaved = "so read it again where the MCP access policy allows it, or have the user check it in the Bytebase console, before you retry"
+
 // administered reports a request the server answered. validated is set for one
 // that only checked the change.
-func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth.MCPChange, validated bool) (*mcp.CallToolResult, any, error) {
+func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth.MCPChange, validated bool, unasked unaskedWrite) (*mcp.CallToolResult, any, error) {
 	if resp.Status >= http.StatusBadRequest {
+		done := resp.Headers.Get(auth.MCPPartlyDoneHeader)
+		if stopped := stoppedWrite(resp, unasked); stopped != nil && done == "" {
+			return formatToolError(stopped), nil, nil
+		}
 		code := "CHANGE_REFUSED"
 		if connectCodeOf(resp.Body) == connect.CodePermissionDenied {
 			code = "PERMISSION_DENIED"
 		}
-		outcome := "nothing changed"
+		outcome := unasked.notDone
 		// A failure, unlike a refusal, can follow a write that was saved.
 		failed := resp.Status >= http.StatusInternalServerError && !validated
 		if failed {
-			outcome = "the server failed and may have saved some of this, so read it again before you retry"
+			outcome = "the server failed and may have saved some of this, " + checkSaved
 		}
-		if done := resp.Headers.Get(auth.MCPPartlyDoneHeader); done != "" {
+		if done != "" {
 			outcome = "the batch did not finish, but " + done
 			if failed {
-				outcome += ", and may have saved more, so read them again before you retry"
+				outcome += ", and may have saved more, " + checkSaved
 			}
 		}
 		return formatToolError(&toolError{Code: code, Message: fmt.Sprintf("%s: HTTP %d: %s", outcome, resp.Status, parseError(resp.Body))}), nil, nil
@@ -192,7 +327,7 @@ func administered(input AdministerWorkspaceInput, resp *apiResponse, asked *auth
 	if validated {
 		text = fmt.Sprintf("Checked: %s would succeed, and nothing changed.", input.OperationID)
 	}
-	if note := resp.Headers.Get(auth.MCPProjectLimitNoteHeader); note != "" {
+	if note := resp.Headers.Get(auth.MCPLeftOutNoteHeader); note != "" {
 		text += "\n" + note
 	}
 	shown, err := json.MarshalIndent(response, "", "  ")

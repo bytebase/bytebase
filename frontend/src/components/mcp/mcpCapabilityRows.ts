@@ -1,11 +1,14 @@
 import type { MCPMode } from "@/components/mcp/mcpPolicy";
-import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  MCPSetting_Capability,
+  MCPSetting_Customized_Row as Row,
+} from "@/types/proto-es/v1/setting_service_pb";
 
 /**
  * The two tiers a capability row can belong to. They are the product's words
  * for the READ and WRITE method classes the gate serves (`mcpServingClasses`,
- * backend/api/auth/mcp_ceiling.go), and a mode serves whole tiers — never part of
- * one.
+ * backend/api/auth/mcp_ceiling.go). A fixed mode serves whole tiers, and
+ * Customized serves the rows the admin picked.
  */
 export type MCPCapabilityTier = "read" | "write";
 
@@ -29,7 +32,8 @@ export type MCPCapabilityCategory = (typeof MCP_CAPABILITY_CATEGORIES)[number];
  * with no copy renders the raw key.
  */
 export type MCPCapabilityRowId =
-  | "read-databases"
+  | "read-schemas"
+  | "run-queries"
   | "read-changes"
   | "read-workspace"
   | "read-audit-log"
@@ -38,6 +42,7 @@ export type MCPCapabilityRowId =
   | "export"
   | "saved-queries"
   | "propose"
+  | "roll-out"
   | "approve"
   | "request-access"
   | "data-access"
@@ -56,12 +61,19 @@ export type MCPCapabilityRowId =
 export interface MCPCapabilityRow {
   /** Keys the row's title under `settings.mcp.ladder.row.<id>.title`. */
   readonly id: MCPCapabilityRowId;
+  /** The row in a Customized policy's stored list. */
+  readonly value: Row;
   readonly tier: MCPCapabilityTier;
   readonly category: MCPCapabilityCategory;
+  /**
+   * The rows it does little without. The policy page advises on them and the
+   * server never requires them.
+   */
+  readonly worksWith?: readonly [MCPCapabilityRowId, MCPCapabilityRowId?];
 }
 
 /**
- * One ordered list in which every mode is a prefix: read rows first, then
+ * One ordered list in which every fixed mode is a prefix: read rows first, then
  * write rows, each tier in category order.
  *
  * Between them the rows, titles with their docs sub-items, claim to cover every
@@ -77,29 +89,172 @@ export interface MCPCapabilityRow {
  * `MCPCapabilityList` renders it last, under its own heading.
  */
 export const MCP_CAPABILITY_ROWS: readonly MCPCapabilityRow[] = [
-  { id: "read-databases", tier: "read", category: "databases" },
-  { id: "read-changes", tier: "read", category: "changes" },
-  { id: "read-workspace", tier: "read", category: "workspace" },
-  { id: "read-audit-log", tier: "read", category: "workspace" },
-  { id: "read-policies", tier: "read", category: "policies" },
-  { id: "run-statements", tier: "write", category: "databases" },
-  { id: "export", tier: "write", category: "databases" },
-  { id: "saved-queries", tier: "write", category: "databases" },
-  { id: "propose", tier: "write", category: "changes" },
-  { id: "approve", tier: "write", category: "changes" },
-  { id: "request-access", tier: "write", category: "changes" },
-  { id: "data-access", tier: "write", category: "changes" },
-  { id: "instances", tier: "write", category: "workspace" },
-  { id: "databases", tier: "write", category: "workspace" },
-  { id: "projects", tier: "write", category: "workspace" },
-  { id: "accounts", tier: "write", category: "workspace" },
-  { id: "workspace-settings", tier: "write", category: "workspace" },
-  { id: "connected-services", tier: "write", category: "workspace" },
-  { id: "users", tier: "write", category: "policies" },
-  { id: "custom-roles", tier: "write", category: "policies" },
-  { id: "sign-in", tier: "write", category: "policies" },
-  { id: "change-policies", tier: "write", category: "policies" },
-  { id: "data-policies", tier: "write", category: "policies" },
+  {
+    id: "read-schemas",
+    value: Row.READ_SCHEMAS,
+    tier: "read",
+    category: "databases",
+  },
+  {
+    id: "run-queries",
+    value: Row.RUN_READ_ONLY_QUERIES,
+    tier: "read",
+    category: "databases",
+    worksWith: ["read-schemas"],
+  },
+  {
+    id: "read-changes",
+    value: Row.READ_CHANGES,
+    tier: "read",
+    category: "changes",
+  },
+  {
+    id: "read-workspace",
+    value: Row.READ_WORKSPACE,
+    tier: "read",
+    category: "workspace",
+  },
+  {
+    id: "read-audit-log",
+    value: Row.READ_AUDIT_LOG,
+    tier: "read",
+    category: "workspace",
+  },
+  {
+    id: "read-policies",
+    value: Row.READ_POLICIES,
+    tier: "read",
+    category: "policies",
+  },
+  {
+    id: "run-statements",
+    value: Row.RUN_DML_DDL,
+    tier: "write",
+    category: "databases",
+    worksWith: ["run-queries"],
+  },
+  {
+    id: "export",
+    value: Row.EXPORT_QUERY_RESULTS,
+    tier: "write",
+    category: "databases",
+    worksWith: ["run-queries"],
+  },
+  {
+    id: "saved-queries",
+    value: Row.MANAGE_SAVED_QUERIES,
+    tier: "write",
+    category: "databases",
+  },
+  {
+    id: "propose",
+    value: Row.PROPOSE_CHANGES,
+    tier: "write",
+    category: "changes",
+    worksWith: ["read-changes"],
+  },
+  {
+    id: "roll-out",
+    value: Row.ROLL_OUT_CHANGES,
+    tier: "write",
+    category: "changes",
+    worksWith: ["read-changes"],
+  },
+  {
+    id: "approve",
+    value: Row.DECIDE_ISSUES,
+    tier: "write",
+    category: "changes",
+    worksWith: ["read-changes"],
+  },
+  {
+    id: "request-access",
+    value: Row.REQUEST_ACCESS,
+    tier: "write",
+    category: "changes",
+    worksWith: ["read-changes"],
+  },
+  {
+    id: "data-access",
+    value: Row.MANAGE_DATA_ACCESS,
+    tier: "write",
+    category: "changes",
+    worksWith: ["read-changes", "read-policies"],
+  },
+  {
+    id: "instances",
+    value: Row.MANAGE_INSTANCES,
+    tier: "write",
+    category: "workspace",
+  },
+  {
+    id: "databases",
+    value: Row.MANAGE_DATABASES,
+    tier: "write",
+    category: "workspace",
+  },
+  {
+    id: "projects",
+    value: Row.MANAGE_PROJECTS,
+    tier: "write",
+    category: "workspace",
+  },
+  {
+    id: "accounts",
+    value: Row.MANAGE_SERVICE_ACCOUNTS,
+    tier: "write",
+    category: "workspace",
+    worksWith: ["read-policies"],
+  },
+  {
+    id: "workspace-settings",
+    value: Row.MANAGE_WORKSPACE_SETTINGS,
+    tier: "write",
+    category: "workspace",
+    worksWith: ["read-policies"],
+  },
+  {
+    id: "connected-services",
+    value: Row.MANAGE_CONNECTED_SERVICES,
+    tier: "write",
+    category: "workspace",
+    worksWith: ["read-policies"],
+  },
+  {
+    id: "users",
+    value: Row.MANAGE_USERS,
+    tier: "write",
+    category: "policies",
+    worksWith: ["read-policies"],
+  },
+  {
+    id: "custom-roles",
+    value: Row.MANAGE_CUSTOM_ROLES,
+    tier: "write",
+    category: "policies",
+    worksWith: ["read-policies"],
+  },
+  {
+    id: "sign-in",
+    value: Row.MANAGE_SIGN_IN,
+    tier: "write",
+    category: "policies",
+    worksWith: ["read-policies"],
+  },
+  {
+    id: "change-policies",
+    value: Row.MANAGE_CHANGE_POLICIES,
+    tier: "write",
+    category: "policies",
+    worksWith: ["read-policies"],
+  },
+  {
+    id: "data-policies",
+    value: Row.MANAGE_DATA_POLICIES,
+    tier: "write",
+    category: "policies",
+    worksWith: ["read-policies"],
+  },
 ];
 
 export type MCPCapabilityGroupId = "databases" | "changes" | "workspace";
@@ -135,17 +290,34 @@ export const MCP_CAPABILITY_GROUPS: readonly MCPCapabilityGroup[] = (
  * nobody classified. Every cell here has to be filled in, so adding either a
  * mode or a tier fails to compile until someone decides what it serves.
  */
-const SERVES: Record<MCPMode, Record<MCPCapabilityTier, boolean>> = {
+const SERVES: Record<
+  Exclude<MCPMode, MCPSetting_Capability.CUSTOMIZED>,
+  Record<MCPCapabilityTier, boolean>
+> = {
   [MCPSetting_Capability.DISABLED]: { read: false, write: false },
   [MCPSetting_Capability.READ_ONLY]: { read: true, write: false },
   [MCPSetting_Capability.READ_WRITE]: { read: true, write: true },
 };
 
-export const isRowServed = (mode: MCPMode, row: MCPCapabilityRow): boolean =>
-  SERVES[mode][row.tier];
+/**
+ * The rows a policy serves. `picked` is the list stored with the policy, which
+ * outlives a change of mode and counts only under Customized.
+ */
+export const servedRows = (
+  mode: MCPMode,
+  picked: readonly Row[] = []
+): readonly MCPCapabilityRow[] =>
+  MCP_CAPABILITY_ROWS.filter((row) =>
+    mode === MCPSetting_Capability.CUSTOMIZED
+      ? picked.includes(row.value)
+      : SERVES[mode][row.tier]
+  );
 
-export const servedRows = (mode: MCPMode): readonly MCPCapabilityRow[] =>
-  MCP_CAPABILITY_ROWS.filter((row) => isRowServed(mode, row));
+/** The rows `row` does little without, in list order. */
+export const rowsItWorksWith = (
+  row: MCPCapabilityRow
+): readonly MCPCapabilityRow[] =>
+  MCP_CAPABILITY_ROWS.filter((other) => row.worksWith?.includes(other.id));
 
 /**
  * The locale keys the ladder's copy is stored under, built in one place beside

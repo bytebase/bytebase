@@ -1,28 +1,22 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChoiceCard } from "@/components/instance/ChoiceCard";
 import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
+import { MCPWords } from "@/components/mcp/MCPMotion";
 import {
   MCP_CAPABILITY_ROWS,
-  servedRows,
+  type MCPCapabilityRow,
+  type MCPCapabilityRowId,
+  rowsItWorksWith,
 } from "@/components/mcp/mcpCapabilityRows";
-import type { MCPServingMode } from "@/components/mcp/mcpPolicy";
 import { RadioGroup } from "@/components/ui/radio-group";
-import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 import {
   MCP_CONSENT_FOOTER_LINE_CLASS,
   MCPConsentFold,
 } from "./MCPConsentCard";
-import { MCPConsentWords } from "./MCPConsentMotion";
 
 /** The scope the consent form posts, one per mode a person can pick. */
 export type MCPConsentPermissionScope = "mcp:read-only" | "mcp:read-write";
-
-export const consentPermissionMode = (
-  scope: MCPConsentPermissionScope
-): MCPServingMode =>
-  scope === "mcp:read-write"
-    ? MCPSetting_Capability.READ_WRITE
-    : MCPSetting_Capability.READ_ONLY;
 
 const SECTION_HEADING_CLASS = "text-base font-semibold text-main";
 const PERMISSION_HEADING_ID = "oauth2-consent-permission";
@@ -77,29 +71,73 @@ export function MCPConsentPermission({
   );
 }
 
-/** Every capability row, folded behind its count (D12). */
+/** The capabilities, folded behind their count (D12). */
 export function MCPConsentFullList({
-  mode,
+  allowed,
 }: {
-  readonly mode: MCPServingMode;
+  readonly allowed: readonly MCPCapabilityRow[];
 }) {
   const { t } = useTranslation();
+  // Kept while the row is closed, and when the permission changes.
+  const [showRefused, setShowRefused] = useState(false);
   const total = MCP_CAPABILITY_ROWS.length;
-  const count = servedRows(mode).length;
+  const count = allowed.length;
   return (
     <MCPConsentFold
       label={t("oauth2.consent.mcp.full-list")}
       value={
-        <MCPConsentWords>
+        <MCPWords>
           {count === total
             ? t("oauth2.consent.mcp.full-list-all", { total })
             : t("oauth2.consent.mcp.full-list-some", { count, total })}
-        </MCPConsentWords>
+        </MCPWords>
       }
     >
-      <MCPCapabilityList mode={mode} headingLevel={3} compact />
+      <MCPCapabilityList
+        heading="h3"
+        allowed={allowed}
+        showRefused={showRefused}
+        onShowRefusedChange={setShowRefused}
+      />
     </MCPConsentFold>
   );
+}
+
+/** What Read and write means here, naming only what the policy allows. */
+export function MCPConsentWriteCaution({
+  allowed,
+}: {
+  readonly allowed: readonly MCPCapabilityRow[];
+}) {
+  const { t } = useTranslation();
+  const has = (...ids: MCPCapabilityRowId[]) =>
+    allowed.some((row) => ids.includes(row.id));
+  const changes = has("accounts", "users", "custom-roles", "sign-in")
+    ? t("oauth2.consent.mcp.write-caution.changes-identity")
+    : t("oauth2.consent.mcp.write-caution.changes");
+  const works = (id: MCPCapabilityRowId) =>
+    allowed.some(
+      (row) =>
+        row.id === id && rowsItWorksWith(row).every((other) => has(other.id))
+    );
+  // The two that run without a question where the client cannot ask one.
+  const queries = works("run-statements");
+  const rollouts = works("roll-out");
+  if (!queries && !rollouts) {
+    return t("oauth2.consent.mcp.write-caution.text-asked", { changes });
+  }
+  const unasked = () => {
+    if (queries && rollouts) {
+      return t("oauth2.consent.mcp.write-caution.unasked-both");
+    }
+    return queries
+      ? t("oauth2.consent.mcp.write-caution.unasked-queries")
+      : t("oauth2.consent.mcp.write-caution.unasked-rollouts");
+  };
+  return t("oauth2.consent.mcp.write-caution.text", {
+    changes,
+    unasked: unasked(),
+  });
 }
 
 /**

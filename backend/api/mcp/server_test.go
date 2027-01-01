@@ -660,7 +660,7 @@ func TestInitializeServesInstructions(t *testing.T) {
 	}
 	// The same instructions reach every session, so where they say writes run
 	// they name both limits: the workspace's mode and the connection's.
-	require.Contains(t, serverInstructions, "When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL")
+	require.Contains(t, serverInstructions, "When the MCP access policy and this connection both allow running DML and DDL, query_database runs them too")
 	for _, tool := range tools {
 		require.NotEqual(t, "get_skill", tool.Name)
 	}
@@ -717,7 +717,7 @@ func TestServerInstructionsFitClientLimit(t *testing.T) {
 
 func TestToolGuidanceNamesOnlyServedToolsAndOperations(t *testing.T) {
 	tools := listToolsOverRoute(t)
-	idx, err := NewOpenAPIIndex()
+	idx, err := embeddedOpenAPIIndex()
 	require.NoError(t, err)
 
 	registered := make(map[string]bool, len(tools))

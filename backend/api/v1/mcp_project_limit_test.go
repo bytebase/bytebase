@@ -287,7 +287,7 @@ func TestMCPProjectLimitNamesItsCause(t *testing.T) {
 			header := searchProjectsHeader(ctx, t, in)
 			require.Equal(t, []string{"projects%2Fexcluded"}, header.Values(auth.MCPHiddenNameHeader))
 			require.Equal(t, strconv.Itoa(int(tc.cause)), header.Get(auth.MCPHiddenCauseHeader))
-			note := header.Get(auth.MCPProjectLimitNoteHeader)
+			note := header.Get(auth.MCPLeftOutNoteHeader)
 			require.Equal(t, tc.grant != nil, strings.Contains(note, pickProjects), note)
 
 			limit, err := mcpProjectLimitFromContext(ctx)
@@ -744,7 +744,7 @@ func TestMCPProjectLimitCheckForTools(t *testing.T) {
 func TestMCPProjectLimitUnderAllProjectsReadsNothing(t *testing.T) {
 	t.Parallel()
 	// A nil store panics on any read.
-	in := NewMCPProjectLimitInterceptor(nil)
+	in := newMCPProjectLimitInterceptor(nil)
 	reached := false
 	next := func(context.Context) (proto.Message, error) {
 		reached = true
@@ -1078,6 +1078,20 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		})
 	}
 
+	t.Run("the way out names get_schema only where the policy allows it", func(t *testing.T) {
+		t.Parallel()
+		without := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, []string{"allowed"}, true)
+		without.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowReadSchemas)}
+		for setting, named := range map[*storepb.MCPSetting]bool{
+			store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true): true,
+			without: false,
+		} {
+			err := service.refuseStatementOutsideMCPProjects(mcpCtx(setting), instance("shared"), nil, query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema}}))
+			require.ErrorContains(t, err, "Read a table with a plain SELECT")
+			require.Equal(t, named, strings.Contains(err.Error(), "get_schema"), err)
+		}
+	})
+
 	t.Run("a linked server for a connection held to some projects", func(t *testing.T) {
 		t.Parallel()
 		held := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: []string{"allowed"}}})
@@ -1104,6 +1118,34 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(noTable))
 		require.ErrorContains(t, err, cannotPlace)
 		require.ErrorContains(t, err, `If it reads a new table, sync database "orders" and try again.`)
+		// A session that may not sync is sent to the console.
+		without := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, []string{"allowed"}, true)
+		without.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowDatabases)}
+		for _, missing := range [][]*omnianalysis.ResolvedSpan{noTable, spans} {
+			require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(mcpCtx(without), instance("shared"), synced, query.SpanAccesses(missing)),
+				`in the Bytebase console and try again`)
+		}
+		for status, want := range map[storepb.SyncStatus]string{
+			storepb.SyncStatus_SYNC_STATUS_UNSPECIFIED: "If it still fails, sync the database in the Bytebase console and try again.",
+			storepb.SyncStatus_SYNC_STATUS_FAILED:      "Fix it, sync the database in the Bytebase console, and try again.",
+		} {
+			never := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "msdb", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{SyncStatus: status}}
+			require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(mcpCtx(without), instance("shared"), never, query.SpanAccesses(spans)), want)
+			require.NotContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), never, query.SpanAccesses(spans)).Error(), "console")
+
+			// Without a project limit, resolving the statement reports it.
+			unsyncedIn := func(ctx context.Context) error {
+				none := func(context.Context, *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) { return nil, nil }
+				_, err := query.BuildSpans(ctx, in.store, none, &store.InstanceMessage{ResourceID: "shared", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}, never, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM t"}}, "")
+				return err
+			}
+			require.ErrorContains(t, unsyncedIn(mcpCtx(without)), want)
+			require.ErrorContains(t, unsyncedIn(mcpCtx(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY})), want)
+			for _, may := range []context.Context{allProjects, console} {
+				require.ErrorContains(t, unsyncedIn(may), "sync the database")
+				require.NotContains(t, unsyncedIn(may).Error(), "console")
+			}
+		}
 		// A sync would not let these through.
 		write := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("msdb")}}
 		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, query.SpanAccesses(write)), cannotPlace)

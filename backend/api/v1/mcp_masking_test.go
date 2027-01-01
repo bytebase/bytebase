@@ -18,8 +18,13 @@ import (
 )
 
 func mcpSessionContext() context.Context {
+	return overMCP(context.Background())
+}
+
+// overMCP is ctx as the gate passes it on in a Read-write workspace.
+func overMCP(ctx context.Context) context.Context {
 	return withMCPSettings(
-		contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
+		context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
 		&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
 }
 

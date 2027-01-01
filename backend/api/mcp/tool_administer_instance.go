@@ -17,6 +17,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -62,6 +63,10 @@ func (c *instanceCreation) confirmedResource() string {
 
 func (c *instanceCreation) confirmedRequest() proto.Message { return c.request }
 
+func (*instanceCreation) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageInstances}
+}
+
 func (c *instanceCreation) requestToCheck() any { return c.attempt() }
 
 // attempt is the request with a data source ID of its own, as the console sends,
@@ -103,24 +108,35 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 		return refused, nil, nil
 	}
 
-	// Read on both rounds: an answer is acted on only while the environment the
-	// form states exists.
-	if err := s.checkEnvironment(ctx, change); err != nil {
-		return formatToolError(err), nil, nil
+	subject := creationSubject{nothing: "no instance was added", verb: "Add instance"}
+	var form *adminForm
+	answer := s.adminAnswer(ctx, change, subject, unasked)
+	// Read on both rounds: a confirmed answer is acted on only while the
+	// environment the form states exists.
+	answer.load = func() error {
+		if err := s.checkEnvironment(ctx, change); err != nil {
+			return err
+		}
+		var err error
+		form, err = instanceForm(ctx, change, link)
+		return err
 	}
-	form, err := instanceForm(ctx, change, link)
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
+	if ended != nil {
+		return ended, nil, nil
+	}
 	digest := adminFormDigest(form, change.request)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no instance was added", verb: "Add instance"}, unasked, "this request and its form"); result != nil {
+	if result := s.confirmAdminChange(ctx, reply, answer, change, digest, form, subject, "this request and its form"); result != nil {
 		return result, nil, nil
 	}
 
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
-		Actions:   []auth.MCPAction{auth.MCPActionManageInstances},
+		Actions:   change.actions(),
 	})
 	// The create succeeds even when Bytebase cannot connect, and MCP can then
 	// neither repair the instance nor remove it, so the connection is tested
@@ -129,19 +145,15 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	test := proto.CloneOf(attempt)
 	test.ValidateOnly = true
 	resp, err := s.sendInstanceCreation(confirmedCtx, test)
-	if why := refusal(resp, err); why != "" {
-		// For the requests this entry takes, a 401 or 403 refuses the caller
-		// before the test runs, so it is not a test result.
-		if err == nil && (resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden) {
-			return formatToolError(errors.Errorf("failed to add the instance: %s", why)), nil, nil
-		}
-		return formatToolError(&toolError{
-			Code:       "CONNECTION_TEST_FAILED",
-			Message:    "Bytebase's connection test refused the request, so no instance was added: " + why,
-			Suggestion: "correct the request with the user as the message says, then call administer_workspace again; the user confirms the corrected request in a new form",
-		}), nil, nil
+	if err := connectionTestFailure(resp, err, unasked); err != nil {
+		return formatToolError(err), nil, nil
 	}
 	resp, err = s.sendInstanceCreation(confirmedCtx, attempt)
+	if err == nil {
+		if stopped := stoppedWrite(resp, unasked); stopped != nil {
+			return formatToolError(stopped), nil, nil
+		}
+	}
 	instanceLink := s.consoleLink(ctx, change.confirmedResource())
 	created, readBack, err := s.createdInstance(ctx, change, attempt.GetInstance().GetDataSources()[0].GetId(), resp, err, instanceLink)
 	if err != nil {
@@ -220,7 +232,7 @@ func refusal(resp *apiResponse, err error) string {
 // the call ended before the handler answered, or the handler failed with a 5xx
 // rather than refusing the request.
 func mayHaveApplied(resp *apiResponse, err error) bool {
-	return err != nil || resp.Status >= http.StatusInternalServerError
+	return err != nil || resp.Status >= http.StatusInternalServerError && !resp.notRun()
 }
 
 // parseInstanceCreation reads the request and the project it adds the instance
@@ -252,7 +264,7 @@ func parseInstanceCreation(body map[string]any, workspace string) (*instanceCrea
 // check refuses what the form could not state or the create would refuse, so
 // the user is never asked about an instance that cannot be added.
 func (c *instanceCreation) check() error {
-	if unlistedField(c.request.ProtoReflect(), "", instanceRequestFields) != "" {
+	if auth.MCPUnlistedField(c.request.ProtoReflect(), "", instanceRequestFields) != "" {
 		return errGeneralForm
 	}
 	instance := c.request.GetInstance()
@@ -323,6 +335,10 @@ func (s *Server) checkEnvironment(ctx context.Context, c *instanceCreation) erro
 	id := c.environmentID()
 	if id == "" {
 		return nil
+	}
+	// An extra: adding an instance takes no row but its own.
+	if readable, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_READ_POLICIES); err != nil || !readable {
+		return err
 	}
 	names, err := s.readEnvironmentOrder(ctx)
 	var refused *apiRefusal

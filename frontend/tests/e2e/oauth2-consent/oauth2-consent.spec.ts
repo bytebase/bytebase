@@ -309,6 +309,14 @@ const STATES = [
 type State = (typeof STATES)[number];
 type Messages = typeof enUS;
 
+// The caution where the policy allows every capability.
+const writeCaution = ({ oauth2 }: Messages) => {
+  const copy = oauth2.consent.mcp["write-caution"];
+  return copy.text
+    .replace("{{changes}}", copy["changes-identity"])
+    .replace("{{unasked}}", copy["unasked-both"]);
+};
+
 const choiceOf = (state: State) => state.mode === "READ_WRITE";
 
 // Picks the state's permission on a loaded page; Read and write is the default.
@@ -326,6 +334,21 @@ const fullListToggle = (page: Page, messages: Messages) =>
   cardOf(page).getByRole("button", {
     name: new RegExp(messages.oauth2.consent.mcp["full-list"]),
   });
+
+// The end of the list with every row on screen. Read and write allows them all.
+const lastRow = (page: Page, state: State, { settings }: Messages) => {
+  const { floor, row } = settings.mcp.ladder;
+  return bodyOf(page).getByText(
+    state.writes ? row["data-policies"].title : floor.text
+  );
+};
+
+// Every row on screen, which is the longest the list gets.
+async function openFullList(page: Page, state: State, messages: Messages) {
+  await fullListToggle(page, messages).click();
+  if (!state.writes) await cardOf(page).getByRole("switch").click();
+  await expect(lastRow(page, state, messages)).toBeAttached();
+}
 
 const projectsToggle = (page: Page, messages: Messages) =>
   cardOf(page).getByRole("button", {
@@ -357,7 +380,7 @@ for (const state of STATES) {
           if (state.writes) {
             decision.splice(1, 0, card.getByRole("alert"));
             await expect(card.getByRole("alert")).toContainText(
-              oauth2.consent.mcp["write-caution"]
+              writeCaution(messages)
             );
           } else {
             await expect(card.getByRole("alert")).toHaveCount(0);
@@ -470,7 +493,7 @@ for (const state of STATES) {
       );
 
     for (const { locale, messages } of LOCALES) {
-      const { common, oauth2, settings } = messages;
+      const { common, oauth2 } = messages;
       for (const width of [320, 375, 1280]) {
         test(`I4: a long workspace name in the switcher stays in the card at ${width}px, ${locale}`, async ({
           page,
@@ -506,7 +529,7 @@ for (const state of STATES) {
           const card = cardOf(page);
           const body = bodyOf(page);
           const toggle = fullListToggle(page, messages);
-          await toggle.click();
+          await openFullList(page, state, messages);
           await expect(toggle).toHaveAttribute("aria-expanded", "true");
           await expect(body).toHaveRole("region");
           expect(await pageScroll(page)).toBe(0);
@@ -523,11 +546,13 @@ for (const state of STATES) {
             Math.abs(widths.card - Math.min(CARD_WIDTH, widths.viewport - 2 * GUTTER))
           ).toBeLessThanOrEqual(1);
 
-          // The keyboard order, walked back from the toggle and then forward.
+          // The keyboard order, walked back from what was clicked, then forward.
           const radio = card.getByRole("radio", {
             checked: true,
           });
           const projects = projectsToggle(page, messages);
+          if (!state.writes) await page.keyboard.press("Shift+Tab");
+          await expect(toggle).toBeFocused();
           await page.keyboard.press("Shift+Tab");
           await expect(projects).toBeFocused();
           if (choiceOf(state)) {
@@ -544,6 +569,7 @@ for (const state of STATES) {
             ...(choiceOf(state) ? [radio] : []),
             projects,
             toggle,
+            ...(state.writes ? [] : [card.getByRole("switch")]),
             card.getByRole("button", { name: common.cancel, exact: true }),
             card.getByRole("button", {
               name: oauth2.consent["allow-access"],
@@ -557,7 +583,7 @@ for (const state of STATES) {
 
           await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
           // On a phone the last row can be taller than the body's window.
-          const last = body.getByText(settings.mcp.ladder.floor.text);
+          const last = lastRow(page, state, messages);
           await expect(last).toBeInViewport();
           expect(
             await last.evaluate((el) => el.getBoundingClientRect().bottom)
@@ -600,11 +626,9 @@ for (const state of STATES) {
             await pick(page, state, messages);
             const toggle = fullListToggle(page, messages);
             if (open) {
-              await toggle.click();
+              await openFullList(page, state, messages);
             }
-            const last = open
-              ? bodyOf(page).getByText(settings.mcp.ladder.floor.text)
-              : toggle;
+            const last = open ? lastRow(page, state, messages) : toggle;
             await bodyOf(page).evaluate((el) =>
               el.scrollTo(0, el.scrollHeight)
             );
@@ -645,7 +669,7 @@ for (const state of STATES) {
         await pick(page, state, strings);
         const card = cardOf(page);
         const body = bodyOf(page);
-        await fullListToggle(page, strings).click();
+        await openFullList(page, state, strings);
         // I4, I5 at the narrowest window, with every row Read and write serves.
         expect(await sidewaysScroll(page)).toBe(0);
         expect(
@@ -669,7 +693,7 @@ for (const state of STATES) {
         await page.evaluate(() =>
           scrollTo(0, document.documentElement.scrollHeight)
         );
-        const last = body.getByText(strings.settings.mcp.ladder.floor.text);
+        const last = lastRow(page, state, strings);
         await expect(last).toBeInViewport();
         const form = (await card.locator("form").boundingBox())!;
         const cardBox = (await card.boundingBox())!;
@@ -775,12 +799,18 @@ test.describe("OAuth2 consent, projects open", () => {
           new RegExp(projects["default-description"])
         );
         await expect(last).toBeInViewport({ ratio: 1 });
+        const lefts = async () => [
+          (await add.boundingBox())!.x,
+          (await panel.boundingBox())!.x,
+        ];
+        const opened = await lefts();
         for (const title of [/^Example project 0/, /^W+/]) {
           await page.keyboard.press("Tab");
           const box = panel.getByRole("checkbox", { name: title });
           await expect(box).toBeFocused();
           await page.keyboard.press("Space");
           await expect(box).toBeChecked();
+          expect(await lefts()).toEqual(opened);
         }
         const { x, y, right, bottom } = await panel.evaluate((el) =>
           el.getBoundingClientRect().toJSON()
@@ -870,6 +900,10 @@ const animationsOf = (page: Page) =>
       .map((move) => move.effect!.getTiming().iterations)
   );
 
+// The share of a move done per millisecond from which it is a jump: most of it in
+// one frame. Not a target for the speed; an eased move stays far below.
+const JUMP = 0.05;
+
 // D22: the painted frames of a click's move, until nothing on the card has
 // moved for a while. `size` is the visible part of the fold, or the footer.
 // Goes on until `pending`, if given, is gone.
@@ -898,7 +932,7 @@ async function framesOf(
           const running = card.getAnimations({ subtree: true });
           const nodeOf = (move: Animation) =>
             (move.effect as KeyframeEffect).target as HTMLElement;
-          const moves = running.filter(({ id }) => id === "mcp-consent-move");
+          const moves = running.filter(({ id }) => id === "mcp-move");
           const moving = moves.map(nodeOf);
           const frame = {
             at: performance.now() - start,
@@ -1038,12 +1072,25 @@ test.describe("OAuth2 consent, motion", () => {
         }
         const projects = projectsToggle(page, messages);
         const list = fullListToggle(page, messages);
+        const { ladder } = messages.settings.mcp;
+        const showRest = card.getByRole("switch", {
+          name: new RegExp(ladder["show-refused"].replace("{{refused}}", "\\d+")),
+        });
+        const allProjects = card.getByRole("switch", {
+          name: messages.oauth2.consent.mcp.projects.switch,
+        });
         targets.push(
           ["Full list, open", list, list],
           ["Read only, full list open", readOnly[1]],
           ["Read and write, full list open", readWrite[1]],
+          ["Read only again, full list open", readOnly[1]],
+          ["Not allowed, on", showRest, list],
+          ["Read and write, not allowed shown", readWrite[1]],
+          ["Read only, not allowed shown", readOnly[1]],
+          ["Not allowed, off", showRest, list],
+          ["Not allowed, on again", showRest, list],
           ["Projects, open", projects, projects],
-          ["Projects, switch off", card.getByRole("switch"), projects]
+          ["Projects, switch off", allProjects, projects]
         );
         for (const [name, target, fold] of targets) {
           // At the top of what scrolls, so that a short window has room for it.
@@ -1053,12 +1100,20 @@ test.describe("OAuth2 consent, motion", () => {
           });
           const move = await framesOf(page, target, fold);
           const seen = `${name}: ${JSON.stringify(move)}`;
-          expect.soft(move.change, seen).toBeGreaterThan(8);
+          // Only the tallest window has the rows the list's switch adds on screen.
+          const visible = target !== showRest || height > 2000;
+          if (visible) expect.soft(move.change, seen).toBeGreaterThan(8);
           // What a pick or the switch removes is gone before its space closes.
           if (fold !== undefined && fold === target) {
             expect.soft(move.empty, seen).toBeLessThanOrEqual(1);
           }
           await expect.soft(target, seen).toBeInViewport({ ratio: 0.9 });
+          // Rows that change sides swap, and only the words that follow fade.
+          if (name.endsWith("not allowed shown")) {
+            expect
+              .soft(move.fades.join(), seen)
+              .not.toContain(ladder.row["run-statements"].title);
+          }
           // Two sections that move with one click never work against each other.
           expect.soft(move.back, seen).toBeGreaterThanOrEqual(-1);
           expect.soft(move.card.back, seen).toBeGreaterThanOrEqual(-1);
@@ -1068,17 +1123,25 @@ test.describe("OAuth2 consent, motion", () => {
           if (reducedMotion === "reduce") {
             expect.soft([move.moves, move.fades], seen).toEqual([[], []]);
           } else {
-            expect.soft(move.pace, seen).toBeLessThan(0.022);
+            if (visible) expect.soft(move.pace, seen).toBeLessThan(JUMP);
+            if (visible && name.startsWith("Not allowed, on")) {
+              expect
+                .soft(move.fades.join(), seen)
+                .toContain(ladder.row["run-statements"].title);
+            }
             expect.soft(move.moves, seen).not.toEqual([]);
             expect.soft(Math.min(...move.moves), seen).toBeGreaterThanOrEqual(120);
             expect.soft(Math.max(...move.moves), seen).toBeLessThanOrEqual(300);
             // The words that follow the choice, as they now read.
             const words = {
               radio: [list.locator("span").nth(1)],
-              switch: [
-                projects.locator("span").nth(1),
-                card.getByRole("switch").locator("xpath=../following-sibling::span"),
-              ],
+              switch:
+                target === allProjects
+                  ? [
+                      projects.locator("span").nth(1),
+                      allProjects.locator("xpath=following-sibling::span/span[2]"),
+                    ]
+                  : [],
               button: [],
             }[(await target.getAttribute("role")) ?? "button"]!;
             for (const word of words) {
@@ -1106,12 +1169,14 @@ test.describe("OAuth2 consent, motion", () => {
         scrollTo(0, 0);
         el.scrollIntoView({ block: "start" });
       });
-      const { slide, slip } = await framesOf(page, target, projects);
-      const seen = JSON.stringify({ slide, slip });
+      const { pace, slide, slip } = await framesOf(page, target, projects);
+      const seen = JSON.stringify({ pace, slide, slip });
       // What is left is shorter than the offset, so the switch has to go down.
       expect(slide.change, seen).toBeGreaterThan(8);
       expect(slide.back, seen).toBeGreaterThanOrEqual(-1);
-      expect(slide.pace, seen).toBeLessThan(0.022);
+      // The switch follows only the end of the list's move, so its own pace reads
+      // too high.
+      expect(pace, seen).toBeLessThan(JUMP);
       expect(slip, seen).toBeLessThanOrEqual(1);
     });
   }
@@ -1174,7 +1239,7 @@ test.describe("OAuth2 consent, motion", () => {
           const move = el
             .closest('[data-testid="oauth2-consent-card"]')!
             .getAnimations({ subtree: true })
-            .find(({ id }) => id === "mcp-consent-move");
+            .find(({ id }) => id === "mcp-move");
           if (!move || Number(move.currentTime) < 40) {
             requestAnimationFrame(hold);
             return;
@@ -1243,7 +1308,11 @@ test.describe("OAuth2 consent, motion", () => {
     const button = await more.elementHandle();
     await words.evaluate(
       (el, button) =>
-        el.addEventListener("click", () => (button as HTMLElement).click()),
+        el.addEventListener("click", (event) => {
+          // The words are part of the switch's label.
+          event.preventDefault();
+          (button as HTMLElement).click();
+        }),
       button
     );
     const move = await framesOf(page, words, projects, more);
@@ -1251,7 +1320,7 @@ test.describe("OAuth2 consent, motion", () => {
     await expect(cardOf(page).getByText("Example project 52")).toBeVisible();
     await expect(more).toBeHidden();
     expect(move.slide.change, seen).toBeGreaterThan(8);
-    expect(move.slide.pace, seen).toBeLessThan(0.022);
+    expect(move.slide.pace, seen).toBeLessThan(JUMP);
   });
 
   test("D22: a scrollbar that comes or goes does not cut a move short", async ({
@@ -1306,7 +1375,7 @@ test.describe("OAuth2 consent, motion", () => {
         for (const [name, move] of Object.entries({ come, go })) {
           const seen = `${name}, resized ${resized}: ${JSON.stringify(move)}`;
           expect.soft(move.change, seen).toBeGreaterThan(100);
-          expect.soft(move.pace, seen).toBeLessThan(0.022);
+          expect.soft(move.pace, seen).toBeLessThan(JUMP);
         }
         await page.close();
       }

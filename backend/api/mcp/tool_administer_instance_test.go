@@ -179,6 +179,8 @@ func (m *instanceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				refuse(http.StatusBadRequest, "invalid_argument", `failed to connect to database: password authentication failed for user "postgres"`)
 			case m.testRefusal == http.StatusUnauthorized || m.testRefusal == http.StatusForbidden:
 				refuse(m.testRefusal, "permission_denied", callerRefused)
+			case m.testRefusal == http.StatusServiceUnavailable:
+				refuse(m.testRefusal, "unavailable", callerRefused)
 			case m.testRefusal != 0:
 				refuse(m.testRefusal, "not_found", `project "projects/hr" not found`)
 			default:
@@ -761,14 +763,18 @@ func TestAdministerInstanceReportsEachRefusalAsTheHandlerStatesIt(t *testing.T) 
 		require.Len(t, mock.calls(), 1)
 	})
 
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
-		t.Run(fmt.Sprintf("a refusal of the caller at the test, HTTP %d", status), func(t *testing.T) {
+	for status, code := range map[int]string{
+		http.StatusUnauthorized: "PERMISSION_DENIED", http.StatusForbidden: "PERMISSION_DENIED", http.StatusServiceUnavailable: "CEILING_UNAVAILABLE",
+	} {
+		t.Run(fmt.Sprintf("a request stopped before the test, HTTP %d", status), func(t *testing.T) {
 			mock := newInstanceMock()
 			mock.testRefusal = status
 			_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: (&asker{answer: confirmAnswer(confirmChoiceApply)}).handle})
 			res := callAdminister(t, session, instanceParams(instanceBody(t, nil)))
-			require.True(t, res.IsError)
-			require.Equal(t, fmt.Sprintf("failed to add the instance: HTTP %d: %s", status, callerRefused), resultText(t, res))
+			refusal := resultToolError(t, res)
+			require.Equal(t, code, refusal.Code)
+			require.Equal(t, fmt.Sprintf("no instance was added: HTTP %d: %s", status, callerRefused), refusal.Message)
+			require.Equal(t, code == "PERMISSION_DENIED", strings.Contains(refusal.Suggestion, "https://bb.example.com/projects/hr/instances/new"))
 			require.Len(t, mock.calls(), 1)
 		})
 	}

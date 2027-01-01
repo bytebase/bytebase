@@ -14,6 +14,7 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	pganalysis "github.com/bytebase/omni/pg/analysis"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/query"
@@ -124,9 +125,10 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		}
 	}
 	if unplaced {
+		place := query.SyncPlace(ctx)
 		newTable := ""
 		if database != nil && slices.ContainsFunc(accesses, reportsNoTable) {
-			newTable = fmt.Sprintf(" If it reads a new table, sync database %q and try again.", database.DatabaseName)
+			newTable = fmt.Sprintf(" If it reads a new table, sync database %q%s and try again.", database.DatabaseName, place)
 		}
 		// A sync would let these reads be placed.
 		if database != nil && readsTables(accesses) {
@@ -135,17 +137,21 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 				return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 			}
 			if schema == nil {
-				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(database))
+				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(ctx, database))
 			}
 			if missesSyncedObject(accesses, database.DatabaseName, schema) {
 				return permissionDeniedError(ctx, errors.Errorf(
-					"This statement reads a table or column that is not in Bytebase's synced schema of database %q. If it exists, sync the database and try again",
-					database.DatabaseName))
+					"This statement reads a table or column that is not in Bytebase's synced schema of database %q. If it exists, sync the database%s and try again",
+					database.DatabaseName, place))
 			}
 		}
+		readSchema := ""
+		if tool, ok := mcpStepName(ctx, auth.MCPStepGetSchema); ok {
+			readSchema = ", or use " + tool + " to read a schema"
+		}
 		return permissionDeniedError(ctx, errors.Errorf(
-			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project %s. Read a table with a plain SELECT, or use get_schema to read a schema.%s %s",
-			limit.cause.KeptOut(), newTable, limit.cause.WayOut()))
+			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project %s. Read a table with a plain SELECT%s.%s %s",
+			limit.cause.KeptOut(), readSchema, newTable, limit.cause.WayOut()))
 	}
 	return nil
 }

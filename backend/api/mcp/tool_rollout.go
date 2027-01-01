@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -23,6 +24,8 @@ type rolloutRun struct {
 	procedure string
 	plan      string
 	body      any
+	// request is body as the project check reads it, set before that check.
+	request proto.Message
 	// filed is, for propose_database_change, what it filed before it asked.
 	filed string
 }
@@ -37,6 +40,12 @@ func (r *rolloutRun) confirmedResource() string {
 	}
 	return r.plan + "\x00" + r.filed
 }
+
+func (*rolloutRun) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionRollOutChanges}
+}
+
+func (r *rolloutRun) confirmedRequest() proto.Message { return r.request }
 
 func isRolloutProcedure(procedure string) bool {
 	return procedure == v1connect.RolloutServiceCreateRolloutProcedure || procedure == v1connect.RolloutServiceBatchRunTasksProcedure
@@ -251,6 +260,31 @@ func rolloutPlan(procedure string, body map[string]any) (string, error) {
 	return common.FormatPlan(projectID, planUID), nil
 }
 
+func unaskedRollout(link string) unaskedWrite {
+	return unaskedWrite{tool: "administer_workspace", notDone: "nothing ran", inConsole: "roll it out signed in to the Bytebase console: " + link}
+}
+
+// failedRollout reports a rollout that the server answered with an error. onlyAsked
+// is set for a request that the server runs in no case before the user confirms.
+func (s *Server) failedRollout(ctx context.Context, resp *apiResponse, link string, onlyAsked bool) error {
+	unasked := unaskedRollout(link)
+	stopped := stoppedWrite(resp, unasked)
+	if onlyAsked {
+		stopped = neverReached(resp.refused(), unasked.failed(resp), unasked)
+	}
+	if stopped != nil {
+		return stopped
+	}
+	outcome := "nothing ran"
+	if !onlyAsked && resp.Status >= http.StatusInternalServerError {
+		outcome = "the server failed and may have started some of this, so the user checks the plan in the Bytebase console before you retry"
+		if _, ok := s.nextStep(ctx, auth.MCPStepListTaskRuns); ok {
+			outcome = "the server failed and may have started some of this, so read the rollout and its task runs before you retry"
+		}
+	}
+	return &toolError{Code: "ROLLOUT_FAILED", Message: outcome + ": " + parseError(resp.Body), Suggestion: "see the plan: " + link}
+}
+
 // administerRollout creates a rollout or runs its tasks once the user confirms.
 func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest, procedure string, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	plan, err := rolloutPlan(procedure, input.Body)
@@ -259,10 +293,24 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 	}
 	run := &rolloutRun{procedure: procedure, plan: plan, body: input.Body}
 	link := s.consoleLink(ctx, run.plan)
+	unasked, confirmed := unaskedRollout(link), false
 
 	if canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
-			switch answer := s.answeredRollout(ctx, run, response, state); {
+			answer := s.answeredRollout(ctx, run, response, state)
+			if answer != nil && (answer.expired || answer.revise) {
+				if run.request, err = decodeOperation(procedure, input.Body); err != nil {
+					return formatToolError(err), nil, nil
+				}
+				err := s.checkBeforeAsking(ctx, run, unasked)
+				if answer.revise {
+					err = refusedRevision(err)
+				}
+				if err != nil {
+					return formatToolError(err), nil, nil
+				}
+			}
+			switch {
 			case answer == nil:
 			case answer.expired:
 				return formatToolError(&toolError{Code: "STALE_CONFIRMATION", Message: answer.why + ", so nothing ran", Suggestion: "send the same request again to ask them"}), nil, nil
@@ -271,10 +319,12 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 			case answer.confirmed == nil:
 				return textResult(fmt.Sprintf("Not rolled out: %s, so nothing ran. Do not retry unless the user asks.\nPlan: %s", answer.why, link)), nil, nil
 			default:
-				ctx = answer.confirmed
+				ctx, confirmed = answer.confirmed, true
 			}
 		}
 	}
+	// The server runs the tasks at once for a client that shows no forms.
+	onlyAsked := canShowConfirmation(req) && !confirmed && procedure == v1connect.RolloutServiceBatchRunTasksProcedure
 	resp, required, err := s.startRollout(ctx, req, run)
 	if err != nil {
 		return formatToolError(err), nil, nil
@@ -287,15 +337,19 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 		return result, nil, nil
 	}
 	if resp.Status >= http.StatusBadRequest {
-		outcome := "nothing ran"
-		if resp.Status >= http.StatusInternalServerError {
-			outcome = "the server failed and may have started some of this, so read the rollout and its task runs before you retry"
-		}
-		return formatToolError(&toolError{Code: "ROLLOUT_FAILED", Message: outcome + ": " + parseError(resp.Body), Suggestion: "see the plan: " + link}), nil, nil
+		return formatToolError(s.failedRollout(ctx, resp, link, onlyAsked)), nil, nil
 	}
 	text := "Created the rollout."
 	if procedure == v1connect.RolloutServiceBatchRunTasksProcedure {
-		text = "Bytebase accepted the tasks to run now, or at the run time if one was set. A task that is done or already running does not run again. Read RolloutService/ListTaskRuns for what started."
+		text = "Bytebase accepted the tasks to run now, or at the run time if one was set. A task that is done or already running does not run again. "
+		if list, ok := s.nextStep(ctx, auth.MCPStepListTaskRuns); ok {
+			text += "Read " + list + " for what started."
+		} else {
+			text += "The plan in the Bytebase console shows what started."
+		}
+	}
+	if note := resp.Headers.Get(auth.MCPLeftOutNoteHeader); note != "" {
+		text += "\n" + note
 	}
 	text += "\nPlan: " + link
 	var response any
@@ -339,6 +393,13 @@ func (s *Server) askToRollOutProposal(ctx context.Context, proposal *filedPropos
 	return result, nil
 }
 
+// askAboutRolloutStep returns the call that asks the user to roll out plan, and
+// whether the session may make it.
+func (s *Server) askAboutRolloutStep(ctx context.Context, plan string) (string, bool) {
+	step, ok := s.nextStep(ctx, auth.MCPStepCreateRollout)
+	return fmt.Sprintf("call %s and the body {\"parent\": %q}", step, plan), ok
+}
+
 // answeredProposal acts on the answer to askToRollOutProposal's form. It
 // returns nil when the call carries no such answer.
 func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, any) {
@@ -363,17 +424,21 @@ func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest)
 	output := proposal.Output
 	if answer.confirmed == nil {
 		output.RolloutDeferredReason, output.NextAction = rolloutNotConfirmed, nextActionAwaitUser
-		next := "Do not roll it out unless the user asks."
+		note := "the change is filed and was not rolled out: " + answer.why + "."
+		// Where the session may not roll out, changeResult says where the user can.
+		ask, ok := s.askAboutRolloutStep(ctx, output.Plan)
 		switch {
 		case answer.revise:
-			next = "Ask them what to change."
-		case answer.expired:
-			next = fmt.Sprintf("To ask them again, call administer_workspace with RolloutService/CreateRollout and the body {\"parent\": %q}.", output.Plan)
+			note += " Ask them what to change."
+		case answer.expired && ok:
+			note += " To ask them again, " + ask + "."
+		case ok:
+			note += " Do not roll it out unless the user asks."
 		default:
 		}
-		return s.changeResult(ctx, output, append(slices.Clone(proposal.Warnings), "the change is filed and was not rolled out: "+answer.why+". "+next))
+		return s.changeResult(ctx, output, append(slices.Clone(proposal.Warnings), note))
 	}
-	rollout, err := s.createRollout(answer.confirmed, output.Plan)
+	rollout, err := s.createRollout(answer.confirmed, run)
 	if err != nil {
 		output.RolloutDeferredReason = rolloutCreateFailed
 		return s.changeResult(ctx, output, append(proposal.Warnings, "rollout creation failed: "+err.Error()))

@@ -376,7 +376,7 @@ func TestActivateAccessGrant(t *testing.T) {
 	licenses := newEnterpriseLicenseService(ctx, t, stores)
 	service := NewAccessGrantService(stores, licenses, nil, nil)
 	forms := newMCPForms(stores, licenses, iam.NewManager(stores, false), &config.Profile{}, nil)
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 
 	waiting := &storepb.IssuePayloadApproval{
 		ApprovalFindingDone: true,
@@ -478,7 +478,7 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 		require.NoError(t, err)
 		return &v1pb.RetryIssueApprovalRequest{Name: common.FormatIssue("project-a", int64(issue.UID))}
 	}
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 	mcpCtx = context.WithValue(mcpCtx, common.UserContextKey, &store.UserMessage{Email: "alice@example.com"})
 
 	// The request is stored without the end its duration sets, as before the
@@ -500,9 +500,15 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	ends := getRoleIssue().CreatedAt.Add(time.Hour).UTC().Format("2006-01-02 15:04 MST")
 	require.Contains(t, roleChange.Facts, auth.MCPFact{Text: fmt.Sprintf("It will be granted without approval. It ends %s.", ends), Leads: true})
 	require.False(t, getRoleIssue().Payload.GetApproval().GetApprovalFindingDone())
-	_, err = service.RetryIssueApproval(auth.WithMCPConfirmedDecision(mcpCtx, auth.MCPConfirmedDecision{
+	confirmedRole := auth.WithMCPConfirmedDecision(mcpCtx, auth.MCPConfirmedDecision{
 		Procedure: v1connect.IssueServiceRetryIssueApprovalProcedure, Request: auth.MCPRequestDigest(roleRequest), Actions: roleChange.Actions, Digest: roleChange.Digest,
-	}), roleRequest)
+	})
+	for _, asked := range []context.Context{mcpCtx, confirmedRole} {
+		_, err = service.RetryIssueApproval(withMCPSettings(asked, customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting), roleRequest)
+		require.ErrorContains(t, err, `IssueService/GetIssue uses "`+auth.MCPRowLabel(mcpRowReadChanges))
+		require.False(t, getRoleIssue().Payload.GetApproval().GetApprovalFindingDone())
+	}
+	_, err = service.RetryIssueApproval(confirmedRole, roleRequest)
 	require.NoError(t, err)
 	require.Equal(t, storepb.Issue_DONE, getRoleIssue().Status)
 	policy, err := stores.GetProjectIamPolicy(ctx, "default", "project-a")
@@ -511,6 +517,8 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	require.Equal(t, []string{"users/alice@example.com"}, policy.Policy.GetBindings()[0].Members)
 
 	request := unfinished(storepb.Issue_ACCESS_GRANT, &storepb.Issue{AccessGrantId: grant.ID})
+	_, err = service.RetryIssueApproval(withMCPSettings(mcpCtx, customizedCeiling(mcpRowsWithout(mcpRowReadChanges)...).setting), request)
+	require.ErrorContains(t, err, `IssueService/GetIssue uses "`+auth.MCPRowLabel(mcpRowReadChanges))
 	_, err = service.RetryIssueApproval(mcpCtx, request)
 	change := changeToConfirm(t, err)
 	require.Equal(t, "Request access", change.Title)
@@ -528,6 +536,28 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	issue, err := stores.GetIssue(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}, UID: &issueUID})
 	require.NoError(t, err)
 	require.NoError(t, service.checkMCPApprovalRetry(mcpCtx, request, issue), "a rule that names an approver leaves the request waiting")
+
+	answered := auth.WithMCPAnswered(mcpCtx)
+	require.Empty(t, changeToConfirm(t, service.checkMCPApprovalRetry(answered, request, issue)).Digest, "the answer was to access given at once")
+	// The first retry finished this one, and the other asks nobody.
+	databaseChange := unfinished(storepb.Issue_DATABASE_CHANGE, &storepb.Issue{})
+	for _, other := range []*v1pb.RetryIssueApprovalRequest{roleRequest, databaseChange} {
+		_, err = service.RetryIssueApproval(answered, other)
+		require.Empty(t, changeToConfirm(t, err).Digest, "the answer was to another request")
+	}
+	_, changeUID, err := common.GetProjectIDIssueUID(databaseChange.Name)
+	require.NoError(t, err)
+	untouched, err := stores.GetIssue(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}, UID: &changeUID})
+	require.NoError(t, err)
+	require.False(t, untouched.Payload.GetApproval().GetApprovalFindingDone())
+
+	setRules(roleRule(`resource.secret_factor == "payroll-db"`, "roles/projectOwner"))
+	broken := unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/alice@example.com"}})
+	_, err = service.RetryIssueApproval(mcpCtx, broken)
+	require.ErrorContains(t, err, "secret_factor")
+	_, err = service.RetryIssueApproval(withMCPSettings(mcpCtx, customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting), broken)
+	require.ErrorContains(t, err, "a stored approval rule is broken")
+	require.NotContains(t, err.Error(), "secret_factor")
 
 	setRules(roleRule("true", "roles/projectOwner"))
 	waiting := unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/alice@example.com"}})

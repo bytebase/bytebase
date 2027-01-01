@@ -1206,6 +1206,11 @@ and outline both track and thumb with `control-outline`. When on, use a solid
 - Keep the pattern at all widths. When the switch and label share a row,
   align the switch with the first line of the label. Let text wrap without
   shrinking the switch or reducing thumb travel.
+- When headings of their own sit above the rows, pass `compact` so the row
+  titles stay below them in rank.
+- For a setting that can never be changed, pass `lockedReason` instead of
+  `disabled`: the switch stays focusable, and hover or focus says why. On a
+  touch screen the reason shows under the label.
 - Use one visible label as the accessible name. For a separate title, use
   `aria-labelledby`; associate help text with `aria-describedby`. Keep the
   label stable in both states. Do not add "On" or "Off" beside the switch.

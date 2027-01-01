@@ -943,6 +943,14 @@ export class BytebaseApiClient {
     });
   }
 
+  async cancelIssue(issueName: string): Promise<void> {
+    const parent = issueName.split("/issues/")[0];
+    await this.request("POST", `/v1/${parent}/issues:batchUpdateStatus`, {
+      issues: [issueName],
+      status: "CANCELED",
+    });
+  }
+
   // Project settings
   async updateProjectSettings(
     project: string,

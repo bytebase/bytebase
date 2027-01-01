@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -75,7 +76,9 @@ func (s *Server) createdInstanceTests(ctx context.Context, updates ...*v1pb.Upda
 			continue
 		}
 		if connectCodeOf(resp.Body) != connect.CodeNotFound {
-			return nil, errors.Errorf("failed to read %s: %s", name, refusal(resp, nil))
+			refused := resp.refused()
+			refused.reason = fmt.Sprintf("failed to read %s: %s", name, refused.reason)
+			return nil, refused
 		}
 		test := &v1pb.CreateInstanceRequest{Instance: update.GetInstance(), ValidateOnly: true}
 		if projectID, instanceID, err := common.GetProjectIDInstanceID(name); err == nil {
@@ -91,27 +94,37 @@ func (s *Server) createdInstanceTests(ctx context.Context, updates ...*v1pb.Upda
 
 // testConnections connects as request would once it is saved. The user has
 // confirmed request, which takes the actions given.
-func (s *Server) testConnections(ctx context.Context, procedure string, request proto.Message, actions []auth.MCPAction) error {
+func (s *Server) testConnections(ctx context.Context, procedure string, request proto.Message, actions []auth.MCPAction, unasked unaskedWrite) error {
 	tests, err := s.connectionTests(ctx, procedure, request)
 	if err != nil {
 		return err
 	}
 	for _, test := range tests {
 		resp, err := s.sendCovered(ctx, test, actions)
-		why := refusal(resp, err)
-		if why == "" {
-			continue
-		}
-		if err == nil && (resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden) {
-			return errors.Errorf("nothing changed: %s", why)
-		}
-		return &toolError{
-			Code:       "CONNECTION_TEST_FAILED",
-			Message:    "Bytebase's connection test refused the request, so nothing changed: " + why,
-			Suggestion: "correct the request with the user as the message says, then call administer_workspace again; the user confirms the corrected request in a new form",
+		if err := connectionTestFailure(resp, err, unasked); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// connectionTestFailure returns why the test that resp and err answer failed, or
+// nil. Only a test that ran says anything about the connection.
+func connectionTestFailure(resp *apiResponse, err error, unasked unaskedWrite) error {
+	why := refusal(resp, err)
+	if why == "" {
+		return nil
+	}
+	if err == nil {
+		if stopped := neverReached(resp.refused(), unasked.notDone+": "+why, unasked); stopped != nil {
+			return stopped
+		}
+	}
+	return &toolError{
+		Code:       "CONNECTION_TEST_FAILED",
+		Message:    fmt.Sprintf("Bytebase's connection test refused the request, so %s: %s", unasked.notDone, why),
+		Suggestion: "correct the request with the user as the message says, then call administer_workspace again; the user confirms the corrected request in a new form",
+	}
 }
 
 // sendCovered sends a test under the confirmation of the request it tests, if

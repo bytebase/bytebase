@@ -126,7 +126,7 @@ func MCPDenialSentence(class v1pb.MCPMethodClass, reason v1pb.MCPDenialReason) s
 // "" when the user can do it in the console.
 func MCPDenialWayOut(reason v1pb.MCPDenialReason) string {
 	if reason == v1pb.MCPDenialReason_READS_OTHER_USERS_SQL {
-		return "The console has no such list either. SearchSavedQueries returns the user's own saved queries and the " +
+		return "The console has no such list either. Instead, where the MCP access policy allows them, SearchSavedQueries returns the user's own saved queries and the " +
 			"ones shared with them, and ListQueryHistories what people ran, for a user who may see it"
 	}
 	return ""

@@ -17,6 +17,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/labstack/echo/v5"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -1119,6 +1120,8 @@ type rolloutAPI struct {
 	required auth.MCPRollout
 	// fails is the error a confirmed request ends with, if any.
 	fails *connect.Error
+	// leftOut is the note on a reply that hides something, if any.
+	leftOut string
 
 	mu    sync.Mutex
 	filed int
@@ -1148,6 +1151,9 @@ func (m *rolloutAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if m.leftOut != "" {
+		w.Header().Set(auth.MCPLeftOutNoteHeader, m.leftOut)
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"name": "projects/hr-system/plans/2002/rollout"})
 }
 
@@ -1280,6 +1286,114 @@ func TestRolloutsRunUnaskedInAClientWithoutForms(t *testing.T) {
 	}
 }
 
+func TestAdministerWorkspaceRollsNothingOutWhereItMayNotShowIt(t *testing.T) {
+	api, user := newRolloutAPI(), &asker{answer: confirmAnswer(confirmChoiceApply)}
+	_, _, session := connectToGatedServer(t, api, newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES), user)
+	result, text := callRolloutTool(t, session, "administer_workspace", map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": map[string]any{
+		"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []string{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"},
+	}})
+	require.True(t, result.IsError, text)
+	refused := resultToolError(t, result)
+	require.Equal(t, "PERMISSION_DENIED", refused.Code)
+	require.Contains(t, refused.Message, "nothing ran: ")
+	require.Contains(t, refused.Message, "Read plans, rollouts, issues and access grants")
+	require.NotContains(t, text, "ListTaskRuns")
+	require.Zero(t, user.asked.Load())
+	_, ran := api.decisions()
+	require.Empty(t, ran)
+}
+
+// A rollout can fail before its handler, in it, or after it started something.
+func TestARolloutReportsWhatItsFailureMeans(t *testing.T) {
+	const link = "https://bb.example.com/projects/hr-system/plans/2002"
+	for name, tc := range map[string]struct {
+		status int
+		header http.Header
+		off    []auth.MCPRow
+		want   toolError
+	}{
+		"the gate could not read the policy": {http.StatusServiceUnavailable, http.Header{auth.MCPNotRunHeader: {"true"}}, nil, toolError{Code: "CEILING_UNAVAILABLE", Message: "nothing ran: HTTP 503: broken"}},
+		"the handler was unavailable":        {http.StatusServiceUnavailable, nil, nil, toolError{Code: "ROLLOUT_FAILED", Message: "the server failed and may have started some of this, so read the rollout and its task runs before you retry: broken", Suggestion: "see the plan: " + link}},
+		"the session ended":                  {http.StatusUnauthorized, nil, nil, toolError{Code: "PERMISSION_DENIED", Message: "nothing ran: HTTP 401: broken"}},
+		"the policy refused it":              {http.StatusForbidden, nil, nil, toolError{Code: "PERMISSION_DENIED", Message: "nothing ran: HTTP 403: broken"}},
+		"the task runs may not be read":      {http.StatusInternalServerError, nil, []auth.MCPRow{storepb.MCPSetting_Customized_READ_CHANGES}, toolError{Code: "ROLLOUT_FAILED", Message: "the server failed and may have started some of this, so the user checks the plan in the Bytebase console before you retry: broken", Suggestion: "see the plan: " + link}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := connectToGatedServer(t, newRolloutAPI(), newCustomizedStore(tc.off...), nil)
+			err := s.failedRollout(withWorkspaceID(context.Background(), "ws-test"), &apiResponse{Status: tc.status, Headers: tc.header, Body: json.RawMessage(`{"message":"broken"}`)}, link, false)
+			require.Equal(t, &tc.want, err)
+		})
+	}
+}
+
+// A client that shows no forms is not asked, so its first request may run.
+func TestARolloutWithoutAFormMayHaveStarted(t *testing.T) {
+	for operation, body := range map[string]map[string]any{
+		"RolloutService/CreateRollout": {"parent": "projects/hr-system/plans/2002"},
+		"RolloutService/BatchRunTasks": {"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []any{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"}},
+	} {
+		for _, status := range []int{http.StatusInternalServerError, http.StatusGatewayTimeout} {
+			api := newRolloutAPI()
+			failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/bytebase.v1."+operation {
+					api.ServeHTTP(w, r)
+					return
+				}
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"message":"it failed"}`))
+			})
+			_, _, session := connectToGatedServer(t, failing, newCustomizedStore(), nil)
+			result, text := callRolloutTool(t, session, "administer_workspace", map[string]any{"operationId": operation, "body": body})
+			require.True(t, result.IsError, operation)
+			require.Contains(t, text, "may have started some of this", "%s: %d", operation, status)
+		}
+	}
+}
+
+// Each step of filing a change is a write of its own, so its failure says whether
+// that step may have been saved.
+func TestProposeDatabaseChangeSaysWhatAFailedStepLeft(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		header http.Header
+		code   string
+		says   string
+	}{
+		"the gate could not read the policy": {http.StatusServiceUnavailable, http.Header{auth.MCPNotRunHeader: {"true"}}, "CEILING_UNAVAILABLE", "did not run"},
+		"the handler was unavailable":        {http.StatusServiceUnavailable, nil, "STEP_FAILED", "may have saved this"},
+		"the server failed":                  {http.StatusInternalServerError, nil, "STEP_FAILED", "may have saved this"},
+		"the server did not answer":          {http.StatusGatewayTimeout, nil, "STEP_FAILED", "may have saved this"},
+		"the request is wrong":               {http.StatusBadRequest, nil, "STEP_FAILED", "check the error and retry"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := checkAPIResponse(&apiResponse{Status: tc.status, Headers: tc.header, Body: json.RawMessage(`{"message":"broken"}`)}, "create sheets", "bb.sheets.create")
+			failed := &changeError{}
+			require.NoError(t, json.Unmarshal([]byte(resultText(t, formatChangeStepError(errors.Wrap(err, "failed"), "STEP_FAILED", nil))), failed))
+			require.Equal(t, tc.code, failed.Code)
+			require.Contains(t, failed.Suggestion, tc.says)
+		})
+	}
+}
+
+func TestGetSchemaBlamesNoDatabaseNameForAServerFailure(t *testing.T) {
+	for status, says := range map[int]string{http.StatusGatewayTimeout: "try again later", http.StatusBadRequest: "check the database name", http.StatusInternalServerError: "schema sync failed"} {
+		require.Contains(t, resultText(t, formatToolError(translateMetadataError(&apiResponse{Status: status}))), says)
+	}
+	notRun := resultText(t, formatToolError(translateMetadataError(&apiResponse{Status: http.StatusInternalServerError, Headers: http.Header{auth.MCPNotRunHeader: {"true"}}})))
+	require.Contains(t, notRun, "try again later")
+	require.NotContains(t, notRun, "sync failed", "the database was not reached")
+}
+
+func TestARolloutPassesOnWhatItsReplyLeftOut(t *testing.T) {
+	api := newRolloutAPI()
+	api.leftOut = "This reply shows only the name of what the request changes."
+	result, text := callRolloutTool(t, connectToRolloutServer(t, api, &asker{answer: confirmAnswer(confirmChoiceApply)}), "administer_workspace", map[string]any{
+		"operationId": "RolloutService/CreateRollout", "body": map[string]any{"parent": "projects/hr-system/plans/2002"},
+	})
+	require.False(t, result.IsError, text)
+	require.Contains(t, text, api.leftOut)
+}
+
 func TestAdministerWorkspaceRunsConfirmedTasks(t *testing.T) {
 	arguments := map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": map[string]any{
 		"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []string{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"},
@@ -1323,6 +1437,7 @@ func TestAdministerWorkspaceRunsConfirmedTasks(t *testing.T) {
 		require.True(t, result.IsError, text)
 		require.Contains(t, text, want)
 	}
+
 }
 
 func TestRolloutFormStatesWhatRuns(t *testing.T) {

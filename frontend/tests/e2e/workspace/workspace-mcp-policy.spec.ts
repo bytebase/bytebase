@@ -5,9 +5,10 @@
 // later suite's MCP session is allowed to do. This file runs before
 // workspace-seat-limit's license drop (directory order).
 
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   MCP_CAPABILITY_GROUPS,
   MCP_CAPABILITY_ROWS,
@@ -40,8 +41,10 @@ const titlesInTier = (tier: "read" | "write") =>
 const READ_ROWS = titlesInTier("read");
 const WRITE_ROWS = titlesInTier("write");
 
-const READ_ONLY_SUMMARY = COPY.ladder.summary["read-only"];
-const READ_WRITE_SUMMARY = COPY.ladder.summary["read-write"];
+const countLine = (allowed: number) =>
+  COPY.ladder.total
+    .replace("{{allowed}}", String(allowed))
+    .replace("{{total}}", String(MCP_CAPABILITY_ROWS.length));
 
 async function readCapability(): Promise<string> {
   const setting = (await env.api.getSetting("MCP")) as {
@@ -53,8 +56,8 @@ async function readCapability(): Promise<string> {
 async function setCapability(capability: string): Promise<void> {
   await env.api.upsertSetting(
     "MCP",
-    { mcp: { capability } },
-    "value.mcp.capability"
+    { mcp: { capability, projectScope: "ALL_PROJECTS" } },
+    "value.mcp.capability,value.mcp.project_scope"
   );
 }
 
@@ -91,16 +94,20 @@ const containing = (titles: string[]) =>
     (title) => new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   );
 
-// Located by test id, not by label: the trigger's accessible name is the mode
-// summary only while collapsed and the list heading once expanded, so a
-// name-based locator cannot see the state it is meant to branch on — it would
-// match nothing in the already-open case and block until the test timeout.
+const foldLine = (page: Page, title: string) =>
+  page.getByRole("heading", { level: 3, name: title }).getByRole("button");
+
+const refusedSwitch = (page: Page, refused: number) =>
+  page.getByRole("switch", {
+    name: COPY.ladder["show-refused"].replace("{{refused}}", String(refused)),
+  });
+
 async function openLadder(page: Page): Promise<void> {
-  const trigger = page.getByTestId("mcp-ladder-trigger");
-  if ((await trigger.getAttribute("aria-expanded")) === "false") {
-    await trigger.click();
+  const line = foldLine(page, COPY.ladder.heading);
+  if ((await line.getAttribute("aria-expanded")) === "false") {
+    await line.click();
   }
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(line).toHaveAttribute("aria-expanded", "true");
   await expect(row(page, READ_ROWS[0])).toBeVisible();
 }
 
@@ -147,10 +154,25 @@ test.afterAll(async () => {
   // Not best-effort otherwise: M3 persists Read-write on a shared server, and a
   // silent restore failure would broaden what every later suite's MCP session
   // may do. A failure here fails this run rather than poisoning the next one.
+  // The Customized list first, since the server takes it only with that mode.
+  if (originalMCPSetting.customized) {
+    await env.api.upsertSetting(
+      "MCP",
+      { mcp: { ...originalMCPSetting, capability: "CUSTOMIZED" } },
+      "value.mcp.capability,value.mcp.customized"
+    );
+  }
+  // Likewise the project list, only with a scope that limits projects.
+  const limited = originalMCPSetting.projectScope === "SELECTED_PROJECTS";
   await env.api.upsertSetting(
     "MCP",
-    { mcp: originalMCPSetting },
-    "value.mcp.capability"
+    {
+      mcp: {
+        ...originalMCPSetting,
+        projectScope: limited ? "SELECTED_PROJECTS" : "ALL_PROJECTS",
+      },
+    },
+    `value.mcp.capability,value.mcp.project_scope${limited ? ",value.mcp.allowed_projects" : ""}`
   );
   expect(await readCapability()).toBe(originalMCPSetting.capability);
 });
@@ -163,7 +185,9 @@ test.describe("MCP access policy capability ladder", () => {
     await gotoMCPPage(page);
 
     await expect(chip(page, "Read-only")).toBeVisible();
-    await expect(page.getByText(READ_ONLY_SUMMARY)).toBeVisible();
+    await expect(foldLine(page, COPY.ladder.heading)).toContainText(
+      countLine(READ_ROWS.length)
+    );
 
     // The chip names the policy without an "In force" label, and the audit
     // fact belongs to the section description rather than to the current state.
@@ -206,15 +230,20 @@ test.describe("MCP access policy capability ladder", () => {
     await gotoMCPPage(page);
     await openLadder(page);
 
-    await expect(
-      page.getByRole("heading", { name: COPY.ladder.heading, exact: true })
-    ).toBeVisible();
     for (const group of MCP_CAPABILITY_GROUPS) {
       await expect(
         page.getByRole("heading", { name: COPY.ladder.group[group.id] })
       ).toBeVisible();
     }
     await expect(markedRows(page, "allowed")).toHaveText(containing(READ_ROWS));
+    await expect(markedRows(page, "refused")).toHaveCount(0);
+
+    // The rows it adds do not move it from under the pointer.
+    const more = refusedSwitch(page, WRITE_ROWS.length);
+    const before = await more.boundingBox();
+    await more.click();
+    await expect(row(page, COPY.ladder.floor.text)).toBeVisible();
+    expect(await more.boundingBox()).toEqual(before);
     await expect(markedRows(page, "refused")).toHaveText(
       containing([
         ...MCP_CAPABILITY_GROUPS.flatMap((group) => group.rows)
@@ -248,6 +277,61 @@ test.describe("MCP access policy capability ladder", () => {
     );
   });
 
+  for (const width of [375, 1280]) {
+    test(`the capabilities and the projects fold alike, in the view and the editor, at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await setCapability("READ_ONLY");
+      await gotoMCPPage(page);
+      const titles = [COPY.ladder.heading, COPY.policy.projects.title];
+      const lines = titles.map((title) => foldLine(page, title));
+      const alike = async () => {
+        const [first, second] = await Promise.all(
+          lines.map(async (line, i) => ({
+            left: (await line.boundingBox())!.x,
+            height: (await line.boundingBox())!.height,
+            type: await line
+              .getByText(titles[i], { exact: true })
+              .evaluate((el) => {
+                const { font, color } = getComputedStyle(el);
+                return `${font} ${color}`;
+              }),
+          }))
+        );
+        expect(second).toEqual(first);
+      };
+      await alike();
+      await expect(lines[0]).toHaveAttribute("aria-expanded", "false");
+      await expect(lines[1]).toHaveAttribute("aria-expanded", "true");
+      await lines[1].click();
+      await expect(page.getByText(COPY.policy.projects["view-all"])).toHaveCount(0);
+
+      await page.getByRole("button", { name: COPY.policy.edit }).click();
+      for (const mode of ["read-only", "customized"] as const) {
+        await page.getByText(COPY.policy.mode[mode].caption).click();
+        await alike();
+      }
+      await expect(lines[1]).toHaveAttribute("aria-expanded", "true");
+
+      // The longest count goes under the title, not beside it, and the arrow
+      // stays with the title.
+      await page.getByText(COPY.policy.mode["read-write"].caption).click();
+      await expect(lines[0]).toContainText(countLine(MCP_CAPABILITY_ROWS.length));
+      const title = (await lines[0]
+        .getByText(COPY.ladder.heading, { exact: true })
+        .boundingBox())!;
+      const arrow = (await lines[0].locator("svg").boundingBox())!;
+      expect(title.height).toBeLessThan(24);
+      expect(arrow.y + arrow.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
+  }
+
   test("picking Read-write renders the post-save list, and Save persists it (M3)", async ({
     page,
   }) => {
@@ -272,7 +356,9 @@ test.describe("MCP access policy capability ladder", () => {
     // The disclosure line follows the pick: collapsed, it already describes
     // Read-write before anything is saved. No delta marks and no "adds N" —
     // the edit state renders exactly the view that saving will produce.
-    await expect(page.getByText(READ_WRITE_SUMMARY)).toBeVisible();
+    await expect(foldLine(page, COPY.ladder.heading)).toContainText(
+      countLine(MCP_CAPABILITY_ROWS.length)
+    );
     await openLadder(page);
     for (const title of WRITE_ROWS) {
       await expect(
@@ -292,16 +378,8 @@ test.describe("MCP access policy capability ladder", () => {
     await page.getByRole("button", { name: "Save policy" }).click();
     await expect.poll(readCapability, { timeout: 10_000 }).toBe("READ_WRITE");
     await expect(chip(page, "Read-write")).toBeVisible();
-    // The ladder was opened above and stays open across the save, so the
-    // trigger carries the heading rather than the summary. Asserting the view's
-    // write rows proves it re-read the stored mode, which the summary string
-    // would not.
-    await expect(
-      page.getByRole("heading", { name: COPY.ladder.heading, exact: true })
-    ).toBeVisible();
-    await expect(markedRows(page, "refused")).toHaveText(
-      containing([COPY.ladder.floor.text])
-    );
+    // Opened above, the list stays open across the save.
+    await expect(page.getByRole("switch")).toHaveCount(0);
     for (const title of WRITE_ROWS) {
       await expect(
         row(page, title).getByText(COPY.ladder.tier.write, { exact: true })
@@ -314,7 +392,7 @@ test.describe("MCP access policy capability ladder", () => {
 // an MCP session applies the caller's own masking provisioning exactly as the
 // console does, so the editor holds only the mode cards and the project limit.
 test.describe("The policy editor holds the mode cards and the project limit (X4)", () => {
-  test("Edit policy offers the three modes, the project switch and no masking control", async ({
+  test("Edit policy offers the four modes, the project switch and no masking control", async ({
     page,
   }) => {
     await setCapability("READ_ONLY");
@@ -324,7 +402,7 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     await expect(
       page.getByRole("radiogroup", { name: "Access policy" })
     ).toBeVisible();
-    for (const mode of ["disabled", "read-only", "read-write"] as const) {
+    for (const mode of ["disabled", "read-only", "read-write", "customized"] as const) {
       await expect(
         page.getByRole("radio", { name: new RegExp(`^${COPY.policy.mode[mode].title}`) })
       ).toBeVisible();
@@ -341,5 +419,378 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     ).toBeDisabled();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(chip(page, "Read-only")).toBeVisible();
+  });
+
+  test("a save that fails leaves the keyboard on Save policy", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page
+      .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode["read-write"].title}`) })
+      .click();
+    const release = Promise.withResolvers<void>();
+    await page.route(/SettingService\/UpdateSetting/, async (route) => {
+      await release.promise;
+      await route.abort();
+    });
+    const save = page.getByRole("button", { name: COPY.policy.save });
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    release.resolve();
+    await expect(save).toBeEnabled();
+    await expect(save).toBeFocused();
+    expect(await readCapability()).toBe("READ_ONLY");
+  });
+
+  test("a save under way changes nothing on hover, and nothing moves with reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page.getByRole("switch", { name: COPY.policy.projects["allow-all"] }).click();
+    await page.getByRole("button", { name: COPY.policy.projects.add }).click();
+    await page
+      .getByRole("dialog", { name: COPY.policy.projects.add })
+      .getByRole("checkbox")
+      .first()
+      .click();
+    await page.keyboard.press("Escape");
+    const release = Promise.withResolvers<void>();
+    await page.route(/SettingService\/UpdateSetting/, async (route) => {
+      await release.promise;
+      await route.abort();
+    });
+    const save = page.getByRole("button", { name: COPY.policy.save });
+    await save.click();
+    await expect(save).toBeDisabled();
+
+    // The label and the spinner still wait, then swap at once, and the spinner stays still.
+    const spinner = save.getByTestId("mcp-progress");
+    for (const part of [save.getByText(COPY.policy.save, { exact: true }), spinner]) {
+      await expect(part).toHaveCSS("transition-delay", "0.2s");
+      await expect(part).toHaveCSS("transition-duration", "0s");
+    }
+    await expect(spinner.locator("svg")).toHaveCSS("animation-name", "none");
+
+    const remove = page.getByRole("list", { name: enUS.common.projects }).getByRole("button");
+    const colors = () =>
+      remove.evaluate(async (el) => {
+        await Promise.all(el.getAnimations().map(({ finished }) => finished));
+        const { color, backgroundColor } = getComputedStyle(el);
+        return { color, backgroundColor };
+      });
+    await expect(remove).toBeDisabled();
+    const rest = await colors();
+    await remove.hover({ force: true });
+    expect(await remove.evaluate((el) => el.matches(":hover"))).toBe(true);
+    expect(await colors()).toEqual(rest);
+
+    release.resolve();
+    await expect(remove).toBeEnabled();
+    expect(await colors()).not.toEqual(rest);
+    expect(await readCapability()).toBe("READ_ONLY");
+  });
+
+  test("picking projects moves neither the button nor its panel", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page.getByRole("switch", { name: COPY.policy.projects["allow-all"] }).click();
+    const add = page.getByRole("button", { name: COPY.policy.projects.add });
+    await add.click();
+    const panel = page.getByRole("dialog", { name: COPY.policy.projects.add });
+    const boxes = panel.getByRole("checkbox");
+    await expect(boxes.first()).toBeVisible();
+    // Not while the panel still grows open.
+    await panel.evaluate((el) => Promise.all(el.getAnimations().map(({ finished }) => finished)));
+    expect((await panel.boundingBox())!.x).toBe((await add.boundingBox())!.x);
+    const places = async () => [await add.boundingBox(), await panel.boundingBox()];
+    const opened = await places();
+    const removes = page.getByRole("list", { name: enUS.common.projects }).getByRole("button");
+    for (let picked = 1; picked <= Math.min(await boxes.count(), 3); picked++) {
+      await boxes.nth(picked - 1).click();
+      await expect(removes).toHaveCount(picked);
+      expect(await places()).toEqual(opened);
+    }
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  });
+});
+
+test.describe("The policy editor on a phone (X5)", () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });
+
+  // How far up and down from its middle a control still answers.
+  const reach = (control: Locator) =>
+    control.evaluate((el) => {
+      el.scrollIntoView({ block: "center" });
+      const { left, width, top, height } = el.getBoundingClientRect();
+      const answers = (y: number) => {
+        const hit = document.elementFromPoint(left + width / 2, y);
+        return !!hit && el.contains(hit);
+      };
+      let from = Math.round(top + height / 2);
+      let to = from;
+      while (answers(from - 1)) from--;
+      while (answers(to + 1)) to++;
+      return to - from + 1;
+    });
+
+  test("what a fold holds uses the width of the card", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).tap();
+    await page
+      .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode.customized.title}`) })
+      .tap();
+    const row = page.locator('[data-slot="switch-field"]', {
+      has: page.getByRole("switch", { name: rowTitle("run-queries") }),
+    });
+    const label = row.getByText(rowTitle("run-queries"), { exact: true });
+    const badge = row.getByText(COPY.ladder.tier.read, { exact: true });
+    const heading = page.getByRole("heading", { name: COPY.ladder.group.databases });
+    const fold = page.getByRole("button", { name: new RegExp(`^${COPY.ladder.heading}`) });
+    const box = async (part: Locator) => (await part.boundingBox())!;
+
+    await expect(badge).toBeVisible();
+    expect((await box(heading)).x).toBe((await box(fold)).x + 1);
+    // On the label's line, not under it.
+    expect((await box(badge)).x).toBeGreaterThan((await box(label)).x + (await box(label)).width);
+
+    // From 640px on, it lines up with the title behind the arrow.
+    await page.setViewportSize({ width: 640, height: 812 });
+    expect((await box(heading)).x).toBe((await box(fold)).x + 25);
+  });
+
+  test("a long project title leaves the archived badge on one line", async ({ page }) => {
+    const title = "Quarterly revenue reporting for the finance operations warehouse";
+    const project = await env.api.createProject(`mcp-archived-${Date.now()}`, title);
+    await env.api.upsertSetting(
+      "MCP",
+      {
+        mcp: {
+          capability: "READ_ONLY",
+          projectScope: "SELECTED_PROJECTS",
+          allowedProjects: [project.name],
+        },
+      },
+      "value.mcp.capability,value.mcp.project_scope,value.mcp.allowed_projects"
+    );
+    await env.api.deleteProject(project.name);
+    const tag = page
+      .getByRole("list", { name: enUS.common.projects })
+      .getByRole("listitem")
+      .filter({ hasText: title });
+    const archived = tag.getByText(COPY.policy.projects.archived, { exact: true });
+    const lines = () =>
+      archived.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      });
+
+    await gotoMCPPage(page);
+    await expect(archived).toBeVisible();
+    expect(await lines()).toBe(1);
+    await page.getByRole("button", { name: COPY.policy.edit }).tap();
+    await expect(tag.getByRole("button")).toBeVisible();
+    expect(await lines()).toBe(1);
+    await page.getByRole("button", { name: "Cancel", exact: true }).tap();
+  });
+
+  test("a finger reaches the small controls, and learns why one is locked", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await openLadder(page);
+    const refused = page.getByRole("switch", {
+      name: new RegExp(COPY.ladder["show-refused"].replace("{{refused}}", "\\d+")),
+    });
+    // Its label carries the area.
+    await expect.poll(() => reach(refused.locator("xpath=ancestor::label"))).toBeGreaterThanOrEqual(43);
+    await page.getByRole("button", { name: COPY.policy.edit }).tap();
+    await page
+      .getByRole("radio", { name: new RegExp(`^${COPY.policy.mode.customized.title}`) })
+      .tap();
+
+    const switches = page.getByRole("switch", { name: rowTitle("run-queries") });
+    await expect(switches).toBeVisible();
+    for (const control of [
+      switches,
+      page.getByRole("button", {
+        name: COPY.policy.capabilities.about.replace("{{row}}", rowTitle("run-queries")),
+      }),
+      page.getByRole("button", { name: new RegExp(`^${COPY.policy.projects.title}`) }),
+    ]) {
+      // Not while the list still grows open.
+      await expect.poll(() => reach(control)).toBeGreaterThanOrEqual(43);
+    }
+    // A reason for screen readers alone is 1px high.
+    const reason = await page
+      .getByText(COPY.policy.capabilities["always-on"])
+      .boundingBox();
+    expect(reason!.height).toBeGreaterThan(10);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    ).toBeLessThanOrEqual(0);
+
+    await page.getByRole("button", { name: "Cancel", exact: true }).tap();
+    await expect(page.getByRole("button", { name: COPY.policy.edit })).toBeFocused();
+  });
+});
+
+// The journey docs/design/mcp-customized-mode.md exists for: an admin lets
+// agents propose changes and change no database directly.
+test.describe("Customized allows the capabilities the admin picks (X6)", () => {
+  const CONSENT = enUS.oauth2.consent;
+  let plan: string | undefined;
+  let issue: string | undefined;
+
+  for (const width of [375, 1280]) {
+    test(`the Save bar keeps its buttons right and covers no focused switch at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await setCapability("READ_ONLY");
+      await gotoMCPPage(page);
+      await page.getByRole("button", { name: COPY.policy.edit }).click();
+      await page.getByText(COPY.policy.mode.customized.caption).click();
+      const save = page.getByRole("button", { name: COPY.policy.save });
+      // The bar rides on the card, which still grows as the switches unfold.
+      await expect(page.getByRole("switch", { name: rowTitle("read-schemas") })).toBeVisible();
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => {})))
+      );
+      const [end, card] = [
+        await save.boundingBox(),
+        await page.locator('[data-slot="sticky-action-footer"]').boundingBox(),
+      ];
+      expect(card!.x + card!.width - end!.x - end!.width).toBeCloseTo(16, 0);
+      for (const { id } of MCP_CAPABILITY_ROWS) {
+        const toggle = page.getByRole("switch", { name: rowTitle(id) });
+        await toggle.focus();
+        const [box, bar] = [await toggle.boundingBox(), await save.boundingBox()];
+        expect(box!.y + box!.height, id).toBeLessThan(bar!.y);
+        await expect(save, id).toBeInViewport();
+      }
+      // Its own buttons are always in view, so reaching them moves nothing.
+      const first = page.getByRole("switch", { name: rowTitle(MCP_CAPABILITY_ROWS[1].id) });
+      await first.focus();
+      const before = await first.boundingBox();
+      await page.getByRole("button", { name: "Cancel", exact: true }).focus();
+      expect((await first.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+    });
+  }
+
+  test.afterAll(async () => {
+    try {
+      if (issue) await env.api.cancelIssue(issue);
+    } finally {
+      if (plan) await env.api.closePlan(plan);
+    }
+  });
+
+  // Connects as an AI tool does and returns the token the consent page issued.
+  async function connect(page: Page): Promise<string> {
+    const redirectUri = `${env.baseURL}/oauth-e2e-callback`;
+    const { client_id: clientId } = await env.api.registerOAuth2Client(
+      "E2E customized client",
+      [redirectUri],
+      ["authorization_code", "refresh_token"]
+    );
+    const verifier = randomBytes(32).toString("base64url");
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      state: "customized",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    await page.goto(`${env.baseURL}/api/oauth2/authorize?${query}`);
+
+    // The six read rows and the one the admin added.
+    await expect(
+      page.getByRole("button", { name: CONSENT.mcp["full-list"] })
+    ).toContainText(
+      CONSENT.mcp["full-list-some"]
+        .replace("{{count}}", "7")
+        .replace("{{total}}", String(MCP_CAPABILITY_ROWS.length)),
+      { timeout: 20_000 }
+    );
+    await expect(
+      page.getByText(CONSENT.mcp["write-caution"].changes)
+    ).toBeVisible();
+    const callback = page.waitForRequest((request) =>
+      request.url().startsWith(`${redirectUri}?`)
+    );
+    await page
+      .getByRole("button", { name: CONSENT["allow-access"], exact: true })
+      .click();
+    const code = new URL((await callback).url()).searchParams.get("code") ?? "";
+    const token = await env.api.exchangeOAuth2Code({
+      clientId,
+      code,
+      codeVerifier: verifier,
+      redirectUri,
+    });
+    expect(token.error, token.error_description).toBeUndefined();
+    return token.access_token!;
+  }
+
+  test("an agent files a change, and its direct write is refused", async ({
+    page,
+  }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page.getByText(COPY.policy.mode.customized.caption).click();
+    const propose = page.getByRole("switch", { name: rowTitle("propose") });
+    // A retry finds the list its first attempt stored.
+    if ((await propose.getAttribute("aria-checked")) === "false") {
+      await propose.click();
+    }
+    await expect(propose).toBeChecked();
+    await expect(
+      page.getByRole("switch", { name: rowTitle("run-statements") })
+    ).not.toBeChecked();
+    await page.getByRole("button", { name: COPY.policy.save }).click();
+    await expect.poll(readCapability, { timeout: 10_000 }).toBe("CUSTOMIZED");
+    await expect(chip(page, COPY.policy.mode.customized.title)).toBeVisible();
+
+    const token = await connect(page);
+    const planned = await env.api.mcpCallAPI(token, "PlanService/CreatePlan", {
+      parent: env.project,
+      plan: {
+        title: "Add a database",
+        specs: [
+          {
+            id: randomUUID(),
+            createDatabaseConfig: {
+              target: env.instance,
+              database: `mcp_customized_${Date.now()}`,
+              environment: "environments/test",
+            },
+          },
+        ],
+      },
+    });
+    expect(planned).toContain(`${env.project}/plans/`);
+    plan = planned.match(/projects\/[^/"\\]+\/plans\/\d+/)![0];
+    const filed = await env.api.mcpCallAPI(token, "IssueService/CreateIssue", {
+      parent: env.project,
+      issue: { title: "Add a database", type: "DATABASE_CHANGE", plan },
+    });
+    expect(filed).toContain(`${env.project}/issues/`);
+    issue = filed.match(/projects\/[^/"\\]+\/issues\/\d+/)![0];
+    expect((await env.api.getIssue(issue)).status).toBe("OPEN");
+
+    const refused = await env.api.mcpCallAPI(token, "SQLService/Query", {
+      name: env.database,
+      statement: "CREATE TABLE mcp_customized_refused (id INT)",
+      limit: 1,
+    });
+    expect(refused).toContain(rowTitle("run-statements"));
+    expect(refused).toContain("does not allow");
   });
 });

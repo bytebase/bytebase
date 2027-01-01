@@ -63,9 +63,16 @@ type confirmableWrite interface {
 type askedWrite interface {
 	confirmableWrite
 	// confirmedRequest names every resource the confirmed request will, so the
-	// project limit refuses the two alike.
+	// project limit refuses the two alike. auth.MCPConfirmingStep tells from it what
+	// the tool reads to ask.
 	confirmedRequest() proto.Message
+	// actions are what the user's yes covers. The form is not sent while the
+	// row of one is off.
+	actions() []auth.MCPAction
 }
+
+// eitherWrite is a write that the row of any one of its actions allows.
+type eitherWrite interface{ anyActionAllows() }
 
 // checkedWrite is a write whose whole request is known before the user is asked.
 // The server checks it then, so the form never asks about a request that the
@@ -141,9 +148,23 @@ func (s *Server) checkBeforeAsking(ctx context.Context, w askedWrite, unasked un
 	return s.checkWriteCeiling(ctx, w, workspace, unasked)
 }
 
+// admitWrite is checkBeforeAsking before the tool reads what is stored. A missing
+// license alone waits, since a write that changes nothing needs none.
+func (s *Server) admitWrite(ctx context.Context, w askedWrite, unasked unaskedWrite) error {
+	err := s.checkBeforeAsking(ctx, w, unasked)
+	refused := (*toolError)(nil)
+	if errors.As(err, &refused) && strings.HasPrefix(refused.Code, "LICENSE_") {
+		if _, byPolicy := s.refuseWrite(ctx, w, getWorkspaceID(ctx), unasked); byPolicy == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 // checkWithServer sends request to the server unconfirmed. One that the save
-// would accept comes back as the server's own question to the user.
-func (s *Server) checkWithServer(ctx context.Context, procedure string, request any, unasked unaskedWrite) error {
+// would accept comes back as the server's own question to the user. covered are
+// the actions the tool's form covers, when the request alone names others.
+func (s *Server) checkWithServer(ctx context.Context, procedure string, request any, unasked unaskedWrite, covered ...auth.MCPAction) error {
 	if message, ok := request.(proto.Message); ok {
 		body, err := protojson.Marshal(message)
 		if err != nil {
@@ -151,30 +172,60 @@ func (s *Server) checkWithServer(ctx context.Context, procedure string, request 
 		}
 		request = json.RawMessage(body)
 	}
-	resp, err := s.apiRequest(auth.WithMCPFormPreview(ctx), procedure, request)
+	resp, err := s.apiRequest(auth.WithMCPFormPreview(ctx, covered...), procedure, request)
 	why := refusal(resp, err)
 	switch {
 	case why == "":
 		why = "this is already as the request asks"
 	case err == nil && auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body)) != nil:
 		return nil
+	case err == nil:
+		if stopped := neverReached(resp.refused(), fmt.Sprintf("%s: %s", unasked.notDone, why), unasked); stopped != nil {
+			return stopped
+		}
 	default:
 	}
 	return &toolError{Code: "REQUEST_REFUSED", Message: fmt.Sprintf("%s: %s", unasked.notDone, why)}
 }
 
 // checkWriteCeiling holds w against the workspace's live ceiling and the
-// projects it allows, in the words of the gate and the limit's interceptor. No interceptor sees a call refused here, so a policy refusal is
-// streamed as the gate's is.
+// projects it allows, in the words of the gate and the limit's interceptor. No
+// interceptor sees a call refused here, so a policy refusal is streamed as the
+// gate's is.
 func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace string, unasked unaskedWrite) error {
+	reason, err := s.refuseWrite(ctx, w, workspace, unasked)
+	if reason != "" {
+		s.streamRefusedWrite(ctx, w, reason)
+	}
+	return err
+}
+
+// refuseWrite is checkWriteCeiling without the audit line. A refusal by the policy
+// comes with its reason.
+func (s *Server) refuseWrite(ctx context.Context, w askedWrite, workspace string, unasked unaskedWrite) (string, error) {
 	procedure := w.confirmedProcedure()
 	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	if err != nil {
-		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
+		return "", errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
 	}
 	settings, readErr := s.store.GetMCPSettings(ctx, workspace)
 	delegated, _ := getDelegatedIdentity(ctx)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
+	if refusal == nil {
+		var rows []auth.MCPRow
+		for _, action := range w.actions() {
+			rows = append(rows, action.Row())
+		}
+		refuse := auth.RefuseMCPRows
+		if _, ok := w.(eitherWrite); ok {
+			refuse = auth.RefuseMCPRowChoice
+		}
+		refusal = refuse(settings, delegated.Scope, procedure, rows...)
+	}
+	if refusal == nil {
+		step, _ := auth.MCPConfirmingStep(procedure, w.confirmedRequest())
+		refusal = auth.RefuseMCPStep(settings, delegated.Scope, procedure, step)
+	}
 	if refusal == nil {
 		return s.checkWriteProjects(ctx, w, workspace, settings, delegated.Projects, unasked)
 	}
@@ -184,44 +235,126 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 	}
 	message := fmt.Sprintf("%s: %s", unasked.notDone, refusal.Reason)
 	if !refusal.IsPolicy() {
-		return &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
+		return "", &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
 	}
-	s.streamRefusedWrite(ctx, w, refusal.Reason)
-	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
+	return refusal.Reason, &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
 }
 
-func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, grantProjects []string, unasked unaskedWrite) error {
+// checkRows refuses a call of procedure that uses a row this session may not, for
+// a tool about to ask the user something first.
+func (s *Server) checkRows(ctx context.Context, procedure string, rows ...auth.MCPRow) error {
+	return s.checkCall(ctx, procedure, func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal {
+		return auth.RefuseMCPRows(settings, scope, procedure, rows...)
+	})
+}
+
+// checkStep is checkRows for a call of procedure as step.
+func (s *Server) checkStep(ctx context.Context, procedure string, step auth.MCPStep) error {
+	return s.checkCall(ctx, procedure, func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal {
+		return auth.RefuseMCPStep(settings, scope, procedure, step)
+	})
+}
+
+// checkCall streams a refusal, since no interceptor sees the call.
+func (s *Server) checkCall(ctx context.Context, procedure string, refuse func(settings *storepb.MCPSetting, scope string) *auth.MCPCeilingRefusal) error {
+	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
+	if err != nil {
+		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling", procedure)
+	}
+	settings, readErr := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	delegated, _ := getDelegatedIdentity(ctx)
+	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
+	if refusal == nil {
+		refusal = refuse(settings, delegated.Scope)
+	}
+	switch {
+	case refusal == nil:
+		return nil
+	case !refusal.IsPolicy():
+		return &toolError{Code: "CEILING_UNAVAILABLE", Message: refusal.Reason}
+	default:
+		s.streamRefusedCall(ctx, s.refusedCallRow(ctx, procedure, "", refusal.Reason))
+		return &toolError{Code: "PERMISSION_DENIED", Message: refusal.Reason}
+	}
+}
+
+// rowAllowed reports whether this session may use row, for a tool that does
+// without it. The gate still decides each request.
+func (s *Server) rowAllowed(ctx context.Context, row auth.MCPRow) (bool, error) {
+	settings, err := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	if err != nil {
+		return false, &toolError{Code: "CEILING_UNAVAILABLE", Message: "failed to read the MCP access policy: " + err.Error()}
+	}
+	delegated, _ := getDelegatedIdentity(ctx)
+	return auth.MCPRowAllowed(settings, delegated.Scope, row), nil
+}
+
+// whyRowOff returns why this session may not send procedure, which uses row, or
+// "" when it may. A tool that can do without the answer asks this first, since
+// sending a call the policy refuses writes an audit line.
+func (s *Server) whyRowOff(ctx context.Context, procedure string, row auth.MCPRow) (string, error) {
+	settings, err := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	if err != nil {
+		return "", &toolError{Code: "CEILING_UNAVAILABLE", Message: "failed to read the MCP access policy: " + err.Error()}
+	}
+	delegated, _ := getDelegatedIdentity(ctx)
+	if refusal := auth.RefuseMCPRows(settings, delegated.Scope, procedure, row); refusal != nil {
+		return refusal.Reason, nil
+	}
+	return "", nil
+}
+
+// nextStep returns the name of the call to send the agent to, and whether this
+// session may make it. It may not when the policy cannot be read.
+func (s *Server) nextStep(ctx context.Context, step auth.MCPStep) (string, bool) {
+	settings, err := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	if err != nil {
+		return "", false
+	}
+	delegated, _ := getDelegatedIdentity(ctx)
+	return auth.MCPStepName(settings, delegated.Scope, step)
+}
+
+func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, grantProjects []string, unasked unaskedWrite) (string, error) {
 	err := s.checkProjectLimit(ctx, workspace, settings, grantProjects, w.confirmedProcedure(), w.confirmedRequest())
 	if err == nil {
-		return nil
+		return "", nil
 	}
 	var refusal *connect.Error
 	if !errors.As(err, &refusal) || refusal.Code() != connect.CodePermissionDenied {
-		return errors.Wrapf(err, "cannot check %s against the projects MCP may reach, so %s", w.confirmedProcedure(), unasked.notDone)
+		return "", errors.Wrapf(err, "cannot check %s against the projects MCP may reach, so %s", w.confirmedProcedure(), unasked.notDone)
 	}
-	s.streamRefusedWrite(ctx, w, refusal.Message())
-	return &toolError{Code: "PERMISSION_DENIED", Message: fmt.Sprintf("%s: %s", unasked.notDone, refusal.Message()), Suggestion: unasked.inConsole}
+	return refusal.Message(), &toolError{Code: "PERMISSION_DENIED", Message: fmt.Sprintf("%s: %s", unasked.notDone, refusal.Message()), Suggestion: unasked.inConsole}
 }
 
 // streamRefusedWrite streams what the gate would for w: one line under the
 // workspace, since the gate refuses before any resource is resolved.
 func (s *Server) streamRefusedWrite(ctx context.Context, w confirmableWrite, reason string) {
 	row := s.refusedWriteRow(ctx, w, reason)
-	row.Parent = common.FormatWorkspace(getWorkspaceID(ctx))
-	row.RequestMetadata.CallerSuppliedUserAgent = internalAPIUserAgent
 	if audited, ok := w.(auditedWrite); ok {
 		row.Resource = audited.auditedResource()
 	}
+	s.streamRefusedCall(ctx, row)
+}
+
+func (s *Server) streamRefusedCall(ctx context.Context, row *storepb.AuditLog) {
+	row.Parent = common.FormatWorkspace(getWorkspaceID(ctx))
+	row.RequestMetadata.CallerSuppliedUserAgent = internalAPIUserAgent
 	audit.StreamRefusal(ctx, s.profile.RuntimeEnableAuditLogStdout.Load(), row)
 }
 
-// refusedWriteRow is the audit row, without its parent, for a write a tool
-// refuses itself.
-func (*Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason string) *storepb.AuditLog {
+// refusedWriteRow is refusedCallRow for a write.
+func (s *Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason string) *storepb.AuditLog {
+	return s.refusedCallRow(ctx, w.confirmedProcedure(), w.confirmedResource(), reason)
+}
+
+// refusedCallRow is the audit row, without its parent, for a call a tool refuses
+// itself.
+func (*Server) refusedCallRow(ctx context.Context, procedure, resource, reason string) *storepb.AuditLog {
 	delegated, _ := getDelegatedIdentity(ctx)
 	return &storepb.AuditLog{
-		Method:          w.confirmedProcedure(),
-		Resource:        w.confirmedResource(),
+		Method:          procedure,
+		Resource:        resource,
 		User:            principalMember(getUserEmail(ctx)),
 		Status:          &spb.Status{Code: int32(codes.PermissionDenied), Message: reason},
 		RequestMetadata: &storepb.RequestMetadata{CallerIp: getCallerIP(ctx)},
@@ -294,7 +427,8 @@ func (c confirmChoice) schema() map[string]any {
 // elicitDatabaseChoice. A client on the 2026-07-28 protocol answers and echoes
 // the state itself.
 //
-// It runs checkBeforeAsking last, so a call that needs no write, or whose request is refused, keeps its own answer.
+// The policy is checked again here, since it may have changed while the tool read
+// what the form shows.
 func (s *Server) askToConfirm(ctx context.Context, w askedWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
 	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
 		return formatToolError(err)
@@ -339,45 +473,175 @@ func confirmationAnswer(req *mcp.CallToolRequest) (mcp.InputResponse, string, bo
 // confirmationReply is a call's answer to a confirmation this server sent.
 type confirmationReply struct {
 	response mcp.InputResponse
-	// matches is whether the user was asked about the write the call would make.
-	matches bool
+	// asked is the digest of what the user was asked about.
+	asked []byte
 	// expired is whether the user was asked longer ago than confirmationLifetime.
 	expired bool
 }
 
 // signedReply returns the call's answer to a confirmation this server signed
-// for this caller and write, and whether it carries one. An answer without such
+// for this caller and write, or nil when it carries none. An answer without such
 // a state is no answer: a client can send one on a call that was never asked,
 // so the call is asked like a first one.
-func (s *Server) signedReply(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, digest []byte) (*confirmationReply, bool) {
+func (s *Server) signedReply(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite) *confirmationReply {
 	response, state, answered := confirmationAnswer(req)
 	if !answered {
-		return nil, false
+		return nil
 	}
 	asked, askedAt, signed := s.verifyConfirmationState(ctx, w, state)
 	if !signed {
-		return nil, false
+		return nil
 	}
 	return &confirmationReply{
 		response: response,
-		matches:  bytes.Equal(asked, digest),
+		asked:    asked,
 		expired:  time.Since(askedAt) > confirmationLifetime,
-	}, true
+	}
 }
 
+// about reports whether the user was asked about what digest stands for.
+func (r *confirmationReply) about(digest []byte) bool { return bytes.Equal(r.asked, digest) }
+
 // staleReason says why a confirmed answer cannot be acted on, or "" when it
-// can. mismatch is the tool's words for an answer about a different write. An
-// expired answer is reported, not asked again: an older client gets one second
-// round per call, so a form sent there would go unanswered.
-func (r *confirmationReply) staleReason(mismatch string) string {
+// can. mismatch is the tool's words for an answer about something other than
+// digest. An expired answer is reported, not asked again: an older client gets
+// one second round per call, so a form sent there would go unanswered.
+func (r *confirmationReply) staleReason(digest []byte, mismatch string) string {
 	switch {
 	case r.expired:
-		return fmt.Sprintf("the user was asked more than %d minutes ago", int(confirmationLifetime.Minutes()))
-	case !r.matches:
+		return tooLateReason()
+	case !r.about(digest):
 		return mismatch
 	default:
 		return ""
 	}
+}
+
+func tooLateReason() string {
+	return fmt.Sprintf("the user was asked more than %d minutes ago", int(confirmationLifetime.Minutes()))
+}
+
+// answerReader is how a tool reads the answer to its form.
+type answerReader struct {
+	unasked unaskedWrite
+	// admit refuses a write that this session may not make, before anything is
+	// read. It is nil where the tool reads nothing first but which database is meant.
+	admit func() error
+	// load reads what the form is about. Whatever a tool reads before it asks is
+	// read here, so that readAnswer and admit run first.
+	load func() error
+	// check refuses a new call that would not get to ask.
+	check func() error
+	// declined, revise and stale are the tool's results for an answer that makes
+	// no change, given why.
+	declined, revise func(why string) *mcp.CallToolResult
+	stale            func(why string) error
+}
+
+// readAnswer returns the user's accepted answer to the form for w, with r's load
+// done, or nil for a call that carries no answer. Any other answer ends the call
+// with a result or an error. What the user said is known before anything is read,
+// so no failure to read replaces it, and what is stored never answers a write that
+// this session may not make.
+func (s *Server) readAnswer(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, r answerReader) (*confirmationReply, *mcp.CallToolResult, error) {
+	var reply *confirmationReply
+	if canShowConfirmation(req) {
+		reply = s.signedReply(ctx, req, w)
+	}
+	if reply == nil {
+		return nil, nil, r.read()
+	}
+	choice, why := confirmationOutcome(reply.response)
+	if choice == "" {
+		return nil, r.declined(why), nil
+	}
+	err := r.read()
+	if errors.Is(err, errGeneralForm) {
+		return nil, nil, err // The general form reads the answer itself.
+	}
+	if err != nil {
+		err = notSaved(err, r.unasked)
+	}
+	if choice == confirmChoiceApply && !reply.expired {
+		return reply, nil, err
+	}
+	// The answer leads to a new call, which only a refusal rules out.
+	if !isRefusal(err) {
+		err = r.check()
+	}
+	switch {
+	case err != nil && choice == confirmChoiceChange:
+		return nil, nil, refusedRevision(err)
+	case err != nil:
+		return nil, nil, err
+	case choice == confirmChoiceChange:
+		return nil, r.revise(why), nil
+	default:
+		return nil, nil, r.stale(tooLateReason())
+	}
+}
+
+func (r answerReader) read() error {
+	if r.admit != nil {
+		if err := r.admit(); err != nil {
+			return err
+		}
+	}
+	return r.load()
+}
+
+// checkStillAsked refuses an accepted answer about something other than digest,
+// in the words of mismatch, and says to ask again only where a new call may.
+func (r answerReader) checkStillAsked(reply *confirmationReply, digest []byte, mismatch string) error {
+	why := reply.staleReason(digest, mismatch)
+	if why == "" {
+		return nil
+	}
+	if err := r.check(); err != nil {
+		return err
+	}
+	return r.stale(why)
+}
+
+// notSaved says in err, a failure before the confirmed write was sent, that
+// nothing changed, and where the user can still do what was refused.
+func notSaved(err error, unasked unaskedWrite) error {
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) {
+		if stopped := neverReached(refused, err.Error(), unasked); stopped != nil {
+			err = stopped
+		}
+	}
+	refused := (*toolError)(nil)
+	switch {
+	case !errors.As(err, &refused):
+		return errors.Wrap(err, unasked.notDone)
+	case !strings.Contains(refused.Message, unasked.notDone):
+		refused.Message = unasked.notDone + ": " + refused.Message
+	default:
+	}
+	if refused.Code == "PERMISSION_DENIED" && refused.Suggestion == "" {
+		refused.Suggestion = unasked.inConsole
+	}
+	return err
+}
+
+// isRefusal reports whether err refuses the caller, unlike a failure that a new
+// call may not meet.
+func isRefusal(err error) bool {
+	refused := (*toolError)(nil)
+	return errors.As(err, &refused) && refused.Code == "PERMISSION_DENIED"
+}
+
+// refusedRevision adds to a refusal that the user chose Change it in chat. An
+// agent that reads the refusal alone looks for another way to make the change
+// the user did not want.
+func refusedRevision(err error) error {
+	const revision = "the user wants to change this request, so do not make it another way as it is. It is also refused here: "
+	if refused := (*toolError)(nil); errors.As(err, &refused) {
+		refused.Message = revision + refused.Message
+		return err
+	}
+	return errors.WithMessage(err, strings.TrimSuffix(revision, ": "))
 }
 
 // confirmationOutcome returns the choice the answer made, confirmChoiceApply or

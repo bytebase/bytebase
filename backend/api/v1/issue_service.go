@@ -82,6 +82,7 @@ func (s *IssueService) GetIssue(ctx context.Context, req *v1pb.GetIssueRequest) 
 // searched, which the caller resolves afterwards via setNextApproverRoles.
 func (s *IssueService) getIssueFind(
 	ctx context.Context,
+	procedure string,
 	filter string,
 	query string,
 	limit,
@@ -104,7 +105,7 @@ func (s *IssueService) getIssueFind(
 		return nil, nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
-	var approver *store.UserMessage
+	var approverEmail string
 
 	var parseFilter func(expr celast.Expr) (string, error)
 	parseFilter = func(expr celast.Expr) (string, error) {
@@ -138,14 +139,15 @@ func (s *IssueService) getIssueFind(
 					}
 					issueFind.ApprovalStatus = new(v1pb.ApprovalStatus(approvalStatusValue).String())
 				case "current_approver", "creator":
-					user, err := s.getUserByIdentifier(ctx, value.(string))
-					if err != nil {
-						return "", connect.Errorf(connect.CodeInternal, "failed to get user %v with error %v", value, err.Error())
+					name, _ := value.(string)
+					email := strings.ToLower(strings.TrimPrefix(name, common.UserNamePrefix))
+					if email == "" {
+						return "", connect.Errorf(connect.CodeInvalidArgument, `invalid %s %v, expect "users/{email}"`, variable, value)
 					}
 					if variable == "current_approver" {
-						approver = user
+						approverEmail = email
 					} else {
-						issueFind.CreatorID = &user.Email
+						issueFind.CreatorID = &email
 					}
 				default:
 					return "", connect.Errorf(connect.CodeInvalidArgument, "unsupport variable %q with %v operator", variable, celoperators.Equals)
@@ -228,6 +230,16 @@ func (s *IssueService) getIssueFind(
 	if _, err := parseFilter(ast.NativeRep().Expr()); err != nil {
 		return nil, nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse filter: %v", err).WithCause(err)
 	}
+	if approverEmail == "" {
+		return issueFind, nil, nil
+	}
+	if err := refuseMCPLookupOfOthers(ctx, procedure, approverEmail); err != nil {
+		return nil, nil, err
+	}
+	approver, err := s.getUserByEmail(ctx, approverEmail)
+	if err != nil {
+		return nil, nil, err
+	}
 	return issueFind, approver, nil
 }
 
@@ -287,7 +299,7 @@ func (s *IssueService) ListIssues(ctx context.Context, req *v1pb.ListIssuesReque
 	}
 	limitPlusOne := offset.limit + 1
 
-	issueFind, approver, err := s.getIssueFind(ctx, req.Filter, req.Query, &limitPlusOne, &offset.offset)
+	issueFind, approver, err := s.getIssueFind(ctx, v1connect.IssueServiceListIssuesProcedure, req.Filter, req.Query, &limitPlusOne, &offset.offset)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +358,7 @@ func (s *IssueService) SearchIssues(ctx context.Context, req *v1pb.SearchIssuesR
 	}
 	limitPlusOne := offset.limit + 1
 
-	issueFind, approver, err := s.getIssueFind(ctx, req.Filter, req.Query, &limitPlusOne, &offset.offset)
+	issueFind, approver, err := s.getIssueFind(ctx, v1connect.IssueServiceSearchIssuesProcedure, req.Filter, req.Query, &limitPlusOne, &offset.offset)
 	if err != nil {
 		return nil, err
 	}
@@ -427,17 +439,13 @@ func (s *IssueService) SearchIssues(ctx context.Context, req *v1pb.SearchIssuesR
 	}, nil
 }
 
-func (s *IssueService) getUserByIdentifier(ctx context.Context, identifier string) (*store.UserMessage, error) {
-	email := strings.TrimPrefix(identifier, "users/")
-	if email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid empty creator identifier")
-	}
+func (s *IssueService) getUserByEmail(ctx context.Context, email string) (*store.UserMessage, error) {
 	account, err := s.store.GetAccountByEmail(ctx, email)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, `failed to find user "%s" with error: %v`, email, err.Error())
 	}
 	if account == nil {
-		return nil, errors.Errorf("cannot found user %s", email)
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "user %q not found", email)
 	}
 	return &store.UserMessage{
 		Email:         account.Email,
@@ -487,6 +495,9 @@ func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssue
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
+	if err := refuseMCPRoleRequestForOthers(ctx, procedure, req.GetIssue()); err != nil {
+		return nil, err
+	}
 	issue, err := s.buildIssueMessage(ctx, project, user.Email, req, issueLabels)
 	if err != nil {
 		return nil, err
@@ -496,6 +507,8 @@ func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssue
 		if err := s.settleMCPRoleRequest(ctx, project, issue, req.Issue.RoleGrant, procedure, request); err != nil {
 			return nil, err
 		}
+	} else if err := refuseAnsweredRequest(ctx); err != nil {
+		return nil, err
 	}
 	created := false
 	issueToCreate := issue
@@ -564,7 +577,7 @@ func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssue
 func (s *IssueService) settleMCPRoleRequest(ctx context.Context, project *store.ProjectMessage, issue *store.IssueMessage, requested *v1pb.RoleGrant, procedure string, request proto.Message) error {
 	approval, riskLevel, err := review.EvaluateRoleGrantApproval(ctx, s.store, s.licenseService, project, issue)
 	if err != nil {
-		return connect.Errorf(connect.CodeFailedPrecondition, "failed to evaluate the approval rules for this role request, so it was not filed: %v", err).WithCause(err)
+		return approvalRulesError(ctx, connect.CodeFailedPrecondition, "failed to evaluate the approval rules for this role request, so it was not filed", err)
 	}
 	expression := requested.GetCondition().GetExpression()
 	ends, err := roleEndText(expression)
@@ -645,7 +658,7 @@ func rejectMCPOriginatedGrantIssue(ctx context.Context, issueType v1pb.Issue_Typ
 	if !mcpSession(ctx) {
 		return nil
 	}
-	reason, wayOut := grantIssueRefusal(issueType)
+	reason, wayOut := grantIssueRefusal(ctx, issueType)
 	if reason == "" {
 		return nil
 	}
@@ -821,17 +834,6 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 	return issue, nil
 }
 
-func (s *IssueService) getSubmittedIssueForApprovalAction(ctx context.Context, name string) (*store.IssueMessage, error) {
-	issue, err := s.getIssueMessage(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if issue.Payload.GetDraft() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "draft issue must be submitted before approval actions are allowed")
-	}
-	return issue, nil
-}
-
 // RetryIssueApproval re-runs approval-template finding for an issue stuck
 // in CHECKING. The synchronous workflow-start path in `startIssueWorkflow`
 // swallows errors (e.g. CEL evaluation failure against a malformed
@@ -848,17 +850,23 @@ func (s *IssueService) getSubmittedIssueForApprovalAction(ctx context.Context, n
 // Idempotent: returns the existing issue unchanged when approval-finding
 // has already completed.
 func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIssueApprovalRequest) (*v1pb.Issue, error) {
-	issue, err := s.getSubmittedIssueForApprovalAction(ctx, req.Name)
+	issue, err := s.getIssueMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
-
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	if !canRequestIssue(issue.CreatorEmail, user) {
 		return nil, connect.NewError(connect.CodePermissionDenied, "only the issue creator can retry approval finding")
+	}
+	// After the creator check: the refusal tells what kind of issue this is.
+	if err := refuseMCPIssueRow(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, issue); err != nil {
+		return nil, err
+	}
+	if issue.Payload.GetDraft() {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "draft issue must be submitted before approval actions are allowed")
 	}
 
 	approvalFindingCurrent := true
@@ -876,6 +884,9 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 
 	// No-op fast path: nothing to retry if the previous attempt completed for the current approval input.
 	if issue.Payload.GetApproval().GetApprovalFindingDone() && approvalFindingCurrent {
+		if err := refuseAnsweredRequest(ctx); err != nil {
+			return nil, err
+		}
 		issueV1, err := s.convertToIssue(issue)
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
@@ -891,7 +902,7 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	if err != nil {
 		// Surface the underlying cause (e.g. CEL error in the workspace
 		// approval rule) so the operator can fix it.
-		return nil, connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+		return nil, retryApprovalError(ctx, err)
 	}
 	review.DispatchApprovalEvents(ctx, s.store, s.webhookManager, approvalResult)
 
@@ -951,14 +962,14 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	return issueV1, nil
 }
 
-// checkMCPApprovalRetry asks an MCP session's user before a retry that would
+// checkMCPApprovalRetry asks the user before an MCP session's retry that would
 // grant access or give a role at once.
 func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.RetryIssueApprovalRequest, issue *store.IssueMessage) error {
 	if !mcpSession(ctx) {
 		return nil
 	}
 	if issue.Type != storepb.Issue_ROLE_GRANT && issue.Type != storepb.Issue_ACCESS_GRANT {
-		return nil
+		return refuseAnsweredRequest(ctx)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
 	if err != nil {
@@ -971,7 +982,7 @@ func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.
 	case storepb.Issue_ROLE_GRANT:
 		approval, _, err := review.EvaluateRoleGrantApproval(ctx, s.store, s.licenseService, project, issue)
 		if err != nil {
-			return connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+			return retryApprovalError(ctx, err)
 		}
 		grant, err := roleGrantWithEnd(issue)
 		if err != nil {
@@ -989,7 +1000,7 @@ func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.
 		}
 		approval, _, err := review.EvaluateAccessGrantApproval(ctx, s.store, project, grant.Payload)
 		if err != nil {
-			return connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+			return retryApprovalError(ctx, err)
 		}
 		if s.licenseService.IsFeatureEnabled(ctx, project.Workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW) != nil {
 			// The retry then finds that no approval is needed.
@@ -1036,6 +1047,13 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *v1pb.UpdateIssueReq
 			}, v1connect.IssueServiceUpdateIssueProcedure, req)
 		}
 		return nil, err
+	}
+	// The gate read the row off the request, which may call a stored change a role
+	// request.
+	if mcpSession(ctx) {
+		if err := refuseMCPRows(ctx, v1connect.IssueServiceUpdateIssueProcedure, mcpRowPropose); err != nil {
+			return nil, err
+		}
 	}
 	// Only a role request filed by an update asks, so what the user confirmed is
 	// not this edit of an issue that took the name since.

@@ -1,23 +1,12 @@
-import { X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPProjectPicker } from "@/components/mcp/MCPProjectPicker";
+import { MCPProjectTags, mcpProjectTag } from "@/components/mcp/MCPProjectTags";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { IconButton } from "@/components/ui/icon-button";
-import { Switch } from "@/components/ui/switch";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { SwitchField } from "@/components/ui/switch-field";
 import { useAppStore } from "@/stores/app";
-import { State } from "@/types/proto-es/v1/common_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import { extractProjectResourceName } from "@/utils";
+import { MCPFold } from "./MCPFold";
 
 export interface MCPProjectScope {
   allProjects: boolean;
@@ -32,14 +21,19 @@ interface MCPProjectScopeFieldProps extends MCPProjectScope {
   onChange: (next: MCPProjectScope) => void;
 }
 
-/** The listed names with the default project moved to the end. */
-export const defaultProjectLast = (
-  projects: readonly string[],
-  defaultProject: string
-): string[] =>
-  projects.includes(defaultProject)
-    ? [...projects.filter((name) => name !== defaultProject), defaultProject]
-    : [...projects];
+/** Says how many projects a scope reaches. */
+export function useProjectCount() {
+  const { t } = useTranslation();
+  return (scope: { allProjects: boolean; projects: readonly unknown[] }) => {
+    if (scope.allProjects) return t("settings.mcp.policy.projects.all");
+    if (scope.projects.length === 0) {
+      return t("settings.mcp.policy.projects.none");
+    }
+    return t("settings.mcp.policy.projects.some", {
+      count: scope.projects.length,
+    });
+  };
+}
 
 /**
  * The projects MCP may reach: every project, or a list. The list is edited
@@ -53,8 +47,9 @@ export function MCPProjectScopeField({
   onChange,
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
-  const helpId = useId();
-  // Projects already fetched, by name, so a row added from the picker shows
+  const countOf = useProjectCount();
+  const [open, setOpen] = useState(true);
+  // Projects already fetched, by name, so a tag added from the picker shows
   // its title at once.
   const [known, setKnown] = useState<Record<string, Project>>({});
 
@@ -96,62 +91,38 @@ export function MCPProjectScopeField({
   };
 
   return (
-    <div className="flex flex-col gap-y-3">
-      <div className="flex flex-col gap-y-1">
-        <h3 className="text-base font-medium text-main">
-          {t("settings.mcp.policy.projects.title")}
-        </h3>
-        <p className="textinfolabel">
-          {t("settings.mcp.policy.projects.description")}
-        </p>
-      </div>
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-y-1">
-          <label className="flex w-fit min-w-0 items-start gap-2">
-            <Switch
-              checked={allProjects}
-              disabled={disabled}
-              aria-label={t("settings.mcp.policy.projects.allow-all")}
-              aria-describedby={helpId}
-              onCheckedChange={(checked) =>
-                onChange({ allProjects: checked, projects })
-              }
-            />
-            <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-              <span className="text-sm font-medium text-main">
-                {t("settings.mcp.policy.projects.allow-all")}
-              </span>
-              <span id={helpId} className="text-xs text-control-light">
-                {allProjects
-                  ? t("settings.mcp.policy.projects.allow-all-on")
-                  : t("settings.mcp.policy.projects.allow-all-off")}
-              </span>
-            </span>
-          </label>
-        </div>
-        {!allProjects && (
-          <MCPProjectPicker
-            selected={projects}
-            disabled={disabled}
-            onToggle={toggle}
-          />
-        )}
-      </div>
-
-      {!allProjects &&
-        (projects.length === 0 ? (
-          <Alert
-            variant="warning"
-            description={
-              emptyStored
-                ? t("settings.mcp.policy.projects.none-left")
-                : t("settings.mcp.policy.projects.empty")
+    <MCPFold
+      title={t("settings.mcp.policy.projects.title")}
+      count={countOf({ allProjects, projects })}
+      open={open}
+      onOpenChange={setOpen}
+      className="pt-1"
+    >
+      <SwitchField
+        compact
+        label={t("settings.mcp.policy.projects.allow-all")}
+        description={
+          allProjects
+            ? t("settings.mcp.policy.projects.allow-all-on")
+            : t("settings.mcp.policy.projects.allow-all-off")
+        }
+        checked={allProjects}
+        disabled={disabled}
+        onCheckedChange={(checked) =>
+          onChange({ allProjects: checked, projects })
+        }
+      />
+      {!allProjects && (
+        <>
+          <MCPProjectTags
+            projects={projects.map((name) => mcpProjectTag(name, known[name]))}
+            picker={
+              <MCPProjectPicker
+                selected={projects}
+                disabled={disabled}
+                onToggle={toggle}
+              />
             }
-          />
-        ) : (
-          <ProjectTable
-            names={projects}
-            projectOf={(name) => known[name]}
             disabled={disabled}
             onRemove={(removed) =>
               onChange({
@@ -160,85 +131,18 @@ export function MCPProjectScopeField({
               })
             }
           />
-        ))}
-    </div>
-  );
-}
-
-function ProjectTable({
-  names,
-  projectOf,
-  disabled,
-  onRemove,
-}: {
-  readonly names: readonly string[];
-  /** The project of a name, or undefined while it is not loaded. */
-  readonly projectOf: (name: string) => Project | undefined;
-  readonly disabled?: boolean;
-  readonly onRemove: (name: string) => void;
-}) {
-  const { t } = useTranslation();
-  const defaultProject = useAppStore(
-    (state) => state.serverInfo?.defaultProject ?? ""
-  );
-  return (
-    <div className="overflow-x-auto rounded-sm border border-block-border">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-control-bg">
-            <TableHead>{t("common.project")}</TableHead>
-            <TableHead className="hidden sm:table-cell">
-              {t("common.id")}
-            </TableHead>
-            <TableHead className="w-12">
-              <span className="sr-only">
-                {t("settings.mcp.policy.projects.remove-column")}
-              </span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {defaultProjectLast(names, defaultProject).map((name) => {
-            const project = projectOf(name);
-            const id = extractProjectResourceName(name);
-            const title = project?.title.trim() || id;
-            return (
-              <TableRow key={name}>
-                <TableCell>
-                  <span className="flex min-w-0 items-center gap-x-2">
-                    <span className="min-w-0 wrap-anywhere">{title}</span>
-                    {project?.state === State.DELETED && (
-                      <Badge>
-                        {t("settings.mcp.policy.projects.archived")}
-                      </Badge>
-                    )}
-                  </span>
-                  {name === defaultProject && (
-                    <span className="text-xs text-control-light">
-                      {t("settings.mcp.policy.projects.default-description")}
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell className="hidden text-control-light wrap-anywhere sm:table-cell">
-                  {id}
-                </TableCell>
-                <TableCell className="w-12">
-                  <IconButton
-                    type="button"
-                    icon={X}
-                    appearance="secondary"
-                    disabled={disabled}
-                    aria-label={t("settings.mcp.policy.projects.remove", {
-                      project: title,
-                    })}
-                    onClick={() => onRemove(name)}
-                  />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+          {projects.length === 0 && (
+            <Alert
+              variant="warning"
+              description={
+                emptyStored
+                  ? t("settings.mcp.policy.projects.none-left")
+                  : t("settings.mcp.policy.projects.empty")
+              }
+            />
+          )}
+        </>
+      )}
+    </MCPFold>
   );
 }

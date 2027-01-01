@@ -67,7 +67,7 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 
 	expired := &sampleManagerStub{validate: func(context.Context, string, string) error { return errors.New("expired sample instance") }}
 	forms := newMCPForms(stores, service.licenseService, iam.NewManager(stores, false), &config.Profile{}, expired)
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 	_, _, err = forms.describe(mcpCtx, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: instanceName})
 	require.ErrorContains(t, err, "expired sample instance", "refused before the user is asked")
 	require.Empty(t, expired.lifecycleCalls)

@@ -1,21 +1,21 @@
 import { Check, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MCP_FADE_IN_CLASS, MCPReveal } from "@/components/mcp/MCPMotion";
 import type {
-  MCPCapabilityGroup,
   MCPCapabilityRow,
   MCPCapabilityTier,
 } from "@/components/mcp/mcpCapabilityRows";
 import {
-  isRowServed,
   MCP_CAPABILITY_GROUPS,
+  MCP_CAPABILITY_ROWS,
   mcpGroupKey,
   mcpRowKey,
   mcpTierKey,
 } from "@/components/mcp/mcpCapabilityRows";
-import type { MCPServingMode } from "@/components/mcp/mcpPolicy";
 import type { BadgeProps } from "@/components/ui/badge";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 const TIER_VARIANT: Record<MCPCapabilityTier, BadgeProps["variant"]> = {
@@ -23,108 +23,161 @@ const TIER_VARIANT: Record<MCPCapabilityTier, BadgeProps["variant"]> = {
   write: "warning",
 };
 
-interface Props {
-  readonly mode: MCPServingMode;
-  /** The level that nests the group headings under the caller's own. */
-  readonly headingLevel: 3 | 4;
-  /** Tighter rows, for a page that has to fit a phone. */
-  readonly compact?: boolean;
+export interface MCPCapabilityListProps {
+  readonly allowed: readonly MCPCapabilityRow[];
+  readonly showRefused: boolean;
+  readonly onShowRefusedChange: (showRefused: boolean) => void;
 }
 
-/**
- * The capability rows shared by policy configuration and consent, in groups
- * that keep their place in every mode, ending with what no mode serves.
- */
+const HEADING_CLASS =
+  "flex flex-wrap items-baseline gap-x-2 pb-0.5 text-sm font-medium text-main";
+
+/** The allowed rows in their groups; a switch adds the rest under each group's. */
 export function MCPCapabilityList({
-  mode,
-  headingLevel,
-  compact = false,
-}: Props) {
+  allowed,
+  showRefused,
+  onShowRefusedChange,
+  heading: Heading,
+}: MCPCapabilityListProps & {
+  /** The level under the page's own heading for the list. */
+  readonly heading: "h3" | "h4";
+}) {
   const { t } = useTranslation();
-  const Heading = headingLevel === 3 ? "h3" : "h4";
-  const rowsClass = cn(
-    "flex flex-col gap-y-2",
-    compact && "-mx-1 gap-y-0 sm:gap-y-1"
-  );
+  const refused = MCP_CAPABILITY_ROWS.length - allowed.length;
+  const items = (rows: readonly MCPCapabilityRow[], served: boolean) =>
+    rows.map((row) => (
+      <MCPCapabilityItem key={row.id} served={served}>
+        {t(mcpRowKey(row))}
+        {served && (
+          <>
+            {" "}
+            <MCPTierBadge tier={row.tier} />
+          </>
+        )}
+      </MCPCapabilityItem>
+    ));
+
   return (
-    <div className="flex flex-col gap-y-4">
-      {MCP_CAPABILITY_GROUPS.map((group) => (
-        <section key={group.id} className="flex flex-col gap-y-1">
-          <Heading className={GROUP_HEADING_CLASS}>
-            {t(mcpGroupKey(group))}
-            <GroupCount group={group} mode={mode} />
-          </Heading>
-          <ul role="list" className={rowsClass}>
-            {group.rows.map((row) => (
-              <CapabilityRow
-                key={row.id}
-                row={row}
-                served={isRowServed(mode, row)}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
-      <Separator />
-      <section className="flex flex-col gap-y-1">
-        <Heading className={GROUP_HEADING_CLASS}>
-          {t("settings.mcp.ladder.floor.title")}
-        </Heading>
-        <ul role="list" className={rowsClass}>
-          <FloorRow />
-        </ul>
-      </section>
+    <div className="flex flex-col gap-y-3">
+      {/* Above the rows, so it stays under the pointer when they appear. */}
+      {refused > 0 && (
+        <div className="flex text-sm text-control [&>label]:py-2 pointer-coarse:[&>label]:py-3">
+          <Switch
+            size="sm"
+            checked={showRefused}
+            onCheckedChange={onShowRefusedChange}
+            label={t("settings.mcp.ladder.show-refused", { refused })}
+          />
+        </div>
+      )}
+      <div className="flex flex-col">
+        <div className="flex flex-col gap-y-3">
+          {MCP_CAPABILITY_GROUPS.map((group) => {
+            const listed = group.rows.filter((row) => allowed.includes(row));
+            const rest = group.rows.filter((row) => !allowed.includes(row));
+            return (
+              <section key={group.id} className="flex flex-col">
+                <Heading className={HEADING_CLASS}>
+                  {t(mcpGroupKey(group))}{" "}
+                  <MCPGroupCount rows={group.rows} allowed={allowed} />
+                </Heading>
+                {listed.length > 0 && (
+                  <ul role="list" className="-mx-1">
+                    {items(listed, true)}
+                  </ul>
+                )}
+                {/* Keyed by its rows: they ease in for the switch, but when the
+                    policy changes they swap places, and only the fold moves. */}
+                <AddedRows
+                  key={rest.map(({ id }) => id).join()}
+                  shown={showRefused && rest.length > 0}
+                >
+                  <ul role="list" className="-ml-1">
+                    {items(rest, false)}
+                  </ul>
+                </AddedRows>
+              </section>
+            );
+          })}
+        </div>
+        {/* Keyed like the groups: only the switch eases it in. */}
+        <AddedRows key={String(refused > 0)} shown={showRefused && refused > 0}>
+          <section className="flex flex-col pt-3">
+            <Heading className={HEADING_CLASS}>
+              {t("settings.mcp.ladder.floor.title")}
+            </Heading>
+            <ul role="list" className="-ml-1">
+              <MCPCapabilityItem served={false}>
+                {t("settings.mcp.ladder.floor.text")}
+              </MCPCapabilityItem>
+            </ul>
+          </section>
+        </AddedRows>
+      </div>
     </div>
   );
 }
 
-const GROUP_HEADING_CLASS =
-  "flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-main";
-
-function GroupCount({
-  group,
-  mode,
+/** What the switch adds: it fades in for the switch, not where it is there at once. */
+function AddedRows({
+  shown,
+  children,
 }: {
-  group: MCPCapabilityGroup;
-  mode: MCPServingMode;
+  readonly shown: boolean;
+  readonly children: ReactNode;
+}) {
+  const [fades, setFades] = useState(!shown);
+  if (!shown && !fades) setFades(true);
+  return (
+    <MCPReveal shown={shown}>
+      <div className={cn(fades && MCP_FADE_IN_CLASS)}>{children}</div>
+    </MCPReveal>
+  );
+}
+
+/** How many of a group's rows are allowed, beside the group's name. */
+export function MCPGroupCount({
+  rows,
+  allowed,
+}: {
+  readonly rows: readonly MCPCapabilityRow[];
+  readonly allowed: readonly MCPCapabilityRow[];
 }) {
   const { t } = useTranslation();
   return (
     <span className="text-xs font-normal text-control-light">
       {t("settings.mcp.ladder.count", {
-        allowed: group.rows.filter((row) => isRowServed(mode, row)).length,
-        total: group.rows.length,
+        allowed: rows.filter((row) => allowed.includes(row)).length,
+        total: rows.length,
       })}
     </span>
   );
 }
 
-function CapabilityRow({
-  row,
-  served,
-}: {
-  row: MCPCapabilityRow;
-  served: boolean;
-}) {
+/** Says whether a capability reads or writes, the same wherever it is shown. */
+export function MCPTierBadge({ tier }: { readonly tier: MCPCapabilityTier }) {
   const { t } = useTranslation();
+  return <Badge variant={TIER_VARIANT[tier]}>{t(mcpTierKey(tier))}</Badge>;
+}
+
+/** One line of a capability list, behind its allowed or not-allowed mark. */
+function MCPCapabilityItem({
+  served,
+  children,
+}: {
+  readonly served: boolean;
+  readonly children: ReactNode;
+}) {
   return (
     <li className="flex items-start gap-x-2 px-1 py-1">
       <Mark served={served} />
       <span
-        className={cn("min-w-0 text-sm", served ? "text-main" : "text-control")}
-      >
-        {t(mcpRowKey(row))}
-        {served && (
-          <>
-            {" "}
-            <Badge
-              variant={TIER_VARIANT[row.tier]}
-              className="px-2 py-0 text-xs"
-            >
-              {t(mcpTierKey(row.tier))}
-            </Badge>
-          </>
+        className={cn(
+          "min-w-0 text-sm",
+          served ? "text-main" : "text-control-light"
         )}
+      >
+        {children}
       </span>
     </li>
   );
@@ -136,7 +189,9 @@ function Mark({ served }: { served: boolean }) {
     <span
       className={cn(
         "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full",
-        served ? "bg-success/10 text-success" : "bg-error/10 text-error"
+        served
+          ? "bg-success/10 text-success"
+          : "bg-control-bg text-control-light"
       )}
     >
       {served ? (
@@ -150,17 +205,5 @@ function Mark({ served }: { served: boolean }) {
           : t("settings.mcp.ladder.mark.refused")}
       </span>
     </span>
-  );
-}
-
-function FloorRow() {
-  const { t } = useTranslation();
-  return (
-    <li className="flex items-start gap-x-2 px-1 py-1">
-      <Mark served={false} />
-      <span className="text-sm text-control">
-        {t("settings.mcp.ladder.floor.text")}
-      </span>
-    </li>
   );
 }

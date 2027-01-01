@@ -77,7 +77,7 @@ func (s *Server) formatServiceList() string {
 	var sb strings.Builder
 
 	sb.WriteString("## Available Services\n\n")
-	sb.WriteString("Use `search_api(service=\"ServiceName\")` to list endpoints in a service.\n\n")
+	sb.WriteString("Use `search_api(service=\"ServiceName\")` to list endpoints in a service. " + allowedRowsNote + "\n\n")
 
 	for _, svc := range services {
 		endpoints := s.openAPIIndex.GetServiceEndpoints(svc)
@@ -174,18 +174,23 @@ func formatRefusals(endpoints []*EndpointInfo) string {
 }
 
 const (
+	allowedRowsNote = "To see which capabilities this MCP session may use, in every access policy mode, call ActuatorService/GetActuatorInfo " +
+		"and read mcpSetting.customized.allowedRows. READ_WORKSPACE covers projects, instances and databases, not changes, users or the audit log. " +
+		"A connection approved as Read only gets the read capabilities alone, even where the workspace allows more. "
+
 	asksFirst = "Send it through the administer_workspace tool, which asks the user to confirm first; call_api is refused. "
 
-	approvalRulesNote = "The approval rules (settings/WORKSPACE_APPROVAL) are replaced whole: read them first with SettingService/GetSetting, " +
+	approvalRulesNote = "The approval rules (settings/WORKSPACE_APPROVAL) are replaced whole: read them first with SettingService/GetSetting where the MCP access policy allows it, " +
 		"make the user's change, and send every other rule as stored, in its order, in setting.value.workspaceApproval.rules. " +
-		"Send a rule's source, condition.expression, template.title, template.description and template.flow.roles, and name each approver " +
+		"Send a rule's source, condition.expression, template.title, template.description and template.flow.roles, with any other field of its " +
+		"condition as stored, since leaving one out changes the rule, and name each approver " +
 		"by its role name, such as roles/workspaceDBA. A check tries the rules of the request's own source in order (CHANGE_DATABASE, " +
 		"CREATE_DATABASE, REQUEST_ROLE, REQUEST_ACCESS), and the first whose condition matches decides who approves. When none matches, " +
 		"the rules with no source, such as the Fallback Rule, decide, and a request that no rule matches needs no approval. "
 
 	maskingRulesNote = "The masking rules are the policy \"workspaces/{workspace}/policies/masking_rule\" with type MASKING_RULE, replaced whole in " +
-		"policy.maskingRulePolicy.rules: read them first with OrgPolicyService/GetPolicy, and semantic types with SettingService/GetSetting on " +
-		"settings/SEMANTIC_TYPES. Set allowMissing when none are stored yet. Send each rule's id, condition.expression, condition.title and " +
+		"policy.maskingRulePolicy.rules: read them first with OrgPolicyService/GetPolicy where the MCP access policy allows it, " +
+		"and semantic types with SettingService/GetSetting on settings/SEMANTIC_TYPES where the MCP access policy allows it. Set allowMissing when none are stored yet. Send each rule's id, condition.expression, condition.title and " +
 		"algorithm (fullMask, rangeMask, innerOuterMask or sha256Mask) rather than deprecated semanticType or md5Mask; untouched stored legacy rules are " +
 		"preserved verbatim. Keep each stored rule's id, and give each new rule a new UUID. The first match decides a column's mask. Conditions can match " +
 		"resource.semantic_type and resource.schema_name, and upper bounds on resource.classification_level (< or <=) must guard " +
@@ -201,7 +206,7 @@ func endpointNote(ep *EndpointInfo) string {
 			"and deleting an environment clears it from its databases and instances. Other settings change the fields in updateMask, " +
 			"written as \"value.workspace_profile.announcement\"."
 	case v1connect.OrgPolicyServiceUpdatePolicyProcedure:
-		return asksFirst + "For masking exemptions, prefer grant_masking_exemption and revoke_masking_exemption. " + maskingRulesNote
+		return asksFirst + "For masking exemptions, use grant_masking_exemption and revoke_masking_exemption where the MCP access policy allows managing data access. " + maskingRulesNote
 	case v1connect.InstanceServiceCreateInstanceProcedure:
 		return asksFirst + "Send parent \"projects/{project}\" for an instance that belongs to one project, for good, or leave parent out for one whose " +
 			"databases are assigned to projects later; the default project cannot own one. Send instanceId, and instance with title, engine, environment " +
@@ -217,9 +222,9 @@ func endpointNote(ep *EndpointInfo) string {
 			"The pattern admits every job in the repository, which the GitOps workflows need: their checks run on pull requests and their deploys in " +
 			"environments, and the workflow's triggers decide which branch deploys; say so when the user asked for one branch. " +
 			"A workflow signs in with the identity's email. An identity for another pattern or provider is created without a role; " +
-			"grant it one with ProjectService/SetIamPolicy."
+			"grant it one with ProjectService/SetIamPolicy where the MCP access policy allows managing users and role assignments, otherwise in the Bytebase console."
 	case v1connect.ProjectServiceSetIamPolicyProcedure, v1connect.WorkspaceServiceSetIamPolicyProcedure:
-		return asksFirst + "It replaces the whole policy, so read it first with GetIamPolicy and send every binding back, with its condition, " +
+		return asksFirst + "It replaces the whole policy, so read it first with GetIamPolicy where the MCP access policy allows it, and send every binding back, with its condition, " +
 			"after the user's change. Send the etag you read."
 	case v1connect.DatabaseCatalogServiceUpdateDatabaseCatalogProcedure:
 		return asksFirst + "Name only the columns the user wants changed: the tool keeps everything the request leaves out. " +
@@ -233,14 +238,14 @@ func endpointNote(ep *EndpointInfo) string {
 			"expiration in seconds, such as \"604800s\". Do not add roles to a project's IAM policy to answer a request for access. Send a role request " +
 			"through the administer_workspace tool, not call_api: when no one has to approve it, the role is given at once, and the tool asks the user to confirm first."
 	case v1connect.IssueServiceApproveIssueProcedure, v1connect.IssueServiceRejectIssueProcedure:
-		return "Use the decide_issue tool, which asks the user to confirm first; call_api is refused."
+		return "Use the decide_issue tool where the MCP access policy allows it; it asks the user to confirm first. call_api is refused."
 	case v1connect.SettingServiceGetSettingProcedure:
 	default:
 		return ""
 	}
 	// Masking adds the built-in types to the saved ones
 	// (SemanticTypesSetting, backend/component/query/result_masker.go).
-	return "MCP sessions read every setting but the MCP access policy (settings/MCP), with keys, passwords and tokens left blank. " +
+	return "MCP sessions read every setting but the MCP access policy (settings/MCP), where READ_POLICIES is allowed, with keys, passwords and tokens left blank. " + allowedRowsNote +
 		"The user's own Bytebase permissions still apply. " +
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". " +
 		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. " +

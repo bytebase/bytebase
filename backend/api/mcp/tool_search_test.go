@@ -32,6 +32,9 @@ func TestSearchAPIListServices(t *testing.T) {
 
 	text := result.Content[0].(*mcpsdk.TextContent).Text
 	require.Contains(t, text, "Available Services")
+	require.Contains(t, text, "call ActuatorService/GetActuatorInfo and read mcpSetting.customized.allowedRows")
+	require.Contains(t, text, "READ_WORKSPACE covers projects, instances and databases, not changes, users or the audit log")
+	require.Contains(t, text, "A connection approved as Read only gets the read capabilities alone")
 	require.Contains(t, text, "SQLService")
 	require.Contains(t, text, "DatabaseService")
 	available, unavailable, ok := strings.Cut(text, "## Not available over MCP")
@@ -369,6 +372,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 		} {
 			text := searchText(t, s, input)
 			require.Contains(t, text, "The console has no such list either")
+			require.Contains(t, text, "where the MCP access policy allows them")
 			require.Contains(t, text, "SearchSavedQueries")
 			require.NotContains(t, text, mcpUnavailableWayOut)
 		}
@@ -378,7 +382,9 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 
 	t.Run("the setting read names the one setting it leaves out", func(t *testing.T) {
 		detail := searchText(t, s, SearchInput{OperationID: "SettingService/GetSetting"})
+		require.Contains(t, detail, "call ActuatorService/GetActuatorInfo and read mcpSetting.customized.allowedRows")
 		require.Contains(t, detail, "every setting but the MCP access policy")
+		require.Contains(t, detail, `where READ_POLICIES is allowed`)
 		require.Contains(t, detail, "own Bytebase permissions still apply")
 		require.Contains(t, detail, `returns "setting <NAME> not found"`)
 		require.Contains(t, detail, "bb.default (full mask) and bb.default-partial (partial mask) always exist")
@@ -393,7 +399,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 			"ProjectService/SetIamPolicy":                  {"administer_workspace", "replaces the whole policy"},
 			"WorkspaceService/SetIamPolicy":                {"administer_workspace", "replaces the whole policy"},
 			"DatabaseCatalogService/UpdateDatabaseCatalog": {"administer_workspace", "keeps everything the request leaves out", `"bb.email" (Email)`, `"bb.default" (Default)`, "settings/SEMANTIC_TYPES"},
-			"IssueService/ApproveIssue":                    {"decide_issue"},
+			"IssueService/ApproveIssue":                    {"decide_issue", "where the MCP access policy allows it"},
 		} {
 			detail := searchText(t, s, SearchInput{OperationID: operation})
 			for _, want := range append(wants, "Request Body") {
@@ -501,6 +507,26 @@ func TestSearchAPIDurationExamplesAreAccepted(t *testing.T) {
 	for _, example := range examples {
 		require.NoError(t, common.ProtojsonUnmarshaler.Unmarshal([]byte(example), &durationpb.Duration{}), example)
 	}
+}
+
+// TestEndpointNotesNameAnotherRowsCallOnlyWhereThePolicyAllowsIt covers the
+// notes, which are the same for every session.
+func TestEndpointNotesNameAnotherRowsCallOnlyWhereThePolicyAllowsIt(t *testing.T) {
+	index, err := embeddedOpenAPIIndex()
+	require.NoError(t, err)
+	named := 0
+	for _, service := range append(index.Services(), index.UnavailableServices()...) {
+		for _, endpoint := range append(index.GetServiceEndpoints(service), index.GetUnavailableEndpoints(service)...) {
+			operation := endpoint.Service + "/" + endpoint.Method
+			for sentence := range strings.SplitSeq(endpointNote(endpoint)+". "+endpoint.RefusalWayOut, ". ") {
+				requireNamesThePolicy(t, operation, sentence, operation)
+				if strings.Contains(sentence, "MCP access policy allows") {
+					named++
+				}
+			}
+		}
+	}
+	require.Greater(t, named, 5)
 }
 
 func TestSearchAPIDescriptionSendsNoRefusalToTheConsole(t *testing.T) {

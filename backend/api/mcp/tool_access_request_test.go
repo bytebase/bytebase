@@ -4,10 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,9 +26,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/review"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -168,6 +180,72 @@ func TestRequestAccessGrantFilesTheRequest(t *testing.T) {
 	require.Equal(t, []string{"ws-test projects/hr/issues/7"}, mock.checked(), "the filed issue's approval flow is checked in the session's workspace")
 }
 
+func TestRequestAccessGrantNamesOnlyWhatThePolicyAllows(t *testing.T) {
+	for name, tt := range map[string]struct {
+		off          auth.MCPRow
+		unapprovable *review.UnapprovableStep
+		names        string
+		instead      string
+	}{
+		"exporting": {
+			off: storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS, names: "SQLService/Export", instead: "the user can export in the SQL Editor",
+		},
+		"masking exemptions": {
+			off: storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS, names: "grant_masking_exemption", instead: "a project owner can grant a masking exemption in the Bytebase console",
+			unapprovable: &review.UnapprovableStep{Position: 1, Role: "roles/projectOwner"},
+		},
+		"reading masking exemptions": {
+			off: storepb.MCPSetting_Customized_READ_POLICIES, names: "grant_masking_exemption", instead: "a project owner can grant a masking exemption in the Bytebase console",
+			unapprovable: &review.UnapprovableStep{Position: 1, Role: "roles/projectOwner"},
+		},
+	} {
+		for _, off := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/off %t", name, off), func(t *testing.T) {
+				mock := &accessGrantMock{project: "projects/hr", unapprovable: tt.unapprovable}
+				stores := newCustomizedStore()
+				if off {
+					stores = newCustomizedStore(tt.off)
+				}
+				s, _, session := connectToGatedServer(t, mock, stores, nil)
+				s.findUnapprovableStep = mock.findUnapprovableStep
+
+				res := callRequestAccessGrant(t, session, map[string]any{
+					"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1",
+					"unmask": true, "export": true, "reason": "Review", "durationHours": 4,
+				})
+				text := resultText(t, res)
+				require.False(t, res.IsError, text)
+				require.Equal(t, !off, strings.Contains(text, tt.names), text)
+				require.Equal(t, off, strings.Contains(text, tt.instead), text)
+			})
+		}
+	}
+}
+
+// TestRequestAccessGrantNamesNoCallThatRunsAQuery covers both kinds of grant,
+// since SQLService/Export needs the row for running queries too.
+func TestRequestAccessGrantNamesNoCallThatRunsAQuery(t *testing.T) {
+	for _, export := range []bool{true, false} {
+		for _, active := range []bool{true, false} {
+			t.Run(fmt.Sprintf("export %t/active %t", export, active), func(t *testing.T) {
+				mock := &accessGrantMock{project: "projects/hr", active: active}
+				s, _, session := connectToGatedServer(t, mock, newCustomizedStore(storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES), nil)
+				s.findUnapprovableStep = mock.findUnapprovableStep
+
+				res := callRequestAccessGrant(t, session, map[string]any{
+					"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1",
+					"export": export, "reason": "Review", "durationHours": 4,
+				})
+				text := resultText(t, res)
+				require.False(t, res.IsError, text)
+				require.NotContains(t, text, "query_database")
+				require.NotContains(t, text, "SQLService/Export")
+				require.Contains(t, text, "the user runs the statement in the SQL Editor")
+			})
+		}
+	}
+}
+
 func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 	for name, tt := range map[string]struct {
 		step   *review.UnapprovableStep
@@ -180,7 +258,7 @@ func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 			want: "Requested projects/hr/accessGrants/g1: run the statement on projects/hr/instances/prod/databases/hr, unmasked for 4 hours from approval. " +
 				"No other person can approve it: step 1 of its approval flow needs roles/projectOwner, which no other active workspace member holds, and this project does not allow self-approval.\n" +
 				"Issue: https://bb.example.com/projects/hr/issues/7\n" +
-				"An approver can be added only in the Bytebase console, by granting someone that role. " +
+				"An approver can be added only in the Bytebase console, by granting someone the role it needs. " +
 				"If the statement already runs for you with the values masked, a project owner can grant a masking exemption with grant_masking_exemption to read them without this request.",
 		},
 		"no person holds the role": {
@@ -188,7 +266,7 @@ func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 			want: "Requested projects/hr/accessGrants/g1: run the statement on projects/hr/instances/prod/databases/hr for 4 hours from approval. " +
 				"No person can approve it: step 2 of its approval flow needs roles/workspaceDBA, which no active workspace member holds.\n" +
 				"Issue: https://bb.example.com/projects/hr/issues/7\n" +
-				"An approver can be added only in the Bytebase console, by granting someone that role.",
+				"An approver can be added only in the Bytebase console, by granting someone the role it needs.",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -209,6 +287,116 @@ func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 			require.Equal(t, tt.want, output["message"])
 		})
 	}
+}
+
+func TestRequestAccessGrantNamesNoApproverItMayNotRead(t *testing.T) {
+	for _, creatorHoldsRole := range []bool{true, false} {
+		mock := &accessGrantMock{project: "projects/hr"}
+		s, _, session := connectToGatedServer(t, mock, newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES), nil)
+		s.findUnapprovableStep = func(context.Context, string, string) (*review.UnapprovableStep, error) {
+			return &review.UnapprovableStep{Position: 2, Role: "roles/payrollOwner", CreatorHoldsRole: creatorHoldsRole}, nil
+		}
+		text := resultText(t, callRequestAccessGrant(t, session, map[string]any{
+			"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "a look", "durationHours": 4,
+		}))
+		require.Contains(t, text, "person can approve it")
+		require.NotContains(t, text, "payrollOwner")
+		require.NotContains(t, text, "step 2")
+	}
+}
+
+// TestToolsReadTheStoreOnlyForThese lists what the tools read past the server's
+// gate, which holds no row there. A new one needs a reason, or a row of its own.
+func TestToolsReadTheStoreOnlyForThese(t *testing.T) {
+	want := []string{
+		// The session, the policy and the audit log.
+		"GetWorkspaceID", "GetMCPSettings", "DeleteOAuth2RefreshTokensByUserAndClient", "WebSessionActive", "CreateAuditLog",
+		// The console's address.
+		"GetWorkspaceProfileSetting",
+		// Warnings: whether access is given at once, and what data a role changes.
+		"GetWorkspaceApprovalSetting", "DataChangeWarning",
+		// describeUnapprovableStep holds what it names to the row that reads issues.
+		"FindUnapprovableStep",
+	}
+	// serverStore is all of the store that a tool sees, and NewServer the only
+	// place that hands one more.
+	got := map[string]bool{}
+	seen := reflect.TypeFor[serverStore]()
+	for i := range seen.NumMethod() {
+		got[seen.Method(i).Name] = true
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), "server.go", nil, 0)
+	require.NoError(t, err)
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "NewServer" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if called, ok := call.Fun.(*ast.SelectorExpr); ok {
+				receiver := types.ExprString(called.X)
+				passed := slices.ContainsFunc(call.Args, func(argument ast.Expr) bool { return types.ExprString(argument) == "stores" })
+				if receiver == "stores" || receiver == "roles" || passed && receiver != "iam" {
+					got[called.Sel.Name] = true
+				}
+			}
+			return true
+		})
+	}
+	require.ElementsMatch(t, want, slices.Collect(maps.Keys(got)))
+
+	// No check stands between the store and what a tool says, so each function that
+	// reads it is here with where its answer goes.
+	readers := map[string]string{
+		"refuseByCeiling":          "the policy, for a connection",
+		"refuseConnection":         "the audit log",
+		"recordRefusedDecision":    "the audit log",
+		"authMiddleware":           "the session",
+		"expectedMCPAudience":      "the server's address",
+		"buildResourceMetadataURL": "the server's address",
+		"changeResult":             "the console's address",
+		"gitopsWorkflow":           "the server's address",
+		"handleReauthorize":        "the user's own connection",
+		"checkBeforeAsking":        "the license",
+		"refuseWrite":              "the policy",
+		"checkCall":                "the policy",
+		"rowAllowed":               "the policy",
+		"whyRowOff":                "the policy",
+		"nextStep":                 "the policy",
+		"checkWriteProjects":       "the policy",
+		"consoleLink":              "the console's address",
+		"unapprovableStep":         "the result of a request that is filed",
+		"describeJustInTimeChange": "the form, after the policy admits the change",
+		"readConfirmationView":     "the form, after the policy admits the decision",
+	}
+	direct := regexp.MustCompile(`^s\.(store|store\.\w+|findUnapprovableStep|accessGrantedAtOnce|roleDataChanges|checkFeature|checkProjectLimit)$`)
+	found := map[string]bool{}
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name.Name == "NewServer" {
+				continue
+			}
+			ast.Inspect(fn, func(node ast.Node) bool {
+				if read, ok := node.(*ast.SelectorExpr); ok && direct.MatchString(types.ExprString(read)) {
+					found[fn.Name.Name] = true
+				}
+				return true
+			})
+		}
+	}
+	require.ElementsMatch(t, slices.Collect(maps.Keys(readers)), slices.Collect(maps.Keys(found)))
 }
 
 func TestRequestAccessGrantSaysWhenItAppliesAtOnce(t *testing.T) {
@@ -332,7 +520,7 @@ func TestRequestAccessGrantPassesPermissionDenialsThrough(t *testing.T) {
 			require.True(t, res.IsError)
 			var denial toolError
 			require.NoError(t, json.Unmarshal([]byte(resultText(t, res)), &denial))
-			require.Equal(t, toolError{Code: "PERMISSION_DENIED", Message: message}, denial, "the server's message is the whole answer")
+			require.Equal(t, toolError{Code: "PERMISSION_DENIED", Message: "no access was requested: HTTP 403: " + message}, denial, "it puts no cause of its own on the refusal")
 		})
 	}
 }

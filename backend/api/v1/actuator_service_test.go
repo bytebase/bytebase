@@ -84,6 +84,44 @@ func TestActuatorMCPSetting(t *testing.T) {
 	}
 }
 
+// TestActuatorMCPAllowedRows is what the consent page and an AI tool read: the
+// rows in force, never a list kept for a mode that is off.
+func TestActuatorMCPAllowedRows(t *testing.T) {
+	const (
+		basics  = v1pb.MCPSetting_Customized_READ_WORKSPACE
+		propose = v1pb.MCPSetting_Customized_PROPOSE_CHANGES
+	)
+	kept := &storepb.MCPSetting_Customized{AllowedRows: []storepb.MCPSetting_Customized_Row{storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_PROPOSE_CHANGES}}
+	console := context.Background()
+	readOnly := contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Scope: auth.MCPScopeReadOnly}})
+	for _, tc := range []struct {
+		name  string
+		ctx   context.Context
+		mode  storepb.MCPSetting_Capability
+		want  v1pb.MCPSetting_Capability
+		count int
+		// has and lacks are rows the answer lists and does not.
+		has, lacks []v1pb.MCPSetting_Customized_Row
+	}{
+		{"Read-write lists every row", console, storepb.MCPSetting_READ_WRITE, v1pb.MCPSetting_READ_WRITE, 25, []v1pb.MCPSetting_Customized_Row{basics, propose, v1pb.MCPSetting_Customized_MANAGE_SIGN_IN}, nil},
+		{"Read-only lists the reads", console, storepb.MCPSetting_READ_ONLY, v1pb.MCPSetting_READ_ONLY, 6, []v1pb.MCPSetting_Customized_Row{basics}, []v1pb.MCPSetting_Customized_Row{propose}},
+		{"Disabled lists nothing", console, storepb.MCPSetting_DISABLED, v1pb.MCPSetting_DISABLED, 0, nil, []v1pb.MCPSetting_Customized_Row{basics}},
+		{"Customized lists what the admin picked", console, storepb.MCPSetting_CUSTOMIZED, v1pb.MCPSetting_CUSTOMIZED, 2, []v1pb.MCPSetting_Customized_Row{basics, propose}, nil},
+		{"Customized over a Read only connection", readOnly, storepb.MCPSetting_CUSTOMIZED, v1pb.MCPSetting_CUSTOMIZED, 1, []v1pb.MCPSetting_Customized_Row{basics}, []v1pb.MCPSetting_Customized_Row{propose}},
+		{"Read-write over a Read only connection", readOnly, storepb.MCPSetting_READ_WRITE, v1pb.MCPSetting_READ_ONLY, 6, []v1pb.MCPSetting_Customized_Row{basics}, []v1pb.MCPSetting_Customized_Row{propose}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := actuatorMCPSetting(tc.ctx, mcpGateStore{setting: &storepb.MCPSetting{Capability: tc.mode, Customized: kept}}, "ws-test")
+			require.Equal(t, tc.want, got.GetCapability())
+			require.Len(t, got.GetCustomized().GetAllowedRows(), tc.count)
+			require.Subset(t, got.GetCustomized().GetAllowedRows(), tc.has)
+			for _, row := range tc.lacks {
+				require.NotContains(t, got.GetCustomized().GetAllowedRows(), row)
+			}
+		})
+	}
+}
+
 func TestActuatorAIEnabled(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

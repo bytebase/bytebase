@@ -1,5 +1,6 @@
 import { CircleHelp, type LucideIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
+import { cn } from "@/lib/utils";
 import { IconButton } from "./icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
@@ -7,10 +8,12 @@ export function HelpPopover({
   label,
   content,
   icon = CircleHelp,
+  className,
 }: {
   label: string;
   content: ReactNode;
   icon?: LucideIcon;
+  className?: string;
 }) {
   const descriptionId = useId();
   if (!content) return null;
@@ -24,7 +27,7 @@ export function HelpPopover({
             icon={icon}
             size="xs"
             type="button"
-            className="shrink-0 text-control-light"
+            className={cn("shrink-0 text-control-light", className)}
             aria-label={label}
           />
         }

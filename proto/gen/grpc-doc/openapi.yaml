@@ -37810,6 +37810,16 @@ components:
              Format: projects/{project}
              Saving SELECTED_PROJECTS needs at least one, and every project added must
              be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
+        customized:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.MCPSetting.Customized'
+          title: customized
+          description: |-
+            The capability rows an admin picked for CUSTOMIZED. The list is kept while
+             another mode is on. Saving CUSTOMIZED for the first time needs a list, which
+             must hold READ_WORKSPACE, and a list is rejected under another mode.
+             Actuator info instead returns the rows allowed under every mode, narrowed for
+             an MCP connection approved as Read only.
       title: MCPSetting
       additionalProperties: false
       description: |-
@@ -37823,10 +37833,55 @@ components:
         - DISABLED
         - READ_ONLY
         - READ_WRITE
+        - CUSTOMIZED
       description: |-
         Capability is the ceiling: a session runs at this level or lower.
          Writing CAPABILITY_UNSPECIFIED, explicitly or by leaving
          value.mcp.capability out of the update mask, is rejected.
+    bytebase.v1.MCPSetting.Customized:
+      type: object
+      properties:
+        allowedRows:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.MCPSetting.Customized.Row'
+          title: allowed_rows
+          description: What is not listed is refused.
+      title: Customized
+      additionalProperties: false
+    bytebase.v1.MCPSetting.Customized.Row:
+      type: string
+      title: Row
+      enum:
+        - ROW_UNSPECIFIED
+        - READ_WORKSPACE
+        - READ_SCHEMAS
+        - RUN_READ_ONLY_QUERIES
+        - READ_CHANGES
+        - READ_AUDIT_LOG
+        - READ_POLICIES
+        - RUN_DML_DDL
+        - EXPORT_QUERY_RESULTS
+        - MANAGE_SAVED_QUERIES
+        - PROPOSE_CHANGES
+        - ROLL_OUT_CHANGES
+        - DECIDE_ISSUES
+        - REQUEST_ACCESS
+        - MANAGE_DATA_ACCESS
+        - MANAGE_INSTANCES
+        - MANAGE_DATABASES
+        - MANAGE_PROJECTS
+        - MANAGE_SERVICE_ACCOUNTS
+        - MANAGE_WORKSPACE_SETTINGS
+        - MANAGE_CONNECTED_SERVICES
+        - MANAGE_USERS
+        - MANAGE_CUSTOM_ROLES
+        - MANAGE_SIGN_IN
+        - MANAGE_CHANGE_POLICIES
+        - MANAGE_DATA_POLICIES
+      description: |-
+        Row is one capability row of the MCP access policy. A released value is
+         never renumbered or reused.
     bytebase.v1.MCPSetting.ProjectScope:
       type: string
       title: ProjectScope

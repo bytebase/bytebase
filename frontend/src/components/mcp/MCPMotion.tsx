@@ -12,14 +12,14 @@ import { Collapsible, CollapsiblePanel } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
 /** Fades in what a click put on the page. */
-export const MCP_CONSENT_FADE_IN_CLASS =
+export const MCP_FADE_IN_CLASS =
   "transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none";
 
 /** What covers the end of the content while there is more than fits. */
-export const MCPConsentEdgeContext =
+export const MCPEdgeContext =
   createContext<RefObject<HTMLElement | null> | null>(null);
 
-const MOVE_ID = "mcp-consent-move";
+const MOVE_ID = "mcp-move";
 
 /** Longer for a longer move, so that no move covers its distance in a few frames. */
 export function moveDuration(from: number, to: number) {
@@ -106,7 +106,7 @@ function moveTogether() {
  * its content changes, over the part of it that is on screen
  * (docs/design/mcp-consent-layout.md, D22).
  */
-export function MCPConsentPanel({
+export function MCPPanel({
   open,
   children,
 }: {
@@ -114,7 +114,7 @@ export function MCPConsentPanel({
   readonly open: boolean;
   readonly children: ReactNode;
 }) {
-  const edgeRef = useContext(MCPConsentEdgeContext);
+  const edgeRef = useContext(MCPEdgeContext);
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const moveRef = useRef<Animation>(undefined);
@@ -245,7 +245,7 @@ export function MCPConsentPanel({
  * Something that comes and goes with a choice. Its rule and spacing go inside,
  * so that nothing is left of it when it is gone.
  */
-export function MCPConsentReveal({
+export function MCPReveal({
   shown,
   children,
 }: {
@@ -254,22 +254,19 @@ export function MCPConsentReveal({
 }) {
   return (
     <Collapsible open={shown}>
-      <MCPConsentPanel open={shown}>{children}</MCPConsentPanel>
+      <MCPPanel open={shown}>{children}</MCPPanel>
     </Collapsible>
   );
 }
 
 /** Words that follow a choice: they fade in when they change, not on load. */
-export function MCPConsentWords({ children }: { readonly children: string }) {
+export function MCPWords({ children }: { readonly children: string }) {
   const [shown, setShown] = useState({ words: children, changed: false });
   if (shown.words !== children) {
     setShown({ words: children, changed: true });
   }
   return (
-    <span
-      key={children}
-      className={cn(shown.changed && MCP_CONSENT_FADE_IN_CLASS)}
-    >
+    <span key={children} className={cn(shown.changed && MCP_FADE_IN_CLASS)}>
       {children}
     </span>
   );

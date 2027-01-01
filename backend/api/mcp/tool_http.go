@@ -29,6 +29,16 @@ type apiResponse struct {
 	Headers http.Header
 }
 
+// notRun reports a server failure that stopped the request before its handler.
+func (r *apiResponse) notRun() bool {
+	return r.Status >= http.StatusInternalServerError && r.Headers.Get(auth.MCPNotRunHeader) != ""
+}
+
+// refused is an answer with an error status as an error.
+func (r *apiResponse) refused() *apiRefusal {
+	return &apiRefusal{status: r.Status, notRun: r.notRun(), reason: refusal(r, nil)}
+}
+
 // internalAPIBaseURL is the nominal URL of the internal API handler chain. The
 // in-memory transport never dials it — it exists only to satisfy http.Request.
 const internalAPIBaseURL = "https://mcp-internal.bytebase.invalid"
@@ -89,13 +99,13 @@ func (s *Server) apiRequest(ctx context.Context, path string, body any) (*apiRes
 
 	resp, err := s.internalClient.Do(httpReq)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to execute API request")
+		return noAnswer(err)
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to read response body")
+		return noAnswer(err)
 	}
 
 	return &apiResponse{
@@ -103,6 +113,20 @@ func (s *Server) apiRequest(ctx context.Context, path string, body any) (*apiRes
 		Body:    json.RawMessage(respBody),
 		Headers: resp.Header,
 	}, nil
+}
+
+// noAnswer is the response to a request that was sent and got none, such as one
+// past its deadline. The server may have acted on it, so it reads as the failure
+// that a handler's own deadline is.
+func noAnswer(cause error) (*apiResponse, error) {
+	if sent := (*url.Error)(nil); errors.As(cause, &sent) {
+		cause = sent.Err
+	}
+	body, err := json.Marshal(map[string]string{"code": "deadline_exceeded", "message": "the server did not answer: " + cause.Error()})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to report a request without an answer")
+	}
+	return &apiResponse{Status: http.StatusGatewayTimeout, Body: body, Headers: http.Header{}}, nil
 }
 
 // hiddenNames returns the resource names a list left out because their projects
@@ -234,9 +258,12 @@ func (r *responseRecorder) WriteHeader(status int) {
 	r.status = status
 }
 
-// apiRefusal is an internal API read that answered with an error status.
+// apiRefusal is an internal API request that answered with an error status. It
+// keeps what the server said until neverReached says what it means.
 type apiRefusal struct {
 	status int
+	// notRun is set for a server failure that stopped the request before its handler.
+	notRun bool
 	reason string
 }
 
@@ -249,8 +276,8 @@ func (s *Server) readAPI(ctx context.Context, procedure string, body map[string]
 	if err != nil {
 		return err
 	}
-	if why := refusal(resp, nil); why != "" {
-		return &apiRefusal{status: resp.Status, reason: why}
+	if refusal(resp, nil) != "" {
+		return resp.refused()
 	}
 	return common.ProtojsonUnmarshaler.Unmarshal(resp.Body, message)
 }

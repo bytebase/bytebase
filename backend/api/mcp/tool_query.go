@@ -14,6 +14,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common/permission"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -90,9 +91,9 @@ query_database(database="employee_db", statement="UPDATE employee SET active = f
 
 **Notes:**
 - Show the user the statement each answer came from, so they can check it read what they asked about.
-- When the user asks for an issue or a review of a change, call propose_database_change instead. It takes no schema, so when the request named one, qualify each name with it.
+- When the user asks for an issue or a review of a change, call propose_database_change instead where the MCP access policy allows proposing database changes; otherwise the user files it in the Bytebase console. The tool takes no schema, so when the request named one, qualify each name with it.
 - Masked data: masking replaces a value fully (by default "******"), partly (e.g. "**rn**"), or with a hash. maskedColumns in the result names each masked column and why (not reported for MongoDB, CosmosDB or Elasticsearch). A masked value is a placeholder, not a value anything holds, so never write it back and never filter on it. Any statement containing "******" is refused. When showing a partly masked value, wrap it in backticks: "**rn**" renders as bold Markdown.
-- Seeing masked values: the user can ask a project owner for a masking exemption, or, if the project allows just-in-time access, request an access grant with Unmask for this exact statement, schema and container. In a Read-write session, file the request with request_access_grant; otherwise the user requests it in the SQL Editor. Once it is approved, find the grant among the user's access grants, then rerun the granted statement unchanged with the grant's schema and container. appliedAccessGrant in the result names the grant that applied.
+- Seeing masked values: the user can ask a project owner for a masking exemption, or, if the project allows just-in-time access, request an access grant with Unmask for this exact statement, schema and container. Where the MCP access policy allows requesting access, file the request with request_access_grant; otherwise the user requests it in the SQL Editor. Once it is approved, find the grant among the user's access grants, then rerun the granted statement unchanged with the grant's schema and container. appliedAccessGrant in the result names the grant that applied.
 `
 
 func (s *Server) registerQueryTool() {
@@ -125,7 +126,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	if canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
 			var result *mcp.CallToolResult
-			if choice, result = answeredChoice(response); result != nil {
+			if choice, result = s.answeredChoice(ctx, response); result != nil {
 				return result, nil, nil
 			}
 			answerState = state
@@ -133,10 +134,13 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	}
 
 	// Resolve database.
-	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project)
+	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project, v1connect.SQLServiceQueryProcedure, storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES)
 	if resolveResult != nil {
 		if choice != "" && len(resolveResult.InputRequests) > 0 {
-			return staleAnswer("the databases that match changed after the user was asked"), nil, nil
+			return s.staleAnswer(ctx, choice, "the databases that match changed after the user was asked"), nil, nil
+		}
+		if choice != "" {
+			resolveResult.Content = slices.Insert(resolveResult.Content, 0, mcp.Content(&mcp.TextContent{Text: "The user answered the form, but " + noStatementRan + "."}))
 		}
 		return resolveResult, nil, nil
 	}
@@ -153,13 +157,12 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	if input.Schema == "" {
 		issueTitle = strings.TrimSpace(input.IssueTitle)
 	}
-	asked := askedDigest(digest, issueTitle)
 	var confirmed []byte
 	if !canShowConfirmation(req) {
 		confirmed = digest
-	} else if reply, answered := s.signedReply(ctx, req, confirmation, asked); answered {
-		if why := reply.staleReason("the request changed after the user was asked"); why != "" {
-			return staleAnswer(why), nil, nil
+	} else if reply, asked := s.repliedToRun(ctx, req, confirmation, digest, choice, issueTitle); reply != nil {
+		if why := reply.staleReason(asked, "the request changed after the user was asked"); why != "" {
+			return s.staleAnswer(ctx, choice, why), nil, nil
 		}
 		if choice == runChoiceIssue {
 			if issueTitle == "" {
@@ -170,7 +173,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 		confirmed = digest
 	} else if choice != "" && answerState != "" {
 		// The answer was signed for another database.
-		return staleAnswer("the database that matches changed after the user was asked"), nil, nil
+		return s.staleAnswer(ctx, choice, "the database that matches changed after the user was asked"), nil, nil
 	}
 
 	// Execute query.
@@ -182,7 +185,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	// A confirmed call that Query still refuses reports the refusal: asking
 	// again in the same call would send a second form.
 	if errors.As(err, &required) && confirmed == nil {
-		return s.askToRun(ctx, req, confirmation, asked, input.Statement, input.Container, required, issueTitle), nil, nil
+		return s.askToRun(ctx, req, confirmation, digest, input.Statement, input.Container, required, issueTitle), nil, nil
 	}
 	if err != nil {
 		var qe *queryError
@@ -233,6 +236,11 @@ func formatQueryOutput(statement, resourceName string, output *QueryOutput) stri
 // If the error is a *toolError, it returns structured JSON with code/message/suggestion.
 // Otherwise, it returns the error message as plain text.
 func formatToolError(err error) *mcp.CallToolResult {
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) {
+		if stopped := neverReached(refused, err.Error(), unaskedWrite{}); stopped != nil {
+			err = stopped
+		}
+	}
 	var te *toolError
 	if errors.As(err, &te) {
 		jsonBytes, _ := json.MarshalIndent(te, "", "  ")
@@ -321,6 +329,9 @@ func (s *Server) executeQuery(ctx context.Context, resolved *resolvedDatabase, i
 		if required := confirmationRequiredIn(resp.Body); required != nil {
 			return nil, required
 		}
+		if stopped := stoppedWrite(resp, unaskedWrite{notDone: "nothing ran"}); stopped != nil && resp.notRun() {
+			return nil, stopped
+		}
 		errMsg := parseError(resp.Body)
 		if errMsg == "" {
 			errMsg = fmt.Sprintf("HTTP %d", resp.Status)
@@ -358,7 +369,8 @@ func (s *Server) executeQuery(ctx context.Context, resolved *resolvedDatabase, i
 	}
 
 	if failed := failedResult(qr.Results); failed >= 0 {
-		return nil, queryFailure(qr.Results, failed, resolved.resourceName)
+		request, _ := s.nextStep(ctx, auth.MCPStepRequestAccess)
+		return nil, queryFailure(qr.Results, failed, resolved.resourceName, request)
 	}
 	result := qr.Results[0]
 
@@ -436,7 +448,8 @@ func failedResult(results []queryResult) int {
 }
 
 // queryFailure reports a request whose failed result is results[failed].
-func queryFailure(results []queryResult, failed int, database string) *queryError {
+// request is the tool that requests access, or "" when the session may not use it.
+func queryFailure(results []queryResult, failed int, database, request string) *queryError {
 	qe := &queryError{
 		Code:            "QUERY_ERROR",
 		Message:         results[failed].Error,
@@ -459,17 +472,14 @@ func queryFailure(results []queryResult, failed int, database string) *queryErro
 	// A grant covers this one statement. A role would give more than the denial
 	// is about, so the advice does not offer one.
 	if denied != nil && grantLifts(denied.RequiredPermissions) && withinDatabase(denied.Resources, database) {
-		advice = append(advice, grantAdvice)
+		if request != "" {
+			advice = append(advice, "request an access grant for failedStatement with "+request+" and, "+grantUse)
+		} else {
+			advice = append(advice, consoleGrantAdvice)
+		}
 	}
 	if refused := results[failed].MaskingRefusal; refused != nil {
-		switch {
-		case len(refused.Databases) == 0:
-			advice = append(advice, unmaskNotGrantableAdvice)
-		case withinDatabase(refused.Databases, database):
-			advice = append(advice, unmaskGrantAdvice)
-		default:
-			advice = append(advice, unmaskGrantAcrossDatabasesAdvice)
-		}
+		advice = append(advice, unmaskAdvice(refused.Databases, database, request))
 	}
 	qe.Suggestion = strings.Join(advice, "; ")
 	return qe
@@ -605,21 +615,32 @@ func withinDatabase(resources []string, database string) bool {
 	return true
 }
 
-// grantAdvice advises on a refusal an access grant lifts. A grant applies only
-// to the exact read-only statement it names (hashAccessGrantQuery).
-const grantAdvice = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
-	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+// These advise on a refusal an access grant lifts. A grant applies only to the
+// exact read-only statement it names (hashAccessGrantQuery).
+const (
+	consoleGrantAdvice = "this session may not request access over MCP, so the user requests access to failedStatement in the SQL Editor and, " + grantUse
+	grantUse           = "once approved, run it by itself (the project must allow just-in-time access)"
+)
 
-// unmaskGrantAdvice advises on a refusal by masking.
-const unmaskGrantAdvice = "to run it as written, in a Read-write session, request an access grant with unmask for failedStatement with request_access_grant and, " +
-	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests unmasked access in the SQL Editor"
-
-// unmaskGrantAcrossDatabasesAdvice is for a statement that names several
-// databases. request_access_grant names one, so its approver would not see that
-// the grant unmasks the others.
-const unmaskGrantAcrossDatabasesAdvice = "to run it as written, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"
-
-// unmaskNotGrantableAdvice is for a statement no access grant can cover as it
-// ran, as a SQL Server script that declares a variable or a query after USE.
-const unmaskNotGrantableAdvice = "no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
-	"run the query by itself, with values in place of variables, and request an access grant for that if masking refuses it too"
+// unmaskAdvice advises on a refusal by masking, which an access grant for
+// databases lifts. request is as in queryFailure.
+func unmaskAdvice(databases []string, database, request string) string {
+	switch {
+	case len(databases) == 0:
+		// A SQL Server script that declares a variable, or a query after USE.
+		again := "request an access grant for it"
+		if request == "" {
+			again = "the user requests access to it in the SQL Editor"
+		}
+		return "no access grant can cover failedStatement as it ran: it is not read-only, or a statement before it may have changed its session; " +
+			"run the query by itself, with values in place of variables; if masking refuses it too, " + again
+	case !withinDatabase(databases, database):
+		// request_access_grant names one database, so its approver would not see
+		// that the grant unmasks the others.
+		return "to run it as written, the user requests unmasked access in the SQL Editor, which names every database it reads (the project must allow just-in-time access)"
+	case request == "":
+		return "this session may not request access over MCP, so to run it as written, the user requests unmasked access to failedStatement in the SQL Editor and, " + grantUse
+	default:
+		return "to run it as written, request an access grant with unmask for failedStatement with " + request + " and, " + grantUse
+	}
+}

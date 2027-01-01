@@ -286,7 +286,7 @@ func newMCPRoleRequests(t *testing.T, rules ...*storepb.WorkspaceApprovalSetting
 		UPDATE project SET setting = '{"allowRequestRole": true}' WHERE resource_id = 'project-a';`)
 	require.NoError(t, err)
 	r := &mcpRoleRequests{
-		ctx:    context.WithValue(console, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
+		ctx:    overMCP(console),
 		stores: stores, service: service,
 	}
 	_, err = stores.UpsertSetting(console, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
@@ -429,6 +429,118 @@ func TestMCPRoleRequestFiledByAnUpdate(t *testing.T) {
 	require.Equal(t, "role request", r.issues(t)[0].Title)
 	_, err = r.service.UpdateIssue(r.ctx, taken)
 	require.NoError(t, err, "an edit does not ask")
+}
+
+// A role request for someone else says whether that user exists.
+func TestMCPRoleRequestForSomeoneElseReadsUsers(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t, roleRule("true", "roles/projectOwner"))
+	withoutUsers := withMCPSettings(r.ctx, customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting)
+	for name, file := range map[string]func(ctx context.Context, user string) error{
+		"created": func(ctx context.Context, user string) error {
+			request := roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day))
+			request.Issue.RoleGrant.User = user
+			_, err := r.service.CreateIssue(ctx, request)
+			return err
+		},
+		"created by an update": func(ctx context.Context, user string) error {
+			issue := roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day)).Issue
+			issue.Name, issue.RoleGrant.User = "projects/project-a/issues/999", user
+			_, err := r.service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{Issue: issue, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}, AllowMissing: true})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := len(r.issues(t))
+			known, unknown := file(withoutUsers, "users/bob@example.com"), file(withoutUsers, "users/nobody@example.com")
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(known), known)
+			require.ErrorContains(t, known, `"`+auth.MCPRowLabel(mcpRowReadPolicies)+`"`)
+			require.EqualError(t, unknown, known.Error())
+			require.Len(t, r.issues(t), before)
+
+			require.Equal(t, connect.CodeNotFound, connect.CodeOf(file(r.ctx, "users/nobody@example.com")))
+			require.NoError(t, file(r.ctx, "users/bob@example.com"))
+			require.NoError(t, file(withoutUsers, "users/creator@example.com"), "the caller")
+			require.Len(t, r.issues(t), before+2)
+		})
+	}
+}
+
+// A filter on a user must not tell whether there is one, or which roles they hold.
+func TestMCPIssueFiltersOnSomeoneElseReadUsers(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t, roleRule("true", "roles/projectOwner"))
+	_, err := r.service.CreateIssue(r.ctx, roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day)))
+	require.NoError(t, err)
+	withoutUsers := withMCPSettings(r.ctx, customizedCeiling(mcpRowsWithout(mcpRowReadPolicies)...).setting)
+	for name, find := range map[string]func(ctx context.Context, filter string) (int, error){
+		"ListIssues": func(ctx context.Context, filter string) (int, error) {
+			resp, err := r.service.ListIssues(ctx, &v1pb.ListIssuesRequest{Parent: "projects/project-a", Filter: filter})
+			return len(resp.GetIssues()), err
+		},
+		"SearchIssues": func(ctx context.Context, filter string) (int, error) {
+			resp, err := r.service.SearchIssues(ctx, &v1pb.SearchIssuesRequest{Parent: "projects/project-a", Filter: filter})
+			return len(resp.GetIssues()), err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, ctx := range []context.Context{r.ctx, withoutUsers} {
+				for filter, want := range map[string]int{
+					`creator == "users/creator@example.com"`: 1,
+					`creator == "users/Creator@Example.com"`: 1,
+					`creator == "users/bob@example.com"`:     0,
+					`creator == "users/nobody@example.com"`:  0,
+				} {
+					got, err := find(ctx, filter)
+					require.NoError(t, err, filter)
+					require.Equal(t, want, got, filter)
+				}
+				_, err := find(ctx, `current_approver == "users/creator@example.com"`)
+				require.NoError(t, err, "the caller")
+			}
+			const known, unknown = `current_approver == "users/bob@example.com"`, `current_approver == "users/nobody@example.com"`
+			_, err := find(r.ctx, known)
+			require.NoError(t, err)
+			_, err = find(r.ctx, unknown)
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+			_, refused := find(withoutUsers, known)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(refused), refused)
+			require.ErrorContains(t, refused, `"`+auth.MCPRowLabel(mcpRowReadPolicies)+`"`)
+			_, err = find(withoutUsers, unknown)
+			require.EqualError(t, err, refused.Error())
+		})
+	}
+}
+
+// What the user answered about a role request says nothing about a change that
+// the same method files.
+func TestMCPAnswerFilesNoOtherIssue(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t)
+	change := func() *v1pb.Issue {
+		plan, err := r.stores.CreatePlan(r.ctx, &store.PlanMessage{ProjectID: "project-a", Creator: "alice@example.com", Name: "a change", Config: &storepb.PlanConfig{}}, "alice@example.com")
+		require.NoError(t, err)
+		return &v1pb.Issue{Title: "a change", Type: v1pb.Issue_DATABASE_CHANGE, Plan: common.FormatPlan("project-a", plan.UID)}
+	}
+	created, named := change(), change()
+	named.Name = "projects/project-a/issues/999"
+	for name, file := range map[string]func(ctx context.Context) error{
+		"created": func(ctx context.Context) error {
+			_, err := r.service.CreateIssue(ctx, &v1pb.CreateIssueRequest{Parent: "projects/project-a", Issue: created})
+			return err
+		},
+		"created by an update": func(ctx context.Context) error {
+			_, err := r.service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{Issue: named, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}, AllowMissing: true})
+			return err
+		},
+	} {
+		before := len(r.issues(t))
+		require.Empty(t, changeToConfirm(t, file(auth.WithMCPAnswered(r.ctx))).Digest, name)
+		require.Len(t, r.issues(t), before, name)
+		require.NoError(t, file(r.ctx), name)
+		require.Len(t, r.issues(t), before+1, name)
+	}
 }
 
 func TestMCPRoleRequestWaitsForItsApprover(t *testing.T) {

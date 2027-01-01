@@ -154,7 +154,7 @@ func checkReviewable(ctx context.Context, stores *store.Store, issue *store.Issu
 	}
 	hasTargets, err := plancheck.HasReviewTargets(ctx, stores, project, plan)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return changeContentsError(ctx, connect.CodeInternal, "failed to find what to review", err)
 	}
 	if !hasTargets {
 		return connect.NewError(connect.CodeFailedPrecondition, "the plan has no reviewable SQL")

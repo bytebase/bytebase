@@ -16,6 +16,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -43,16 +44,24 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
-	if mcpSession(ctx) && action != review.ActionRequest {
+	if mcpSession(ctx) {
 		issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectIDs: []string{projectID}, UID: &issueUID})
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
 		}
-		// The workflow answers for a missing issue.
-		if issue != nil {
-			if err := refuseUnsupportedMCPIssueType(ctx, issue.Type); err != nil {
-				return nil, err
-			}
+		// The workflow answers for a missing issue. It checks the creator last, and
+		// both the row's refusal and its own tell about an issue the caller may not read.
+		switch {
+		case issue == nil:
+		case action != review.ActionRequest:
+			err = refuseUnsupportedMCPIssueType(ctx, issue.Type)
+		case !canRequestIssue(issue.CreatorEmail, user):
+			err = connect.NewError(connect.CodePermissionDenied, "cannot request issues because you are not the issue creator")
+		default:
+			err = refuseMCPIssueRow(ctx, v1connect.IssueServiceRequestIssueProcedure, issue)
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	result, err := s.reviewWorkflow.ReviewIssue(ctx, review.IssueInput{

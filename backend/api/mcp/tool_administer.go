@@ -19,10 +19,10 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -54,9 +54,9 @@ const administerWorkspaceDescription = `Make an administration change, or roll o
 | operationId | Yes      | The operation, e.g. "SettingService/UpdateSetting" |
 | body        | Yes      | The operation's request body |
 
-Use it for changes to instances, databases, projects, users, groups, roles, service accounts, sign-in, settings and policies, to request a project role that needs no approval with IssueService/CreateIssue, and to run a rollout with RolloutService/BatchRunTasks. call_api refuses an operation the user has to confirm and names this tool; send the same operation and body here.
+Use it, where the MCP access policy allows the change, for changes to instances, databases, projects, users, groups, roles, service accounts, sign-in, settings and policies, to request a project role that needs no approval with IssueService/CreateIssue, and to run a rollout with RolloutService/BatchRunTasks. call_api refuses an operation the user has to confirm and names this tool; send the same operation and body here.
 
-Before the change, read what is stored with call_api, and read the operation's note with search_api: some requests replace a whole list, so send every entry back with the user's change made. Name the changed fields in updateMask.
+Before the change, read what is stored with call_api where the MCP access policy allows it, and read the operation's note with search_api: some requests replace a whole list, so send every entry back with the user's change made. Name the changed fields in updateMask.
 
 The tool shows the user what changes and asks them in a form. It makes the change only when they accept; declining or cancelling changes nothing. Do not ask in chat first: the form is the question. A change that needs no confirmation runs at once. The form holds a few lines, so when a change is refused as too long, send it in parts and tell the user that it comes in parts.
 
@@ -127,7 +127,22 @@ func (*approvalRulesChange) confirmedResource() string { return approvalSettingN
 
 func (c *approvalRulesChange) confirmedRequest() proto.Message { return c.request }
 
+func (*approvalRulesChange) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageChangePolicies}
+}
+
 func (c *approvalRulesChange) requestToCheck() any { return c.request }
+
+// unchangedRules is a save that changes no approval rule. Either policy row
+// allows it, as the server holds it (approvalRules in
+// backend/api/v1/mcp_confirm_values.go).
+type unchangedRules struct{ *approvalRulesChange }
+
+func (unchangedRules) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageChangePolicies, auth.MCPActionManageDataPolicies}
+}
+
+func (unchangedRules) anyActionAllows() {}
 
 func (*approvalRulesChange) requiredFeature() v1pb.PlanFeature {
 	return v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW
@@ -169,42 +184,79 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 		notDone:   "the approval rules were not changed",
 		inConsole: "change them signed in to the Bytebase console: " + link,
 	}
-	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
-		return refused, nil, nil
+	var stored *v1pb.WorkspaceApprovalSetting
+	var diff *approvalRulesDiff
+	form := &adminForm{}
+	answer := s.adminAnswer(ctx, change, approvalRules, unasked)
+	answer.revise = reviseAdminChange(form, approvalRules, unasked)
+	// Only the stored rules tell which policy row the request needs, so load checks
+	// that one as soon as it has read them.
+	answer.admit = func() error { return s.admitWrite(ctx, unchangedRules{change}, unasked) }
+	// This also reads the answers to the general form.
+	answer.check = func() error {
+		if err := s.checkBeforeAsking(ctx, unchangedRules{change}, unasked); err != nil {
+			return err
+		}
+		return s.checkAnsweredChange(ctx, &administrationChange{procedure: change.confirmedProcedure(), request: change.request}, unasked)
 	}
-
-	// Read on both rounds: the form describes the rules as stored now, and an
-	// answer is acted on only while they read as they did when the user was asked.
-	stored, err := s.readApprovalRules(ctx)
-	if err != nil {
-		return formatToolError(err), nil, nil
+	// Read on both rounds: the form describes the rules as stored now, and a
+	// confirmed answer is acted on only while they read as they did when the user
+	// was asked.
+	answer.load = func() error {
+		var err error
+		if stored, err = s.readApprovalRules(ctx); err != nil {
+			return err
+		}
+		requested := change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules()
+		changed, err := changesDatabaseRules(stored.GetRules(), requested)
+		if err != nil {
+			return err
+		}
+		if changed {
+			if err := s.admitWrite(ctx, change, unasked); err != nil {
+				return err
+			}
+		}
+		diff, err = diffApprovalRules(stored.GetRules(), requested, link)
+		if err != nil || len(diff.changes) == 0 || !canShowConfirmation(req) {
+			return err
+		}
+		openIssues, more, err := s.issuesAwaitingApproval(ctx)
+		if err != nil {
+			return err
+		}
+		built, err := approvalRulesForm(ctx, diff, issuesLine(openIssues, more), link)
+		if err != nil {
+			return err
+		}
+		*form = *built
+		return nil
 	}
-	diff, err := diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), link)
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
 	if err != nil {
 		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the approval rules as they are stored.\nApproval rules: " + link
 		return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Message: text, Link: link}, nil
 	}
-	openIssues, more, err := s.issuesAwaitingApproval(ctx)
-	if err != nil {
-		return formatToolError(err), nil, nil
-	}
-	form, err := approvalRulesForm(ctx, diff, issuesLine(openIssues, more), link)
-	if err != nil {
-		return formatToolError(err), nil, nil
+	// The diff sends rules for requests to the general form, which has another row.
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
+		return refused, nil, nil
 	}
 	digest := approvalRulesDigest(form.message, stored, change.request)
 
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, approvalRules, unasked, "the approval rules, the user's issues awaiting approval or this request"); result != nil {
+	if result := s.confirmAdminChange(ctx, reply, answer, change, digest, form, approvalRules, "the approval rules, the user's issues awaiting approval or this request"); result != nil {
 		return result, nil, nil
 	}
 
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
-		Actions:   []auth.MCPAction{auth.MCPActionManageChangePolicies},
+		Actions:   change.actions(),
 		Digest:    auth.MCPValueDigest(stored),
 	})
 	body, err := protojson.Marshal(change.request)
@@ -223,7 +275,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 				Suggestion: approvalRules.reread(),
 			}), nil, nil
 		}
-		return formatToolError(errors.Errorf("failed to update the approval rules: HTTP %d: %s", resp.Status, parseError(resp.Body))), nil, nil
+		return formatToolError(failedWrite(resp, "failed to update the approval rules", unasked)), nil, nil
 	}
 	text := fmt.Sprintf("Applied: the approval rules now hold %s for database changes. %s\nApproval rules: %s", countRules(len(diff.requested)), approvalRulesApply, link)
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link}, nil
@@ -264,45 +316,13 @@ func parseApprovalRulesChange(body map[string]any) (*approvalRulesChange, error)
 		return nil, &toolError{
 			Code:       "INVALID_REQUEST",
 			Message:    "the request has no setting.value.workspaceApproval, so it holds no rule list",
-			Suggestion: "send the whole rule list in setting.value.workspaceApproval.rules: the rules GetSetting returns, with the user's change made",
+			Suggestion: "send the whole rule list in setting.value.workspaceApproval.rules: the stored rules, with the user's change made",
 		}
 	}
-	if unlistedField(request.ProtoReflect(), "", approvalRequestFields) != "" {
+	if auth.MCPUnlistedField(request.ProtoReflect(), "", approvalRequestFields) != "" {
 		return nil, errGeneralForm
 	}
 	return &approvalRulesChange{request: request}, nil
-}
-
-// unlistedField returns the path of the first field set in m that fields does
-// not list, or "".
-func unlistedField(m protoreflect.Message, prefix string, fields map[string]bool) string {
-	var found string
-	m.Range(func(fd protoreflect.FieldDescriptor, value protoreflect.Value) bool {
-		path := string(fd.Name())
-		if prefix != "" {
-			path = prefix + "." + path
-		}
-		if !fields[path] {
-			found = path
-			return false
-		}
-		if fd.Kind() != protoreflect.MessageKind {
-			return true
-		}
-		switch {
-		case fd.IsList():
-			list := value.List()
-			for i := 0; i < list.Len() && found == ""; i++ {
-				found = unlistedField(list.Get(i).Message(), path, fields)
-			}
-		case fd.IsMap():
-			found = path
-		default:
-			found = unlistedField(value.Message(), path, fields)
-		}
-		return found == ""
-	})
-	return found
 }
 
 // readOptionalAPI calls procedure and protojson-unmarshals the response into
@@ -419,7 +439,7 @@ func formatKeptRuleLine(valueChange, valuePhrase, beforeTitle, title string, ext
 // has a field the ordered form cannot show and the write would drop.
 func checkStoredRuleFields[R proto.Message](stored []R, path string, fields map[string]bool) error {
 	for _, rule := range stored {
-		if unlistedField(rule.ProtoReflect(), path, fields) != "" {
+		if auth.MCPUnlistedField(rule.ProtoReflect(), path, fields) != "" {
 			return errGeneralForm
 		}
 	}
@@ -558,14 +578,11 @@ func diffOrderedRules[R orderedRule](stored, requested []R, spec ruleDiffSpec[R]
 // form does not show them. The rules for database changes are matched by their
 // condition, the text an approval check evaluates.
 func diffApprovalRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule, link string) (*approvalRulesDiff, error) {
-	if err := checkStoredRuleFields(stored, approvalRulesPath, approvalRequestFields); err != nil {
+	if _, err := changesDatabaseRules(stored, requested); err != nil {
 		return nil, err
 	}
 	storedOther, storedDB := splitApprovalRules(stored)
-	requestedOther, requestedDB := splitApprovalRules(requested)
-	if !slices.EqualFunc(storedOther, requestedOther, func(a, b *v1pb.WorkspaceApprovalSetting_Rule) bool { return proto.Equal(a, b) }) {
-		return nil, errGeneralForm
-	}
+	_, requestedDB := splitApprovalRules(requested)
 	var fallback []*v1pb.WorkspaceApprovalSetting_Rule
 	for _, rule := range storedOther {
 		if rule.GetSource() == v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED {
@@ -610,6 +627,26 @@ func diffApprovalRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule, 
 		changes[i] = c.text
 	}
 	return &approvalRulesDiff{changes: changes, moves: res.moves, requested: requestedDB, marks: res.marks, fallback: fallback}, nil
+}
+
+// changesDatabaseRules reports whether requested changes a rule for database
+// changes. A change to any other rule needs the general form.
+func changesDatabaseRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule) (bool, error) {
+	if err := checkStoredRuleFields(stored, approvalRulesPath, approvalRequestFields); err != nil {
+		return false, err
+	}
+	storedOther, storedDB := splitApprovalRules(stored)
+	requestedOther, requestedDB := splitApprovalRules(requested)
+	if !slices.EqualFunc(storedOther, requestedOther, func(a, b *v1pb.WorkspaceApprovalSetting_Rule) bool { return proto.Equal(a, b) }) {
+		return false, errGeneralForm
+	}
+	// As diffApprovalRules compares them, so an empty part is a missing one.
+	return !slices.EqualFunc(storedDB, requestedDB, func(a, b *v1pb.WorkspaceApprovalSetting_Rule) bool {
+		return a.GetCondition().GetExpression() == b.GetCondition().GetExpression() &&
+			a.GetTemplate().GetTitle() == b.GetTemplate().GetTitle() &&
+			a.GetTemplate().GetDescription() == b.GetTemplate().GetDescription() &&
+			proto.Equal(a.GetTemplate().GetFlow(), b.GetTemplate().GetFlow())
+	}), nil
 }
 
 func approvalFlowChange(before, rule *v1pb.WorkspaceApprovalSetting_Rule) string {
@@ -1320,36 +1357,41 @@ func changeTooLong(needed, room int, tooLong string, rules adminRules, link stri
 	}
 }
 
-// notConfirmed returns the result of an answer that does not confirm the
-// change, or nil for one that does.
-func notConfirmed(reply *confirmationReply, inSteps string, subject adminSubject, unasked unaskedWrite) *mcp.CallToolResult {
-	switch choice, why := confirmationOutcome(reply.response); choice {
-	case confirmChoiceApply:
-		return nil
-	case confirmChoiceChange:
-		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call %s with %s.", why, unasked.tool, subject.revised())
-		if inSteps != "" {
-			text += " " + inSteps
-		}
-		return textResult(text)
-	default:
-		return textResult(fmt.Sprintf("Not changed: %s, so %s. Do not retry unless the user asks.", why, subject.unchanged()))
+// adminAnswer reads the answer to a form about w, all but its load.
+func (s *Server) adminAnswer(ctx context.Context, w askedWrite, subject adminSubject, unasked unaskedWrite) answerReader {
+	return answerReader{
+		unasked: unasked,
+		admit:   func() error { return s.admitWrite(ctx, w, unasked) },
+		check:   func() error { return s.checkBeforeAsking(ctx, w, unasked) },
+		declined: func(why string) *mcp.CallToolResult {
+			return textResult(fmt.Sprintf("Not changed: %s, so %s. Do not retry unless the user asks.", why, subject.unchanged()))
+		},
+		revise: reviseAdminChange(&adminForm{}, subject, unasked),
+		stale:  func(why string) error { return staleConfirmation(why, subject) },
 	}
 }
 
-// confirmAdminChange asks the user to confirm w, or reads their answer. It
-// returns the result that ends the call, or nil when the user chose the action and
-// what the form showed still reads as it did when they were asked.
-func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolRequest, w askedWrite, digest []byte, form *adminForm, subject adminSubject, unasked unaskedWrite, shown string) *mcp.CallToolResult {
-	reply, answered := s.signedReply(ctx, req, w, digest)
-	if !answered {
-		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, unasked)
+// reviseAdminChange returns the result for a user who wants another change. form
+// is read when it is called, once the tool has built it.
+func reviseAdminChange(form *adminForm, subject adminSubject, unasked unaskedWrite) func(string) *mcp.CallToolResult {
+	return func(why string) *mcp.CallToolResult {
+		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call %s with %s.", why, unasked.tool, subject.revised())
+		if form.inSteps != "" {
+			text += " " + form.inSteps
+		}
+		return textResult(text)
 	}
-	if result := notConfirmed(reply, form.inSteps, subject, unasked); result != nil {
-		return result
+}
+
+// confirmAdminChange asks the user to confirm w when reply is nil. It returns the
+// result that ends the call, or nil when what the user accepted still reads as it
+// did when they were asked.
+func (s *Server) confirmAdminChange(ctx context.Context, reply *confirmationReply, answer answerReader, w askedWrite, digest []byte, form *adminForm, subject adminSubject, shown string) *mcp.CallToolResult {
+	if reply == nil {
+		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, answer.unasked)
 	}
-	if why := reply.staleReason(shown + " no longer read as they did when the user was asked"); why != "" {
-		return formatToolError(staleConfirmation(why, subject))
+	if err := answer.checkStillAsked(reply, digest, shown+" no longer read as they did when the user was asked"); err != nil {
+		return formatToolError(err)
 	}
 	return nil
 }
@@ -1534,11 +1576,14 @@ func lastBreaks(runes []rune) (space, separator int) {
 // issuesAwaitingApproval lists the user's open change issues whose approval is
 // pending or still being checked, as "project#number". more reports issues it
 // leaves out: another page, which the tool does not read, or a project kept out
-// of MCP.
+// of MCP. It names none when MCP may not read issues, since they are an extra.
 func (s *Server) issuesAwaitingApproval(ctx context.Context) ([]string, bool, error) {
 	email := getUserEmail(ctx)
 	if email == "" {
 		return nil, false, nil
+	}
+	if readable, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_READ_CHANGES); err != nil || !readable {
+		return nil, false, err
 	}
 	var names []string
 	more := false

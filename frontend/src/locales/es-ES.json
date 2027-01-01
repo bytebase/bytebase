@@ -3107,6 +3107,7 @@
           "none-picked": "Elige al menos uno",
           "switch": "Todos los proyectos disponibles",
           "switch-off": "Solo los proyectos que elijas. La configuración del espacio de trabajo, los usuarios y los roles no se limitan.",
+          "switch-off-projects": "Solo los proyectos que elijas.",
           "switch-on": "Incluye los proyectos a los que puedas acceder más adelante."
         },
         "undisclosed": {
@@ -3127,7 +3128,15 @@
           }
         },
         "unverified": "Bytebase no puede confirmar que esta solicitud provenga de {{clientName}}. Si no la iniciaste, selecciona Cancelar.",
-        "write-caution": "Una sesión de IA con acceso de escritura hace cambios reales, también en usuarios, roles e inicio de sesión. En los clientes que no pueden pedir confirmación, las consultas de escritura y los despliegues se ejecutan sin preguntar. Apruébela solo en una máquina que usted controle."
+        "write-caution": {
+          "changes": "Una sesión de IA con acceso de escritura hace cambios reales.",
+          "changes-identity": "Una sesión de IA con acceso de escritura hace cambios reales, también en usuarios, roles e inicio de sesión.",
+          "text": "{{changes}} {{unasked}} Apruébela solo en una máquina que usted controle.",
+          "text-asked": "{{changes}} Apruébela solo en una máquina que usted controle.",
+          "unasked-both": "En los clientes que no pueden pedir confirmación, las consultas de escritura y los despliegues se ejecutan sin preguntar.",
+          "unasked-queries": "En los clientes que no pueden pedir confirmación, las consultas de escritura se ejecutan sin preguntar.",
+          "unasked-rollouts": "En los clientes que no pueden pedir confirmación, los despliegues se ejecutan sin preguntar."
+        }
       },
       "title": "Conectar {{clientName}} a Bytebase",
       "workspace-label": "Workspace"
@@ -4469,7 +4478,7 @@
         "example": "Enumera todos los proyectos de mi instancia de Bytebase"
       },
       "ladder": {
-        "count": "{{allowed}} de {{total}} permitidas",
+        "count": "{{allowed}} de {{total}}",
         "disabled": "No se permite nada; ninguna sesión MCP puede conectarse.",
         "docs-link": "Qué cubre cada capacidad",
         "floor": {
@@ -4521,7 +4530,7 @@
             "title": "Gestionar proyectos"
           },
           "propose": {
-            "title": "Proponer y desplegar cambios de base de datos"
+            "title": "Proponer cambios de base de datos"
           },
           "read-audit-log": {
             "title": "Leer el registro de auditoría"
@@ -4529,17 +4538,23 @@
           "read-changes": {
             "title": "Leer planes, despliegues, issues y concesiones de acceso"
           },
-          "read-databases": {
-            "title": "Leer esquemas y datos de bases de datos"
-          },
           "read-policies": {
             "title": "Leer usuarios, cuentas, roles, políticas y ajustes"
+          },
+          "read-schemas": {
+            "title": "Leer esquemas de bases de datos"
           },
           "read-workspace": {
             "title": "Leer lo básico del workspace: proyectos, instancias y bases de datos"
           },
           "request-access": {
             "title": "Solicitar concesiones de acceso y roles de proyecto"
+          },
+          "roll-out": {
+            "title": "Desplegar cambios de base de datos"
+          },
+          "run-queries": {
+            "title": "Ejecutar consultas de solo lectura"
           },
           "run-statements": {
             "title": "Ejecutar sentencias DML y DDL"
@@ -4557,23 +4572,34 @@
             "title": "Gestionar los ajustes del workspace"
           }
         },
-        "summary": {
-          "read-only": "Leer esquemas, datos, planes, despliegues, issues, concesiones de acceso, proyectos, instancias, bases de datos, el registro de auditoría, usuarios, roles, políticas y ajustes; una solicitud que lleve algo que no pueda demostrarse que es una lectura se rechaza, y no se exportan resultados de consulta",
-          "read-write": "Leer todo lo que lee el modo de solo lectura; ejecutar sentencias, exportar, proponer y desplegar cambios, aprobar, solicitar acceso y roles de proyecto y gestionar el acceso a datos, las consultas guardadas, las instancias, las bases de datos, los proyectos, los usuarios, los roles, el inicio de sesión, los ajustes y las políticas"
-        },
+        "show-refused": "Mostrar las no permitidas: {{refused}}",
         "tier": {
           "read": "lectura",
           "write": "escritura"
-        }
+        },
+        "total": "{{allowed}} de {{total}} capacidades"
       },
       "policy": {
         "audit": "Todas las operaciones ejecutadas mediante MCP se registrarán en el registro de auditoría.",
         "bound": "Cada sesión MCP está limitada por los permisos de Bytebase del usuario conectado.",
+        "capabilities": {
+          "about": "Acerca de «{{row}}»",
+          "always-on": "Siempre activada. Una herramienta de IA la necesita para encontrar cualquier cosa.",
+          "names-readable": "Funciona mejor con «{{row}}» activada. Si está desactivada, una consulta aún puede leer nombres de tablas y columnas.",
+          "needs": "Necesita que «{{row}}» esté activada.",
+          "needs-both": "Necesita que «{{row}}» y «{{other}}» estén activadas.",
+          "own-rollout": "Bytebase aún puede desplegar por sí mismo un cambio aprobado, donde el entorno esté configurado para ello.",
+          "read-failed": "No se pudieron leer las capacidades guardadas. Vuelva a cargar la página para intentarlo de nuevo."
+        },
         "current": "Política actual: {{mode}}",
         "description": "{{bound}} {{audit}}",
         "edit": "Editar política",
         "loading": "Leyendo la política de acceso…",
         "mode": {
+          "customized": {
+            "caption": "Elegir cada capacidad",
+            "title": "Personalizado"
+          },
           "disabled": {
             "best-for": "Ideal para: mantener MCP apagado hasta que esté listo para activarlo.",
             "caption": "Ninguna sesión puede conectarse",
@@ -4586,8 +4612,8 @@
             "title": "Solo lectura"
           },
           "read-write": {
-            "best-for": "Ideal para: hacer cambios en la base de datos a través de un agente de IA, siempre limitado por los permisos de cada usuario.",
-            "caption": "Cambiar datos y esquemas",
+            "best-for": "Ideal para: hacer cambios y administrar este espacio de trabajo a través de una herramienta de IA, siempre limitado por los permisos de cada usuario.",
+            "caption": "Consultar, cambiar y administrar",
             "title": "Lectura y escritura"
           }
         },
@@ -4600,20 +4626,21 @@
           "archived": "Archivado",
           "clear-search": "Borrar búsqueda",
           "default-description": "Bases de datos no asignadas a ningún proyecto, incluidas las recién descubiertas.",
-          "description": "Los proyectos a los que pueden acceder las herramientas de IA.",
           "empty": "Añade al menos un proyecto para guardar. Para bloquear todos los proyectos, elige Desactivado.",
           "limit": "Puedes elegir hasta {{max}} proyectos.",
+          "listed": "Solo proyectos indicados",
           "load-failed": "No se pudieron cargar los proyectos.",
+          "none": "Ningún proyecto",
           "none-available": "No tienes ningún proyecto disponible.",
           "none-left": "Las herramientas de IA no pueden acceder a ningún proyecto, porque se eliminaron todos los proyectos de la lista.",
           "remove": "Quitar {{project}}",
-          "remove-column": "Quitar",
           "search": "Buscar proyectos",
+          "show-all": "Mostrar los {{count}}",
+          "show-fewer": "Mostrar menos",
           "some_one": "{{count}} proyecto",
           "some_other": "{{count}} proyectos",
           "title": "Proyectos",
-          "view-all": "Las herramientas de IA pueden acceder a todos los proyectos.",
-          "view-selected": "Las herramientas de IA solo pueden acceder a estos proyectos: {{projects}}.",
+          "view-all": "Las herramientas de IA pueden acceder a todos los proyectos, incluidos los que se creen más adelante.",
           "view-selected-unlisted": "Las herramientas de IA solo pueden acceder a los proyectos que indicó un administrador del espacio de trabajo."
         },
         "read-failed": {
@@ -4621,9 +4648,9 @@
           "title": "No se pudo leer la política de acceso"
         },
         "save": "Guardar política",
-        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
-        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
-        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
+        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión. Una conexión aprobada como Solo lectura nunca obtiene capacidades de escritura.",
+        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso. Una conexión aprobada como Solo lectura nunca obtiene capacidades de escritura.",
+        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso. Una conexión aprobada como Solo lectura nunca obtiene capacidades de escritura.",
         "title": "Política de acceso",
         "unreadable": {
           "description": "Este espacio de trabajo almacena un valor de capacidad que esta versión no entiende. Se rechaza toda conexión MCP. Elija un modo y guarde para corregirlo.",

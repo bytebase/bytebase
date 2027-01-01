@@ -1,83 +1,54 @@
-import { ChevronRight, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
-import { type MCPServingMode, mcpSummaryKey } from "@/components/mcp/mcpPolicy";
 import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+  MCPCapabilityList,
+  type MCPCapabilityListProps,
+} from "@/components/mcp/MCPCapabilityList";
+import { MCP_CAPABILITY_ROWS } from "@/components/mcp/mcpCapabilityRows";
 import { cn } from "@/lib/utils";
+import { MCPFold } from "./MCPFold";
 
 /** The docs table that lists what each capability row covers. */
 export const MCP_CAPABILITY_DOCS_URL =
   "https://docs.bytebase.com/integrations/mcp#what-each-mode-allows";
 
-interface Props {
-  readonly mode: MCPServingMode;
+interface Props extends MCPCapabilityListProps {
   readonly expanded: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
+  /** Takes the list's place where the admin picks the rows. */
+  readonly children?: ReactNode;
 }
 
-/**
- * What a mode allows and what it does not, as capability rows in groups.
- *
- * The served set comes from the mode's tier alone, so the edit state renders
- * exactly what the view will show after saving. A row keeps its place in every
- * mode and only its mark changes, which is what lets an admin compare two modes
- * without opening a second surface.
- */
+/** What a policy allows: one line, and the capability rows folded behind it. */
 export function MCPCapabilityLadder({
-  mode,
   expanded,
   onExpandedChange,
+  children,
+  ...list
 }: Props) {
   const { t } = useTranslation();
-
   return (
-    <Collapsible open={expanded} onOpenChange={onExpandedChange}>
-      {/* Expanded, the trigger is the list's heading; it stays inside
-          the heading element collapsed too, so toggling keeps its focus. */}
-      <h3 className="py-2">
-        <CollapsibleTrigger
-          className="min-w-0 rounded-xs"
-          data-testid="mcp-ladder-trigger"
-        >
-          <ChevronRight
-            className={cn(
-              "size-4 shrink-0 text-control-light transition-transform",
-              expanded && "rotate-90"
-            )}
-          />
-          <span
-            className={cn(
-              "min-w-0",
-              expanded
-                ? "text-base font-semibold text-main"
-                : "text-sm text-control-light"
-            )}
-          >
-            {/* The chip or the selector above already names the mode, so
-                neither label repeats it. */}
-            {expanded
-              ? t("settings.mcp.ladder.heading")
-              : t(mcpSummaryKey(mode))}
-          </span>
-        </CollapsibleTrigger>
-      </h3>
-
-      <CollapsiblePanel className="flex flex-col gap-y-3">
-        <MCPCapabilityList mode={mode} headingLevel={4} />
-        <a
-          href={MCP_CAPABILITY_DOCS_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex w-fit items-center gap-x-1 text-sm text-accent hover:underline"
-        >
-          {t("settings.mcp.ladder.docs-link")}
-          <ExternalLink className="size-3" aria-hidden="true" />
-        </a>
-      </CollapsiblePanel>
-    </Collapsible>
+    <MCPFold
+      title={t("settings.mcp.ladder.heading")}
+      count={t("settings.mcp.ladder.total", {
+        allowed: list.allowed.length,
+        total: MCP_CAPABILITY_ROWS.length,
+      })}
+      open={expanded}
+      onOpenChange={onExpandedChange}
+      className={cn("pb-2", children && "pt-1")}
+    >
+      {children || <MCPCapabilityList heading="h4" {...list} />}
+      <a
+        href={MCP_CAPABILITY_DOCS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex w-fit items-center gap-x-1 text-sm text-accent hover:underline"
+      >
+        {t("settings.mcp.ladder.docs-link")}
+        <ExternalLink className="size-3" aria-hidden="true" />
+      </a>
+    </MCPFold>
   );
 }

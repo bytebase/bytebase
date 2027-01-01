@@ -48,7 +48,7 @@ func lookupServer(t *testing.T, lookups ...http.HandlerFunc) (endpoint, token st
 	s.RegisterRoutes(e)
 	ts := httptest.NewServer(e)
 	t.Cleanup(ts.Close)
-	return ts.URL + mcpResourcePath, mintMCPToken(t, "test@example.com", "client-A", "ws-test", "mcp:read-only", time.Hour), acted
+	return ts.URL + mcpResourcePath, mintMCPToken(t, "test@example.com", "client-A", "ws-test", "mcp:read-write", time.Hour), acted
 }
 
 func lookupFinds(databases ...map[string]any) http.HandlerFunc {

@@ -163,8 +163,6 @@ func configureGrpcRouters(
 		v1connect.RegisterWorkspaceServiceHandler(server, workspaceService)
 	}
 
-	validateInterceptor := validate.NewServerInterceptor()
-
 	// The first-listed interceptor is outermost. Audit wraps ACL, so a call ACL
 	// refuses is still streamed to the stdout audit log. Auth stays outside
 	// audit: it populates the identity and workspace every row needs. Validation
@@ -175,7 +173,7 @@ func configureGrpcRouters(
 		apiv1.ErrorInterceptor,
 		auth.New(stores, secret, licenseService, bus, profile).Intercept,
 		apiv1.NewAuditInterceptor(stores, secret, profile).Intercept,
-		validateInterceptor,
+		validate.NewServerInterceptor(),
 		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
 	)
 	registerServices(connectServer)
@@ -187,23 +185,7 @@ func configureGrpcRouters(
 	// credential never touches a socket. ACL runs exactly as on the public
 	// chain: the credential carries identity + grant state, while authorization
 	// is re-resolved live per request.
-	//
-	// The order is the public chain's plus the MCP ceiling gate and the project
-	// limit, which sit inside audit, so their refusals are streamed like ACL's,
-	// and outside ACL, because they refuse whatever the caller's RBAC would have
-	// allowed. The limit reads the setting the gate stamps. The confirmation is
-	// innermost: its form shows stored values, so only a caller who may make the
-	// change gets one.
-	internalMCPServer := connect.NewServer(
-		apiv1.ErrorInterceptor,
-		auth.NewInternalMCPAuthInterceptor(stores, secret, profile).Intercept,
-		apiv1.NewAuditInterceptor(stores, secret, profile).Intercept,
-		validateInterceptor,
-		apiv1.NewInternalMCPGateInterceptor(stores),
-		apiv1.NewMCPProjectLimitInterceptor(stores),
-		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
-		apiv1.NewMCPConfirmInterceptor(stores, licenseService, iamManager, profile, sampleManager),
-	)
+	internalMCPServer := connect.NewServer(apiv1.NewInternalMCPInterceptors(stores, secret, licenseService, iamManager, profile, sampleManager)...)
 	registerServices(internalMCPServer)
 	internalMCPMux := http.NewServeMux()
 	connecthttp.Mount(internalMCPMux, internalMCPServer, unlimitedRead)

@@ -11,6 +11,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
 const (
@@ -241,7 +244,7 @@ func (s *Server) handleGetSchema(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil, nil, err
 	}
 
-	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project)
+	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project, v1connect.DatabaseServiceGetDatabaseMetadataProcedure, storepb.MCPSetting_Customized_READ_SCHEMAS)
 	if resolveResult != nil {
 		return resolveResult, nil, nil
 	}
@@ -395,7 +398,12 @@ func (s *Server) fetchMetadata(ctx context.Context, resourceName, filter string,
 // translateMetadataError maps GetDatabaseMetadata HTTP errors into toolError codes.
 func translateMetadataError(resp *apiResponse) error {
 	errMsg := parseError(resp.Body)
-	switch resp.Status {
+	status := resp.Status
+	if resp.notRun() {
+		// The request did not get as far as the database.
+		status = http.StatusServiceUnavailable
+	}
+	switch status {
 	case http.StatusNotFound:
 		return &toolError{
 			Code:       "DATABASE_NOT_FOUND",
@@ -418,10 +426,14 @@ func translateMetadataError(resp *apiResponse) error {
 		if errMsg == "" {
 			errMsg = fmt.Sprintf("HTTP %d", resp.Status)
 		}
+		suggestion := "check the database name and try again"
+		if resp.Status >= http.StatusInternalServerError {
+			suggestion = "the server failed, so try again later"
+		}
 		return &toolError{
 			Code:       "SCHEMA_FETCH_ERROR",
 			Message:    errMsg,
-			Suggestion: "check the database name and try again",
+			Suggestion: suggestion,
 		}
 	}
 }

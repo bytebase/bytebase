@@ -17,25 +17,39 @@ import (
 // MCPMode returns the mode a stored MCP setting serves. Under a project limit
 // the stored capability is PROJECT_LIMITED and the mode sits inside the limit.
 // A shape this build does not serve — a limit without PROJECT_LIMITED,
-// PROJECT_LIMITED without a limit, or a limit without a mode — returns
-// CAPABILITY_UNSPECIFIED, which every reader refuses.
+// PROJECT_LIMITED without a limit, a limit without a mode, or CUSTOMIZED without
+// a row this build knows — returns CAPABILITY_UNSPECIFIED, which every reader
+// refuses.
 func MCPMode(setting *storepb.MCPSetting) storepb.MCPSetting_Capability {
 	limit := setting.GetProjectLimit()
-	if setting.GetCapability() != storepb.MCPSetting_PROJECT_LIMITED {
-		if limit != nil {
+	mode := setting.GetCapability()
+	if mode == storepb.MCPSetting_PROJECT_LIMITED {
+		// Without a limit this is CAPABILITY_UNSPECIFIED.
+		mode = limit.GetCapability()
+		switch mode {
+		case storepb.MCPSetting_DISABLED, storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE, storepb.MCPSetting_CUSTOMIZED:
+		default:
 			return storepb.MCPSetting_CAPABILITY_UNSPECIFIED
 		}
-		return setting.GetCapability()
-	}
-	if limit == nil {
+	} else if limit != nil {
 		return storepb.MCPSetting_CAPABILITY_UNSPECIFIED
 	}
-	switch mode := limit.GetCapability(); mode {
-	case storepb.MCPSetting_DISABLED, storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE:
-		return mode
-	default:
+	if mode == storepb.MCPSetting_CUSTOMIZED && len(MCPCustomizedRows(setting)) == 0 {
 		return storepb.MCPSetting_CAPABILITY_UNSPECIFIED
 	}
+	return mode
+}
+
+// MCPCustomizedRows returns the rows an admin picked for CUSTOMIZED, which stay
+// stored under another mode. It leaves out values this build does not know.
+func MCPCustomizedRows(setting *storepb.MCPSetting) []storepb.MCPSetting_Customized_Row {
+	var rows []storepb.MCPSetting_Customized_Row
+	for _, row := range setting.GetCustomized().GetAllowedRows() {
+		if _, known := storepb.MCPSetting_Customized_Row_name[int32(row)]; known && row != storepb.MCPSetting_Customized_ROW_UNSPECIFIED {
+			rows = append(rows, row)
+		}
+	}
+	return rows
 }
 
 // MCPAllowedProjects returns the project resource IDs MCP may reach, and
@@ -49,7 +63,7 @@ func MCPAllowedProjects(setting *storepb.MCPSetting) ([]string, bool) {
 }
 
 // NewMCPSetting builds the stored shape for a mode and, when limited, its
-// allowed projects.
+// allowed projects. The caller sets the rows of CUSTOMIZED.
 func NewMCPSetting(mode storepb.MCPSetting_Capability, projects []string, limited bool) *storepb.MCPSetting {
 	if !limited {
 		return &storepb.MCPSetting{Capability: mode}

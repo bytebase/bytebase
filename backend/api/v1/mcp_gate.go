@@ -5,13 +5,19 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -32,7 +38,10 @@ type mcpSettingsReader interface {
 type mcpSettingsContextKey struct{}
 
 func withMCPSettings(ctx context.Context, settings *storepb.MCPSetting) context.Context {
-	return context.WithValue(ctx, mcpSettingsContextKey{}, settings)
+	ctx = context.WithValue(ctx, mcpSettingsContextKey{}, settings)
+	_, maySync := mcpStepName(ctx, auth.MCPStepSyncDatabase)
+	_, mayRequestAccess := mcpStepName(ctx, auth.MCPStepRequestAccess)
+	return query.WithConsoleOnly(ctx, query.ConsoleOnly{Sync: !maySync, RequestAccess: !mayRequestAccess})
 }
 
 // mcpGrantIsReadOnly reports whether this request came over an MCP connection
@@ -41,6 +50,15 @@ func withMCPSettings(ctx context.Context, settings *storepb.MCPSetting) context.
 func mcpGrantIsReadOnly(ctx context.Context) bool {
 	authCtx, ok := common.GetAuthContextFromContext(ctx)
 	return ok && authCtx.DelegatedGrant != nil && auth.MCPGrantIsReadOnly(authCtx.DelegatedGrant.Scope)
+}
+
+// mcpGrantScope returns the mode this request's MCP connection was approved with.
+func mcpGrantScope(ctx context.Context) string {
+	authCtx, ok := common.GetAuthContextFromContext(ctx)
+	if !ok || authCtx.DelegatedGrant == nil {
+		return ""
+	}
+	return authCtx.DelegatedGrant.Scope
 }
 
 // mcpGrantProjects returns the projects this request's MCP connection was
@@ -58,6 +76,12 @@ func mcpSettingsFromContext(ctx context.Context) (*storepb.MCPSetting, bool) {
 	return settings, ok && settings != nil
 }
 
+// errMCPSettingsMissing refuses an MCP request the gate never resolved.
+func errMCPSettingsMissing() error {
+	return connect.NewError(connect.CodeInternal,
+		"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed")
+}
+
 func mcpSettingsForCurrentWorkspace(ctx context.Context, reader mcpSettingsReader, workspaceID string) (*storepb.MCPSetting, error) {
 	if settings, ok := mcpSettingsFromContext(ctx); ok {
 		return settings, nil
@@ -72,8 +96,9 @@ func mcpSettingsForCurrentWorkspace(ctx context.Context, reader mcpSettingsReade
 // whatever the ceiling lets through.
 //
 // The ceiling admits READ under a read-only workspace ceiling and above,
-// READ and WRITE under read-write, and neither EXCLUDED nor FORBIDDEN under any
-// ceiling. A method carrying no classification is refused too: CI rejects an
+// READ and WRITE under read-write and customized, and neither EXCLUDED nor
+// FORBIDDEN under any ceiling. The rows a request uses then hold it to what the
+// policy allows (refuseByRequestRow). A method carrying no classification is refused too: CI rejects an
 // unannotated RPC, so reaching that arm means the build was never linted, and
 // guessing on behalf of an unclassified method is how a new RPC ships
 // reachable.
@@ -142,8 +167,159 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 				return err
 			}
 			return nil
+		}, OnSend: func(resp any) error {
+			message, ok := resp.(proto.Message)
+			if !ok {
+				return nil
+			}
+			note := leaveOutUnreadable(ctx, spec.Procedure, message)
+			if info, ok := connect.CallInfoForServerContext(ctx); ok && note != "" {
+				info.ResponseHeader().Set(auth.MCPLeftOutNoteHeader, note)
+			}
+			return nil
 		}})
 	}
+}
+
+// mcpReadRows is the row that reading each resource uses, by the resource's type:
+// the row of the method that gets one.
+var mcpReadRows = func() map[protoreflect.FullName]mcpRow {
+	rows := map[protoreflect.FullName]mcpRow{}
+	for procedure, kindsOf := range mcpRequestKindTable {
+		method, err := methodOf(procedure)
+		if err != nil || method.Name() != "Get"+method.Output().Name() {
+			continue
+		}
+		if kinds := kindsOf(nil); len(kinds.all) == 1 {
+			rows[method.Output().FullName()] = kinds.all[0].row
+		}
+	}
+	return rows
+}()
+
+func methodOf(procedure string) (protoreflect.MethodDescriptor, error) {
+	name := strings.ReplaceAll(strings.TrimPrefix(procedure, "/"), "/", ".")
+	descriptor, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
+	if err != nil {
+		return nil, err
+	}
+	method, ok := descriptor.(protoreflect.MethodDescriptor)
+	if !ok {
+		return nil, errors.Errorf("%s is not a method", procedure)
+	}
+	return method, nil
+}
+
+// leaveOutUnreadable keeps only the name of each stored resource in the reply to
+// a write that this session may not read. A write replies with the whole
+// resource, however little of it the request set. A create replies with what the
+// request itself made, but for what mcpNewResources says is stored. It returns the
+// note that tells the agent, if any.
+func leaveOutUnreadable(ctx context.Context, procedure string, reply proto.Message) string {
+	if class, _, err := auth.MCPAnnotationsOfProcedure(procedure); err == nil && class == v1pb.MCPMethodClass_READ {
+		return ""
+	}
+	if created, ok := mcpNewResources[procedure]; ok {
+		return created.leaveOutStored(ctx, reply)
+	}
+	// A plan's rollout may be there already.
+	if mcpCreates(procedure) && procedure != v1connect.RolloutServiceCreateRolloutProcedure {
+		return ""
+	}
+	var hidden []string
+	keepNames(reply.ProtoReflect(), func(message protoreflect.Message) bool {
+		row, ok := mcpReadRows[message.Descriptor().FullName()]
+		if !ok || mcpRowAllowed(ctx, row) {
+			return false
+		}
+		if label := fmt.Sprintf("%q", auth.MCPRowLabel(row)); !slices.Contains(hidden, label) {
+			hidden = append(hidden, label)
+		}
+		return true
+	})
+	if len(hidden) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("This reply shows only the name of what the request changes. Reading the rest uses %s, which this workspace's MCP access policy does not allow.", strings.Join(hidden, " and "))
+}
+
+// mcpNewResource is a new resource whose reply also holds what was stored before it.
+type mcpNewResource struct {
+	// own are the fields that are only its own.
+	own []protoreflect.Name
+	// stored says what the others hold.
+	stored string
+}
+
+// mcpNewResources are the creates that reply with more than the request made. A
+// name that the request picks can be one that something stored already points at.
+var mcpNewResources = map[string]mcpNewResource{
+	// The rest can come from its plan or an approval rule.
+	v1connect.IssueServiceCreateIssueProcedure: {
+		own:    []protoreflect.Name{"name", "type", "status", "creator", "create_time", "update_time", "plan", "role_grant", "approval_status", "draft"},
+		stored: "the title, description, labels, risk level and approvers of a new issue, also what the request set",
+	},
+	// Tag policies name the config, also one that is not there.
+	v1connect.ReviewConfigServiceCreateReviewConfigProcedure: {
+		own:    []protoreflect.Name{"name", "title", "enabled", "rules"},
+		stored: "the environments and projects that a new SQL review config applies to",
+	},
+}
+
+// leaveOutStored keeps only the new resource's own fields where this session may
+// not read one that is stored. It does so whatever the others hold: keeping a
+// value that matches the request, or saying that there is none, would tell.
+func (r mcpNewResource) leaveOutStored(ctx context.Context, reply proto.Message) string {
+	created := reply.ProtoReflect()
+	row := mcpReadRows[created.Descriptor().FullName()]
+	if mcpRowAllowed(ctx, row) {
+		return ""
+	}
+	created.Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		if !slices.Contains(r.own, field.Name()) {
+			created.Clear(field)
+		}
+		return true
+	})
+	return fmt.Sprintf("This reply always leaves out %s. Reading them uses %q, which this workspace's MCP access policy does not allow.", r.stored, auth.MCPRowLabel(row))
+}
+
+func mcpCreates(procedure string) bool {
+	_, method, _ := strings.Cut(strings.TrimPrefix(procedure, "/"), "/")
+	return strings.HasPrefix(strings.TrimPrefix(method, "Batch"), "Create")
+}
+
+// keepNames clears every field but the name in each message that unreadable
+// picks, in message or below it.
+func keepNames(message protoreflect.Message, unreadable func(protoreflect.Message) bool) {
+	if unreadable(message) {
+		message.Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if field.Name() != "name" {
+				message.Clear(field)
+			}
+			return true
+		})
+		return
+	}
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.IsMap():
+			if field.MapValue().Message() != nil {
+				value.Map().Range(func(_ protoreflect.MapKey, item protoreflect.Value) bool {
+					keepNames(item.Message(), unreadable)
+					return true
+				})
+			}
+		case field.Message() == nil:
+		case field.IsList():
+			for i := range value.List().Len() {
+				keepNames(value.List().Get(i).Message(), unreadable)
+			}
+		default:
+			keepNames(value.Message(), unreadable)
+		}
+		return true
+	})
 }
 
 // refuse returns the error the gate refuses this method with, or nil to go on to
@@ -179,11 +355,7 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, procedure stri
 			"%s carries no MCP classification, so no MCP session may call it", procedure)
 	}
 
-	grantScope := ""
-	if authCtx.DelegatedGrant != nil {
-		grantScope = authCtx.DelegatedGrant.Scope
-	}
-	settings, policyDenial, err := in.refuseByCeiling(ctx, procedure, grantScope, authCtx.MCPMethodClass)
+	settings, policyDenial, err := in.refuseByCeiling(ctx, procedure, mcpGrantScope(ctx), authCtx.MCPMethodClass)
 	if err != nil {
 		return ctx, policyDenial, err
 	}
@@ -258,18 +430,18 @@ func inTheConsole(refuse func(context.Context, any) string) func(context.Context
 	}
 }
 
-// refuseByRequestShape applies the table above, then the one that decides what
-// asks the user first.
+// refuseByRequestShape applies the table above, then the one that says which rows
+// a request uses and what asks the user first.
 func refuseByRequestShape(ctx context.Context, procedure string, msg any) error {
 	if refuse, ok := mcpRequestShapeRefusals[procedure]; ok {
 		if reason, wayOut := refuse(ctx, msg); reason != "" {
 			return requestRefused(procedure, reason, wayOut)
 		}
 	}
-	if reason, wayOut := refuseByRequestKind(ctx, procedure, msg); reason != "" {
-		return requestRefused(procedure, reason, wayOut)
+	if err := refuseByRequestRow(ctx, procedure, msg); err != nil {
+		return err
 	}
-	return nil
+	return refuseByRequestKind(ctx, procedure, msg)
 }
 
 func requestRefused(procedure, reason, wayOut string) error {
@@ -279,7 +451,7 @@ func requestRefused(procedure, reason, wayOut string) error {
 
 // refuseGrantIssueCreation applies grantIssueRefusal to CreateIssue. UpdateIssue's
 // allow_missing creation is guarded in its handler (rejectMCPOriginatedGrantIssue).
-func refuseGrantIssueCreation(_ context.Context, msg any) (string, string) {
+func refuseGrantIssueCreation(ctx context.Context, msg any) (string, string) {
 	request, ok := msg.(*v1pb.CreateIssueRequest)
 	if !ok {
 		// The table is keyed by procedure, so the request type is fixed. A
@@ -287,20 +459,29 @@ func refuseGrantIssueCreation(_ context.Context, msg any) (string, string) {
 		// closed.
 		return fmt.Sprintf("its request could not be read as an issue (%T)", msg), mcpConsoleWayOut
 	}
-	return grantIssueRefusal(request.GetIssue().GetType())
+	return grantIssueRefusal(ctx, request.GetIssue().GetType())
 }
 
 // grantIssueRefusal is the issue-type allow-list both MCP creation guards share,
 // so a type added later is refused until someone decides otherwise. An unset
 // type is left to buildIssueMessage, which rejects it as invalid.
-func grantIssueRefusal(issueType v1pb.Issue_Type) (reason, wayOut string) {
+func grantIssueRefusal(ctx context.Context, issueType v1pb.Issue_Type) (reason, wayOut string) {
 	switch issueType {
 	case v1pb.Issue_DATABASE_CHANGE, v1pb.Issue_ROLE_GRANT, v1pb.Issue_TYPE_UNSPECIFIED:
 		return "", ""
 	case v1pb.Issue_ACCESS_GRANT:
+		if settings, ok := mcpSettingsFromContext(ctx); ok && auth.MCPRowAllowed(settings, "", mcpRowRequestAccess) && !mcpRowAllowed(ctx, mcpRowRequestAccess) {
+			return "an ACCESS_GRANT issue is not created directly, and this MCP connection was approved as Read only",
+				"To use request_access_grant instead, connect again and choose Read and write where the consent page offers it, or request the access signed in to the Bytebase console"
+		}
+		if !mcpRowAllowed(ctx, mcpRowRequestAccess) {
+			return fmt.Sprintf("an ACCESS_GRANT issue uses %q, which this workspace's MCP access policy does not allow", auth.MCPRowLabel(mcpRowRequestAccess)),
+				fmt.Sprintf("%s, or ask a workspace admin to turn it on under %s", mcpConsoleWayOut, auth.MCPCeilingLocation)
+		}
 		reason = fmt.Sprintf("an ACCESS_GRANT issue is filed by %s, not created directly",
 			v1connect.AccessGrantServiceCreateAccessGrantProcedure)
-		return reason, "Request the access with the request_access_grant tool instead"
+		tool, _ := mcpStepName(ctx, auth.MCPStepRequestAccess)
+		return reason, "Request the access with the " + tool + " tool instead"
 	default:
 		return fmt.Sprintf("MCP sessions create DATABASE_CHANGE and ROLE_GRANT issues only, not %v", issueType), mcpConsoleWayOut
 	}

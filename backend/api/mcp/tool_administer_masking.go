@@ -71,6 +71,9 @@ func (*maskingRulesChange) confirmedProcedure() string {
 }
 func (c *maskingRulesChange) confirmedResource() string       { return c.request.GetPolicy().GetName() }
 func (c *maskingRulesChange) confirmedRequest() proto.Message { return c.request }
+func (*maskingRulesChange) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageDataPolicies}
+}
 
 func (c *maskingRulesChange) requestToCheck() any { return c.request }
 
@@ -92,38 +95,57 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
 		return refused, nil, nil
 	}
+	var stored []*v1pb.MaskingRulePolicy_MaskingRule
+	var storedTypes []*v1pb.SemanticTypeSetting_SemanticType
+	var diff *maskingRulesDiff
+	form := &adminForm{}
+	answer := s.adminAnswer(ctx, change, maskingRules, unasked)
+	answer.revise = reviseAdminChange(form, maskingRules, unasked)
 	// Read on both rounds so confirmation applies only while rules and types still match.
-	stored, found, err := s.readMaskingRules(ctx, change.confirmedResource())
-	if err != nil {
-		return formatToolError(err), nil, nil
+	answer.load = func() error {
+		var found bool
+		var err error
+		if stored, found, err = s.readMaskingRules(ctx, change.confirmedResource()); err != nil {
+			return err
+		}
+		if !found && !change.request.GetAllowMissing() {
+			return ruleInvalidErr(
+				"this workspace has no masking rules stored yet, so the policy is created and the request needs allowMissing set",
+				"send the same request with allowMissing: true",
+			)
+		}
+		types, readTypes, err := s.readSemanticTypes(ctx)
+		if err != nil {
+			return err
+		}
+		storedTypes = readTypes
+		diff, err = diffMaskingRules(stored, change.request.GetPolicy().GetMaskingRulePolicy().GetRules(), types, link)
+		if err != nil || len(diff.changes) == 0 {
+			return err
+		}
+		built, err := maskingRulesForm(ctx, diff, link)
+		if err != nil {
+			return err
+		}
+		*form = *built
+		return nil
 	}
-	if !found && !change.request.GetAllowMissing() {
-		return formatToolError(ruleInvalidErr(
-			"this workspace has no masking rules stored yet, so the policy is created and the request needs allowMissing set",
-			"send the same request with allowMissing: true",
-		)), nil, nil
-	}
-	types, storedTypes, err := s.readSemanticTypes(ctx)
-	if err != nil {
-		return formatToolError(err), nil, nil
-	}
-	diff, err := diffMaskingRules(stored, change.request.GetPolicy().GetMaskingRulePolicy().GetRules(), types, link)
+	reply, ended, err := s.readAnswer(ctx, req, change, answer)
 	if err != nil {
 		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the masking rules as they are stored.\nMasking rules: " + link
 		return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Message: text, Link: link}, nil
 	}
-	form, err := maskingRulesForm(ctx, diff, link)
-	if err != nil {
-		return formatToolError(err), nil, nil
-	}
 	digest := maskingFormDigest(form, change.request, stored, storedTypes)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, unasked, "the masking rules, the semantic types or this request"); result != nil {
+	if result := s.confirmAdminChange(ctx, reply, answer, change, digest, form, maskingRules, "the masking rules, the semantic types or this request"); result != nil {
 		return result, nil, nil
 	}
-	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: change.confirmedProcedure(), Resource: change.confirmedResource(), Actions: []auth.MCPAction{auth.MCPActionManageDataPolicies}})
+	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: change.confirmedProcedure(), Resource: change.confirmedResource(), Actions: change.actions()})
 	body, err := protojson.Marshal(change.request)
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
@@ -133,7 +155,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 		return formatToolError(errors.Wrap(err, "failed to update the masking rules")), nil, nil
 	}
 	if resp.Status >= http.StatusBadRequest {
-		return formatToolError(errors.Errorf("failed to update the masking rules: HTTP %d: %s", resp.Status, parseError(resp.Body))), nil, nil
+		return formatToolError(failedWrite(resp, "failed to update the masking rules", unasked)), nil, nil
 	}
 	text := fmt.Sprintf("Applied: the masking rules now hold %s. %s\nMasking rules: %s", countRules(len(diff.requested)), maskingRulesApply, link)
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link}, nil
@@ -162,10 +184,10 @@ func parseMaskingRulesChange(body map[string]any, workspace string) (*maskingRul
 		return nil, errGeneralForm
 	}
 	if request.GetPolicy().GetMaskingRulePolicy() == nil {
-		return nil, ruleInvalidErr("the request has no policy.maskingRulePolicy, so it holds no rule list", "send the whole rule list in policy.maskingRulePolicy.rules: the rules GetPolicy returns, with the user's change made")
+		return nil, ruleInvalidErr("the request has no policy.maskingRulePolicy, so it holds no rule list", "send the whole rule list in policy.maskingRulePolicy.rules: the stored rules, with the user's change made")
 	}
 	request.UpdateMask = &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}}
-	if unlistedField(request.ProtoReflect(), "", maskingRequestFields) != "" {
+	if auth.MCPUnlistedField(request.ProtoReflect(), "", maskingRequestFields) != "" {
 		return nil, errGeneralForm
 	}
 	if err := checkMaskingRules(request.GetPolicy().GetMaskingRulePolicy().GetRules()); err != nil {

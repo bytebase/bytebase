@@ -11,12 +11,14 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pkg/errors"
 	"golang.org/x/text/width"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -117,11 +119,32 @@ func askedDigest(digest []byte, issueTitle string) []byte {
 	return h.Sum(nil)
 }
 
+// repliedToRun returns the answer to a form that askToRun sent, or nil, and what
+// it is held to. The form may have left Create an issue out, and so signed no
+// title, but Run now stands all the same: it was offered for this request.
+func (s *Server) repliedToRun(ctx context.Context, req *mcp.CallToolRequest, confirmation runConfirmation, digest []byte, choice, issueTitle string) (*confirmationReply, []byte) {
+	reply, asked := s.signedReply(ctx, req, confirmation), askedDigest(digest, issueTitle)
+	if reply != nil && !reply.about(asked) && choice == runChoiceRun {
+		asked = askedDigest(digest, "")
+	}
+	return reply, asked
+}
+
 // askToRun returns the form that asks the user to run statement, and offers to
-// file it as an issue titled issueTitle unless issueTitle is empty. A call that
-// already asked which database to use gets a result that has the agent call
-// again instead: an older client answers one form per call.
+// file it as an issue titled issueTitle, unless issueTitle is empty or the policy
+// lets this session propose no change. A call that already asked which database
+// to use gets a result that has the agent call again instead: an older client
+// answers one form per call.
 func (s *Server) askToRun(ctx context.Context, req *mcp.CallToolRequest, confirmation runConfirmation, digest []byte, statement, container string, required *confirmationRequired, issueTitle string) *mcp.CallToolResult {
+	if issueTitle != "" {
+		canPropose, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_PROPOSE_CHANGES)
+		if err != nil {
+			return formatToolError(err)
+		}
+		if !canPropose {
+			issueTitle = ""
+		}
+	}
 	_, instance, database, err := common.GetDatabaseResourceName(confirmation.database)
 	if err != nil {
 		return formatToolError(err)
@@ -149,7 +172,7 @@ func (s *Server) askToRun(ctx context.Context, req *mcp.CallToolRequest, confirm
 		choices = append(choices, map[string]any{"const": runChoiceIssue, "title": fmt.Sprintf("Create an issue titled %q", issueTitle)})
 	}
 	choices = append(choices, map[string]any{"const": runChoiceChange, "title": "Change it in chat"})
-	return s.askWithForm(ctx, confirmation, digest, message, map[string]any{
+	return s.askWithForm(ctx, confirmation, askedDigest(digest, issueTitle), message, map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			runChoiceField: map[string]any{
@@ -238,7 +261,7 @@ func charColumns(r rune) int {
 // issue, or else the result for an answer that acts on nothing. It reads no
 // target or signed state, so a request that changed while the user was asked
 // cannot turn a decline into a form.
-func answeredChoice(response mcp.InputResponse) (string, *mcp.CallToolResult) {
+func (s *Server) answeredChoice(ctx context.Context, response mcp.InputResponse) (string, *mcp.CallToolResult) {
 	content, accepted, why := acceptedForm(response)
 	if !accepted {
 		return "", textResult(fmt.Sprintf("Not run: %s, so nothing changed. Do not retry unless the user asks.", why))
@@ -249,6 +272,9 @@ func answeredChoice(response mcp.InputResponse) (string, *mcp.CallToolResult) {
 	case runChoiceIssue:
 		return runChoiceIssue, nil
 	case runChoiceChange:
+		if err := refusedRevision(s.checkAskingToRunAgain(ctx, runChoiceChange)); err != nil {
+			return "", formatToolError(err)
+		}
 		return "", textResult("Not run: the user wants to change this request. Ask them what to change, then call query_database with the revised request.")
 	default:
 		return "", noOfferedChoice()
@@ -260,12 +286,34 @@ func noOfferedChoice() *mcp.CallToolResult {
 	return textResult("Not run: the answer chose none of the form's choices, so nothing changed.")
 }
 
+// noStatementRan is what a failure says before the confirmed statement is sent.
+const noStatementRan = "nothing ran and no issue was filed"
+
+// checkAskingToRunAgain refuses a retry of a statement whose form would no longer
+// offer choice, so an answer never sends the agent to a form without it.
+func (s *Server) checkAskingToRunAgain(ctx context.Context, choice string) error {
+	var err error
+	if choice == runChoiceIssue {
+		err = s.checkStep(ctx, v1connect.IssueServiceCreateIssueProcedure, auth.MCPStepCreateIssue)
+	}
+	if err == nil {
+		err = s.checkStep(ctx, v1connect.SQLServiceQueryProcedure, auth.MCPStepWrite)
+	}
+	if refused := (*toolError)(nil); errors.As(err, &refused) {
+		refused.Message = noStatementRan + ": " + refused.Message
+	}
+	return err
+}
+
 // staleAnswer reports a Run now or Create an issue answer that no longer fits
 // the request. It asks nothing: an older client answers one form per call.
-func staleAnswer(why string) *mcp.CallToolResult {
+func (s *Server) staleAnswer(ctx context.Context, choice, why string) *mcp.CallToolResult {
+	if err := s.checkAskingToRunAgain(ctx, choice); err != nil {
+		return formatToolError(err)
+	}
 	return formatToolError(&toolError{
 		Code:       "STALE_CONFIRMATION",
-		Message:    fmt.Sprintf("%s, so nothing ran and no issue was filed", why),
+		Message:    fmt.Sprintf("%s, so %s", why, noStatementRan),
 		Suggestion: "call query_database again to ask the user about the request as it is now",
 	})
 }
@@ -287,6 +335,9 @@ func (s *Server) fileAsIssue(ctx context.Context, resolved *resolvedDatabase, st
 func planCheckNote(checks *PlanCheckInfo) string {
 	if checks != nil && checks.Status == planCheckRunning {
 		return " Its plan checks are still running; the issue page shows their result."
+	}
+	if checks != nil && checks.Status == planCheckUnreadable {
+		return " The issue page shows its plan checks, which could not be read here: " + checks.Reason
 	}
 	if !planChecksHaveErrors(checks) {
 		return ""

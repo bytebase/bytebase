@@ -138,7 +138,7 @@ func completeAccessRequestIssue(ctx context.Context, stores *store.Store, userEm
 
 	updatedIssue, err := stores.UpdateIssue(ctx, issue.ProjectID, issue.UID, update)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to update issue %q's status", issue.Title)
+		return nil, errors.Wrapf(err, "failed to update the status of %s", common.FormatIssue(issue.ProjectID, issue.UID))
 	}
 
 	if _, err := stores.CreateIssueComments(ctx, userEmail, &store.IssueCommentMessage{

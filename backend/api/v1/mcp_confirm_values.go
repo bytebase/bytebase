@@ -48,7 +48,7 @@ func describeSetting(ctx context.Context, b *mcpFormBuilder, request *v1pb.Updat
 	switch name {
 	case v1pb.Setting_WORKSPACE_APPROVAL:
 		b.stored = before.GetValue().GetWorkspaceApproval()
-		b.approvalRules(before.GetValue().GetWorkspaceApproval().GetRules(), request.GetSetting().GetValue().GetWorkspaceApproval().GetRules())
+		b.approvalRules(ctx, before.GetValue().GetWorkspaceApproval().GetRules(), request.GetSetting().GetValue().GetWorkspaceApproval().GetRules())
 		return nil
 	case v1pb.Setting_APP_IM:
 		b.stored = before
@@ -76,7 +76,7 @@ func describeSetting(ctx context.Context, b *mcpFormBuilder, request *v1pb.Updat
 
 // approvalRules lists the rules a new list adds, changes, moves and removes, and
 // settles the kinds by the requests those rules are for.
-func (b *mcpFormBuilder) approvalRules(before, after []*v1pb.WorkspaceApprovalSetting_Rule) {
+func (b *mcpFormBuilder) approvalRules(ctx context.Context, before, after []*v1pb.WorkspaceApprovalSetting_Rule) {
 	kinds := mcpRequestKinds{}
 	touch := func(rule *v1pb.WorkspaceApprovalSetting_Rule) {
 		switch rule.GetSource() {
@@ -106,9 +106,14 @@ func (b *mcpFormBuilder) approvalRules(before, after []*v1pb.WorkspaceApprovalSe
 		old := same[0]
 		stored[key(rule)] = same[1:]
 		kept = append(kept, old)
-		if !proto.Equal(old.GetTemplate(), rule.GetTemplate()) {
+		stated, storedAs := withEmptyParts(rule), withEmptyParts(old)
+		if !proto.Equal(storedAs, stated) {
 			touch(rule)
-			b.approvalRule("Changes", rule, fmt.Sprintf("was %q, %s", old.GetTemplate().GetTitle(), approversText(old)))
+			was := fmt.Sprintf("was %q, %s", old.GetTemplate().GetTitle(), approversText(old))
+			if !proto.Equal(storedAs.GetCondition(), stated.GetCondition()) {
+				was += ", when " + mcpConditionText(old.GetCondition())
+			}
+			b.approvalRule("Changes", rule, was)
 		}
 	}
 	for _, rule := range before {
@@ -143,9 +148,29 @@ func (b *mcpFormBuilder) approvalRules(before, after []*v1pb.WorkspaceApprovalSe
 	}
 	if len(kinds.all) == 0 {
 		b.fact("The rules stay as they are.")
+		// Either row is enough for a save that changes no rule.
 		kinds.all = []mcpRequestKind{manageChangePolicies}
+		if !mcpRowAllowed(ctx, manageChangePolicies.row) {
+			kinds.all = []mcpRequestKind{manageDataPolicies}
+		}
 	}
 	b.kinds = kinds
+}
+
+// withEmptyParts returns rule with each part it leaves out as an empty one,
+// which means the same but is not proto.Equal to it.
+func withEmptyParts(rule *v1pb.WorkspaceApprovalSetting_Rule) *v1pb.WorkspaceApprovalSetting_Rule {
+	rule = proto.CloneOf(rule)
+	if rule.Condition == nil {
+		rule.Condition = &expr.Expr{}
+	}
+	if rule.Template == nil {
+		rule.Template = &v1pb.ApprovalTemplate{}
+	}
+	if rule.Template.Flow == nil {
+		rule.Template.Flow = &v1pb.ApprovalFlow{}
+	}
+	return rule
 }
 
 func approvalSourceText(source v1pb.WorkspaceApprovalSetting_Rule_Source) string {

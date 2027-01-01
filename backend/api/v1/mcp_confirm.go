@@ -19,6 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -31,9 +32,9 @@ type mcpConfirmInterceptor struct {
 	forms *mcpForms
 }
 
-// NewMCPConfirmInterceptor returns the confirmation check of the internal MCP
+// newMCPConfirmInterceptor returns the confirmation check of the internal MCP
 // chain. It must run after the gate, the project limit and the permission check.
-func NewMCPConfirmInterceptor(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile, sampleManager sample.Manager) connect.ServerInterceptor {
+func newMCPConfirmInterceptor(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile, sampleManager sample.Manager) connect.ServerInterceptor {
 	return (&mcpConfirmInterceptor{forms: newMCPForms(stores, licenseService, iamManager, profile, sampleManager)}).intercept
 }
 
@@ -50,13 +51,14 @@ func (in *mcpConfirmInterceptor) intercept(next connect.ServerFunc) connect.Serv
 			if !ok {
 				return nil
 			}
+			// The permission check reported the handler reached. A question to the
+			// user, a refusal or a panic here stops short of it.
+			setHandlerReached(ctx, false)
 			confirmed, err := in.confirm(ctx, spec.Procedure, request)
 			if err != nil {
-				// The permission check reported the handler reached. A question to the
-				// user, or a refusal here, stops short of it.
-				setHandlerReached(ctx, false)
 				return err
 			}
+			setHandlerReached(ctx, true)
 			if decision, ok := auth.MCPConfirmedDecisionFromContext(confirmed); ok {
 				settle(decision)
 			}
@@ -78,12 +80,28 @@ func (in *mcpConfirmInterceptor) confirm(ctx context.Context, procedure string, 
 		return nil, err
 	}
 	if change == nil {
-		if auth.IsMCPAnswered(ctx) && mcpAsksWithGeneralForm(procedure) {
+		if auth.IsMCPAnswered(ctx) && !mcpHandlerAsks[procedure] {
 			return nil, noLongerAsks()
+		}
+		// A tool's own form named the actions the gate could not settle.
+		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok && confirmed.Procedure == procedure && !confirmed.Unasked {
+			if err := refuseMCPActions(ctx, procedure, confirmed.Actions); err != nil {
+				return nil, err
+			}
 		}
 		return ctx, nil
 	}
 	return confirmMCPChange(ctx, procedure, request, change, stored)
+}
+
+// mcpHandlerAsks are the methods whose handler asks, since only it can tell
+// whether anyone has to approve the request. Each calls refuseAnsweredRequest on
+// every path that does not ask, before it writes.
+var mcpHandlerAsks = map[string]bool{
+	v1connect.AccessGrantServiceCreateAccessGrantProcedure: true,
+	v1connect.IssueServiceCreateIssueProcedure:             true,
+	v1connect.IssueServiceUpdateIssueProcedure:             true,
+	v1connect.IssueServiceRetryIssueApprovalProcedure:      true,
 }
 
 // noLongerAsks asks about a change with no digest, which matches no answer.

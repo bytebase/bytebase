@@ -29,7 +29,7 @@ import (
 // Keyed on the grant's presence, never a field value: a legacy or
 // scope-omitting session leaves every field empty, so no value marks MCP
 // origin. An MCP request with no stamped ceiling means the gate never ran, and
-// an unresolved ceiling is not a read-write one.
+// an unresolved ceiling is not one that allows writes.
 func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 	authCtx, ok := common.GetAuthContextFromContext(ctx)
 	if !ok || authCtx.DelegatedGrant == nil {
@@ -37,14 +37,9 @@ func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 	}
 	settings, ok := mcpSettingsFromContext(ctx)
 	if !ok {
-		return false, connect.NewError(connect.CodeInternal,
-			"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed")
+		return false, errMCPSettingsMissing()
 	}
-	return mcpCeilingIsReadOnly(settings) || mcpGrantIsReadOnly(ctx), nil
-}
-
-func mcpCeilingIsReadOnly(settings *storepb.MCPSetting) bool {
-	return store.MCPMode(settings) == storepb.MCPSetting_READ_ONLY
+	return !auth.MCPRowAllowed(settings, mcpGrantScope(ctx), mcpRowRunStatements), nil
 }
 
 // refuseNonReadOnlyStatement refuses a request nonReadReason does not show to be
@@ -135,10 +130,16 @@ func describeClampUnit(index, total int) string {
 // only grant only when the workspace itself would have allowed the write.
 func refuseClampedStatement(ctx context.Context, reason string) error {
 	settings, _ := mcpSettingsFromContext(ctx)
-	if mcpGrantIsReadOnly(ctx) && !mcpCeilingIsReadOnly(settings) {
+	if auth.MCPRowAllowed(settings, "", mcpRowRunStatements) {
 		return connect.Errorf(connect.CodePermissionDenied,
 			"this MCP connection was approved as Read only, so it may only run statements Bytebase can show are reads: %s. "+
 				"%s, or run this statement signed in to the Bytebase console instead", reason, auth.MCPGrantReadOnlyWayOut)
+	}
+	if store.MCPMode(settings) == storepb.MCPSetting_CUSTOMIZED {
+		return connect.Errorf(connect.CodePermissionDenied,
+			"this workspace's MCP access policy does not allow %q, so an MCP session may only run statements Bytebase can show are reads: %s. "+
+				"Ask a workspace admin to turn it on under %s, "+
+				"or run this statement signed in to the Bytebase console instead", auth.MCPRowLabel(mcpRowRunStatements), reason, auth.MCPCeilingLocation)
 	}
 	return connect.Errorf(connect.CodePermissionDenied,
 		"this workspace's MCP capability ceiling is READ_ONLY, so an MCP session may only run statements Bytebase can show are reads: %s. "+

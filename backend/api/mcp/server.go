@@ -157,7 +157,7 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 	}, &mcp.ServerOptions{Instructions: serverInstructions})
 
 	// Load OpenAPI index for API discovery and execution (embedded)
-	openAPIIndex, err := NewOpenAPIIndex()
+	openAPIIndex, err := embeddedOpenAPIIndex()
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to load OpenAPI spec")
 	}
@@ -535,7 +535,7 @@ Choose the tool by task:
 - Change a database: propose_database_change, the easiest way into the governed workflow. It creates the plan and the issue and runs the plan checks; approval and rollout follow the project's policy. ` + singleDatabaseLimit + `
 - Anything else: a tool whose description covers the task; failing that, search_api to find the operation and its request schema, then call_api.
 
-When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
+When the MCP access policy and this connection both allow running DML and DDL, query_database runs them too, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
 
 When Bytebase refuses a call, the error states the reason and may name a next step, such as a tool to use.`
 

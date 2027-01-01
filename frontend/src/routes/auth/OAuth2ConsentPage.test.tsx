@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { MCPSetting_Customized_Row } from "@/types/proto-es/v1/setting_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -682,14 +683,15 @@ describe("OAuth2ConsentPage", () => {
 
   const renderConsent = async (
     capability: number,
-    query: Record<string, string> = {}
+    query: Record<string, string> = {},
+    customized?: { allowedRows: MCPSetting_Customized_Row[] }
   ) => {
     mocks.currentRoute.value.query = { ...consentQuery(), ...query };
     mocks.fetchImpl.mockResolvedValue({
       ok: true,
       json: async () => ({ client_name: "Acme" }),
     });
-    mocks.refreshServerInfo.mockResolvedValue({ mcpSetting: { capability } });
+    mocks.refreshServerInfo.mockResolvedValue({ mcpSetting: { capability, customized } });
     const handle = renderIntoContainer(<OAuth2ConsentPage />);
     handle.render();
     await flushPromises();
@@ -744,13 +746,13 @@ describe("OAuth2ConsentPage", () => {
 
   test("picking Read only posts it, and the count and caution follow", async () => {
     const { container, unmount } = await renderConsent(4);
-    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":23}');
+    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":25}');
     expect(container.textContent).toContain("oauth2.consent.mcp.write-caution");
 
     pick(container, READ_ONLY);
     expect(postedScope(container)).toBe("mcp:read-only");
     expect(container.textContent).toContain(
-      'oauth2.consent.mcp.full-list-some:{"count":5,"total":23}'
+      'oauth2.consent.mcp.full-list-some:{"count":6,"total":25}'
     );
     expect(container.textContent).not.toContain("oauth2.consent.mcp.write-caution");
 
@@ -758,6 +760,101 @@ describe("OAuth2ConsentPage", () => {
     expect(postedScope(container)).toBe("mcp:read-write");
     expect(container.textContent).toContain("oauth2.consent.mcp.write-caution");
     unmount();
+  });
+
+  // The consent page table of docs/design/mcp-customized-mode.md.
+  describe("a Customized workspace", () => {
+    const { READ_WORKSPACE, READ_SCHEMAS, READ_CHANGES, RUN_READ_ONLY_QUERIES, RUN_DML_DDL, PROPOSE_CHANGES, ROLL_OUT_CHANGES, MANAGE_SERVICE_ACCOUNTS, MANAGE_USERS, MANAGE_CUSTOM_ROLES, MANAGE_SIGN_IN } =
+      MCPSetting_Customized_Row;
+    const renderCustomized = async (
+      allowedRows: MCPSetting_Customized_Row[],
+      query: Record<string, string> = {}
+    ) => {
+      const handle = await renderConsent(6, query, { allowedRows });
+      return { ...handle, text: () => handle.container.textContent ?? "" };
+    };
+    const count = (n: number) => `oauth2.consent.mcp.full-list-some:{"count":${n},"total":25}`;
+    const CAUTION = "oauth2.consent.mcp.write-caution";
+
+    test("with a write row, offers the choice and counts what each permission allows", async () => {
+      const { container, text, unmount } = await renderCustomized([
+        READ_WORKSPACE,
+        READ_SCHEMAS,
+        READ_CHANGES,
+        PROPOSE_CHANGES,
+      ]);
+      expect(within(container).getByRole("radio", { name: new RegExp(READ_WRITE) })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
+      expect(postedScope(container)).toBe("mcp:read-write");
+      expect(text()).toContain(count(4));
+
+      pick(container, READ_ONLY);
+      expect(postedScope(container)).toBe("mcp:read-only");
+      expect(text()).toContain(count(3));
+      expect(text()).not.toContain(CAUTION);
+      unmount();
+    });
+
+    test("with read rows only, shows Read only with no choice, and posts it", async () => {
+      const { container, text, unmount } = await renderCustomized([READ_WORKSPACE, READ_SCHEMAS, READ_CHANGES], {
+        scope: "mcp:read-write",
+      });
+      expect(within(container).queryByRole("radiogroup")).toBeNull();
+      expect(text()).toContain(READ_ONLY);
+      expect(text()).toContain(count(3));
+      expect(postedScope(container)).toBe("mcp:read-only");
+      expect(text()).not.toContain(CAUTION);
+      unmount();
+    });
+
+    test("a client that asked for reads gets the read rows and no choice", async () => {
+      const { container, text, unmount } = await renderCustomized([READ_WORKSPACE, PROPOSE_CHANGES], {
+        scope: "mcp:read-only",
+      });
+      expect(within(container).queryByRole("radiogroup")).toBeNull();
+      expect(text()).toContain(count(1));
+      unmount();
+    });
+
+    test.each([
+      ["no row", []],
+      ["a row this page does not know", [READ_WORKSPACE, 999 as MCPSetting_Customized_Row]],
+    ])("with %s, offers no grant", async (_name, rows) => {
+      const { container, unmount } = await renderCustomized(rows);
+      expect(within(container).queryByRole("button", { name: "oauth2.consent.allow-access" })).toBeNull();
+      expect(postedScope(container)).toBeUndefined();
+      unmount();
+    });
+
+    test("never says the mode is Customized", async () => {
+      const { text, unmount } = await renderCustomized([READ_WORKSPACE, PROPOSE_CHANGES]);
+      expect(text()).not.toContain("customized");
+      unmount();
+    });
+
+    test.each([
+      ["proposing alone", [PROPOSE_CHANGES], "changes", null],
+      ["managing users", [MANAGE_USERS], "changes-identity", null],
+      ["service accounts", [MANAGE_SERVICE_ACCOUNTS], "changes-identity", null],
+      ["custom roles", [MANAGE_CUSTOM_ROLES], "changes-identity", null],
+      ["sign-in", [MANAGE_SIGN_IN], "changes-identity", null],
+      ["DML and DDL", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL], "changes", "unasked-queries"],
+      ["rollouts", [READ_CHANGES, ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
+      ["rollouts of plans it may not read", [ROLL_OUT_CHANGES], "changes", null],
+      ["DML and DDL with no query to carry it", [RUN_DML_DDL, READ_CHANGES, ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
+      ["both, and users", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL, READ_CHANGES, ROLL_OUT_CHANGES, MANAGE_USERS], "changes-identity", "unasked-both"],
+    ])("the caution for %s names only what is allowed", async (_name, rows, changes, unasked) => {
+      const { container, unmount } = await renderCustomized([READ_WORKSPACE, ...rows]);
+      const vars = { changes: `${CAUTION}.${changes}`, unasked: `${CAUTION}.${unasked}` };
+      expect(container.querySelector('form [role="alert"]')?.textContent).toBe(
+        unasked
+          ? `${CAUTION}.text:${JSON.stringify(vars)}`
+          : `${CAUTION}.text-asked:${JSON.stringify({ changes: vars.changes })}`
+      );
+      unmount();
+    });
   });
 
   // The permission states the choice, and the list below it the detail.
@@ -769,32 +866,43 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
-  test("the full list is folded, and opens to the capability list of the chosen permission", async () => {
+  test("the capability list is folded, and opens to what the chosen permission allows", async () => {
     const { container, unmount } = await renderConsent(4);
     pick(container, READ_ONLY);
     const toggle = within(container).getByRole("button", { name: /oauth2\.consent\.mcp\.full-list/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(container.textContent).not.toContain("settings.mcp.ladder.row.read-databases.title");
+    expect(container.textContent).not.toContain("settings.mcp.ladder.row.read-schemas.title");
 
     act(() => toggle.click());
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    const marks = () =>
-      [...container.querySelectorAll("li")]
-        .filter((item) => item.textContent?.includes("settings.mcp.ladder.mark."))
-        .filter((item) => item.textContent?.includes("settings.mcp.ladder.mark.allowed")).length;
-    expect(marks()).toBe(5);
-    const groups = [...container.querySelectorAll("h3")]
-      .map((node) => node.textContent ?? "")
-      .filter((text) => text.includes("settings.mcp.ladder."));
-    expect(groups).toEqual([
-      expect.stringContaining("settings.mcp.ladder.group.databases"),
-      expect.stringContaining("settings.mcp.ladder.group.changes"),
-      expect.stringContaining("settings.mcp.ladder.group.workspace"),
-      "settings.mcp.ladder.floor.title",
-    ]);
+    const marks = (mark: "allowed" | "refused") =>
+      [...container.querySelectorAll("li")].filter((item) =>
+        item.textContent?.includes(`settings.mcp.ladder.mark.${mark}`)
+      ).length;
+    const groups = () =>
+      [...container.querySelectorAll("h3")]
+        .map((node) => node.textContent ?? "")
+        .filter((text) => text.includes("settings.mcp.ladder."));
+    const readGroups = [
+      'settings.mcp.ladder.group.databases settings.mcp.ladder.count:{"allowed":2,"total":5}',
+      'settings.mcp.ladder.group.changes settings.mcp.ladder.count:{"allowed":1,"total":6}',
+      'settings.mcp.ladder.group.workspace settings.mcp.ladder.count:{"allowed":3,"total":14}',
+    ];
+    expect([marks("allowed"), marks("refused")]).toEqual([6, 0]);
+    expect(groups()).toEqual(readGroups);
+
+    // What Read only gives up counts as not allowed, with what no mode serves.
+    act(() =>
+      within(container)
+        .getByRole("switch", { name: 'settings.mcp.ladder.show-refused:{"refused":19}' })
+        .click()
+    );
+    expect([marks("allowed"), marks("refused")]).toEqual([6, 20]);
+    expect(groups()).toEqual([...readGroups, "settings.mcp.ladder.floor.title"]);
 
     pick(container, READ_WRITE);
-    expect(marks()).toBe(23);
+    expect([marks("allowed"), marks("refused")]).toEqual([25, 0]);
+    expect(within(container).queryByRole("switch", { name: /show-/ })).toBeNull();
     unmount();
   });
 
@@ -823,6 +931,21 @@ describe("OAuth2ConsentPage", () => {
       container.querySelector<HTMLInputElement>('form input[name="scope"]')?.value;
     const allowOf = (container: HTMLElement) =>
       within(container).getByRole("button", { name: "oauth2.consent.allow-access" });
+
+    test.each([
+      { row: "READ_POLICIES", line: "switch-off" },
+      { row: "MANAGE_USERS", line: "switch-off" },
+      { row: "MANAGE_SERVICE_ACCOUNTS", line: "switch-off" },
+      { row: "PROPOSE_CHANGES", line: "switch-off-projects" },
+    ] as const)("under Customized, says a project limit leaves settings open only where they are allowed: $row", async ({ row, line }) => {
+      listOf(project("a"));
+      const { READ_WORKSPACE, [row]: on } = MCPSetting_Customized_Row;
+      const { container, unmount } = await renderConsent(6, {}, { allowedRows: [READ_WORKSPACE, on] });
+      await open(container);
+      await click(allSwitch(container));
+      expect(allSwitch(container)).toHaveAccessibleDescription(`${P}.${line}`);
+      unmount();
+    });
 
     test("is closed on load, says all available, posts no project and reads none", async () => {
       const { container, unmount } = await renderConsent(4);
@@ -983,6 +1106,12 @@ describe("OAuth2ConsentPage", () => {
       await click(box("Default"));
       await click(box("Z"));
       expect(listed()).toEqual(["Z", "Default"]);
+      // In one row, so that no pick moves the button.
+      const add = within(container).getByRole("button", { name: `${S}.add` });
+      const list = within(container).getByRole("list", { name: "common.projects" });
+      expect(add.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(list.parentElement).toContainElement(add);
+      expect(list.parentElement).not.toContainElement(allSwitch(container));
       unmount();
     });
 

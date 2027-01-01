@@ -50,18 +50,22 @@ Databases not assigned to a project, newly discovered ones among them, sit in th
 default project, which MCP reaches only if it is listed. Other project selectors in the console
 leave the default project out, since they pick where work belongs. This one offers it, because
 without it a limited workspace could not open those databases to MCP, or sync a workspace instance
-over MCP (R4). It comes last, in the picker and in the list, with a line on what it holds.
+over MCP (R4). It comes last, in the picker with a line on what it holds, and among the listed
+projects.
 
-The admin's control is a switch under the mode on the MCP access policy, on by default. "Allow all
-projects" comes before the switch and stays the same in both states, as the UX guideline asks, and
-the line below it says what the state means for new projects. When off, an "Add projects" button at
-the end of the switch's row opens a searchable list of active projects, so it stays in one place
-however long the list is. A table below shows the listed projects, an archived one marked. Emptying
-the list shows why it cannot be saved and keeps Save disabled. A list its projects' purge left empty does not block a
-save of the mode alone, and the page then says that no project is left to reach. The list is read
-with `GetSetting`, since actuator info leaves it out. Under Disabled the field is hidden and a save
-changes the mode alone, which keeps the stored list. The page shows the scope to every member and
-the listed projects to those who may read settings.
+The admin's control is a switch under the mode on the MCP access policy, on by default. It comes
+before its label, "Allow all projects", which stays the same in both states, as the UX guideline asks,
+and the line below the label says what the state means for new projects. When off, a row of tags below shows
+the listed projects, an archived one marked, each with a button that removes it (Peter Zhu,
+2026-12-28). "Add projects" is the first item of that row and opens a searchable list of active
+projects, so neither it nor the open list moves while the admin picks. A second line of tags is
+partly under the open list. A tag shows the title, and the ID too when two listed projects share a
+title. Emptying the list shows why it cannot be saved and keeps Save disabled. A list its projects'
+purge left empty does not block a save of the mode alone, and the page then says that no project is
+left to reach. The list is read with `GetSetting`, since actuator info leaves it out. Under Disabled
+the field is hidden and a save changes the mode alone, which keeps the stored list. The saved
+policy shows the same tags without their buttons, two lines at most and then "Show all" (Peter Zhu,
+2026-12-28). It shows the scope to every member and the listed projects to those who may read settings.
 
 ### API (`v1.MCPSetting`)
 

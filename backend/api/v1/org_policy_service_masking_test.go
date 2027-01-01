@@ -362,7 +362,7 @@ func TestPolicyWritesOverMCP(t *testing.T) {
 	licenses := newEnterpriseLicenseService(ctx, t, stores)
 	forms := newMCPForms(stores, licenses, iamManager, &config.Profile{}, nil)
 	service := forms.policies
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 
 	workspaceName := common.FormatWorkspace("default")
 	name := workspaceName + "/policies/data_query"

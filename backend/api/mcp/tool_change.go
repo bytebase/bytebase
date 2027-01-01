@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -40,13 +43,15 @@ const (
 
 // rolloutDeferredReason enum constants.
 const (
-	rolloutNotRequested     = "NOT_REQUESTED"
-	rolloutApprovalPending  = "APPROVAL_PENDING"
-	rolloutApprovalRejected = "APPROVAL_REJECTED"
-	rolloutPlanCheckPending = "PLAN_CHECK_PENDING"
-	rolloutPlanCheckError   = "PLAN_CHECK_ERROR"
-	rolloutCreateFailed     = "ROLLOUT_CREATE_FAILED"
-	rolloutNotConfirmed     = "NOT_CONFIRMED"
+	rolloutNotRequested        = "NOT_REQUESTED"
+	rolloutApprovalPending     = "APPROVAL_PENDING"
+	rolloutApprovalRejected    = "APPROVAL_REJECTED"
+	rolloutPlanCheckPending    = "PLAN_CHECK_PENDING"
+	rolloutPlanCheckError      = "PLAN_CHECK_ERROR"
+	rolloutPlanCheckUnreadable = "PLAN_CHECK_UNREADABLE"
+	rolloutCreateFailed        = "ROLLOUT_CREATE_FAILED"
+	rolloutNotConfirmed        = "NOT_CONFIRMED"
+	rolloutNotAllowed          = "ROLLOUT_NOT_ALLOWED"
 )
 
 // planChecks.status enum constants.
@@ -54,6 +59,8 @@ const (
 	planCheckDone    = "DONE"
 	planCheckRunning = "RUNNING"
 	planCheckFailed  = "FAILED"
+	// planCheckUnreadable is for a caller who may not read the results.
+	planCheckUnreadable = "UNREADABLE"
 )
 
 // ChangeInput is the input for the propose_database_change tool.
@@ -91,6 +98,8 @@ type PlanCheckInfo struct {
 	Summary      *PlanCheckSummary `json:"summary,omitempty"`
 	Results      []PlanCheckResult `json:"results,omitempty"`
 	PlanCheckRun string            `json:"planCheckRun,omitempty"`
+	// Reason is why the results could not be read.
+	Reason string `json:"reason,omitempty"`
 }
 
 // PlanCheckSummary holds error/warning counts.
@@ -157,8 +166,9 @@ propose_database_change(database="app", sql="UPDATE orders SET status='shipped' 
 - Requires bb.sheets.create, bb.plans.create, bb.issues.create permissions.
 - If createRollout=true but policy gates aren't satisfied, returns success with rolloutCreated=false and a reason.
 - With createRollout=true, the user confirms the rollout in a form. If they decline, the change stays filed and is not rolled out.
-- nextAction AWAIT_HUMAN_APPROVAL means the issue waits for its approvers. If the user is one of them, decide_issue asks them to confirm in this client and then approves; otherwise share links.issue with an approver.
-- nextAction AWAIT_USER_REQUEST means the user did not confirm the rollout. Do not roll it out unless they ask.
+- nextAction AWAIT_HUMAN_APPROVAL means the issue waits for its approvers. If the user is one of them and the MCP access policy allows approving issues, decide_issue asks them to confirm in this client and then approves; otherwise share links.issue with an approver.
+- nextAction AWAIT_USER_REQUEST means the user did not confirm the rollout, or its plan check results could not be read. Share links.plan, and do not roll it out unless they ask.
+- rolloutDeferredReason ROLLOUT_NOT_ALLOWED means the MCP access policy does not allow this session to roll out, even if the user asks. Share links.plan: the user can roll it out in the Bytebase console, or ask an admin to allow it under ` + auth.MCPCeilingLocation + `.
 - Masked data: a masked column reads back as "******". That is a placeholder, not a value anything holds. Any change containing it is refused, because writing it back would overwrite the real value. Ask a human to make the change in the Bytebase console instead.
 `
 
@@ -206,7 +216,7 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 	}
 
 	// Step 2: Resolve database.
-	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project)
+	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project, v1connect.SheetServiceCreateSheetProcedure, storepb.MCPSetting_Customized_PROPOSE_CHANGES)
 	if resolveResult != nil {
 		return resolveResult, nil, nil
 	}
@@ -237,12 +247,20 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 		Issue:              issueName,
 		NextAction:         nextAction,
 	}
+	if planChecks != nil && planChecks.Status == planCheckUnreadable {
+		warnings = append(warnings, "the plan check results could not be read: "+planChecks.Reason)
+		if output.NextAction == nextActionCreateRollout {
+			output.NextAction = nextActionAwaitUser
+		}
+	}
 	switch {
 	case !input.CreateRollout:
 		output.RolloutDeferredReason = rolloutNotRequested
 	case planChecks != nil && planChecks.Status == planCheckRunning:
 		output.RolloutDeferredReason = rolloutPlanCheckPending
 		output.NextAction = nextActionWaitPlanCheck
+	case planChecks != nil && planChecks.Status == planCheckUnreadable:
+		output.RolloutDeferredReason = rolloutPlanCheckUnreadable
 	case planChecksHaveErrors(planChecks):
 		output.RolloutDeferredReason = rolloutPlanCheckError
 		output.NextAction = nextActionFixSQLRetry
@@ -275,7 +293,7 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil
 	}
 	if required == nil {
-		rollout, err := createdRollout(resp)
+		rollout, err := s.createdRollout(ctx, resp, output.Plan)
 		if err != nil {
 			failed(err)
 			return nil
@@ -287,8 +305,11 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 	// An older client answers one form per call.
 	if _, answered := elicitedDatabaseChoice(req); answered {
 		output.RolloutDeferredReason = rolloutNotConfirmed
-		*warnings = append(*warnings, fmt.Sprintf(
-			"the rollout needs the user's confirmation, and this call already asked which database to use: call administer_workspace with RolloutService/CreateRollout and the body {\"parent\": %q} to ask", output.Plan))
+		warning := "the rollout needs the user's confirmation, and this call already asked which database to use"
+		if ask, ok := s.askAboutRolloutStep(ctx, output.Plan); ok {
+			warning += ": " + ask + " to ask"
+		}
+		*warnings = append(*warnings, warning)
 		return nil
 	}
 	result, err := s.askToRollOutProposal(ctx, &filedProposal{Output: output, Warnings: *warnings}, required)
@@ -299,8 +320,31 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 	return result
 }
 
-// changeResult reports output with its console links.
+// changeResult reports output with its console links. A session that may not roll
+// out hears it whatever the change waits for, so the agent promises no rollout.
 func (s *Server) changeResult(ctx context.Context, output *ChangeOutput, warnings []string) (*mcp.CallToolResult, *ChangeOutput) {
+	if !output.RolloutCreated && output.NextAction != nextActionFixSQLRetry {
+		// A rollout that starts something also shows the change it runs.
+		row, allowed := storepb.MCPSetting_Customized_ROLL_OUT_CHANGES, true
+		var err error
+		for _, needed := range auth.MCPStepCreateRollout.Rows() {
+			if allowed, err = s.rowAllowed(ctx, needed); !allowed {
+				row = needed
+				break
+			}
+		}
+		if !allowed && output.NextAction == nextActionCreateRollout {
+			output.NextAction = nextActionAwaitUser
+		}
+		if err == nil && !allowed {
+			// A failed attempt already left the refusal in warnings.
+			if output.RolloutDeferredReason != rolloutCreateFailed {
+				warnings = append(slices.Clone(warnings), fmt.Sprintf(
+					"rolling the change out uses %q, which this workspace's MCP access policy does not allow: the user can roll it out in the Bytebase console", auth.MCPRowLabel(row)))
+			}
+			output.RolloutDeferredReason = rolloutNotAllowed
+		}
+	}
 	externalURL, _ := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, getWorkspaceID(ctx))
 	output.Links = ChangeLinks{
 		Issue: buildResourceURL(externalURL, output.Issue),
@@ -387,6 +431,14 @@ func (s *Server) runPlanChecks(ctx context.Context, planName string) *PlanCheckI
 		"name": planName,
 	})
 
+	unreadable, err := s.whyRowOff(ctx, v1connect.PlanServiceGetPlanCheckRunProcedure, storepb.MCPSetting_Customized_READ_CHANGES)
+	if err != nil {
+		unreadable = err.Error()
+	}
+	if unreadable != "" {
+		return &PlanCheckInfo{Status: planCheckUnreadable, PlanCheckRun: checkRunName, Reason: unreadable}
+	}
+
 	pendingResult := &PlanCheckInfo{
 		Status:       planCheckRunning,
 		PlanCheckRun: checkRunName,
@@ -403,6 +455,9 @@ func (s *Server) runPlanChecks(ctx context.Context, planName string) *PlanCheckI
 		pollResp, err := s.apiRequest(ctx, "/bytebase.v1.PlanService/GetPlanCheckRun", map[string]any{
 			"name": checkRunName,
 		})
+		if err == nil && pollResp.Status == http.StatusForbidden {
+			return &PlanCheckInfo{Status: planCheckUnreadable, PlanCheckRun: checkRunName, Reason: parseError(pollResp.Body)}
+		}
 		if err != nil || pollResp.Status >= 400 {
 			time.Sleep(planCheckPollInterval)
 			continue
@@ -501,16 +556,19 @@ func (s *Server) createIssue(ctx context.Context, project, title, planName, desc
 	return result.Name, result.ApprovalStatus, nil
 }
 
-// createRollout creates a rollout for a plan.
-func (s *Server) createRollout(ctx context.Context, planName string) (string, error) {
-	resp, err := s.apiRequest(ctx, v1connect.RolloutServiceCreateRolloutProcedure, map[string]any{"parent": planName})
+// createRollout creates the rollout that the user confirmed.
+func (s *Server) createRollout(ctx context.Context, run *rolloutRun) (string, error) {
+	resp, err := s.apiRequest(ctx, run.procedure, run.body)
 	if err != nil {
 		return "", errors.Wrap(err, "create rollouts request failed")
 	}
-	return createdRollout(resp)
+	return s.createdRollout(ctx, resp, run.plan)
 }
 
-func createdRollout(resp *apiResponse) (string, error) {
+func (s *Server) createdRollout(ctx context.Context, resp *apiResponse, plan string) (string, error) {
+	if resp.Status >= http.StatusBadRequest {
+		return "", s.failedRollout(ctx, resp, s.consoleLink(ctx, plan), false)
+	}
 	return resourceNameIn(resp, "create rollouts", "bb.rollouts.create")
 }
 
@@ -618,7 +676,9 @@ func checkAPIResponse(resp *apiResponse, operation, permission string) error {
 		return &toolError{Code: "PERMISSION_DENIED", Message: message}
 	}
 	if resp.Status >= 400 {
-		return errors.Errorf("%s failed: HTTP %d: %s", operation, resp.Status, parseError(resp.Body))
+		refused := resp.refused()
+		refused.reason = operation + " failed: " + refused.reason
+		return refused
 	}
 	return nil
 }
@@ -643,10 +703,17 @@ func formatChangeStepError(err error, defaultCode string, partialRefs map[string
 			PartialRefs: partialRefs,
 		})
 	}
+	suggestion := "check the error and retry"
+	// A failure, unlike a refusal, can follow a write that was saved.
+	if refused := (*apiRefusal)(nil); errors.As(err, &refused) && refused.notRun {
+		defaultCode, suggestion = "CEILING_UNAVAILABLE", "this step did not run, so retry it later"
+	} else if refused != nil && refused.status >= http.StatusInternalServerError {
+		suggestion = "the server failed and may have saved this, " + checkSaved
+	}
 	return formatChangeError(&changeError{
 		Code:        defaultCode,
 		Message:     err.Error(),
-		Suggestion:  "check the error and retry",
+		Suggestion:  suggestion,
 		PartialRefs: partialRefs,
 	})
 }

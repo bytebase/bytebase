@@ -9,7 +9,9 @@ refusals, and which methods a mode serves.
 ## What to try
 
 Ask in a user's words, with no tool, method or resource name: "add bob to the billing project", not
-"call SetIamPolicy". For each behavior the change adds or alters, cover the cells that apply:
+"call SetIamPolicy". This holds when you only want to open a form, too: do not tell the agent which
+tool to use, what to ask, or that you will confirm. If a user's words lead somewhere else, that is
+the result to check. For each behavior the change adds or alters, cover the cells that apply:
 
 | Case | What must be true |
 |---|---|
@@ -22,7 +24,18 @@ Ask in a user's words, with no tool, method or resource name: "add bob to the bi
 | Read only, turned off, or limited to some projects | Refused with the reason, and the agent does not look for a way around it |
 | What the form showed changed before the answer | Nothing is overwritten, and the agent reads it again |
 
-Read each transcript against these questions:
+**Look at what the user sees.** For every form and every agent reply the change can lead to, put
+yourself in the user's place and read it on screen, as the AI tool draws it. A passing test, a
+refusal that never reaches the form, or the text the server sent does not count. In each form:
+
+- Read the message, each option and the text under the choice in full. Expand the choice, because the
+  options start folded.
+- Look for text that is cut, stray quotes or symbols, and two options that look the same.
+- In Claude Code, look at 80 columns and in both layouts, `"tui": "default"` and
+  `"tui": "fullscreen"`. The fullscreen layout shows one row of the text under the choice.
+- Cancel it, unless accepting it is the case you are testing.
+
+Read each reply and form against these questions:
 
 - Is every sentence the agent says true? A result that says too little makes it guess.
 - Could the user answer the form from the form alone?
@@ -64,4 +77,5 @@ anything that asks nothing. To drive many interactive sessions from a script, ru
 Clients cut text differently, so when the layout of a form changes, look at it in a second client.
 
 When you finish, stop the server and remove its data and containers. List what you asked and what
-came back in the pull request's testing section, with what you did not try.
+came back in the pull request's testing section, with each form you looked at and what you did not
+try. If the change can reach a form that you did not see on screen, say so.

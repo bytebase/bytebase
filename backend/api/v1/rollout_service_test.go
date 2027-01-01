@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -797,7 +799,12 @@ func TestMCPAsksBeforeAReleaseRolloutWithNoIssue(t *testing.T) {
 	_, err = service.CreateRollout(unasked, createRollout(202))
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	require.ErrorContains(t, err, "plan with no issue")
-	require.ErrorContains(t, err, "Bytebase console")
+	require.ErrorContains(t, err, "Create an issue for the plan and have it approved, or perform this action signed in to the Bytebase console instead")
+	policy := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, nil, false)
+	policy.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowPropose)}
+	_, err = service.CreateRollout(withMCPSettings(unasked, policy), createRollout(202))
+	require.ErrorContains(t, err, mcpConsoleWayOut)
+	require.NotContains(t, err.Error(), "Create an issue")
 
 	_, err = service.CreateRollout(confirmedRollout(ctx, v1connect.RolloutServiceCreateRolloutProcedure, asked), createRollout(202))
 	require.NoError(t, err)
@@ -817,6 +824,117 @@ func TestMCPRunsTasksWhereTheClientHasNoForm(t *testing.T) {
 	_, err := service.BatchRunTasks(unasked, runBothTasks())
 	require.NoError(t, err)
 	require.Equal(t, 2, countTaskRuns(ctx, t, s, "project-a"))
+}
+
+// A rollout that starts nothing needs no row for reading plans, so an error worked
+// out from the plan's contents leaves them out where they may not be read.
+func TestMCPQuotesNothingOfAPlanItMayNotRead(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newCreateRolloutFixture(t)
+	sheets, err := s.CreateSheets(ctx, "project-a", &store.SheetMessage{Statement: "-- gh-ost = {\"typo-flag\":\"payroll-secret\"}\nALTER TABLE t ADD COLUMN a int;"})
+	require.NoError(t, err)
+	_, err = s.GetDB().ExecContext(ctx, `
+		UPDATE plan SET config = jsonb_set(config, '{specs,0,changeDatabaseConfig,sheetSha256}', to_jsonb($1::text)) WHERE project = 'project-a' AND id = 201`, sheets[0].Sha256)
+	require.NoError(t, err)
+	_, err = s.GetDB().ExecContext(ctx, `
+		INSERT INTO plan (id, creator, project, name, description, config) VALUES
+			(203, 'creator@example.com', 'project-a', 'Group plan', '',
+				'{"specs": [{"id": "spec-1", "changeDatabaseConfig": {"targets": ["projects/project-a/databaseGroups/payroll-secret"]}}]}')`)
+	require.NoError(t, err)
+	issueUID := int64(303)
+	_, err = s.GetDB().ExecContext(ctx, `
+		INSERT INTO issue (id, creator, project, plan_id, name, status, type, description, payload)
+		VALUES (303, 'admin@example.com', 'project-a', 203, 'Group change', 'OPEN', 'DATABASE_CHANGE', '', '{"approval": {"approvalFindingDone": false}}')`)
+	require.NoError(t, err)
+	plans := &PlanService{store: s, iamManager: service.iamManager}
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, s, true, "")
+	require.NoError(t, err)
+	_, err = s.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
+		Source: storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE, Condition: &expr.Expr{Expression: "true"}, Template: &storepb.ApprovalTemplate{Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+	}}}})
+	require.NoError(t, err)
+	issues := &IssueService{store: s, iamManager: service.iamManager, licenseService: licenses, bus: service.bus}
+	calls := map[string]func(ctx context.Context) error{
+		"a rollout with a broken gh-ost setting": func(ctx context.Context) error {
+			_, err := service.CreateRollout(ctx, createRollout(201))
+			return err
+		},
+		"a rollout on a group that is gone": func(ctx context.Context) error {
+			_, err := service.CreateRollout(ctx, createRollout(203))
+			return err
+		},
+		"checks on a group that is gone": func(ctx context.Context) error {
+			_, err := plans.RunPlanChecks(ctx, &v1pb.RunPlanChecksRequest{Name: common.FormatPlan("project-a", 203)})
+			return err
+		},
+		"a review of a group that is gone": func(ctx context.Context) error {
+			issue, err := s.GetIssue(ctx, &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{"project-a"}, UID: &issueUID})
+			require.NoError(t, err)
+			return checkReviewable(ctx, s, issue)
+		},
+		"an approval retried on a group that is gone": func(ctx context.Context) error {
+			_, err := issues.RetryIssueApproval(ctx, &v1pb.RetryIssueApprovalRequest{Name: common.FormatIssue("project-a", issueUID)})
+			return err
+		},
+	}
+	policy := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, nil, false)
+	policy.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowReadChanges)}
+	for name, call := range calls {
+		require.ErrorContains(t, call(ctx), "payroll-secret", "%s, in the console", name)
+		require.ErrorContains(t, call(mcpRolloutSession(ctx)), "payroll-secret", "%s, where plans may be read", name)
+		err := call(withMCPSettings(mcpRolloutSession(ctx), policy))
+		require.ErrorContains(t, err, auth.MCPRowLabel(mcpRowReadChanges), name)
+		require.NotContains(t, err.Error(), "payroll-secret", name)
+	}
+}
+
+// A rollout's question shows the plan and its state, so it needs the row that
+// reads them, whether the client has a form or not.
+func TestMCPRollsNothingOutWhereThePlanMayNotBeRead(t *testing.T) {
+	t.Parallel()
+	policy := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, nil, false)
+	policy.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowReadChanges)}
+
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	_, err := service.BatchRunTasks(mcpRolloutSession(ctx), runBothTasks())
+	asked := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, asked, "%v", err)
+	run := func(ctx context.Context) error {
+		_, err := service.BatchRunTasks(ctx, runBothTasks())
+		return err
+	}
+
+	createCtx, creating, created := newCreateRolloutFixture(t)
+	rollOutOnItsOwn(createCtx, t, created, "prod")
+	_, err = creating.CreateRollout(mcpRolloutSession(createCtx), createRollout(201))
+	askedToCreate := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, askedToCreate, "%v", err)
+	create := func(ctx context.Context) error {
+		_, err := creating.CreateRollout(ctx, createRollout(201))
+		return err
+	}
+
+	withoutForm := func(ctx context.Context, procedure string) context.Context {
+		return auth.WithMCPConfirmedDecision(mcpRolloutSession(ctx), auth.MCPConfirmedDecision{Procedure: procedure, Unasked: true})
+	}
+	for name, call := range map[string]struct {
+		send func(context.Context) error
+		ctx  context.Context
+	}{
+		"run tasks":                      {run, mcpRolloutSession(ctx)},
+		"run tasks, confirmed":           {run, confirmedRollout(ctx, v1connect.RolloutServiceBatchRunTasksProcedure, asked)},
+		"run tasks, with no form":        {run, withoutForm(ctx, v1connect.RolloutServiceBatchRunTasksProcedure)},
+		"create a rollout":               {create, mcpRolloutSession(createCtx)},
+		"create a rollout, confirmed":    {create, confirmedRollout(createCtx, v1connect.RolloutServiceCreateRolloutProcedure, askedToCreate)},
+		"create a rollout, with no form": {create, withoutForm(createCtx, v1connect.RolloutServiceCreateRolloutProcedure)},
+	} {
+		err := call.send(withMCPSettings(call.ctx, policy))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), name)
+		require.ErrorContains(t, err, auth.MCPRowLabel(mcpRowReadChanges), name)
+		require.Nil(t, auth.MCPRolloutToConfirm(err), name)
+	}
+	require.Zero(t, countTaskRuns(ctx, t, s, "project-a"))
+	require.Zero(t, countTaskRuns(createCtx, t, created, "project-a"))
 }
 
 func TestGetTaskRunSessionRefusesARunOfAnotherTask(t *testing.T) {
