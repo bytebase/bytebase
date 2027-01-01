@@ -332,7 +332,7 @@ importers:
         version: 4.18.1
       lossless-json:
         specifier: ^4.3.0
-        version: 4.3.3
+        version: 4.3.4
       lucide-react:
         specifier: ^1.14.0
         version: 1.66.0(@types/react@19.3.4)(react@19.3.1)
@@ -2991,8 +2991,8 @@ packages:
   longest-streak@3.1.0:
     resolution: {integrity: sha512-9Ri+o0JYgehTaVBBDoMqIl8GXtbWg711O3srftcHhZ0dqnETqLaoIK0x17fUw9rFSlK/0NlsKe0Ahhyl5pXE2g==}
 
-  lossless-json@4.3.3:
-    resolution: {integrity: sha512-FGFrGArHsv7BRiYOf37ZRieT9HlKw+Kpu9HvtpYjcoOEo8lqNkjny8A2YAfWNWWQC+9pcLIrLZ+IviKJhaHwGQ==}
+  lossless-json@4.3.4:
+    resolution: {integrity: sha512-zfmBtt+IgL7aiem9qNhAmW8/kZOVzA0Y219UNj/FN7p21hQ4ZOghT4y9FzxQAm/64e4wi4jR7lBXUXy2IrjaMA==}
 
   lru-cache@11.5.3:
     resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
@@ -6297,7 +6297,7 @@ snapshots:
 
   longest-streak@3.1.0: {}
 
-  lossless-json@4.3.3: {}
+  lossless-json@4.3.4: {}
 
   lru-cache@11.5.3: {}
 
