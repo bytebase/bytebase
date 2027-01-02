@@ -583,14 +583,15 @@
     - [ListDatabasesRequest](#bytebase-v1-ListDatabasesRequest)
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
+    - [MongoDBViewMetadata](#bytebase-v1-MongoDBViewMetadata)
     - [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata)
+    - [ObjectMetadata](#bytebase-v1-ObjectMetadata)
     - [PackageBodyMetadata](#bytebase-v1-PackageBodyMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
     - [PeriodMetadata](#bytebase-v1-PeriodMetadata)
     - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
     - [ProcedureMetadata](#bytebase-v1-ProcedureMetadata)
     - [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata)
-    - [RowPolicyMetadata](#bytebase-v1-RowPolicyMetadata)
     - [RuleMetadata](#bytebase-v1-RuleMetadata)
     - [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata)
     - [SchemaMetadata](#bytebase-v1-SchemaMetadata)
@@ -610,12 +611,12 @@
     - [TaskMetadata](#bytebase-v1-TaskMetadata)
     - [TessellationConfig](#bytebase-v1-TessellationConfig)
     - [TriggerMetadata](#bytebase-v1-TriggerMetadata)
-    - [UniqueConstraintMetadata](#bytebase-v1-UniqueConstraintMetadata)
     - [UpdateDatabaseRequest](#bytebase-v1-UpdateDatabaseRequest)
     - [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata)
     - [ViewMetadata](#bytebase-v1-ViewMetadata)
   
     - [ColumnMetadata.IdentityGeneration](#bytebase-v1-ColumnMetadata-IdentityGeneration)
+    - [EventMetadata.Status](#bytebase-v1-EventMetadata-Status)
     - [GenerationMetadata.Type](#bytebase-v1-GenerationMetadata-Type)
     - [GetDatabaseSDLSchemaRequest.SDLFormat](#bytebase-v1-GetDatabaseSDLSchemaRequest-SDLFormat)
     - [GetSchemaStringRequest.ObjectType](#bytebase-v1-GetSchemaStringRequest-ObjectType)
@@ -8948,10 +8949,13 @@ CheckConstraintMetadata is the metadata for check constraints.
 | name | [string](#string) |  | The name is the name of a check constraint. |
 | expression | [string](#string) |  | The expression is the expression of a check constraint. |
 | comment | [string](#string) |  | The comment is the comment of a check constraint. |
-| not_enforced | [bool](#bool) |  | Whether the check constraint is NOT ENFORCED, or disabled by SQL Server&#39;s NOCHECK CONSTRAINT. |
-| not_validated | [bool](#bool) |  | Whether the check constraint is enforced but the rows that existed when it was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). |
+| not_enforced | [bool](#bool) |  | Whether the check constraint is not enforced: NOT ENFORCED, NOCHECK of SQL Server, or DISABLE of Hive and Oracle. |
+| not_validated | [bool](#bool) |  | Whether the rows that existed when the check constraint was added or enabled were not validated: NOT VALID, WITH NOCHECK of SQL Server, or NOVALIDATE of Oracle. |
 | not_for_replication | [bool](#bool) |  | Whether the check constraint is NOT FOR REPLICATION. SQL Server specific field. |
 | inherited | [bool](#bool) |  | Whether the table holds the check constraint only because a table it inherits from does. PostgreSQL specific field. |
+| rely | [bool](#bool) |  | Whether the optimizer relies on the check constraint. Hive and Oracle specific field. |
+| deferrable | [bool](#bool) |  | Whether the check constraint is DEFERRABLE. Oracle specific field. |
+| initially_deferred | [bool](#bool) |  | Whether the check constraint is INITIALLY DEFERRED. Oracle specific field. |
 
 
 
@@ -9049,6 +9053,8 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | not_null_not_validated | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NOT VALID. PostgreSQL 18 and later. |
 | not_null_inherited | [bool](#bool) |  | Whether the table has the column&#39;s NOT NULL constraint only because a table it inherits from does. PostgreSQL 18 and later. |
 | not_null_constraint_comment | [string](#string) |  | The comment on the column&#39;s NOT NULL constraint. PostgreSQL 18 and later. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states of the column beyond the other fields, each clause one entry, e.g. &#34;CODEC(ZSTD(1))&#34; of ClickHouse or &#34;MASKED WITH (FUNCTION = &#39;default()&#39;)&#34; of SQL Server. |
+| declared_type | [string](#string) |  | The declared_type is the type as the CREATE states it, with what type leaves out, such as the comments of nested fields. Databricks and Snowflake specific field. |
 
 
 
@@ -9160,6 +9166,9 @@ Format: instances/{instance}/databases/{database}/metadata or projects/{project}
 | placement_policy | [string](#string) |  | The placement_policy is the name of the database&#39;s PLACEMENT POLICY. TiDB specific field. |
 | tiflash_replica_count | [int32](#int32) |  | The tiflash_replica_count is the database&#39;s TIFLASH REPLICA count. TiDB specific field. |
 | tiflash_location_labels | [string](#string) | repeated | The tiflash_location_labels is the LOCATION LABELS of the database&#39;s TiFlash replicas. TiDB specific field. |
+| alters | [string](#string) | repeated | The alters is what ALTER DATABASE sets on the database, each as the statement writes it after the name, e.g. &#34;SET TAG S.T=&#39;v&#39;&#34;. Snowflake and Spanner specific field. |
+| other_objects | [ObjectMetadata](#bytebase-v1-ObjectMetadata) | repeated | The other_objects is the list of objects of the database, not of a schema, that no other list holds: a PLACEMENT, LOCALITY GROUP or ROLE of Spanner, or a PARTITION FUNCTION or PARTITION SCHEME of SQL Server. |
+| grant_statements | [string](#string) | repeated | The grant_statements is what the database grants to its roles, each a whole statement. Spanner specific field. |
 
 
 
@@ -9323,9 +9332,9 @@ DimensionalConfig defines dimensional and constraint parameters for spatial inde
 | data_type | [string](#string) |  | Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.) |
 | srid | [int32](#int32) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. A column&#39;s SRID is ColumnMetadata.srid. |
 | constraints | [DimensionConstraint](#bytebase-v1-DimensionConstraint) | repeated | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
-| operator_class | [string](#string) |  | PostgreSQL operator class, e.g. gist_geometry_ops_nd. |
-| layer_gtype | [string](#string) |  | Oracle geometry type constraint, e.g. POINT or POLYGON. |
-| parallel_build | [bool](#bool) |  | Whether the index is built in parallel. |
+| operator_class | [string](#string) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
+| layer_gtype | [string](#string) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
+| parallel_build | [bool](#bool) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
 
 
 
@@ -9345,7 +9354,7 @@ DomainMetadata is the metadata for a PostgreSQL domain.
 | collation | [string](#string) |  | The collation is the collation the domain declares, when it is not its base type&#39;s. |
 | default | [string](#string) |  | The default is the default expression of a domain. |
 | not_null | [bool](#bool) |  | Whether the domain is NOT NULL. |
-| check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated | The check_constraints is the list of check constraints of a domain. An expression ends with NOT VALID for a constraint that has not validated existing values. |
+| check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated | The check_constraints is the list of check constraints of a domain. |
 | comment | [string](#string) |  | The comment is the comment of a domain. |
 | skip_dump | [bool](#bool) |  | Whether to skip this domain during schema dump operations. |
 
@@ -9381,12 +9390,21 @@ DomainMetadata is the metadata for a PostgreSQL domain.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the event. |
-| definition | [string](#string) |  | The schedule of the event. |
+| definition | [string](#string) |  | **Deprecated.** The whole CREATE EVENT statement of a database that an older version synced, when its parts could not be read from it. Empty otherwise: the other fields state the event. |
 | time_zone | [string](#string) |  | The time zone of the event. |
 | sql_mode | [string](#string) |  | The SQL mode setting for the event. |
 | character_set_client | [string](#string) |  | The character set used by the client creating the event. |
 | collation_connection | [string](#string) |  | The collation used for the connection when creating the event. |
 | comment | [string](#string) |  | The comment is the comment of an event. |
+| definer | [string](#string) |  | The account the event runs as, as user@host. |
+| execute_at | [string](#string) |  | When a one-time event runs, as &#34;YYYY-MM-DD hh:mm:ss&#34;. |
+| interval_value | [string](#string) |  | How often a recurring event runs: a value and its unit, e.g. &#34;1&#34; and &#34;DAY&#34;, or &#34;1:30&#34; and &#34;MINUTE_SECOND&#34;. |
+| interval_field | [string](#string) |  |  |
+| starts | [string](#string) |  | When a recurring event first may run, or empty. |
+| ends | [string](#string) |  | When a recurring event last may run, or empty. |
+| status | [EventMetadata.Status](#bytebase-v1-EventMetadata-Status) |  | The status of the event. |
+| on_completion_preserve | [bool](#bool) |  | Whether the event is kept after its last run (ON COMPLETION PRESERVE). |
+| body | [string](#string) |  | The statement the event runs. Empty where the account may not read it. |
 
 
 
@@ -9407,9 +9425,10 @@ EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
 | function_schema | [string](#string) |  | The function_schema is the schema of the function an event trigger runs. |
 | function_name | [string](#string) |  | The function_name is the name of the function an event trigger runs. |
 | enabled | [bool](#bool) |  | Whether the event trigger is enabled. |
-| definition | [string](#string) |  | The definition is the full CREATE EVENT TRIGGER statement. |
+| definition | [string](#string) |  | **Deprecated.** Not stored: the other fields state the event trigger, so it is never returned and is ignored on input. |
 | comment | [string](#string) |  | The comment is the comment of an event trigger. |
 | skip_dump | [bool](#bool) |  | Whether to skip this event trigger during schema dump operations. |
+| enable_mode | [string](#string) |  | The enable_mode is ALWAYS or REPLICA: whether the event trigger also, or only, fires for replicated changes. Empty for any other event trigger. PostgreSQL specific field. |
 
 
 
@@ -9465,7 +9484,7 @@ ExtensionMetadata is the metadata for extensions.
 | external_database_name | [string](#string) |  | The external_database_name is the name of the external database. |
 | columns | [ColumnMetadata](#bytebase-v1-ColumnMetadata) | repeated | The columns is the ordered list of columns in a foreign table. |
 | options | [string](#string) | repeated | The options is the list of foreign table options, each &#34;key=value&#34; with the value unquoted. PostgreSQL specific field. |
-| location | [string](#string) |  | The location is the LOCATION of an external table. OceanBase specific field. |
+| location | [string](#string) |  | The location is the LOCATION of an external table. Databricks, Hive and OceanBase specific field. |
 | format | [string](#string) |  | The format is the FORMAT clause of an external table without the FORMAT keyword and its parentheses, e.g. &#34;TYPE = &#39;CSV&#39;&#34;. OceanBase specific field. |
 | skip_dump | [bool](#bool) |  | Whether to skip this external table during schema dump operations. |
 | check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated | The check_constraints is the list of check constraints on a foreign table. |
@@ -9473,8 +9492,14 @@ ExtensionMetadata is the metadata for extensions.
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The triggers is the list of triggers on a foreign table. |
 | auto_refresh | [string](#string) |  | The auto_refresh is the AUTO_REFRESH policy of an external table, e.g. &#34;IMMEDIATE&#34;. OceanBase specific field. |
 | comment | [string](#string) |  | The comment is the comment of a foreign table. |
-| create_options | [string](#string) |  | The create_options is the statement that creates the external table, for an engine whose other fields do not state the table. Hive and Databricks specific field. |
 | partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions of an external table. Hive specific field. |
+| indexes | [IndexMetadata](#bytebase-v1-IndexMetadata) | repeated | The indexes is the list of primary and unique keys, which no engine enforces here. Databricks, Hive and Snowflake specific field. |
+| foreign_keys | [ForeignKeyMetadata](#bytebase-v1-ForeignKeyMetadata) | repeated | The foreign_keys is the list of foreign keys. Databricks, Hive and Snowflake specific field. |
+| sorting_keys | [string](#string) | repeated | As TableMetadata.sorting_keys. Databricks specific field. |
+| kind | [string](#string) |  | The kind is TABLE for a table that Hive stored as external and that only CREATE TABLE makes, or empty. |
+| clauses | [string](#string) | repeated | As TableMetadata.clauses. Databricks, Hive and Snowflake specific field. |
+| partition_by | [string](#string) |  | As TableMetadata.partition_by. Databricks, Hive and Snowflake specific field. |
+| alters | [string](#string) | repeated | As TableMetadata.alters. Snowflake specific field. |
 
 
 
@@ -9523,6 +9548,8 @@ ForeignKeyMetadata is the metadata for foreign keys.
 | deferrable | [bool](#bool) |  | Whether the foreign key is DEFERRABLE. PostgreSQL specific field. |
 | initially_deferred | [bool](#bool) |  | Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field. |
 | period | [bool](#bool) |  | Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18 and later. |
+| rely | [bool](#bool) |  | Whether the optimizer relies on the foreign key. Databricks, Hive, Oracle and Snowflake specific field. |
+| referenced_database | [string](#string) |  | The referenced_database is the referenced table&#39;s database, when it is another one. Databricks, Hive and Snowflake specific field. |
 
 
 
@@ -9566,6 +9593,7 @@ FunctionMetadata is the metadata for functions.
 | comment | [string](#string) |  |  |
 | dependency_tables | [DependencyTable](#bytebase-v1-DependencyTable) | repeated | The dependency_tables is the list of dependency tables of a function. For PostgreSQL, it&#39;s the list of tables that the function depends on the return type definition. |
 | skip_dump | [bool](#bool) |  |  |
+| alters | [string](#string) | repeated | As TableMetadata.alters. Snowflake specific field. |
 
 
 
@@ -9739,7 +9767,7 @@ IndexMetadata is the metadata for indexes.
 | primary | [bool](#bool) |  | The primary is whether the index is a primary key index. |
 | visible | [bool](#bool) |  | The visible is whether the index is visible. |
 | comment | [string](#string) |  | The comment is the comment of an index. |
-| definition | [string](#string) |  | The definition of an index. |
+| definition | [string](#string) |  | **Deprecated.** What an older version stored of an index, such as its CREATE INDEX statement in PostgreSQL. Empty for a database synced since: the other fields state the index. |
 | parent_index_schema | [string](#string) |  | The schema name of the parent index. |
 | parent_index_name | [string](#string) |  | The index name of the parent index. |
 | granularity | [int64](#int64) |  | The number of granules in the block. It&#39;s a ClickHouse specific field. |
@@ -9761,6 +9789,15 @@ IndexMetadata is the metadata for indexes.
 | deferrable | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is DEFERRABLE. PostgreSQL specific field. |
 | initially_deferred | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is INITIALLY DEFERRED. PostgreSQL specific field. |
 | constraint_comment | [string](#string) |  | The comment on the primary key or unique constraint the index backs, where the engine keeps it apart from the comment on the index. CockroachDB specific field. |
+| predicate | [string](#string) |  | The predicate is the condition of the rows the index holds, or empty for all rows. CockroachDB, PostgreSQL, Spanner and SQL Server specific field. |
+| options | [string](#string) | repeated | The options is the list of the index&#39;s settings, each &#34;name=value&#34;. |
+| rely | [bool](#bool) |  | Whether the optimizer relies on the key the index backs. Databricks, Hive, Oracle and Snowflake specific field. |
+| collations | [string](#string) | repeated | The collations is the collation of each key as SQL, empty for a column&#39;s own. The list is empty when every key has its column&#39;s. PostgreSQL specific field. |
+| nulls_first | [bool](#bool) | repeated | The nulls_first is whether each key sorts nulls first. The list is empty when every key has the default: last ascending, first descending. PostgreSQL specific field. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states beyond the other fields, each clause one entry, e.g. &#34;NULLS NOT DISTINCT&#34; of PostgreSQL. &#34;WITHOUT INDEX&#34; of CockroachDB is a unique constraint that no index backs. |
+| disabled | [bool](#bool) |  | Whether ALTER INDEX DISABLE turned the index off. SQL Server specific field. |
+| not_enforced | [bool](#bool) |  | Whether the constraint the index backs is not enforced. Oracle specific field. |
+| not_validated | [bool](#bool) |  | Whether the rows that existed when the constraint the index backs was added were not validated. Oracle specific field. |
 
 
 
@@ -9853,7 +9890,7 @@ MaterializedViewMetadata is the metadata for materialized views.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of a materialized view. |
-| definition | [string](#string) |  | The definition is the definition of a materialized view. |
+| definition | [string](#string) |  | The definition is the query of a materialized view. For an Oracle database that an older version synced, the refresh clause stands before it. |
 | comment | [string](#string) |  | The comment is the comment of a materialized view. |
 | dependency_columns | [DependencyColumn](#bytebase-v1-DependencyColumn) | repeated | The dependency_columns is the list of dependency columns of a materialized view. |
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The columns is the ordered list of columns in a table. |
@@ -9863,6 +9900,31 @@ MaterializedViewMetadata is the metadata for materialized views.
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a materialized view&#39;s container. Oracle specific field. |
 | partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions of a materialized view&#39;s container. Oracle specific field. |
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the materialized view&#39;s storage parameters, as TableMetadata states a table&#39;s. PostgreSQL specific field. |
+| refresh | [string](#string) |  | The refresh is when the view is built and refreshed, e.g. &#34;REFRESH ASYNC&#34; of StarRocks or &#34;REFRESH FAST&#34; of Oracle. |
+| foreign_keys | [ForeignKeyMetadata](#bytebase-v1-ForeignKeyMetadata) | repeated | The foreign_keys is the list of foreign keys. Databricks specific field. |
+| sorting_keys | [string](#string) | repeated | As TableMetadata.sorting_keys. Databricks, Snowflake and StarRocks specific field. |
+| clauses | [string](#string) | repeated | As TableMetadata.clauses. |
+| partition_by | [string](#string) |  | As TableMetadata.partition_by. |
+| kind | [string](#string) |  | The kind is the words between CREATE and the name when they are not MATERIALIZED VIEW, e.g. &#34;STREAMING TABLE&#34; of Databricks or &#34;SECURE MATERIALIZED VIEW&#34; of Snowflake. |
+| elements | [string](#string) | repeated | As TableMetadata.elements, e.g. the expectations of Databricks. |
+| alters | [string](#string) | repeated | As TableMetadata.alters. Snowflake specific field. |
+
+
+
+
+
+
+<a name="bytebase-v1-MongoDBViewMetadata"></a>
+
+### MongoDBViewMetadata
+MongoDBViewMetadata is what a MongoDB view runs.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| view_on | [string](#string) |  | The view_on is the collection or view the view reads. |
+| pipeline | [string](#string) |  | The pipeline is the aggregation pipeline, as an Extended JSON array. |
+| options | [string](#string) |  | The options is the view&#39;s other options, such as its collation, as an Extended JSON document. |
 
 
 
@@ -9883,6 +9945,25 @@ later partition.
 | no_inherit | [bool](#bool) |  | Whether the constraint is NO INHERIT. |
 | not_validated | [bool](#bool) |  | Whether the constraint is NOT VALID. |
 | comment | [string](#string) |  | The comment on the constraint. |
+
+
+
+
+
+
+<a name="bytebase-v1-ObjectMetadata"></a>
+
+### ObjectMetadata
+ObjectMetadata is the metadata for an object that has no message of its own.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| type | [string](#string) |  | The type is the kind of the object as its CREATE writes it, e.g. &#34;FILE FORMAT&#34;. |
+| name | [string](#string) |  | The name is the name of the object. |
+| definition | [string](#string) |  | The definition is the whole CREATE statement, for an object whose engine states nothing else. The clauses are then empty. |
+| clauses | [string](#string) | repeated | The clauses is what follows the name in the CREATE, each clause one entry that starts with its keywords. |
+| alters | [string](#string) | repeated | As TableMetadata.alters. |
 
 
 
@@ -9984,6 +10065,7 @@ ProcedureMetadata is the metadata for procedures.
 | sql_mode | [string](#string) |  |  |
 | comment | [string](#string) |  | The comment is the comment of a procedure. |
 | skip_dump | [bool](#bool) |  |  |
+| alters | [string](#string) | repeated | As TableMetadata.alters. Snowflake specific field. |
 
 
 
@@ -10013,28 +10095,6 @@ RangeTypeMetadata is the metadata for a PostgreSQL range type.
 
 
 
-<a name="bytebase-v1-RowPolicyMetadata"></a>
-
-### RowPolicyMetadata
-RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
-table its users and roles read.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | The name is the name of the policy. |
-| table | [string](#string) |  | The table is the table the policy is on, or empty for every table of the database (ON db.*). |
-| restrictive | [bool](#bool) |  | Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. |
-| using_expression | [string](#string) |  | The condition a row meets to be read, or empty for a policy that states none. |
-| apply_to_all | [bool](#bool) |  | Whether the policy applies to every user and role but except_roles (TO ALL). False for a policy that applies to roles alone. |
-| roles | [string](#string) | repeated | The users and roles the policy applies to. Empty when apply_to_all is set, and for a policy that applies to nobody. |
-| except_roles | [string](#string) | repeated | The users and roles a policy that applies to all leaves out (TO ALL EXCEPT). |
-
-
-
-
-
-
 <a name="bytebase-v1-RuleMetadata"></a>
 
 ### RuleMetadata
@@ -10049,7 +10109,8 @@ RuleMetadata is the metadata for a PostgreSQL rule.
 | action | [string](#string) |  | The action is the command or commands a rule runs. |
 | instead | [bool](#bool) |  | Whether the rule is a DO INSTEAD rule. |
 | enabled | [bool](#bool) |  | Whether the rule is enabled. |
-| definition | [string](#string) |  | The definition is the full CREATE RULE statement. |
+| definition | [string](#string) |  | **Deprecated.** The full CREATE RULE statement of a database that an older version synced, whose action holds it too. Empty otherwise: the other fields state the rule. |
+| enable_mode | [string](#string) |  | The enable_mode is ALWAYS or REPLICA: whether the rule also, or only, fires for replicated changes. Empty for any other rule. PostgreSQL specific field. |
 
 
 
@@ -10106,7 +10167,10 @@ This is the concept of schema in Postgres, but it&#39;s a no-op for MySQL.
 | other_indexes | [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata) | repeated | The other_indexes is the list of indexes the schema owns that are on none of its tables or materialized views, such as an index on another schema&#39;s table or a cluster index. Oracle specific field. |
 | domains | [DomainMetadata](#bytebase-v1-DomainMetadata) | repeated | The domains is the list of domains in a schema. A column typed by a domain names the domain. PostgreSQL specific field. |
 | user_defined_types | [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata) | repeated | The user_defined_types is the list of user-defined types in a schema: alias types and table types. A column or parameter of one names the type. SQL Server specific field. |
-| row_policies | [RowPolicyMetadata](#bytebase-v1-RowPolicyMetadata) | repeated | The row_policies is the list of row policies on the tables of a schema. A policy can name a table the database does not have, or every table, so it belongs to the schema and not to a table. ClickHouse specific field. |
+| other_objects | [ObjectMetadata](#bytebase-v1-ObjectMetadata) | repeated | The other_objects is the list of objects in a schema that no other list holds, such as a FILE FORMAT or MASKING POLICY of Snowflake, a ROW POLICY of ClickHouse, or a CHANGE STREAM, MODEL or PROPERTY GRAPH of Spanner. |
+| kind | [string](#string) |  | The kind is TRANSIENT SCHEMA, or empty. Snowflake specific field. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states beyond the other fields, e.g. &#34;WITH MANAGED ACCESS&#34;. Snowflake specific field. |
+| alters | [string](#string) | repeated | As TableMetadata.alters. Snowflake specific field. |
 
 
 
@@ -10178,8 +10242,7 @@ For example: project == &#34;projects/{project resource id}&#34; name.contains(&
 | session | [bool](#bool) |  | Whether the sequence belongs to a session rather than to the schema (SESSION). Oracle specific field. |
 | sharded | [bool](#bool) |  | Whether the sequence is sharded (SHARD). Oracle specific field. |
 | unlogged | [bool](#bool) |  | Whether the sequence is UNLOGGED. PostgreSQL specific field. |
-| node_cache_size | [string](#string) |  | The node_cache_size is how many values each node, rather than each session, caches (PER NODE CACHE). Empty when the sequence states none. CockroachDB specific field. |
-| virtual | [bool](#bool) |  | Whether the sequence is VIRTUAL: it draws its values from unique_rowid() rather than counting. CockroachDB specific field. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states beyond the other fields, e.g. &#34;OPTIONS (sequence_kind=&#39;bit_reversed_positive&#39;)&#34; of Spanner, or &#34;PER NODE CACHE 16&#34; or &#34;VIRTUAL&#34; of CockroachDB. |
 
 
 
@@ -10198,7 +10261,7 @@ SpatialIndexConfig defines the spatial index configuration for spatial databases
 | tessellation | [TessellationConfig](#bytebase-v1-TessellationConfig) |  | Tessellation configuration for grid-based spatial indexes |
 | storage | [StorageConfig](#bytebase-v1-StorageConfig) |  | Storage and performance configuration |
 | dimensional | [DimensionalConfig](#bytebase-v1-DimensionalConfig) |  | Dimensional configuration |
-| engine_specific | [SpatialIndexConfig.EngineSpecificEntry](#bytebase-v1-SpatialIndexConfig-EngineSpecificEntry) | repeated | Database-specific parameters as key-value pairs. |
+| engine_specific | [SpatialIndexConfig.EngineSpecificEntry](#bytebase-v1-SpatialIndexConfig-EngineSpecificEntry) | repeated | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
 
 
 
@@ -10230,19 +10293,19 @@ StorageConfig defines storage and performance parameters for spatial indexes.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | fillfactor | [int32](#int32) |  | Fill factor percentage (1-100) |
-| buffering | [string](#string) |  | Buffering mode for PostgreSQL (auto, on, off) |
-| tablespace | [string](#string) |  | Tablespace configuration for Oracle |
-| work_tablespace | [string](#string) |  |  |
-| sdo_level | [int32](#int32) |  |  |
-| commit_interval | [int32](#int32) |  |  |
+| buffering | [string](#string) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
+| tablespace | [string](#string) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
+| work_tablespace | [string](#string) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
+| sdo_level | [int32](#int32) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
+| commit_interval | [int32](#int32) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
 | pad_index | [bool](#bool) |  | SQL Server specific parameters |
 | sort_in_tempdb | [string](#string) |  | ON, OFF |
-| drop_existing | [bool](#bool) |  |  |
 | online | [bool](#bool) |  |  |
 | allow_row_locks | [bool](#bool) |  |  |
 | allow_page_locks | [bool](#bool) |  |  |
 | maxdop | [int32](#int32) |  |  |
 | data_compression | [string](#string) |  | NONE, ROW, PAGE |
+| drop_existing | [bool](#bool) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
 
 
 
@@ -10264,7 +10327,9 @@ StorageConfig defines storage and performance parameters for spatial indexes.
 | type | [StreamMetadata.Type](#bytebase-v1-StreamMetadata-Type) |  | The type of the stream. |
 | stale | [bool](#bool) |  | Indicates whether the stream was last read before the `stale_after` time. |
 | mode | [StreamMetadata.Mode](#bytebase-v1-StreamMetadata-Mode) |  | The mode of the stream. |
-| definition | [string](#string) |  | The definition of the stream. |
+| definition | [string](#string) |  | **Deprecated.** The whole CREATE STREAM statement of a database that an older version synced. Empty otherwise: the other fields state the stream. |
+| source_type | [string](#string) |  | The source_type is the kind of what the stream is on, e.g. &#34;Table&#34; or &#34;External Table&#34;. |
+| alters | [string](#string) | repeated | As TableMetadata.alters. |
 
 
 
@@ -10355,13 +10420,13 @@ TableMetadata is the metadata for tables.
 | data_size | [int64](#int64) |  | The data_size is the estimated data size of a table. |
 | index_size | [int64](#int64) |  | The index_size is the estimated index size of a table. |
 | data_free | [int64](#int64) |  | The data_free is the estimated free data size of a table. |
-| create_options | [string](#string) |  | The create_options is the create option of a table. |
+| create_options | [string](#string) |  | The create_options is what the MySQL family states after the columns, or the JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the collection, index, table or container with. |
 | comment | [string](#string) |  | The comment is the comment of a table. |
 | foreign_keys | [ForeignKeyMetadata](#bytebase-v1-ForeignKeyMetadata) | repeated | The foreign_keys is the list of foreign keys in a table. |
 | partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions in a table. |
 | check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated | The check_constraints is the list of check constraints in a table. |
 | owner | [string](#string) |  | The owner of the table. |
-| sorting_keys | [string](#string) | repeated | The sorting_keys is a tuple of column names or arbitrary expressions. ClickHouse specific field. Reference: https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/mergetree#order_by |
+| sorting_keys | [string](#string) | repeated | The sorting_keys is what the rows are sorted or clustered by, each key as SQL with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of BigQuery, Databricks, Doris and Snowflake. |
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The triggers is the list of triggers associated with the table. |
 | skip_dump | [bool](#bool) |  | Whether to skip this table during schema dump operations. |
 | sharding_info | [string](#string) |  | https://docs.pingcap.com/tidb/stable/information-schema-tables/ |
@@ -10389,12 +10454,16 @@ TableMetadata is the metadata for tables.
 | application_period | [PeriodMetadata](#bytebase-v1-PeriodMetadata) |  | The application-time period of the table, PERIOD FOR name (start, end). MariaDB specific field. |
 | system_time | [SystemTimeMetadata](#bytebase-v1-SystemTimeMetadata) |  | The table&#39;s PERIOD FOR SYSTEM_TIME and system versioning. Unset for a table without the period. SQL Server specific field. |
 | data_compression | [string](#string) |  | The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a table with a clustered index, which states its own. SQL Server specific field. |
-| storage_parameters | [string](#string) | repeated | The storage_parameters are the table&#39;s storage parameters, each &#34;name=value&#34;, followed by its TOAST table&#39;s named &#34;toast.name&#34;. PostgreSQL specific field. |
+| storage_parameters | [string](#string) | repeated | The storage_parameters are the table&#39;s storage parameters, each &#34;name=value&#34;, followed by its TOAST table&#39;s named &#34;toast.name&#34;. PostgreSQL and CockroachDB specific field. |
 | column_families | [ColumnFamilyMetadata](#bytebase-v1-ColumnFamilyMetadata) | repeated | The column_families are the table&#39;s column families, in the order the table states them. Empty for a table with one family named primary. CockroachDB specific field. |
 | inherits | [DependencyTable](#bytebase-v1-DependencyTable) | repeated | The inherits is the list of tables a table inherits from with INHERITS, in the order the table names them. PostgreSQL specific field. |
-| locality | [string](#string) |  | The locality is the LOCALITY of a table of a multi-region database, without the keyword, e.g. &#34;REGIONAL BY ROW&#34;. Empty for the default, REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions. CockroachDB specific field. |
-| unique_constraints | [UniqueConstraintMetadata](#bytebase-v1-UniqueConstraintMetadata) | repeated | The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints, which no index of the table backs. CockroachDB specific field. |
-| partition_all_by | [string](#string) |  | The partition_all_by is the PARTITION ALL BY clause, which partitions the table and every index of it. Empty for a table whose PARTITION BY partitions its primary key alone. CockroachDB specific field. |
+| kind | [string](#string) |  | The kind is the words between CREATE and the name when they are not TABLE, e.g. &#34;TRANSIENT TABLE&#34; of Snowflake or &#34;DICTIONARY&#34; of ClickHouse. |
+| elements | [string](#string) | repeated | The elements is what stands beside the columns, keys and checks, e.g. &#34;PROJECTION p (SELECT a ORDER BY b)&#34;. ClickHouse specific field. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states beyond the other fields, each clause one entry that starts with its keywords, e.g. &#34;USING DELTA&#34; of Databricks or &#34;LOCALITY REGIONAL BY ROW&#34; of CockroachDB. |
+| query | [string](#string) |  | The query is what follows AS, such as the query of a ClickHouse materialized view or a Snowflake dynamic table. |
+| partition_by | [string](#string) |  | The partition_by is the clause that partitions the table, e.g. &#34;PARTITION BY RANGE(`d`)&#34;, where the partitions alone do not state it. |
+| alters | [string](#string) | repeated | The alters is what an ALTER sets on the table, each as the statement writes it after the name, e.g. &#34;SET TAG S.T=&#39;v&#39;&#34; of Snowflake or &#34;READ ONLY&#34; of Oracle. |
+| columns_omitted | [bool](#bool) |  | Whether the CREATE lists no columns, as they are those of an external catalog. Snowflake specific field. |
 
 
 
@@ -10429,7 +10498,8 @@ TablePartitionMetadata is the metadata for table partitions.
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the partition&#39;s storage parameters, as a table&#39;s. PostgreSQL specific field. |
 | placement_policy | [string](#string) |  | The placement_policy is the name of the partition&#39;s PLACEMENT POLICY, empty when the partition follows its table&#39;s. TiDB specific field. |
 | not_null_constraints | [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata) | repeated | The NOT NULL constraints of a partition. On a column the list leaves out, the partition holds its parent&#39;s NOT NULL constraint, if any, under the parent&#39;s name. PostgreSQL 18 and later. |
-| definition | [string](#string) |  | The definition is the statements that give the table this partition, for an engine whose table statement does not state its partitions, separated by a semicolon and a blank line. Empty for a partition without a statement, the one a null value lives in. Hive specific field. |
+| clauses | [string](#string) | repeated | The clauses is what follows the partition where a statement adds it, e.g. &#34;LOCATION &#39;...&#39;&#34; of Hive or &#34;MAX_ROWS = n&#34; of MySQL and MariaDB. |
+| alters | [string](#string) | repeated | The alters is how the partition&#39;s files differ from its table&#39;s, e.g. &#34;SET SERDEPROPERTIES (&#39;k&#39;=&#39;v&#39;)&#34; of Hive, or as TableMetadata.alters in PostgreSQL. |
 
 
 
@@ -10453,7 +10523,9 @@ TablePartitionMetadata is the metadata for table partitions.
 | predecessors | [string](#string) | repeated | The predecessor tasks of the task. |
 | state | [TaskMetadata.State](#bytebase-v1-TaskMetadata-State) |  | The state of the task. |
 | condition | [string](#string) |  | The condition of the task. |
-| definition | [string](#string) |  | The definition of the task. |
+| definition | [string](#string) |  | **Deprecated.** The whole CREATE TASK statement of a database that an older version synced. Empty otherwise: the other fields state the task. |
+| body | [string](#string) |  | The SQL the task runs. Empty where the role may not read it. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states beyond the other fields, e.g. &#34;USER_TASK_TIMEOUT_MS=100000&#34;. |
 
 
 
@@ -10487,35 +10559,21 @@ TessellationConfig defines tessellation parameters for spatial indexes.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of the trigger. |
-| event | [string](#string) |  | The event is the event of the trigger, such as INSERT, UPDATE, DELETE, TRUNCATE. |
+| event | [string](#string) |  | The event is what fires the trigger, such as INSERT, or INSERT OR UPDATE OF a, b. |
 | timing | [string](#string) |  | The timing is the timing of the trigger, such as BEFORE, AFTER. |
-| body | [string](#string) |  | The body is the body of the trigger. |
+| body | [string](#string) |  | The body is what the trigger runs: its code, or &#34;EXECUTE FUNCTION f()&#34; in PostgreSQL and CockroachDB. For a PostgreSQL, CockroachDB, Oracle or SQL Server database that an older version synced, it is the whole CREATE TRIGGER statement, and the fields from level on are empty. |
 | sql_mode | [string](#string) |  | The SQL mode setting for the trigger. |
 | character_set_client | [string](#string) |  | The character set used by the client creating the trigger. |
 | collation_connection | [string](#string) |  | The collation used for the connection when creating the trigger. |
 | comment | [string](#string) |  | The comment describing the trigger. |
 | skip_dump | [bool](#bool) |  | Whether to skip this trigger during schema dump operations. |
 | disabled | [bool](#bool) |  | Whether the trigger is disabled and does not fire. |
-
-
-
-
-
-
-<a name="bytebase-v1-UniqueConstraintMetadata"></a>
-
-### UniqueConstraintMetadata
-UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB&#39;s
-UNIQUE WITHOUT INDEX.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | The name is the name of the constraint. |
-| columns | [string](#string) | repeated | The columns are the columns of the constraint. |
-| predicate | [string](#string) |  | The condition of the rows the constraint covers, or empty for all. |
-| not_validated | [bool](#bool) |  | Whether the rows that existed when the constraint was added were not validated (NOT VALID). |
-| comment | [string](#string) |  | The comment is the comment of the constraint. |
+| level | [string](#string) |  | The level is ROW or STATEMENT, for an engine that has both. |
+| condition | [string](#string) |  | The condition is the condition of WHEN, without the parentheses. |
+| referencing | [string](#string) |  | The referencing is the names of the old and new rows, e.g. &#34;OLD TABLE AS o&#34;. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states beyond the other fields, e.g. &#34;DEFERRABLE INITIALLY DEFERRED&#34; of PostgreSQL, &#34;FOLLOWS t&#34; of Oracle, or &#34;NOT FOR REPLICATION&#34; of SQL Server. |
+| enable_mode | [string](#string) |  | The enable_mode is ALWAYS or REPLICA: whether the trigger also, or only, fires for replicated changes. Empty for any other trigger. PostgreSQL specific field. |
+| firing_order | [string](#string) | repeated | The firing_order is the events the trigger fires first or last for, e.g. &#34;FIRST INSERT&#34;. SQL Server specific field. |
 
 
 
@@ -10570,17 +10628,23 @@ ViewMetadata is the metadata for views.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of a view. |
-| definition | [string](#string) |  | The definition is the definition of a view. |
+| definition | [string](#string) |  | The definition is the query of a view. Empty for a MongoDB view, whose pipeline is in mongodb. For a SQL Server database that an older version synced, it is the whole CREATE VIEW statement. |
 | comment | [string](#string) |  | The comment is the comment of a view. |
 | dependency_columns | [DependencyColumn](#bytebase-v1-DependencyColumn) | repeated | The dependency_columns is the list of dependency columns of a view. |
 | columns | [ColumnMetadata](#bytebase-v1-ColumnMetadata) | repeated | The columns is the ordered list of columns in a table. |
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The triggers is the list of triggers in a view. |
 | skip_dump | [bool](#bool) |  |  |
 | rules | [RuleMetadata](#bytebase-v1-RuleMetadata) | repeated | The rules is the list of rules on a view. PostgreSQL specific field. |
-| algorithm | [string](#string) |  | The algorithm is the view&#39;s ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE. |
-| sql_security | [string](#string) |  | The sql_security is the view&#39;s SQL SECURITY: DEFINER or INVOKER. |
+| algorithm | [string](#string) |  | The algorithm is the view&#39;s ALGORITHM: MERGE or TEMPTABLE, or empty for the default, UNDEFINED. |
+| sql_security | [string](#string) |  | The sql_security is whose rights the view reads with, e.g. &#34;INVOKER&#34;. Empty for the default of the MySQL family and PostgreSQL, DEFINER. |
 | check_option | [string](#string) |  | The check_option is the view&#39;s WITH CHECK OPTION: LOCAL, CASCADED, or empty. |
 | indexes | [IndexMetadata](#bytebase-v1-IndexMetadata) | repeated | The indexes is the list of indexes on a view. SQL Server specific field. |
+| lists_columns | [bool](#bool) |  | Whether the CREATE lists the names of the view&#39;s columns. SQL Server specific field. |
+| mongodb | [MongoDBViewMetadata](#bytebase-v1-MongoDBViewMetadata) |  | The mongodb is what a MongoDB view runs. |
+| clauses | [string](#string) | repeated | The clauses is what the CREATE states beyond the other fields, e.g. &#34;WITH SCHEMABINDING&#34; of SQL Server. |
+| kind | [string](#string) |  | The kind is the words between CREATE and the name when they are not VIEW, e.g. &#34;SECURE VIEW&#34;. Snowflake specific field. |
+| alters | [string](#string) | repeated | As TableMetadata.alters. Snowflake specific field. |
+| sql_mode | [string](#string) |  | The sql_mode is what SET turns off before the CREATE, e.g. &#34;QUOTED_IDENTIFIER OFF&#34;. SQL Server specific field. |
 
 
 
@@ -10599,6 +10663,20 @@ ViewMetadata is the metadata for views.
 | IDENTITY_GENERATION_UNSPECIFIED | 0 |  |
 | ALWAYS | 1 |  |
 | BY_DEFAULT | 2 |  |
+
+
+
+<a name="bytebase-v1-EventMetadata-Status"></a>
+
+### EventMetadata.Status
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| STATUS_UNSPECIFIED | 0 |  |
+| ENABLED | 1 |  |
+| DISABLED | 2 |  |
+| REPLICA_DISABLED | 3 | Runs on the source and not on this replica (DISABLE ON SLAVE). |
 
 
 

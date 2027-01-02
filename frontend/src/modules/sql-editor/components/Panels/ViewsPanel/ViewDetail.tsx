@@ -10,7 +10,7 @@ import type {
   SchemaMetadata,
   ViewMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
-import { STORAGE_KEY_SQL_EDITOR_CODE_VIEWER_FORMAT } from "@/utils";
+import { STORAGE_KEY_SQL_EDITOR_CODE_VIEWER_FORMAT, viewSource } from "@/utils";
 import { OpenAIButton } from "../../OpenAIButton";
 import { DefinitionViewer } from "../common/DefinitionViewer";
 import { PanelSearchBox } from "../common/PanelSearchBox";
@@ -124,7 +124,7 @@ export function ViewDetail({ db, database, schema, view }: ViewDetailProps) {
         )}
       </div>
       <TabsPanel value="DEFINITION" className="flex-1 min-h-0 mt-0">
-        <DefinitionViewer db={db} code={view.definition} format={format} />
+        <DefinitionViewer db={db} code={viewSource(view)} format={format} />
       </TabsPanel>
       {view.columns.length > 0 ? (
         <TabsPanel value="COLUMNS" className="flex-1 min-h-0 mt-0">

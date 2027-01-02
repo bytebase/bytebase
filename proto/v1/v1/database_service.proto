@@ -681,6 +681,20 @@ message DatabaseMetadata {
   // The tiflash_location_labels is the LOCATION LABELS of the database's
   // TiFlash replicas. TiDB specific field.
   repeated string tiflash_location_labels = 17;
+
+  // The alters is what ALTER DATABASE sets on the database, each as the
+  // statement writes it after the name, e.g. "SET TAG S.T='v'". Snowflake and
+  // Spanner specific field.
+  repeated string alters = 18;
+
+  // The other_objects is the list of objects of the database, not of a schema,
+  // that no other list holds: a PLACEMENT, LOCALITY GROUP or ROLE of Spanner, or
+  // a PARTITION FUNCTION or PARTITION SCHEME of SQL Server.
+  repeated ObjectMetadata other_objects = 19;
+
+  // The grant_statements is what the database grants to its roles, each a whole
+  // statement. Spanner specific field.
+  repeated string grant_statements = 20;
 }
 
 // EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
@@ -704,14 +718,19 @@ message EventTriggerMetadata {
   // Whether the event trigger is enabled.
   bool enabled = 6;
 
-  // The definition is the full CREATE EVENT TRIGGER statement.
-  string definition = 7;
+  // Not stored: the other fields state the event trigger, so it is never
+  // returned and is ignored on input.
+  string definition = 7 [deprecated = true];
 
   // The comment is the comment of an event trigger.
   string comment = 8;
 
   // Whether to skip this event trigger during schema dump operations.
   bool skip_dump = 9;
+
+  // The enable_mode is ALWAYS or REPLICA: whether the event trigger also, or only, fires
+  // for replicated changes. Empty for any other event trigger. PostgreSQL specific field.
+  string enable_mode = 10;
 }
 
 // LinkedDatabaseMetadata is the metadata for a database link.
@@ -768,6 +787,9 @@ message ForeignDataWrapperMetadata {
 // SchemaMetadata is the metadata for schemas.
 // This is the concept of schema in Postgres, but it's a no-op for MySQL.
 message SchemaMetadata {
+  reserved 24;
+  reserved "row_policies";
+
   // The name is the schema name.
   // It is an empty string for databases without such concept such as MySQL.
   string name = 1;
@@ -850,40 +872,41 @@ message SchemaMetadata {
   // SQL Server specific field.
   repeated UserDefinedTypeMetadata user_defined_types = 23;
 
-  // The row_policies is the list of row policies on the tables of a schema. A
-  // policy can name a table the database does not have, or every table, so it
-  // belongs to the schema and not to a table. ClickHouse specific field.
-  repeated RowPolicyMetadata row_policies = 24;
+  // The other_objects is the list of objects in a schema that no other list
+  // holds, such as a FILE FORMAT or MASKING POLICY of Snowflake, a ROW POLICY of
+  // ClickHouse, or a CHANGE STREAM, MODEL or PROPERTY GRAPH of Spanner.
+  repeated ObjectMetadata other_objects = 25;
+
+  // The kind is TRANSIENT SCHEMA, or empty. Snowflake specific field.
+  string kind = 26;
+
+  // The clauses is what the CREATE states beyond the other fields, e.g. "WITH
+  // MANAGED ACCESS". Snowflake specific field.
+  repeated string clauses = 27;
+
+  // As TableMetadata.alters. Snowflake specific field.
+  repeated string alters = 28;
 }
 
-// RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
-// table its users and roles read.
-message RowPolicyMetadata {
-  // The name is the name of the policy.
-  string name = 1;
+// ObjectMetadata is the metadata for an object that has no message of its own.
+message ObjectMetadata {
+  // The type is the kind of the object as its CREATE writes it, e.g. "FILE
+  // FORMAT".
+  string type = 1;
 
-  // The table is the table the policy is on, or empty for every table of the
-  // database (ON db.*).
-  string table = 2;
+  // The name is the name of the object.
+  string name = 2;
 
-  // Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
-  bool restrictive = 3;
+  // The definition is the whole CREATE statement, for an object whose engine
+  // states nothing else. The clauses are then empty.
+  string definition = 3;
 
-  // The condition a row meets to be read, or empty for a policy that states
-  // none.
-  string using_expression = 4;
+  // The clauses is what follows the name in the CREATE, each clause one entry
+  // that starts with its keywords.
+  repeated string clauses = 4;
 
-  // Whether the policy applies to every user and role but except_roles (TO
-  // ALL). False for a policy that applies to roles alone.
-  bool apply_to_all = 5;
-
-  // The users and roles the policy applies to. Empty when apply_to_all is set,
-  // and for a policy that applies to nobody.
-  repeated string roles = 6;
-
-  // The users and roles a policy that applies to all leaves out (TO ALL
-  // EXCEPT).
-  repeated string except_roles = 7;
+  // As TableMetadata.alters.
+  repeated string alters = 5;
 }
 
 // UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
@@ -932,9 +955,7 @@ message DomainMetadata {
   // Whether the domain is NOT NULL.
   bool not_null = 5;
 
-  // The check_constraints is the list of check constraints of a domain. An
-  // expression ends with NOT VALID for a constraint that has not validated
-  // existing values.
+  // The check_constraints is the list of check constraints of a domain.
   repeated CheckConstraintMetadata check_constraints = 6;
 
   // The comment is the comment of a domain.
@@ -1096,8 +1117,10 @@ message EventMetadata {
   // The name of the event.
   string name = 1;
 
-  // The schedule of the event.
-  string definition = 2;
+  // The whole CREATE EVENT statement of a database that an older version synced,
+  // when its parts could not be read from it. Empty otherwise: the other fields
+  // state the event.
+  string definition = 2 [deprecated = true];
 
   // The time zone of the event.
   string time_zone = 3;
@@ -1113,9 +1136,47 @@ message EventMetadata {
 
   // The comment is the comment of an event.
   string comment = 7;
+
+  // The account the event runs as, as user@host.
+  string definer = 8;
+
+  // When a one-time event runs, as "YYYY-MM-DD hh:mm:ss".
+  string execute_at = 9;
+
+  // How often a recurring event runs: a value and its unit, e.g. "1" and "DAY",
+  // or "1:30" and "MINUTE_SECOND".
+  string interval_value = 10;
+
+  string interval_field = 11;
+
+  // When a recurring event first may run, or empty.
+  string starts = 12;
+
+  // When a recurring event last may run, or empty.
+  string ends = 13;
+
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    ENABLED = 1;
+    DISABLED = 2;
+    // Runs on the source and not on this replica (DISABLE ON SLAVE).
+    REPLICA_DISABLED = 3;
+  }
+
+  // The status of the event.
+  Status status = 14;
+
+  // Whether the event is kept after its last run (ON COMPLETION PRESERVE).
+  bool on_completion_preserve = 15;
+
+  // The statement the event runs. Empty where the account may not read it.
+  string body = 16;
 }
 
 message SequenceMetadata {
+  reserved 21, 22;
+  reserved "node_cache_size", "virtual";
+
   // The name of a sequence.
   string name = 1;
 
@@ -1180,28 +1241,27 @@ message SequenceMetadata {
   // Whether the sequence is UNLOGGED. PostgreSQL specific field.
   bool unlogged = 20;
 
-  // The node_cache_size is how many values each node, rather than each
-  // session, caches (PER NODE CACHE). Empty when the sequence states none.
-  // CockroachDB specific field.
-  string node_cache_size = 21;
-
-  // Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
-  // rather than counting. CockroachDB specific field.
-  bool virtual = 22;
+  // The clauses is what the CREATE states beyond the other fields, e.g. "OPTIONS
+  // (sequence_kind='bit_reversed_positive')" of Spanner, or "PER NODE CACHE 16" or
+  // "VIRTUAL" of CockroachDB.
+  repeated string clauses = 23;
 }
 
 message TriggerMetadata {
   // The name is the name of the trigger.
   string name = 1;
 
-  // The event is the event of the trigger, such as INSERT, UPDATE, DELETE,
-  // TRUNCATE.
+  // The event is what fires the trigger, such as INSERT, or INSERT OR UPDATE OF
+  // a, b.
   string event = 2;
 
   // The timing is the timing of the trigger, such as BEFORE, AFTER.
   string timing = 3;
 
-  // The body is the body of the trigger.
+  // The body is what the trigger runs: its code, or "EXECUTE FUNCTION f()" in
+  // PostgreSQL and CockroachDB. For a PostgreSQL, CockroachDB, Oracle or SQL
+  // Server database that an older version synced, it is the whole CREATE TRIGGER
+  // statement, and the fields from level on are empty.
   string body = 4;
 
   // The SQL mode setting for the trigger.
@@ -1221,9 +1281,34 @@ message TriggerMetadata {
 
   // Whether the trigger is disabled and does not fire.
   bool disabled = 10;
+
+  // The level is ROW or STATEMENT, for an engine that has both.
+  string level = 11;
+
+  // The condition is the condition of WHEN, without the parentheses.
+  string condition = 12;
+
+  // The referencing is the names of the old and new rows, e.g. "OLD TABLE AS o".
+  string referencing = 13;
+
+  // The clauses is what the CREATE states beyond the other fields, e.g.
+  // "DEFERRABLE INITIALLY DEFERRED" of PostgreSQL, "FOLLOWS t" of Oracle, or "NOT
+  // FOR REPLICATION" of SQL Server.
+  repeated string clauses = 14;
+
+  // The enable_mode is ALWAYS or REPLICA: whether the trigger also, or only, fires
+  // for replicated changes. Empty for any other trigger. PostgreSQL specific field.
+  string enable_mode = 15;
+
+  // The firing_order is the events the trigger fires first or last for, e.g.
+  // "FIRST INSERT". SQL Server specific field.
+  repeated string firing_order = 16;
 }
 
 message ExternalTableMetadata {
+  reserved 14;
+  reserved "create_options";
+
   // The name is the name of a external table.
   string name = 1;
 
@@ -1240,8 +1325,8 @@ message ExternalTableMetadata {
   // the value unquoted. PostgreSQL specific field.
   repeated string options = 5;
 
-  // The location is the LOCATION of an external table. OceanBase specific
-  // field.
+  // The location is the LOCATION of an external table. Databricks, Hive and
+  // OceanBase specific field.
   string location = 6;
 
   // The format is the FORMAT clause of an external table without the FORMAT
@@ -1270,18 +1355,40 @@ message ExternalTableMetadata {
   // The comment is the comment of a foreign table.
   string comment = 13;
 
-  // The create_options is the statement that creates the external table, for
-  // an engine whose other fields do not state the table. Hive and Databricks
-  // specific field.
-  string create_options = 14;
-
   // The partitions is the list of partitions of an external table. Hive
   // specific field.
   repeated TablePartitionMetadata partitions = 15;
+
+  // The indexes is the list of primary and unique keys, which no engine enforces
+  // here. Databricks, Hive and Snowflake specific field.
+  repeated IndexMetadata indexes = 16;
+
+  // The foreign_keys is the list of foreign keys. Databricks, Hive and Snowflake
+  // specific field.
+  repeated ForeignKeyMetadata foreign_keys = 17;
+
+  // As TableMetadata.sorting_keys. Databricks specific field.
+  repeated string sorting_keys = 18;
+
+  // The kind is TABLE for a table that Hive stored as external and that only
+  // CREATE TABLE makes, or empty.
+  string kind = 19;
+
+  // As TableMetadata.clauses. Databricks, Hive and Snowflake specific field.
+  repeated string clauses = 20;
+
+  // As TableMetadata.partition_by. Databricks, Hive and Snowflake specific field.
+  string partition_by = 21;
+
+  // As TableMetadata.alters. Snowflake specific field.
+  repeated string alters = 22;
 }
 
 // TableMetadata is the metadata for tables.
 message TableMetadata {
+  reserved 48 to 50;
+  reserved "locality", "unique_constraints", "partition_all_by";
+
   // The name is the name of a table.
   string name = 1;
 
@@ -1312,7 +1419,9 @@ message TableMetadata {
   // The data_free is the estimated free data size of a table.
   int64 data_free = 10;
 
-  // The create_options is the create option of a table.
+  // The create_options is what the MySQL family states after the columns, or the
+  // JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+  // collection, index, table or container with.
   string create_options = 11;
 
   // The comment is the comment of a table.
@@ -1330,8 +1439,9 @@ message TableMetadata {
   // The owner of the table.
   string owner = 16;
 
-  // The sorting_keys is a tuple of column names or arbitrary expressions. ClickHouse specific field.
-  // Reference: https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/mergetree#order_by
+  // The sorting_keys is what the rows are sorted or clustered by, each key as SQL
+  // with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
+  // BigQuery, Databricks, Doris and Snowflake.
   repeated string sorting_keys = 17;
 
   // The triggers is the list of triggers associated with the table.
@@ -1433,7 +1543,7 @@ message TableMetadata {
 
   // The storage_parameters are the table's storage parameters, each
   // "name=value", followed by its TOAST table's named "toast.name".
-  // PostgreSQL specific field.
+  // PostgreSQL and CockroachDB specific field.
   repeated string storage_parameters = 45;
 
   // The column_families are the table's column families, in the order the
@@ -1445,40 +1555,35 @@ message TableMetadata {
   // in the order the table names them. PostgreSQL specific field.
   repeated DependencyTable inherits = 47;
 
-  // The locality is the LOCALITY of a table of a multi-region database,
-  // without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
-  // REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
-  // CockroachDB specific field.
-  string locality = 48;
+  // The kind is the words between CREATE and the name when they are not TABLE,
+  // e.g. "TRANSIENT TABLE" of Snowflake or "DICTIONARY" of ClickHouse.
+  string kind = 51;
 
-  // The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
-  // which no index of the table backs. CockroachDB specific field.
-  repeated UniqueConstraintMetadata unique_constraints = 49;
+  // The elements is what stands beside the columns, keys and checks, e.g.
+  // "PROJECTION p (SELECT a ORDER BY b)". ClickHouse specific field.
+  repeated string elements = 52;
 
-  // The partition_all_by is the PARTITION ALL BY clause, which partitions the
-  // table and every index of it. Empty for a table whose PARTITION BY
-  // partitions its primary key alone. CockroachDB specific field.
-  string partition_all_by = 50;
-}
+  // The clauses is what the CREATE states beyond the other fields, each clause
+  // one entry that starts with its keywords, e.g. "USING DELTA" of Databricks or
+  // "LOCALITY REGIONAL BY ROW" of CockroachDB.
+  repeated string clauses = 53;
 
-// UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
-// UNIQUE WITHOUT INDEX.
-message UniqueConstraintMetadata {
-  // The name is the name of the constraint.
-  string name = 1;
+  // The query is what follows AS, such as the query of a ClickHouse materialized
+  // view or a Snowflake dynamic table.
+  string query = 54;
 
-  // The columns are the columns of the constraint.
-  repeated string columns = 2;
+  // The partition_by is the clause that partitions the table, e.g. "PARTITION BY
+  // RANGE(`d`)", where the partitions alone do not state it.
+  string partition_by = 55;
 
-  // The condition of the rows the constraint covers, or empty for all.
-  string predicate = 3;
+  // The alters is what an ALTER sets on the table, each as the statement writes
+  // it after the name, e.g. "SET TAG S.T='v'" of Snowflake or "READ ONLY" of
+  // Oracle.
+  repeated string alters = 56;
 
-  // Whether the rows that existed when the constraint was added were not
-  // validated (NOT VALID).
-  bool not_validated = 4;
-
-  // The comment is the comment of the constraint.
-  string comment = 5;
+  // Whether the CREATE lists no columns, as they are those of an external
+  // catalog. Snowflake specific field.
+  bool columns_omitted = 57;
 }
 
 // ColumnFamilyMetadata is a CockroachDB column family: the columns stored
@@ -1562,12 +1667,13 @@ message CheckConstraintMetadata {
   // The comment is the comment of a check constraint.
   string comment = 3;
 
-  // Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
-  // NOCHECK CONSTRAINT.
+  // Whether the check constraint is not enforced: NOT ENFORCED, NOCHECK of SQL
+  // Server, or DISABLE of Hive and Oracle.
   bool not_enforced = 4;
 
-  // Whether the check constraint is enforced but the rows that existed when it
-  // was added or enabled were not validated (SQL Server's WITH NOCHECK).
+  // Whether the rows that existed when the check constraint was added or enabled
+  // were not validated: NOT VALID, WITH NOCHECK of SQL Server, or NOVALIDATE of
+  // Oracle.
   bool not_validated = 5;
 
   // Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
@@ -1577,6 +1683,15 @@ message CheckConstraintMetadata {
   // Whether the table holds the check constraint only because a table it
   // inherits from does. PostgreSQL specific field.
   bool inherited = 7;
+
+  // Whether the optimizer relies on the check constraint. Hive and Oracle specific field.
+  bool rely = 8;
+
+  // Whether the check constraint is DEFERRABLE. Oracle specific field.
+  bool deferrable = 9;
+
+  // Whether the check constraint is INITIALLY DEFERRED. Oracle specific field.
+  bool initially_deferred = 10;
 }
 
 // RuleMetadata is the metadata for a PostgreSQL rule.
@@ -1599,8 +1714,13 @@ message RuleMetadata {
   // Whether the rule is enabled.
   bool enabled = 6;
 
-  // The definition is the full CREATE RULE statement.
-  string definition = 7;
+  // The full CREATE RULE statement of a database that an older version synced,
+  // whose action holds it too. Empty otherwise: the other fields state the rule.
+  string definition = 7 [deprecated = true];
+
+  // The enable_mode is ALWAYS or REPLICA: whether the rule also, or only, fires
+  // for replicated changes. Empty for any other rule. PostgreSQL specific field.
+  string enable_mode = 8;
 }
 
 // ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
@@ -1638,6 +1758,9 @@ message NotNullConstraintMetadata {
 
 // TablePartitionMetadata is the metadata for table partitions.
 message TablePartitionMetadata {
+  reserved 21;
+  reserved "definition";
+
   // The name is the name of a table partition.
   string name = 1;
 
@@ -1745,11 +1868,13 @@ message TablePartitionMetadata {
   // parent's name. PostgreSQL 18 and later.
   repeated NotNullConstraintMetadata not_null_constraints = 20;
 
-  // The definition is the statements that give the table this partition, for
-  // an engine whose table statement does not state its partitions, separated by
-  // a semicolon and a blank line. Empty for a partition without a statement,
-  // the one a null value lives in. Hive specific field.
-  string definition = 21;
+  // The clauses is what follows the partition where a statement adds it, e.g.
+  // "LOCATION '...'" of Hive or "MAX_ROWS = n" of MySQL and MariaDB.
+  repeated string clauses = 22;
+
+  // The alters is how the partition's files differ from its table's, e.g. "SET
+  // SERDEPROPERTIES ('k'='v')" of Hive, or as TableMetadata.alters in PostgreSQL.
+  repeated string alters = 23;
 }
 
 // ColumnMetadata is the metadata for columns.
@@ -1902,6 +2027,16 @@ message ColumnMetadata {
 
   // The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
   string not_null_constraint_comment = 35;
+
+  // The clauses is what the CREATE states of the column beyond the other fields,
+  // each clause one entry, e.g. "CODEC(ZSTD(1))" of ClickHouse or "MASKED WITH
+  // (FUNCTION = 'default()')" of SQL Server.
+  repeated string clauses = 36;
+
+  // The declared_type is the type as the CREATE states it, with what type leaves
+  // out, such as the comments of nested fields. Databricks and Snowflake specific
+  // field.
+  string declared_type = 37;
 }
 
 message GenerationMetadata {
@@ -1920,7 +2055,9 @@ message ViewMetadata {
   // The name is the name of a view.
   string name = 1;
 
-  // The definition is the definition of a view.
+  // The definition is the query of a view. Empty for a MongoDB view, whose
+  // pipeline is in mongodb. For a SQL Server database that an older version
+  // synced, it is the whole CREATE VIEW statement.
   string definition = 2;
 
   // The comment is the comment of a view.
@@ -1940,10 +2077,12 @@ message ViewMetadata {
   // The rules is the list of rules on a view. PostgreSQL specific field.
   repeated RuleMetadata rules = 8;
 
-  // The algorithm is the view's ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.
+  // The algorithm is the view's ALGORITHM: MERGE or TEMPTABLE, or empty for the
+  // default, UNDEFINED.
   string algorithm = 9;
 
-  // The sql_security is the view's SQL SECURITY: DEFINER or INVOKER.
+  // The sql_security is whose rights the view reads with, e.g. "INVOKER". Empty
+  // for the default of the MySQL family and PostgreSQL, DEFINER.
   string sql_security = 10;
 
   // The check_option is the view's WITH CHECK OPTION: LOCAL, CASCADED, or
@@ -1952,6 +2091,41 @@ message ViewMetadata {
 
   // The indexes is the list of indexes on a view. SQL Server specific field.
   repeated IndexMetadata indexes = 12;
+
+  // Whether the CREATE lists the names of the view's columns. SQL Server specific
+  // field.
+  bool lists_columns = 13;
+
+  // The mongodb is what a MongoDB view runs.
+  MongoDBViewMetadata mongodb = 14;
+
+  // The clauses is what the CREATE states beyond the other fields, e.g. "WITH
+  // SCHEMABINDING" of SQL Server.
+  repeated string clauses = 15;
+
+  // The kind is the words between CREATE and the name when they are not VIEW,
+  // e.g. "SECURE VIEW". Snowflake specific field.
+  string kind = 16;
+
+  // As TableMetadata.alters. Snowflake specific field.
+  repeated string alters = 17;
+
+  // The sql_mode is what SET turns off before the CREATE, e.g. "QUOTED_IDENTIFIER
+  // OFF". SQL Server specific field.
+  string sql_mode = 18;
+}
+
+// MongoDBViewMetadata is what a MongoDB view runs.
+message MongoDBViewMetadata {
+  // The view_on is the collection or view the view reads.
+  string view_on = 1;
+
+  // The pipeline is the aggregation pipeline, as an Extended JSON array.
+  string pipeline = 2;
+
+  // The options is the view's other options, such as its collation, as an
+  // Extended JSON document.
+  string options = 3;
 }
 
 // DependencyColumn is the metadata for dependency columns.
@@ -1971,7 +2145,8 @@ message MaterializedViewMetadata {
   // The name is the name of a materialized view.
   string name = 1;
 
-  // The definition is the definition of a materialized view.
+  // The definition is the query of a materialized view. For an Oracle database
+  // that an older version synced, the refresh clause stands before it.
   string definition = 2;
 
   // The comment is the comment of a materialized view.
@@ -2003,6 +2178,34 @@ message MaterializedViewMetadata {
   // The storage_parameters are the materialized view's storage parameters,
   // as TableMetadata states a table's. PostgreSQL specific field.
   repeated string storage_parameters = 11;
+
+  // The refresh is when the view is built and refreshed, e.g. "REFRESH ASYNC" of
+  // StarRocks or "REFRESH FAST" of Oracle.
+  string refresh = 12;
+
+  // The foreign_keys is the list of foreign keys. Databricks specific field.
+  repeated ForeignKeyMetadata foreign_keys = 13;
+
+  // As TableMetadata.sorting_keys. Databricks, Snowflake and StarRocks specific
+  // field.
+  repeated string sorting_keys = 14;
+
+  // As TableMetadata.clauses.
+  repeated string clauses = 15;
+
+  // As TableMetadata.partition_by.
+  string partition_by = 16;
+
+  // The kind is the words between CREATE and the name when they are not
+  // MATERIALIZED VIEW, e.g. "STREAMING TABLE" of Databricks or "SECURE
+  // MATERIALIZED VIEW" of Snowflake.
+  string kind = 17;
+
+  // As TableMetadata.elements, e.g. the expectations of Databricks.
+  repeated string elements = 18;
+
+  // As TableMetadata.alters. Snowflake specific field.
+  repeated string alters = 19;
 }
 
 message DependencyTable {
@@ -2041,6 +2244,9 @@ message FunctionMetadata {
   repeated DependencyTable dependency_tables = 9;
 
   bool skip_dump = 10;
+
+  // As TableMetadata.alters. Snowflake specific field.
+  repeated string alters = 11;
 }
 
 // ProcedureMetadata is the metadata for procedures.
@@ -2068,6 +2274,9 @@ message ProcedureMetadata {
   string comment = 9;
 
   bool skip_dump = 8;
+
+  // As TableMetadata.alters. Snowflake specific field.
+  repeated string alters = 10;
 }
 
 // PackageMetadata is the metadata for packages.
@@ -2139,8 +2348,16 @@ message TaskMetadata {
   // The condition of the task.
   string condition = 9;
 
-  // The definition of the task.
-  string definition = 10;
+  // The whole CREATE TASK statement of a database that an older version synced.
+  // Empty otherwise: the other fields state the task.
+  string definition = 10 [deprecated = true];
+
+  // The SQL the task runs. Empty where the role may not read it.
+  string body = 11;
+
+  // The clauses is what the CREATE states beyond the other fields, e.g.
+  // "USER_TASK_TIMEOUT_MS=100000".
+  repeated string clauses = 12;
 }
 
 message StreamMetadata {
@@ -2175,8 +2392,16 @@ message StreamMetadata {
   // The mode of the stream.
   Mode mode = 7;
 
-  // The definition of the stream.
-  string definition = 8;
+  // The whole CREATE STREAM statement of a database that an older version synced.
+  // Empty otherwise: the other fields state the stream.
+  string definition = 8 [deprecated = true];
+
+  // The source_type is the kind of what the stream is on, e.g. "Table" or
+  // "External Table".
+  string source_type = 9;
+
+  // As TableMetadata.alters.
+  repeated string alters = 10;
 }
 
 // SpatialIndexConfig defines the spatial index configuration for spatial databases.
@@ -2193,8 +2418,9 @@ message SpatialIndexConfig {
   // Dimensional configuration
   DimensionalConfig dimensional = 4;
 
-  // Database-specific parameters as key-value pairs.
-  map<string, string> engine_specific = 5;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  map<string, string> engine_specific = 5 [deprecated = true];
 }
 
 // TessellationConfig defines tessellation parameters for spatial indexes.
@@ -2241,24 +2467,38 @@ message StorageConfig {
   // Fill factor percentage (1-100)
   int32 fillfactor = 1;
 
-  // Buffering mode for PostgreSQL (auto, on, off)
-  string buffering = 2;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  string buffering = 2 [deprecated = true];
 
-  // Tablespace configuration for Oracle
-  string tablespace = 3;
-  string work_tablespace = 4;
-  int32 sdo_level = 5;
-  int32 commit_interval = 6;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  string tablespace = 3 [deprecated = true];
+
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  string work_tablespace = 4 [deprecated = true];
+
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  int32 sdo_level = 5 [deprecated = true];
+
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  int32 commit_interval = 6 [deprecated = true];
 
   // SQL Server specific parameters
   bool pad_index = 7;
   string sort_in_tempdb = 8; // ON, OFF
-  bool drop_existing = 9;
   bool online = 10;
   bool allow_row_locks = 11;
   bool allow_page_locks = 12;
   int32 maxdop = 13;
   string data_compression = 14; // NONE, ROW, PAGE
+
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  bool drop_existing = 9 [deprecated = true];
 }
 
 // DimensionalConfig defines dimensional and constraint parameters for spatial indexes.
@@ -2277,14 +2517,17 @@ message DimensionalConfig {
   // returned and is ignored on input.
   repeated DimensionConstraint constraints = 4 [deprecated = true];
 
-  // PostgreSQL operator class, e.g. gist_geometry_ops_nd.
-  string operator_class = 5;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  string operator_class = 5 [deprecated = true];
 
-  // Oracle geometry type constraint, e.g. POINT or POLYGON.
-  string layer_gtype = 6;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  string layer_gtype = 6 [deprecated = true];
 
-  // Whether the index is built in parallel.
-  bool parallel_build = 7;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  bool parallel_build = 7 [deprecated = true];
 }
 
 // DimensionConstraint defines constraints for a spatial dimension.
@@ -2335,8 +2578,10 @@ message IndexMetadata {
   // The comment is the comment of an index.
   string comment = 9;
 
-  // The definition of an index.
-  string definition = 10;
+  // What an older version stored of an index, such as its CREATE INDEX statement
+  // in PostgreSQL. Empty for a database synced since: the other fields state the
+  // index.
+  string definition = 10 [deprecated = true];
 
   // The schema name of the parent index.
   string parent_index_schema = 11;
@@ -2417,6 +2662,42 @@ message IndexMetadata {
   // the engine keeps it apart from the comment on the index. CockroachDB
   // specific field.
   string constraint_comment = 31;
+
+  // The predicate is the condition of the rows the index holds, or empty for all
+  // rows. CockroachDB, PostgreSQL, Spanner and SQL Server specific field.
+  string predicate = 32;
+
+  // The options is the list of the index's settings, each "name=value".
+  repeated string options = 33;
+
+  // Whether the optimizer relies on the key the index backs. Databricks, Hive, Oracle and
+  // Snowflake specific field.
+  bool rely = 34;
+
+  // The collations is the collation of each key as SQL, empty for a column's own.
+  // The list is empty when every key has its column's. PostgreSQL specific field.
+  repeated string collations = 35;
+
+  // The nulls_first is whether each key sorts nulls first. The list is empty when
+  // every key has the default: last ascending, first descending. PostgreSQL
+  // specific field.
+  repeated bool nulls_first = 36;
+
+  // The clauses is what the CREATE states beyond the other fields, each clause
+  // one entry, e.g. "NULLS NOT DISTINCT" of PostgreSQL. "WITHOUT INDEX" of
+  // CockroachDB is a unique constraint that no index backs.
+  repeated string clauses = 37;
+
+  // Whether ALTER INDEX DISABLE turned the index off. SQL Server specific field.
+  bool disabled = 38;
+
+  // Whether the constraint the index backs is not enforced. Oracle specific
+  // field.
+  bool not_enforced = 39;
+
+  // Whether the rows that existed when the constraint the index backs was added
+  // were not validated. Oracle specific field.
+  bool not_validated = 40;
 }
 
 // IndexConstraintMetadata is the metadata for a constraint an index enforces.
@@ -2498,6 +2779,13 @@ message ForeignKeyMetadata {
   // Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
   // and later.
   bool period = 15;
+
+  // Whether the optimizer relies on the foreign key. Databricks, Hive, Oracle and Snowflake specific field.
+  bool rely = 16;
+
+  // The referenced_database is the referenced table's database, when it is
+  // another one. Databricks, Hive and Snowflake specific field.
+  string referenced_database = 17;
 }
 
 // DatabaseSchema is the metadata for databases.

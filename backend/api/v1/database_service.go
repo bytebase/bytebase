@@ -877,7 +877,7 @@ func (s *DatabaseService) GetDatabaseMetadata(ctx context.Context, req *v1pb.Get
 	if err != nil {
 		return nil, err
 	}
-	v1pbMetadata := convertStoreDatabaseMetadata(dbMetadata.GetProto(), filter, int(req.Limit))
+	v1pbMetadata := convertStoreDatabaseMetadata(parser.UpgradedMetadata(database.Engine, dbMetadata.GetProto()), filter, int(req.Limit))
 	v1pbMetadata.Name = formatDatabaseResourceName(instance, database) + common.MetadataSuffix
 
 	return v1pbMetadata, nil

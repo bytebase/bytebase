@@ -11259,14 +11259,15 @@ components:
           type: boolean
           title: not_enforced
           description: |-
-            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
-             NOCHECK CONSTRAINT.
+            Whether the check constraint is not enforced: NOT ENFORCED, NOCHECK of SQL
+             Server, or DISABLE of Hive and Oracle.
         notValidated:
           type: boolean
           title: not_validated
           description: |-
-            Whether the check constraint is enforced but the rows that existed when it
-             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+            Whether the rows that existed when the check constraint was added or enabled
+             were not validated: NOT VALID, WITH NOCHECK of SQL Server, or NOVALIDATE of
+             Oracle.
         notForReplication:
           type: boolean
           title: not_for_replication
@@ -11279,6 +11280,18 @@ components:
           description: |-
             Whether the table holds the check constraint only because a table it
              inherits from does. PostgreSQL specific field.
+        rely:
+          type: boolean
+          title: rely
+          description: Whether the optimizer relies on the check constraint. Hive and Oracle specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: Whether the check constraint is DEFERRABLE. Oracle specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: Whether the check constraint is INITIALLY DEFERRED. Oracle specific field.
       title: CheckConstraintMetadata
       additionalProperties: false
       description: CheckConstraintMetadata is the metadata for check constraints.
@@ -11682,6 +11695,22 @@ components:
           type: string
           title: not_null_constraint_comment
           description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what the CREATE states of the column beyond the other fields,
+             each clause one entry, e.g. "CODEC(ZSTD(1))" of ClickHouse or "MASKED WITH
+             (FUNCTION = 'default()')" of SQL Server.
+        declaredType:
+          type: string
+          title: declared_type
+          description: |-
+            The declared_type is the type as the CREATE states it, with what type leaves
+             out, such as the comments of nested fields. Databricks and Snowflake specific
+             field.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -13183,6 +13212,32 @@ components:
           description: |-
             The tiflash_location_labels is the LOCATION LABELS of the database's
              TiFlash replicas. TiDB specific field.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: |-
+            The alters is what ALTER DATABASE sets on the database, each as the
+             statement writes it after the name, e.g. "SET TAG S.T='v'". Snowflake and
+             Spanner specific field.
+        otherObjects:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ObjectMetadata'
+          title: other_objects
+          description: |-
+            The other_objects is the list of objects of the database, not of a schema,
+             that no other list holds: a PLACEMENT, LOCALITY GROUP or ROLE of Spanner, or
+             a PARTITION FUNCTION or PARTITION SCHEME of SQL Server.
+        grantStatements:
+          type: array
+          items:
+            type: string
+          title: grant_statements
+          description: |-
+            The grant_statements is what the database grants to its roles, each a whole
+             statement. Spanner specific field.
       title: DatabaseMetadata
       additionalProperties: false
       description: DatabaseMetadata is the metadata for databases.
@@ -13619,15 +13674,24 @@ components:
         operatorClass:
           type: string
           title: operator_class
-          description: PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         layerGtype:
           type: string
           title: layer_gtype
-          description: Oracle geometry type constraint, e.g. POINT or POLYGON.
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         parallelBuild:
           type: boolean
           title: parallel_build
-          description: Whether the index is built in parallel.
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
       title: DimensionalConfig
       additionalProperties: false
       description: DimensionalConfig defines dimensional and constraint parameters for spatial indexes.
@@ -13739,10 +13803,7 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
           title: check_constraints
-          description: |-
-            The check_constraints is the list of check constraints of a domain. An
-             expression ends with NOT VALID for a constraint that has not validated
-             existing values.
+          description: The check_constraints is the list of check constraints of a domain.
         comment:
           type: string
           title: comment
@@ -13965,7 +14026,11 @@ components:
         definition:
           type: string
           title: definition
-          description: The schedule of the event.
+          description: |-
+            The whole CREATE EVENT statement of a database that an older version synced,
+             when its parts could not be read from it. Empty otherwise: the other fields
+             state the event.
+          deprecated: true
         timeZone:
           type: string
           title: time_zone
@@ -13986,8 +14051,54 @@ components:
           type: string
           title: comment
           description: The comment is the comment of an event.
+        definer:
+          type: string
+          title: definer
+          description: The account the event runs as, as user@host.
+        executeAt:
+          type: string
+          title: execute_at
+          description: When a one-time event runs, as "YYYY-MM-DD hh:mm:ss".
+        intervalValue:
+          type: string
+          title: interval_value
+          description: |-
+            How often a recurring event runs: a value and its unit, e.g. "1" and "DAY",
+             or "1:30" and "MINUTE_SECOND".
+        intervalField:
+          type: string
+          title: interval_field
+        starts:
+          type: string
+          title: starts
+          description: When a recurring event first may run, or empty.
+        ends:
+          type: string
+          title: ends
+          description: When a recurring event last may run, or empty.
+        status:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.EventMetadata.Status'
+          title: status
+          description: The status of the event.
+        onCompletionPreserve:
+          type: boolean
+          title: on_completion_preserve
+          description: Whether the event is kept after its last run (ON COMPLETION PRESERVE).
+        body:
+          type: string
+          title: body
+          description: The statement the event runs. Empty where the account may not read it.
       title: EventMetadata
       additionalProperties: false
+    bytebase.v1.EventMetadata.Status:
+      type: string
+      title: Status
+      enum:
+        - STATUS_UNSPECIFIED
+        - ENABLED
+        - DISABLED
+        - REPLICA_DISABLED
     bytebase.v1.EventTriggerMetadata:
       type: object
       properties:
@@ -14022,7 +14133,10 @@ components:
         definition:
           type: string
           title: definition
-          description: The definition is the full CREATE EVENT TRIGGER statement.
+          description: |-
+            Not stored: the other fields state the event trigger, so it is never
+             returned and is ignored on input.
+          deprecated: true
         comment:
           type: string
           title: comment
@@ -14031,6 +14145,12 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this event trigger during schema dump operations.
+        enableMode:
+          type: string
+          title: enable_mode
+          description: |-
+            The enable_mode is ALWAYS or REPLICA: whether the event trigger also, or only, fires
+             for replicated changes. Empty for any other event trigger. PostgreSQL specific field.
       title: EventTriggerMetadata
       additionalProperties: false
       description: EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
@@ -14339,8 +14459,8 @@ components:
           type: string
           title: location
           description: |-
-            The location is the LOCATION of an external table. OceanBase specific
-             field.
+            The location is the LOCATION of an external table. Databricks, Hive and
+             OceanBase specific field.
         format:
           type: string
           title: format
@@ -14382,13 +14502,6 @@ components:
           type: string
           title: comment
           description: The comment is the comment of a foreign table.
-        createOptions:
-          type: string
-          title: create_options
-          description: |-
-            The create_options is the statement that creates the external table, for
-             an engine whose other fields do not state the table. Hive and Databricks
-             specific field.
         partitions:
           type: array
           items:
@@ -14397,6 +14510,50 @@ components:
           description: |-
             The partitions is the list of partitions of an external table. Hive
              specific field.
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: indexes
+          description: |-
+            The indexes is the list of primary and unique keys, which no engine enforces
+             here. Databricks, Hive and Snowflake specific field.
+        foreignKeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ForeignKeyMetadata'
+          title: foreign_keys
+          description: |-
+            The foreign_keys is the list of foreign keys. Databricks, Hive and Snowflake
+             specific field.
+        sortingKeys:
+          type: array
+          items:
+            type: string
+          title: sorting_keys
+          description: As TableMetadata.sorting_keys. Databricks specific field.
+        kind:
+          type: string
+          title: kind
+          description: |-
+            The kind is TABLE for a table that Hive stored as external and that only
+             CREATE TABLE makes, or empty.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: As TableMetadata.clauses. Databricks, Hive and Snowflake specific field.
+        partitionBy:
+          type: string
+          title: partition_by
+          description: As TableMetadata.partition_by. Databricks, Hive and Snowflake specific field.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters. Snowflake specific field.
       title: ExternalTableMetadata
       additionalProperties: false
     bytebase.v1.FeatureGroup:
@@ -14574,6 +14731,16 @@ components:
           description: |-
             Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
              and later.
+        rely:
+          type: boolean
+          title: rely
+          description: Whether the optimizer relies on the foreign key. Databricks, Hive, Oracle and Snowflake specific field.
+        referencedDatabase:
+          type: string
+          title: referenced_database
+          description: |-
+            The referenced_database is the referenced table's database, when it is
+             another one. Databricks, Hive and Snowflake specific field.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.
@@ -14657,6 +14824,12 @@ components:
         skipDump:
           type: boolean
           title: skip_dump
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters. Snowflake specific field.
       title: FunctionMetadata
       additionalProperties: false
       description: FunctionMetadata is the metadata for functions.
@@ -15621,7 +15794,11 @@ components:
         definition:
           type: string
           title: definition
-          description: The definition of an index.
+          description: |-
+            What an older version stored of an index, such as its CREATE INDEX statement
+             in PostgreSQL. Empty for a database synced since: the other fields state the
+             index.
+          deprecated: true
         parentIndexSchema:
           type: string
           title: parent_index_schema
@@ -15754,6 +15931,66 @@ components:
             The comment on the primary key or unique constraint the index backs, where
              the engine keeps it apart from the comment on the index. CockroachDB
              specific field.
+        predicate:
+          type: string
+          title: predicate
+          description: |-
+            The predicate is the condition of the rows the index holds, or empty for all
+             rows. CockroachDB, PostgreSQL, Spanner and SQL Server specific field.
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: The options is the list of the index's settings, each "name=value".
+        rely:
+          type: boolean
+          title: rely
+          description: |-
+            Whether the optimizer relies on the key the index backs. Databricks, Hive, Oracle and
+             Snowflake specific field.
+        collations:
+          type: array
+          items:
+            type: string
+          title: collations
+          description: |-
+            The collations is the collation of each key as SQL, empty for a column's own.
+             The list is empty when every key has its column's. PostgreSQL specific field.
+        nullsFirst:
+          type: array
+          items:
+            type: boolean
+          title: nulls_first
+          description: |-
+            The nulls_first is whether each key sorts nulls first. The list is empty when
+             every key has the default: last ascending, first descending. PostgreSQL
+             specific field.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what the CREATE states beyond the other fields, each clause
+             one entry, e.g. "NULLS NOT DISTINCT" of PostgreSQL. "WITHOUT INDEX" of
+             CockroachDB is a unique constraint that no index backs.
+        disabled:
+          type: boolean
+          title: disabled
+          description: Whether ALTER INDEX DISABLE turned the index off. SQL Server specific field.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: |-
+            Whether the constraint the index backs is not enforced. Oracle specific
+             field.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the rows that existed when the constraint the index backs was added
+             were not validated. Oracle specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -18632,7 +18869,9 @@ components:
         definition:
           type: string
           title: definition
-          description: The definition is the definition of a materialized view.
+          description: |-
+            The definition is the query of a materialized view. For an Oracle database
+             that an older version synced, the refresh clause stands before it.
         comment:
           type: string
           title: comment
@@ -18688,9 +18927,78 @@ components:
           description: |-
             The storage_parameters are the materialized view's storage parameters,
              as TableMetadata states a table's. PostgreSQL specific field.
+        refresh:
+          type: string
+          title: refresh
+          description: |-
+            The refresh is when the view is built and refreshed, e.g. "REFRESH ASYNC" of
+             StarRocks or "REFRESH FAST" of Oracle.
+        foreignKeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ForeignKeyMetadata'
+          title: foreign_keys
+          description: The foreign_keys is the list of foreign keys. Databricks specific field.
+        sortingKeys:
+          type: array
+          items:
+            type: string
+          title: sorting_keys
+          description: |-
+            As TableMetadata.sorting_keys. Databricks, Snowflake and StarRocks specific
+             field.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: As TableMetadata.clauses.
+        partitionBy:
+          type: string
+          title: partition_by
+          description: As TableMetadata.partition_by.
+        kind:
+          type: string
+          title: kind
+          description: |-
+            The kind is the words between CREATE and the name when they are not
+             MATERIALIZED VIEW, e.g. "STREAMING TABLE" of Databricks or "SECURE
+             MATERIALIZED VIEW" of Snowflake.
+        elements:
+          type: array
+          items:
+            type: string
+          title: elements
+          description: As TableMetadata.elements, e.g. the expectations of Databricks.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters. Snowflake specific field.
       title: MaterializedViewMetadata
       additionalProperties: false
       description: MaterializedViewMetadata is the metadata for materialized views.
+    bytebase.v1.MongoDBViewMetadata:
+      type: object
+      properties:
+        viewOn:
+          type: string
+          title: view_on
+          description: The view_on is the collection or view the view reads.
+        pipeline:
+          type: string
+          title: pipeline
+          description: The pipeline is the aggregation pipeline, as an Extended JSON array.
+        options:
+          type: string
+          title: options
+          description: |-
+            The options is the view's other options, such as its collation, as an
+             Extended JSON document.
+      title: MongoDBViewMetadata
+      additionalProperties: false
+      description: MongoDBViewMetadata is what a MongoDB view runs.
     bytebase.v1.MoveMySavedQueriesRequest:
       type: object
       properties:
@@ -18975,6 +19283,42 @@ components:
           description: Authorize code from OIDC provider.
       title: OIDCIdentityProviderTestRequestContext
       additionalProperties: false
+    bytebase.v1.ObjectMetadata:
+      type: object
+      properties:
+        type:
+          type: string
+          title: type
+          description: |-
+            The type is the kind of the object as its CREATE writes it, e.g. "FILE
+             FORMAT".
+        name:
+          type: string
+          title: name
+          description: The name is the name of the object.
+        definition:
+          type: string
+          title: definition
+          description: |-
+            The definition is the whole CREATE statement, for an object whose engine
+             states nothing else. The clauses are then empty.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what follows the name in the CREATE, each clause one entry
+             that starts with its keywords.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters.
+      title: ObjectMetadata
+      additionalProperties: false
+      description: ObjectMetadata is the metadata for an object that has no message of its own.
     bytebase.v1.ObjectSchema:
       type: object
       anyOf:
@@ -20101,6 +20445,12 @@ components:
         skipDump:
           type: boolean
           title: skip_dump
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters. Snowflake specific field.
       title: ProcedureMetadata
       additionalProperties: false
       description: ProcedureMetadata is the metadata for procedures.
@@ -21714,56 +22064,6 @@ components:
           readOnly: true
       title: RotateDirectorySyncTokenResponse
       additionalProperties: false
-    bytebase.v1.RowPolicyMetadata:
-      type: object
-      properties:
-        name:
-          type: string
-          title: name
-          description: The name is the name of the policy.
-        table:
-          type: string
-          title: table
-          description: |-
-            The table is the table the policy is on, or empty for every table of the
-             database (ON db.*).
-        restrictive:
-          type: boolean
-          title: restrictive
-          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
-        usingExpression:
-          type: string
-          title: using_expression
-          description: |-
-            The condition a row meets to be read, or empty for a policy that states
-             none.
-        applyToAll:
-          type: boolean
-          title: apply_to_all
-          description: |-
-            Whether the policy applies to every user and role but except_roles (TO
-             ALL). False for a policy that applies to roles alone.
-        roles:
-          type: array
-          items:
-            type: string
-          title: roles
-          description: |-
-            The users and roles the policy applies to. Empty when apply_to_all is set,
-             and for a policy that applies to nobody.
-        exceptRoles:
-          type: array
-          items:
-            type: string
-          title: except_roles
-          description: |-
-            The users and roles a policy that applies to all leaves out (TO ALL
-             EXCEPT).
-      title: RowPolicyMetadata
-      additionalProperties: false
-      description: |-
-        RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
-         table its users and roles read.
     bytebase.v1.RowValue:
       type: object
       anyOf:
@@ -21995,7 +22295,16 @@ components:
         definition:
           type: string
           title: definition
-          description: The definition is the full CREATE RULE statement.
+          description: |-
+            The full CREATE RULE statement of a database that an older version synced,
+             whose action holds it too. Empty otherwise: the other fields state the rule.
+          deprecated: true
+        enableMode:
+          type: string
+          title: enable_mode
+          description: |-
+            The enable_mode is ALWAYS or REPLICA: whether the rule also, or only, fires
+             for replicated changes. Empty for any other rule. PostgreSQL specific field.
       title: RuleMetadata
       additionalProperties: false
       description: RuleMetadata is the metadata for a PostgreSQL rule.
@@ -22704,15 +23013,33 @@ components:
             The user_defined_types is the list of user-defined types in a schema:
              alias types and table types. A column or parameter of one names the type.
              SQL Server specific field.
-        rowPolicies:
+        otherObjects:
           type: array
           items:
-            $ref: '#/components/schemas/bytebase.v1.RowPolicyMetadata'
-          title: row_policies
+            $ref: '#/components/schemas/bytebase.v1.ObjectMetadata'
+          title: other_objects
           description: |-
-            The row_policies is the list of row policies on the tables of a schema. A
-             policy can name a table the database does not have, or every table, so it
-             belongs to the schema and not to a table. ClickHouse specific field.
+            The other_objects is the list of objects in a schema that no other list
+             holds, such as a FILE FORMAT or MASKING POLICY of Snowflake, a ROW POLICY of
+             ClickHouse, or a CHANGE STREAM, MODEL or PROPERTY GRAPH of Spanner.
+        kind:
+          type: string
+          title: kind
+          description: The kind is TRANSIENT SCHEMA, or empty. Snowflake specific field.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what the CREATE states beyond the other fields, e.g. "WITH
+             MANAGED ACCESS". Snowflake specific field.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters. Snowflake specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -23444,19 +23771,15 @@ components:
           type: boolean
           title: unlogged
           description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
-        nodeCacheSize:
-          type: string
-          title: node_cache_size
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
           description: |-
-            The node_cache_size is how many values each node, rather than each
-             session, caches (PER NODE CACHE). Empty when the sequence states none.
-             CockroachDB specific field.
-        virtual:
-          type: boolean
-          title: virtual
-          description: |-
-            Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
-             rather than counting. CockroachDB specific field.
+            The clauses is what the CREATE states beyond the other fields, e.g. "OPTIONS
+             (sequence_kind='bit_reversed_positive')" of Spanner, or "PER NODE CACHE 16" or
+             "VIRTUAL" of CockroachDB.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -23822,7 +24145,10 @@ components:
           additionalProperties:
             type: string
             title: value
-          description: Database-specific parameters as key-value pairs.
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
       title: SpatialIndexConfig
       additionalProperties: false
       description: SpatialIndexConfig defines the spatial index configuration for spatial databases.
@@ -23996,22 +24322,40 @@ components:
         buffering:
           type: string
           title: buffering
-          description: Buffering mode for PostgreSQL (auto, on, off)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         tablespace:
           type: string
           title: tablespace
-          description: Tablespace configuration for Oracle
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         workTablespace:
           type: string
           title: work_tablespace
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         sdoLevel:
           type: integer
           title: sdo_level
           format: int32
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         commitInterval:
           type: integer
           title: commit_interval
           format: int32
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         padIndex:
           type: boolean
           title: pad_index
@@ -24020,9 +24364,6 @@ components:
           type: string
           title: sort_in_tempdb
           description: ON, OFF
-        dropExisting:
-          type: boolean
-          title: drop_existing
         online:
           type: boolean
           title: online
@@ -24040,6 +24381,13 @@ components:
           type: string
           title: data_compression
           description: NONE, ROW, PAGE
+        dropExisting:
+          type: boolean
+          title: drop_existing
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
       title: StorageConfig
       additionalProperties: false
       description: StorageConfig defines storage and performance parameters for spatial indexes.
@@ -24079,7 +24427,22 @@ components:
         definition:
           type: string
           title: definition
-          description: The definition of the stream.
+          description: |-
+            The whole CREATE STREAM statement of a database that an older version synced.
+             Empty otherwise: the other fields state the stream.
+          deprecated: true
+        sourceType:
+          type: string
+          title: source_type
+          description: |-
+            The source_type is the kind of what the stream is on, e.g. "Table" or
+             "External Table".
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters.
       title: StreamMetadata
       additionalProperties: false
     bytebase.v1.StreamMetadata.Mode:
@@ -24484,7 +24847,10 @@ components:
         createOptions:
           type: string
           title: create_options
-          description: The create_options is the create option of a table.
+          description: |-
+            The create_options is what the MySQL family states after the columns, or the
+             JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+             collection, index, table or container with.
         comment:
           type: string
           title: comment
@@ -24517,8 +24883,9 @@ components:
             type: string
           title: sorting_keys
           description: |-
-            The sorting_keys is a tuple of column names or arbitrary expressions. ClickHouse specific field.
-             Reference: https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/mergetree#order_by
+            The sorting_keys is what the rows are sorted or clustered by, each key as SQL
+             with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
+             BigQuery, Databricks, Doris and Snowflake.
         triggers:
           type: array
           items:
@@ -24683,7 +25050,7 @@ components:
           description: |-
             The storage_parameters are the table's storage parameters, each
              "name=value", followed by its TOAST table's named "toast.name".
-             PostgreSQL specific field.
+             PostgreSQL and CockroachDB specific field.
         columnFamilies:
           type: array
           items:
@@ -24701,29 +25068,56 @@ components:
           description: |-
             The inherits is the list of tables a table inherits from with INHERITS,
              in the order the table names them. PostgreSQL specific field.
-        locality:
+        kind:
           type: string
-          title: locality
+          title: kind
           description: |-
-            The locality is the LOCALITY of a table of a multi-region database,
-             without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
-             REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
-             CockroachDB specific field.
-        uniqueConstraints:
+            The kind is the words between CREATE and the name when they are not TABLE,
+             e.g. "TRANSIENT TABLE" of Snowflake or "DICTIONARY" of ClickHouse.
+        elements:
           type: array
           items:
-            $ref: '#/components/schemas/bytebase.v1.UniqueConstraintMetadata'
-          title: unique_constraints
+            type: string
+          title: elements
           description: |-
-            The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
-             which no index of the table backs. CockroachDB specific field.
-        partitionAllBy:
+            The elements is what stands beside the columns, keys and checks, e.g.
+             "PROJECTION p (SELECT a ORDER BY b)". ClickHouse specific field.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what the CREATE states beyond the other fields, each clause
+             one entry that starts with its keywords, e.g. "USING DELTA" of Databricks or
+             "LOCALITY REGIONAL BY ROW" of CockroachDB.
+        query:
           type: string
-          title: partition_all_by
+          title: query
           description: |-
-            The partition_all_by is the PARTITION ALL BY clause, which partitions the
-             table and every index of it. Empty for a table whose PARTITION BY
-             partitions its primary key alone. CockroachDB specific field.
+            The query is what follows AS, such as the query of a ClickHouse materialized
+             view or a Snowflake dynamic table.
+        partitionBy:
+          type: string
+          title: partition_by
+          description: |-
+            The partition_by is the clause that partitions the table, e.g. "PARTITION BY
+             RANGE(`d`)", where the partitions alone do not state it.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: |-
+            The alters is what an ALTER sets on the table, each as the statement writes
+             it after the name, e.g. "SET TAG S.T='v'" of Snowflake or "READ ONLY" of
+             Oracle.
+        columnsOmitted:
+          type: boolean
+          title: columns_omitted
+          description: |-
+            Whether the CREATE lists no columns, as they are those of an external
+             catalog. Snowflake specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -24866,14 +25260,22 @@ components:
             The NOT NULL constraints of a partition. On a column the list leaves out,
              the partition holds its parent's NOT NULL constraint, if any, under the
              parent's name. PostgreSQL 18 and later.
-        definition:
-          type: string
-          title: definition
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
           description: |-
-            The definition is the statements that give the table this partition, for
-             an engine whose table statement does not state its partitions, separated by
-             a semicolon and a blank line. Empty for a partition without a statement,
-             the one a null value lives in. Hive specific field.
+            The clauses is what follows the partition where a statement adds it, e.g.
+             "LOCATION '...'" of Hive or "MAX_ROWS = n" of MySQL and MariaDB.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: |-
+            The alters is how the partition's files differ from its table's, e.g. "SET
+             SERDEPROPERTIES ('k'='v')" of Hive, or as TableMetadata.alters in PostgreSQL.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -25192,7 +25594,22 @@ components:
         definition:
           type: string
           title: definition
-          description: The definition of the task.
+          description: |-
+            The whole CREATE TASK statement of a database that an older version synced.
+             Empty otherwise: the other fields state the task.
+          deprecated: true
+        body:
+          type: string
+          title: body
+          description: The SQL the task runs. Empty where the role may not read it.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what the CREATE states beyond the other fields, e.g.
+             "USER_TASK_TIMEOUT_MS=100000".
       title: TaskMetadata
       additionalProperties: false
     bytebase.v1.TaskMetadata.State:
@@ -25989,8 +26406,8 @@ components:
           type: string
           title: event
           description: |-
-            The event is the event of the trigger, such as INSERT, UPDATE, DELETE,
-             TRUNCATE.
+            The event is what fires the trigger, such as INSERT, or INSERT OR UPDATE OF
+             a, b.
         timing:
           type: string
           title: timing
@@ -25998,7 +26415,11 @@ components:
         body:
           type: string
           title: body
-          description: The body is the body of the trigger.
+          description: |-
+            The body is what the trigger runs: its code, or "EXECUTE FUNCTION f()" in
+             PostgreSQL and CockroachDB. For a PostgreSQL, CockroachDB, Oracle or SQL
+             Server database that an older version synced, it is the whole CREATE TRIGGER
+             statement, and the fields from level on are empty.
         sqlMode:
           type: string
           title: sql_mode
@@ -26023,6 +26444,41 @@ components:
           type: boolean
           title: disabled
           description: Whether the trigger is disabled and does not fire.
+        level:
+          type: string
+          title: level
+          description: The level is ROW or STATEMENT, for an engine that has both.
+        condition:
+          type: string
+          title: condition
+          description: The condition is the condition of WHEN, without the parentheses.
+        referencing:
+          type: string
+          title: referencing
+          description: The referencing is the names of the old and new rows, e.g. "OLD TABLE AS o".
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what the CREATE states beyond the other fields, e.g.
+             "DEFERRABLE INITIALLY DEFERRED" of PostgreSQL, "FOLLOWS t" of Oracle, or "NOT
+             FOR REPLICATION" of SQL Server.
+        enableMode:
+          type: string
+          title: enable_mode
+          description: |-
+            The enable_mode is ALWAYS or REPLICA: whether the trigger also, or only, fires
+             for replicated changes. Empty for any other trigger. PostgreSQL specific field.
+        firingOrder:
+          type: array
+          items:
+            type: string
+          title: firing_order
+          description: |-
+            The firing_order is the events the trigger fires first or last for, e.g.
+             "FIRST INSERT". SQL Server specific field.
       title: TriggerMetadata
       additionalProperties: false
     bytebase.v1.UndeleteInstanceRequest:
@@ -26105,38 +26561,6 @@ components:
         - name
       additionalProperties: false
       description: Request message for restoring a deleted workload identity.
-    bytebase.v1.UniqueConstraintMetadata:
-      type: object
-      properties:
-        name:
-          type: string
-          title: name
-          description: The name is the name of the constraint.
-        columns:
-          type: array
-          items:
-            type: string
-          title: columns
-          description: The columns are the columns of the constraint.
-        predicate:
-          type: string
-          title: predicate
-          description: The condition of the rows the constraint covers, or empty for all.
-        notValidated:
-          type: boolean
-          title: not_validated
-          description: |-
-            Whether the rows that existed when the constraint was added were not
-             validated (NOT VALID).
-        comment:
-          type: string
-          title: comment
-          description: The comment is the comment of the constraint.
-      title: UniqueConstraintMetadata
-      additionalProperties: false
-      description: |-
-        UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
-         UNIQUE WITHOUT INDEX.
     bytebase.v1.UpdateDataSourceRequest:
       type: object
       properties:
@@ -26960,7 +27384,10 @@ components:
         definition:
           type: string
           title: definition
-          description: The definition is the definition of a view.
+          description: |-
+            The definition is the query of a view. Empty for a MongoDB view, whose
+             pipeline is in mongodb. For a SQL Server database that an older version
+             synced, it is the whole CREATE VIEW statement.
         comment:
           type: string
           title: comment
@@ -26995,11 +27422,15 @@ components:
         algorithm:
           type: string
           title: algorithm
-          description: 'The algorithm is the view''s ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.'
+          description: |-
+            The algorithm is the view's ALGORITHM: MERGE or TEMPTABLE, or empty for the
+             default, UNDEFINED.
         sqlSecurity:
           type: string
           title: sql_security
-          description: 'The sql_security is the view''s SQL SECURITY: DEFINER or INVOKER.'
+          description: |-
+            The sql_security is whose rights the view reads with, e.g. "INVOKER". Empty
+             for the default of the MySQL family and PostgreSQL, DEFINER.
         checkOption:
           type: string
           title: check_option
@@ -27012,6 +27443,43 @@ components:
             $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
           title: indexes
           description: The indexes is the list of indexes on a view. SQL Server specific field.
+        listsColumns:
+          type: boolean
+          title: lists_columns
+          description: |-
+            Whether the CREATE lists the names of the view's columns. SQL Server specific
+             field.
+        mongodb:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.MongoDBViewMetadata'
+          title: mongodb
+          description: The mongodb is what a MongoDB view runs.
+        clauses:
+          type: array
+          items:
+            type: string
+          title: clauses
+          description: |-
+            The clauses is what the CREATE states beyond the other fields, e.g. "WITH
+             SCHEMABINDING" of SQL Server.
+        kind:
+          type: string
+          title: kind
+          description: |-
+            The kind is the words between CREATE and the name when they are not VIEW,
+             e.g. "SECURE VIEW". Snowflake specific field.
+        alters:
+          type: array
+          items:
+            type: string
+          title: alters
+          description: As TableMetadata.alters. Snowflake specific field.
+        sqlMode:
+          type: string
+          title: sql_mode
+          description: |-
+            The sql_mode is what SET turns off before the CREATE, e.g. "QUOTED_IDENTIFIER
+             OFF". SQL Server specific field.
       title: ViewMetadata
       additionalProperties: false
       description: ViewMetadata is the metadata for views.

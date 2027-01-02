@@ -20,6 +20,9 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 		PlacementPolicy:       metadata.PlacementPolicy,
 		TiflashReplicaCount:   metadata.TiflashReplica,
 		TiflashLocationLabels: metadata.TiflashLocationLabels,
+		Alters:                metadata.Alters,
+		OtherObjects:          convertStoreObjects(metadata.OtherObjects),
+		GrantStatements:       metadata.GrantStatements,
 	}
 	for _, trigger := range metadata.EventTriggers {
 		if trigger == nil {
@@ -32,9 +35,9 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 			FunctionSchema: trigger.FunctionSchema,
 			FunctionName:   trigger.FunctionName,
 			Enabled:        trigger.Enabled,
-			Definition:     trigger.Definition,
 			Comment:        trigger.Comment,
 			SkipDump:       trigger.SkipDump,
+			EnableMode:     trigger.EnableMode,
 		})
 	}
 	for _, link := range metadata.LinkedDatabases {
@@ -85,6 +88,9 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 			Owner:    schema.Owner,
 			Comment:  schema.Comment,
 			SkipDump: schema.SkipDump,
+			Kind:     schema.Kind,
+			Clauses:  schema.Clauses,
+			Alters:   schema.Alters,
 		}
 		for _, table := range schema.Tables {
 			if table == nil {
@@ -123,14 +129,20 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				continue
 			}
 			v1View := &v1pb.ViewMetadata{
-				Name:        view.Name,
-				Definition:  view.Definition,
-				Comment:     view.Comment,
-				SkipDump:    view.SkipDump,
-				Rules:       convertStoreRules(view.Rules),
-				Algorithm:   view.Algorithm,
-				SqlSecurity: view.SqlSecurity,
-				CheckOption: view.CheckOption,
+				Name:         view.Name,
+				Definition:   view.Definition,
+				Comment:      view.Comment,
+				SkipDump:     view.SkipDump,
+				Rules:        convertStoreRules(view.Rules),
+				Algorithm:    view.Algorithm,
+				SqlSecurity:  view.SqlSecurity,
+				CheckOption:  view.CheckOption,
+				ListsColumns: view.ListsColumns,
+				Clauses:      view.Clauses,
+				Kind:         view.Kind,
+				Alters:       view.Alters,
+				SqlMode:      view.SqlMode,
+				Mongodb:      convertStoreMongoDBView(view.Mongodb),
 			}
 			for _, index := range view.Indexes {
 				if index == nil {
@@ -181,6 +193,7 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				SqlMode:             function.SqlMode,
 				Comment:             function.Comment,
 				SkipDump:            function.SkipDump,
+				Alters:              function.Alters,
 			}
 			for _, dep := range function.DependencyTables {
 				v1Func.DependencyTables = append(v1Func.DependencyTables, &v1pb.DependencyTable{
@@ -204,6 +217,7 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				SqlMode:             procedure.SqlMode,
 				Comment:             procedure.Comment,
 				SkipDump:            procedure.SkipDump,
+				Alters:              procedure.Alters,
 			}
 			s.Procedures = append(s.Procedures, v1Procedure)
 		}
@@ -244,6 +258,8 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				State:        v1pb.TaskMetadata_State(task.State),
 				Condition:    task.Condition,
 				Definition:   task.Definition,
+				Body:         task.Body,
+				Clauses:      task.Clauses,
 			}
 			s.Tasks = append(s.Tasks, v1Task)
 		}
@@ -260,6 +276,8 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				Stale:      stream.Stale,
 				Mode:       v1pb.StreamMetadata_Mode(stream.Mode),
 				Definition: stream.Definition,
+				SourceType: stream.SourceType,
+				Alters:     stream.Alters,
 			}
 			s.Streams = append(s.Streams, v1Stream)
 		}
@@ -269,28 +287,27 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				continue
 			}
 			v1Sequence := &v1pb.SequenceMetadata{
-				Name:          sequence.Name,
-				DataType:      sequence.DataType,
-				Start:         sequence.Start,
-				MinValue:      sequence.MinValue,
-				MaxValue:      sequence.MaxValue,
-				Increment:     sequence.Increment,
-				Cycle:         sequence.Cycle,
-				CacheSize:     sequence.CacheSize,
-				LastValue:     sequence.LastValue,
-				OwnerTable:    sequence.OwnerTable,
-				OwnerColumn:   sequence.OwnerColumn,
-				Comment:       sequence.Comment,
-				SkipDump:      sequence.SkipDump,
-				Order:         sequence.Order,
-				Keep:          sequence.Keep,
-				Scale:         sequence.Scale,
-				Extend:        sequence.Extend,
-				Session:       sequence.Session,
-				Sharded:       sequence.Sharded,
-				Unlogged:      sequence.Unlogged,
-				NodeCacheSize: sequence.NodeCacheSize,
-				Virtual:       sequence.Virtual,
+				Name:        sequence.Name,
+				DataType:    sequence.DataType,
+				Start:       sequence.Start,
+				MinValue:    sequence.MinValue,
+				MaxValue:    sequence.MaxValue,
+				Increment:   sequence.Increment,
+				Cycle:       sequence.Cycle,
+				CacheSize:   sequence.CacheSize,
+				LastValue:   sequence.LastValue,
+				OwnerTable:  sequence.OwnerTable,
+				OwnerColumn: sequence.OwnerColumn,
+				Comment:     sequence.Comment,
+				SkipDump:    sequence.SkipDump,
+				Order:       sequence.Order,
+				Keep:        sequence.Keep,
+				Scale:       sequence.Scale,
+				Extend:      sequence.Extend,
+				Session:     sequence.Session,
+				Sharded:     sequence.Sharded,
+				Unlogged:    sequence.Unlogged,
+				Clauses:     sequence.Clauses,
 			}
 			s.Sequences = append(s.Sequences, v1Sequence)
 		}
@@ -300,13 +317,22 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				continue
 			}
 			v1Event := &v1pb.EventMetadata{
-				Name:                event.Name,
-				TimeZone:            event.TimeZone,
-				Definition:          event.Definition,
-				SqlMode:             event.SqlMode,
-				CharacterSetClient:  event.CharacterSetClient,
-				CollationConnection: event.CollationConnection,
-				Comment:             event.Comment,
+				Name:                 event.Name,
+				TimeZone:             event.TimeZone,
+				Definition:           event.Definition,
+				SqlMode:              event.SqlMode,
+				CharacterSetClient:   event.CharacterSetClient,
+				CollationConnection:  event.CollationConnection,
+				Comment:              event.Comment,
+				Definer:              event.Definer,
+				ExecuteAt:            event.ExecuteAt,
+				IntervalValue:        event.IntervalValue,
+				IntervalField:        event.IntervalField,
+				Starts:               event.Starts,
+				Ends:                 event.Ends,
+				Status:               convertStoreEventStatus(event.Status),
+				OnCompletionPreserve: event.OnCompletionPreserve,
+				Body:                 event.Body,
 			}
 			s.Events = append(s.Events, v1Event)
 		}
@@ -358,6 +384,14 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				SkipDump:          matview.SkipDump,
 				Tablespace:        matview.Tablespace,
 				StorageParameters: matview.StorageParameters,
+				Refresh:           matview.Refresh,
+				ForeignKeys:       convertStoreForeignKeys(matview.ForeignKeys),
+				SortingKeys:       matview.SortingKeys,
+				Clauses:           matview.Clauses,
+				PartitionBy:       matview.PartitionBy,
+				Kind:              matview.Kind,
+				Elements:          matview.Elements,
+				Alters:            matview.Alters,
 			}
 			for _, column := range matview.Columns {
 				if column == nil {
@@ -402,7 +436,7 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 		}
 
 		s.Synonyms = convertStoreSynonyms(schema.Synonyms)
-		s.RowPolicies = convertStoreRowPolicies(schema.RowPolicies)
+		s.OtherObjects = convertStoreObjects(schema.OtherObjects)
 		for _, collation := range schema.Collations {
 			if collation == nil {
 				continue
@@ -535,6 +569,15 @@ func convertStoreIndexMetadata(index *metadatapb.IndexMetadata) *v1pb.IndexMetad
 		Deferrable:        index.Deferrable,
 		InitiallyDeferred: index.InitiallyDeferred,
 		ConstraintComment: index.ConstraintComment,
+		Predicate:         index.Predicate,
+		Options:           index.Options,
+		Rely:              index.Rely,
+		Collations:        index.Collations,
+		NullsFirst:        index.NullsFirst,
+		Clauses:           index.Clauses,
+		Disabled:          index.Disabled,
+		NotEnforced:       index.NotEnforced,
+		NotValidated:      index.NotValidated,
 	}
 }
 
@@ -585,6 +628,7 @@ func convertStoreRules(rules []*metadatapb.RuleMetadata) []*v1pb.RuleMetadata {
 			Instead:    rule.IsInstead,
 			Enabled:    rule.IsEnabled,
 			Definition: rule.Definition,
+			EnableMode: rule.EnableMode,
 		})
 	}
 	return result
@@ -630,9 +674,13 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		Policies:               convertStorePolicies(table.Policies),
 		SystemTime:             convertStoreSystemTimeMetadata(table.SystemTime),
 		DataCompression:        table.DataCompression,
-		Locality:               table.Locality,
-		UniqueConstraints:      convertStoreUniqueConstraints(table.UniqueConstraints),
-		PartitionAllBy:         table.PartitionAllBy,
+		Kind:                   table.Kind,
+		Elements:               table.Elements,
+		Clauses:                table.Clauses,
+		Query:                  table.Query,
+		PartitionBy:            table.PartitionBy,
+		Alters:                 table.Alters,
+		ColumnsOmitted:         table.ColumnsOmitted,
 	}
 	if p := table.ApplicationPeriod; p != nil {
 		t.ApplicationPeriod = &v1pb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
@@ -660,28 +708,7 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		}
 		t.Indexes = append(t.Indexes, convertStoreIndexMetadata(index))
 	}
-	for _, foreignKey := range table.ForeignKeys {
-		if foreignKey == nil {
-			continue
-		}
-		t.ForeignKeys = append(t.ForeignKeys, &v1pb.ForeignKeyMetadata{
-			Name:              foreignKey.Name,
-			Columns:           foreignKey.Columns,
-			ReferencedSchema:  foreignKey.ReferencedSchema,
-			ReferencedTable:   foreignKey.ReferencedTable,
-			ReferencedColumns: foreignKey.ReferencedColumns,
-			OnDelete:          foreignKey.OnDelete,
-			OnUpdate:          foreignKey.OnUpdate,
-			MatchType:         foreignKey.MatchType,
-			Comment:           foreignKey.Comment,
-			NotEnforced:       foreignKey.NotEnforced,
-			NotValidated:      foreignKey.NotValidated,
-			NotForReplication: foreignKey.NotForReplication,
-			Deferrable:        foreignKey.Deferrable,
-			InitiallyDeferred: foreignKey.InitiallyDeferred,
-			Period:            foreignKey.Period,
-		})
-	}
+	t.ForeignKeys = convertStoreForeignKeys(table.ForeignKeys)
 	t.CheckConstraints = convertStoreCheckConstraints(table.CheckConstraints)
 	for _, trigger := range table.Triggers {
 		if trigger == nil {
@@ -764,40 +791,32 @@ func convertV1SystemTimeMetadata(systemTime *v1pb.SystemTimeMetadata) *metadatap
 	}
 }
 
-func convertStoreUniqueConstraints(constraints []*metadatapb.UniqueConstraintMetadata) []*v1pb.UniqueConstraintMetadata {
-	var result []*v1pb.UniqueConstraintMetadata
-	for _, c := range constraints {
-		if c == nil {
+func convertStoreObjects(objects []*metadatapb.ObjectMetadata) []*v1pb.ObjectMetadata {
+	var result []*v1pb.ObjectMetadata
+	for _, object := range objects {
+		if object == nil {
 			continue
 		}
-		result = append(result, &v1pb.UniqueConstraintMetadata{
-			Name:         c.Name,
-			Columns:      c.Columns,
-			Predicate:    c.Predicate,
-			NotValidated: c.NotValidated,
-			Comment:      c.Comment,
+		result = append(result, &v1pb.ObjectMetadata{
+			Type:       object.Type,
+			Name:       object.Name,
+			Definition: object.Definition,
+			Clauses:    object.Clauses,
+			Alters:     object.Alters,
 		})
 	}
 	return result
 }
 
-func convertStoreRowPolicies(policies []*metadatapb.RowPolicyMetadata) []*v1pb.RowPolicyMetadata {
-	var result []*v1pb.RowPolicyMetadata
-	for _, p := range policies {
-		if p == nil {
-			continue
-		}
-		result = append(result, &v1pb.RowPolicyMetadata{
-			Name:            p.Name,
-			Table:           p.Table,
-			Restrictive:     p.Restrictive,
-			UsingExpression: p.UsingExpression,
-			ApplyToAll:      p.ApplyToAll,
-			Roles:           p.Roles,
-			ExceptRoles:     p.ExceptRoles,
-		})
+func convertStoreMongoDBView(view *metadatapb.MongoDBViewMetadata) *v1pb.MongoDBViewMetadata {
+	if view == nil {
+		return nil
 	}
-	return result
+	return &v1pb.MongoDBViewMetadata{
+		ViewOn:   view.ViewOn,
+		Pipeline: view.Pipeline,
+		Options:  view.Options,
+	}
 }
 
 func convertStoreTriggerMetadata(trigger *metadatapb.TriggerMetadata) *v1pb.TriggerMetadata {
@@ -812,6 +831,12 @@ func convertStoreTriggerMetadata(trigger *metadatapb.TriggerMetadata) *v1pb.Trig
 		Comment:             trigger.Comment,
 		SkipDump:            trigger.SkipDump,
 		Disabled:            trigger.Disabled,
+		Level:               trigger.Level,
+		Condition:           trigger.Condition,
+		Referencing:         trigger.Referencing,
+		Clauses:             trigger.Clauses,
+		EnableMode:          trigger.EnableMode,
+		FiringOrder:         trigger.FiringOrder,
 	}
 }
 
@@ -828,7 +853,12 @@ func convertStoreExternalTableMetadata(externalTable *metadatapb.ExternalTableMe
 		Pattern:              externalTable.Pattern,
 		AutoRefresh:          externalTable.AutoRefresh,
 		Comment:              externalTable.Comment,
-		CreateOptions:        externalTable.CreateOptions,
+		ForeignKeys:          convertStoreForeignKeys(externalTable.ForeignKeys),
+		SortingKeys:          externalTable.SortingKeys,
+		Kind:                 externalTable.Kind,
+		Clauses:              externalTable.Clauses,
+		PartitionBy:          externalTable.PartitionBy,
+		Alters:               externalTable.Alters,
 	}
 	for _, trigger := range externalTable.Triggers {
 		if trigger == nil {
@@ -849,6 +879,12 @@ func convertStoreExternalTableMetadata(externalTable *metadatapb.ExternalTableMe
 		}
 		t.Partitions = append(t.Partitions, convertStoreTablePartitionMetadata(partition))
 	}
+	for _, index := range externalTable.Indexes {
+		if index == nil {
+			continue
+		}
+		t.Indexes = append(t.Indexes, convertStoreIndexMetadata(index))
+	}
 	return t
 }
 
@@ -865,7 +901,12 @@ func convertV1ExternalTableMetadata(externalTable *v1pb.ExternalTableMetadata) *
 		Pattern:              externalTable.Pattern,
 		AutoRefresh:          externalTable.AutoRefresh,
 		Comment:              externalTable.Comment,
-		CreateOptions:        externalTable.CreateOptions,
+		ForeignKeys:          convertV1ForeignKeys(externalTable.ForeignKeys),
+		SortingKeys:          externalTable.SortingKeys,
+		Kind:                 externalTable.Kind,
+		Clauses:              externalTable.Clauses,
+		PartitionBy:          externalTable.PartitionBy,
+		Alters:               externalTable.Alters,
 	}
 	for _, column := range externalTable.Columns {
 		if column == nil {
@@ -884,6 +925,12 @@ func convertV1ExternalTableMetadata(externalTable *v1pb.ExternalTableMetadata) *
 			continue
 		}
 		t.Partitions = append(t.Partitions, convertV1TablePartitionMetadata(partition))
+	}
+	for _, index := range externalTable.Indexes {
+		if index == nil {
+			continue
+		}
+		t.Indexes = append(t.Indexes, convertV1IndexMetadata(index))
 	}
 	return t
 }
@@ -906,7 +953,8 @@ func convertStoreTablePartitionMetadata(partition *metadatapb.TablePartitionMeta
 		StorageParameters:  partition.StorageParameters,
 		PlacementPolicy:    partition.PlacementPolicy,
 		NotNullConstraints: convertStoreNotNullConstraints(partition.NotNullConstraints),
-		Definition:         partition.Definition,
+		Clauses:            partition.Clauses,
+		Alters:             partition.Alters,
 	}
 	switch partition.Type {
 	case metadatapb.TablePartitionMetadata_RANGE:
@@ -965,6 +1013,9 @@ func convertStoreCheckConstraints(checks []*metadatapb.CheckConstraintMetadata) 
 			NotValidated:      check.NotValidated,
 			NotForReplication: check.NotForReplication,
 			Inherited:         check.Inherited,
+			Rely:              check.Rely,
+			Deferrable:        check.Deferrable,
+			InitiallyDeferred: check.InitiallyDeferred,
 		})
 	}
 	return result
@@ -1040,6 +1091,8 @@ func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnM
 		NotNullNotValidated:          column.NotNullNotValidated,
 		NotNullInherited:             column.NotNullInherited,
 		NotNullConstraintComment:     column.NotNullConstraintComment,
+		Clauses:                      column.Clauses,
+		DeclaredType:                 column.DeclaredType,
 	}
 	switch column.IdentityGeneration {
 	case metadatapb.ColumnMetadata_ALWAYS:
@@ -1090,6 +1143,9 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 		PlacementPolicy:       metadata.PlacementPolicy,
 		TiflashReplica:        metadata.TiflashReplicaCount,
 		TiflashLocationLabels: metadata.TiflashLocationLabels,
+		Alters:                metadata.Alters,
+		OtherObjects:          convertV1Objects(metadata.OtherObjects),
+		GrantStatements:       metadata.GrantStatements,
 	}
 	for _, trigger := range metadata.EventTriggers {
 		if trigger == nil {
@@ -1102,9 +1158,9 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 			FunctionSchema: trigger.FunctionSchema,
 			FunctionName:   trigger.FunctionName,
 			Enabled:        trigger.Enabled,
-			Definition:     trigger.Definition,
 			Comment:        trigger.Comment,
 			SkipDump:       trigger.SkipDump,
+			EnableMode:     trigger.EnableMode,
 		})
 	}
 	for _, link := range metadata.LinkedDatabases {
@@ -1149,6 +1205,9 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 			Owner:    schema.Owner,
 			Comment:  schema.Comment,
 			SkipDump: schema.SkipDump,
+			Kind:     schema.Kind,
+			Clauses:  schema.Clauses,
+			Alters:   schema.Alters,
 		}
 		for _, table := range schema.Tables {
 			if table == nil {
@@ -1167,14 +1226,20 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				continue
 			}
 			storeView := &metadatapb.ViewMetadata{
-				Name:        view.Name,
-				Definition:  view.Definition,
-				Comment:     view.Comment,
-				SkipDump:    view.SkipDump,
-				Rules:       convertV1Rules(view.Rules),
-				Algorithm:   view.Algorithm,
-				SqlSecurity: view.SqlSecurity,
-				CheckOption: view.CheckOption,
+				Name:         view.Name,
+				Definition:   view.Definition,
+				Comment:      view.Comment,
+				SkipDump:     view.SkipDump,
+				Rules:        convertV1Rules(view.Rules),
+				Algorithm:    view.Algorithm,
+				SqlSecurity:  view.SqlSecurity,
+				CheckOption:  view.CheckOption,
+				ListsColumns: view.ListsColumns,
+				Clauses:      view.Clauses,
+				Kind:         view.Kind,
+				Alters:       view.Alters,
+				SqlMode:      view.SqlMode,
+				Mongodb:      convertV1MongoDBView(view.Mongodb),
 			}
 			for _, index := range view.Indexes {
 				if index == nil {
@@ -1219,6 +1284,14 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				SkipDump:          materializedView.SkipDump,
 				Tablespace:        materializedView.Tablespace,
 				StorageParameters: materializedView.StorageParameters,
+				Refresh:           materializedView.Refresh,
+				ForeignKeys:       convertV1ForeignKeys(materializedView.ForeignKeys),
+				SortingKeys:       materializedView.SortingKeys,
+				Clauses:           materializedView.Clauses,
+				PartitionBy:       materializedView.PartitionBy,
+				Kind:              materializedView.Kind,
+				Elements:          materializedView.Elements,
+				Alters:            materializedView.Alters,
 			}
 			for _, column := range materializedView.Columns {
 				if column == nil {
@@ -1274,6 +1347,7 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				SqlMode:             function.SqlMode,
 				Comment:             function.Comment,
 				SkipDump:            function.SkipDump,
+				Alters:              function.Alters,
 			}
 			for _, dep := range function.DependencyTables {
 				storeFunc.DependencyTables = append(storeFunc.DependencyTables, &metadatapb.DependencyTable{
@@ -1297,6 +1371,7 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				SqlMode:             procedure.SqlMode,
 				Comment:             procedure.Comment,
 				SkipDump:            procedure.SkipDump,
+				Alters:              procedure.Alters,
 			}
 			s.Procedures = append(s.Procedures, storeProcedure)
 		}
@@ -1337,6 +1412,8 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				State:        metadatapb.TaskMetadata_State(task.State),
 				Condition:    task.Condition,
 				Definition:   task.Definition,
+				Body:         task.Body,
+				Clauses:      task.Clauses,
 			}
 			s.Tasks = append(s.Tasks, storeTask)
 		}
@@ -1353,6 +1430,8 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				Stale:      stream.Stale,
 				Mode:       metadatapb.StreamMetadata_Mode(stream.Mode),
 				Definition: stream.Definition,
+				SourceType: stream.SourceType,
+				Alters:     stream.Alters,
 			}
 			s.Streams = append(s.Streams, storeStream)
 		}
@@ -1361,13 +1440,22 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				continue
 			}
 			storeEvent := &metadatapb.EventMetadata{
-				Name:                event.Name,
-				TimeZone:            event.TimeZone,
-				Definition:          event.Definition,
-				SqlMode:             event.SqlMode,
-				CharacterSetClient:  event.CharacterSetClient,
-				CollationConnection: event.CollationConnection,
-				Comment:             event.Comment,
+				Name:                 event.Name,
+				TimeZone:             event.TimeZone,
+				Definition:           event.Definition,
+				SqlMode:              event.SqlMode,
+				CharacterSetClient:   event.CharacterSetClient,
+				CollationConnection:  event.CollationConnection,
+				Comment:              event.Comment,
+				Definer:              event.Definer,
+				ExecuteAt:            event.ExecuteAt,
+				IntervalValue:        event.IntervalValue,
+				IntervalField:        event.IntervalField,
+				Starts:               event.Starts,
+				Ends:                 event.Ends,
+				Status:               convertV1EventStatus(event.Status),
+				OnCompletionPreserve: event.OnCompletionPreserve,
+				Body:                 event.Body,
 			}
 			s.Events = append(s.Events, storeEvent)
 		}
@@ -1410,33 +1498,32 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				continue
 			}
 			storeSequence := &metadatapb.SequenceMetadata{
-				Name:          sequence.Name,
-				DataType:      sequence.DataType,
-				Start:         sequence.Start,
-				MinValue:      sequence.MinValue,
-				MaxValue:      sequence.MaxValue,
-				Increment:     sequence.Increment,
-				Cycle:         sequence.Cycle,
-				CacheSize:     sequence.CacheSize,
-				LastValue:     sequence.LastValue,
-				OwnerTable:    sequence.OwnerTable,
-				OwnerColumn:   sequence.OwnerColumn,
-				Comment:       sequence.Comment,
-				SkipDump:      sequence.SkipDump,
-				Order:         sequence.Order,
-				Keep:          sequence.Keep,
-				Scale:         sequence.Scale,
-				Extend:        sequence.Extend,
-				Session:       sequence.Session,
-				Sharded:       sequence.Sharded,
-				Unlogged:      sequence.Unlogged,
-				NodeCacheSize: sequence.NodeCacheSize,
-				Virtual:       sequence.Virtual,
+				Name:        sequence.Name,
+				DataType:    sequence.DataType,
+				Start:       sequence.Start,
+				MinValue:    sequence.MinValue,
+				MaxValue:    sequence.MaxValue,
+				Increment:   sequence.Increment,
+				Cycle:       sequence.Cycle,
+				CacheSize:   sequence.CacheSize,
+				LastValue:   sequence.LastValue,
+				OwnerTable:  sequence.OwnerTable,
+				OwnerColumn: sequence.OwnerColumn,
+				Comment:     sequence.Comment,
+				SkipDump:    sequence.SkipDump,
+				Order:       sequence.Order,
+				Keep:        sequence.Keep,
+				Scale:       sequence.Scale,
+				Extend:      sequence.Extend,
+				Session:     sequence.Session,
+				Sharded:     sequence.Sharded,
+				Unlogged:    sequence.Unlogged,
+				Clauses:     sequence.Clauses,
 			}
 			s.Sequences = append(s.Sequences, storeSequence)
 		}
 		s.Synonyms = convertV1Synonyms(schema.Synonyms)
-		s.RowPolicies = convertV1RowPolicies(schema.RowPolicies)
+		s.OtherObjects = convertV1Objects(schema.OtherObjects)
 		for _, collation := range schema.Collations {
 			if collation == nil {
 				continue
@@ -1568,6 +1655,15 @@ func convertV1IndexMetadata(index *v1pb.IndexMetadata) *metadatapb.IndexMetadata
 		Deferrable:        index.Deferrable,
 		InitiallyDeferred: index.InitiallyDeferred,
 		ConstraintComment: index.ConstraintComment,
+		Predicate:         index.Predicate,
+		Options:           index.Options,
+		Rely:              index.Rely,
+		Collations:        index.Collations,
+		NullsFirst:        index.NullsFirst,
+		Clauses:           index.Clauses,
+		Disabled:          index.Disabled,
+		NotEnforced:       index.NotEnforced,
+		NotValidated:      index.NotValidated,
 	}
 }
 
@@ -1618,6 +1714,7 @@ func convertV1Rules(rules []*v1pb.RuleMetadata) []*metadatapb.RuleMetadata {
 			IsInstead:  rule.Instead,
 			IsEnabled:  rule.Enabled,
 			Definition: rule.Definition,
+			EnableMode: rule.EnableMode,
 		})
 	}
 	return result
@@ -1628,11 +1725,10 @@ func convertStoreSpatialIndexConfig(spatial *metadatapb.SpatialIndexConfig) *v1p
 		return nil
 	}
 	return &v1pb.SpatialIndexConfig{
-		Method:         spatial.Method,
-		Tessellation:   convertStoreTessellationConfig(spatial.Tessellation),
-		Storage:        convertStoreStorageConfig(spatial.Storage),
-		Dimensional:    convertStoreDimensionalConfig(spatial.Dimensional),
-		EngineSpecific: spatial.EngineSpecific,
+		Method:       spatial.Method,
+		Tessellation: convertStoreTessellationConfig(spatial.Tessellation),
+		Storage:      convertStoreStorageConfig(spatial.Storage),
+		Dimensional:  convertStoreDimensionalConfig(spatial.Dimensional),
 	}
 }
 
@@ -1641,11 +1737,10 @@ func convertV1SpatialIndexConfig(spatial *v1pb.SpatialIndexConfig) *metadatapb.S
 		return nil
 	}
 	return &metadatapb.SpatialIndexConfig{
-		Method:         spatial.Method,
-		Tessellation:   convertV1TessellationConfig(spatial.Tessellation),
-		Storage:        convertV1StorageConfig(spatial.Storage),
-		Dimensional:    convertV1DimensionalConfig(spatial.Dimensional),
-		EngineSpecific: spatial.EngineSpecific,
+		Method:       spatial.Method,
+		Tessellation: convertV1TessellationConfig(spatial.Tessellation),
+		Storage:      convertV1StorageConfig(spatial.Storage),
+		Dimensional:  convertV1DimensionalConfig(spatial.Dimensional),
 	}
 }
 
@@ -1717,14 +1812,8 @@ func convertStoreStorageConfig(storage *metadatapb.StorageConfig) *v1pb.StorageC
 	}
 	return &v1pb.StorageConfig{
 		Fillfactor:      storage.Fillfactor,
-		Buffering:       storage.Buffering,
-		Tablespace:      storage.Tablespace,
-		WorkTablespace:  storage.WorkTablespace,
-		SdoLevel:        storage.SdoLevel,
-		CommitInterval:  storage.CommitInterval,
 		PadIndex:        storage.PadIndex,
 		SortInTempdb:    storage.SortInTempdb,
-		DropExisting:    storage.DropExisting,
 		Online:          storage.Online,
 		AllowRowLocks:   storage.AllowRowLocks,
 		AllowPageLocks:  storage.AllowPageLocks,
@@ -1739,14 +1828,8 @@ func convertV1StorageConfig(storage *v1pb.StorageConfig) *metadatapb.StorageConf
 	}
 	return &metadatapb.StorageConfig{
 		Fillfactor:      storage.Fillfactor,
-		Buffering:       storage.Buffering,
-		Tablespace:      storage.Tablespace,
-		WorkTablespace:  storage.WorkTablespace,
-		SdoLevel:        storage.SdoLevel,
-		CommitInterval:  storage.CommitInterval,
 		PadIndex:        storage.PadIndex,
 		SortInTempdb:    storage.SortInTempdb,
-		DropExisting:    storage.DropExisting,
 		Online:          storage.Online,
 		AllowRowLocks:   storage.AllowRowLocks,
 		AllowPageLocks:  storage.AllowPageLocks,
@@ -1760,11 +1843,8 @@ func convertStoreDimensionalConfig(dimensional *metadatapb.DimensionalConfig) *v
 		return nil
 	}
 	return &v1pb.DimensionalConfig{
-		Dimensions:    dimensional.Dimensions,
-		DataType:      dimensional.DataType,
-		OperatorClass: dimensional.OperatorClass,
-		LayerGtype:    dimensional.LayerGtype,
-		ParallelBuild: dimensional.ParallelBuild,
+		Dimensions: dimensional.Dimensions,
+		DataType:   dimensional.DataType,
 	}
 }
 
@@ -1773,11 +1853,8 @@ func convertV1DimensionalConfig(dimensional *v1pb.DimensionalConfig) *metadatapb
 		return nil
 	}
 	return &metadatapb.DimensionalConfig{
-		Dimensions:    dimensional.Dimensions,
-		DataType:      dimensional.DataType,
-		OperatorClass: dimensional.OperatorClass,
-		LayerGtype:    dimensional.LayerGtype,
-		ParallelBuild: dimensional.ParallelBuild,
+		Dimensions: dimensional.Dimensions,
+		DataType:   dimensional.DataType,
 	}
 }
 
@@ -1821,9 +1898,13 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		ExcludeConstraints:     convertV1ExcludeConstraints(table.ExcludeConstraints),
 		SystemTime:             convertV1SystemTimeMetadata(table.SystemTime),
 		DataCompression:        table.DataCompression,
-		Locality:               table.Locality,
-		UniqueConstraints:      convertV1UniqueConstraints(table.UniqueConstraints),
-		PartitionAllBy:         table.PartitionAllBy,
+		Kind:                   table.Kind,
+		Elements:               table.Elements,
+		Clauses:                table.Clauses,
+		Query:                  table.Query,
+		PartitionBy:            table.PartitionBy,
+		Alters:                 table.Alters,
+		ColumnsOmitted:         table.ColumnsOmitted,
 	}
 	if p := table.ApplicationPeriod; p != nil {
 		t.ApplicationPeriod = &metadatapb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
@@ -1844,28 +1925,7 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		}
 		t.Indexes = append(t.Indexes, convertV1IndexMetadata(index))
 	}
-	for _, foreignKey := range table.ForeignKeys {
-		if foreignKey == nil {
-			continue
-		}
-		t.ForeignKeys = append(t.ForeignKeys, &metadatapb.ForeignKeyMetadata{
-			Name:              foreignKey.Name,
-			Columns:           foreignKey.Columns,
-			ReferencedSchema:  foreignKey.ReferencedSchema,
-			ReferencedTable:   foreignKey.ReferencedTable,
-			ReferencedColumns: foreignKey.ReferencedColumns,
-			OnDelete:          foreignKey.OnDelete,
-			OnUpdate:          foreignKey.OnUpdate,
-			MatchType:         foreignKey.MatchType,
-			Comment:           foreignKey.Comment,
-			NotEnforced:       foreignKey.NotEnforced,
-			NotValidated:      foreignKey.NotValidated,
-			NotForReplication: foreignKey.NotForReplication,
-			Deferrable:        foreignKey.Deferrable,
-			InitiallyDeferred: foreignKey.InitiallyDeferred,
-			Period:            foreignKey.Period,
-		})
-	}
+	t.ForeignKeys = convertV1ForeignKeys(table.ForeignKeys)
 	for _, partition := range table.Partitions {
 		if partition == nil {
 			continue
@@ -1888,40 +1948,32 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 	return t
 }
 
-func convertV1UniqueConstraints(constraints []*v1pb.UniqueConstraintMetadata) []*metadatapb.UniqueConstraintMetadata {
-	var result []*metadatapb.UniqueConstraintMetadata
-	for _, c := range constraints {
-		if c == nil {
+func convertV1Objects(objects []*v1pb.ObjectMetadata) []*metadatapb.ObjectMetadata {
+	var result []*metadatapb.ObjectMetadata
+	for _, object := range objects {
+		if object == nil {
 			continue
 		}
-		result = append(result, &metadatapb.UniqueConstraintMetadata{
-			Name:         c.Name,
-			Columns:      c.Columns,
-			Predicate:    c.Predicate,
-			NotValidated: c.NotValidated,
-			Comment:      c.Comment,
+		result = append(result, &metadatapb.ObjectMetadata{
+			Type:       object.Type,
+			Name:       object.Name,
+			Definition: object.Definition,
+			Clauses:    object.Clauses,
+			Alters:     object.Alters,
 		})
 	}
 	return result
 }
 
-func convertV1RowPolicies(policies []*v1pb.RowPolicyMetadata) []*metadatapb.RowPolicyMetadata {
-	var result []*metadatapb.RowPolicyMetadata
-	for _, p := range policies {
-		if p == nil {
-			continue
-		}
-		result = append(result, &metadatapb.RowPolicyMetadata{
-			Name:            p.Name,
-			Table:           p.Table,
-			Restrictive:     p.Restrictive,
-			UsingExpression: p.UsingExpression,
-			ApplyToAll:      p.ApplyToAll,
-			Roles:           p.Roles,
-			ExceptRoles:     p.ExceptRoles,
-		})
+func convertV1MongoDBView(view *v1pb.MongoDBViewMetadata) *metadatapb.MongoDBViewMetadata {
+	if view == nil {
+		return nil
 	}
-	return result
+	return &metadatapb.MongoDBViewMetadata{
+		ViewOn:   view.ViewOn,
+		Pipeline: view.Pipeline,
+		Options:  view.Options,
+	}
 }
 
 func convertV1TriggerMetadata(trigger *v1pb.TriggerMetadata) *metadatapb.TriggerMetadata {
@@ -1936,6 +1988,12 @@ func convertV1TriggerMetadata(trigger *v1pb.TriggerMetadata) *metadatapb.Trigger
 		Comment:             trigger.Comment,
 		SkipDump:            trigger.SkipDump,
 		Disabled:            trigger.Disabled,
+		Level:               trigger.Level,
+		Condition:           trigger.Condition,
+		Referencing:         trigger.Referencing,
+		Clauses:             trigger.Clauses,
+		EnableMode:          trigger.EnableMode,
+		FiringOrder:         trigger.FiringOrder,
 	}
 }
 
@@ -1957,7 +2015,8 @@ func convertV1TablePartitionMetadata(tablePartition *v1pb.TablePartitionMetadata
 		StorageParameters:  tablePartition.StorageParameters,
 		PlacementPolicy:    tablePartition.PlacementPolicy,
 		NotNullConstraints: convertV1NotNullConstraints(tablePartition.NotNullConstraints),
-		Definition:         tablePartition.Definition,
+		Clauses:            tablePartition.Clauses,
+		Alters:             tablePartition.Alters,
 	}
 	switch tablePartition.Type {
 	case v1pb.TablePartitionMetadata_RANGE:
@@ -2016,6 +2075,9 @@ func convertV1CheckConstraints(checks []*v1pb.CheckConstraintMetadata) []*metada
 			NotValidated:      check.NotValidated,
 			NotForReplication: check.NotForReplication,
 			Inherited:         check.Inherited,
+			Rely:              check.Rely,
+			Deferrable:        check.Deferrable,
+			InitiallyDeferred: check.InitiallyDeferred,
 		})
 	}
 	return result
@@ -2090,6 +2152,8 @@ func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMeta
 		NotNullNotValidated:            column.NotNullNotValidated,
 		NotNullInherited:               column.NotNullInherited,
 		NotNullConstraintComment:       column.NotNullConstraintComment,
+		Clauses:                        column.Clauses,
+		DeclaredType:                   column.DeclaredType,
 	}
 
 	switch column.IdentityGeneration {
@@ -2119,4 +2183,88 @@ func convertV1GenerationMetadata(generation *v1pb.GenerationMetadata) *metadatap
 		meta.Type = metadatapb.GenerationMetadata_TYPE_UNSPECIFIED
 	}
 	return meta
+}
+
+func convertStoreForeignKeys(foreignKeys []*metadatapb.ForeignKeyMetadata) []*v1pb.ForeignKeyMetadata {
+	var result []*v1pb.ForeignKeyMetadata
+	for _, foreignKey := range foreignKeys {
+		if foreignKey == nil {
+			continue
+		}
+		result = append(result, &v1pb.ForeignKeyMetadata{
+			Name:               foreignKey.Name,
+			Columns:            foreignKey.Columns,
+			ReferencedSchema:   foreignKey.ReferencedSchema,
+			ReferencedTable:    foreignKey.ReferencedTable,
+			ReferencedColumns:  foreignKey.ReferencedColumns,
+			OnDelete:           foreignKey.OnDelete,
+			OnUpdate:           foreignKey.OnUpdate,
+			MatchType:          foreignKey.MatchType,
+			Comment:            foreignKey.Comment,
+			NotEnforced:        foreignKey.NotEnforced,
+			NotValidated:       foreignKey.NotValidated,
+			NotForReplication:  foreignKey.NotForReplication,
+			Deferrable:         foreignKey.Deferrable,
+			InitiallyDeferred:  foreignKey.InitiallyDeferred,
+			Period:             foreignKey.Period,
+			Rely:               foreignKey.Rely,
+			ReferencedDatabase: foreignKey.ReferencedDatabase,
+		})
+	}
+	return result
+}
+
+func convertV1ForeignKeys(foreignKeys []*v1pb.ForeignKeyMetadata) []*metadatapb.ForeignKeyMetadata {
+	var result []*metadatapb.ForeignKeyMetadata
+	for _, foreignKey := range foreignKeys {
+		if foreignKey == nil {
+			continue
+		}
+		result = append(result, &metadatapb.ForeignKeyMetadata{
+			Name:               foreignKey.Name,
+			Columns:            foreignKey.Columns,
+			ReferencedSchema:   foreignKey.ReferencedSchema,
+			ReferencedTable:    foreignKey.ReferencedTable,
+			ReferencedColumns:  foreignKey.ReferencedColumns,
+			OnDelete:           foreignKey.OnDelete,
+			OnUpdate:           foreignKey.OnUpdate,
+			MatchType:          foreignKey.MatchType,
+			Comment:            foreignKey.Comment,
+			NotEnforced:        foreignKey.NotEnforced,
+			NotValidated:       foreignKey.NotValidated,
+			NotForReplication:  foreignKey.NotForReplication,
+			Deferrable:         foreignKey.Deferrable,
+			InitiallyDeferred:  foreignKey.InitiallyDeferred,
+			Period:             foreignKey.Period,
+			Rely:               foreignKey.Rely,
+			ReferencedDatabase: foreignKey.ReferencedDatabase,
+		})
+	}
+	return result
+}
+
+func convertStoreEventStatus(status metadatapb.EventMetadata_Status) v1pb.EventMetadata_Status {
+	switch status {
+	case metadatapb.EventMetadata_STATUS_ENABLED:
+		return v1pb.EventMetadata_ENABLED
+	case metadatapb.EventMetadata_STATUS_DISABLED:
+		return v1pb.EventMetadata_DISABLED
+	case metadatapb.EventMetadata_STATUS_REPLICA_DISABLED:
+		return v1pb.EventMetadata_REPLICA_DISABLED
+	default:
+		return v1pb.EventMetadata_STATUS_UNSPECIFIED
+	}
+}
+
+func convertV1EventStatus(status v1pb.EventMetadata_Status) metadatapb.EventMetadata_Status {
+	switch status {
+	case v1pb.EventMetadata_ENABLED:
+		return metadatapb.EventMetadata_STATUS_ENABLED
+	case v1pb.EventMetadata_DISABLED:
+		return metadatapb.EventMetadata_STATUS_DISABLED
+	case v1pb.EventMetadata_REPLICA_DISABLED:
+		return metadatapb.EventMetadata_STATUS_REPLICA_DISABLED
+	default:
+		return metadatapb.EventMetadata_STATUS_UNSPECIFIED
+	}
 }

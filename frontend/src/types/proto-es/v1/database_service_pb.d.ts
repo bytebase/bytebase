@@ -897,6 +897,32 @@ export declare type DatabaseMetadata = Message<"bytebase.v1.DatabaseMetadata"> &
    * @generated from field: repeated string tiflash_location_labels = 17;
    */
   tiflashLocationLabels: string[];
+
+  /**
+   * The alters is what ALTER DATABASE sets on the database, each as the
+   * statement writes it after the name, e.g. "SET TAG S.T='v'". Snowflake and
+   * Spanner specific field.
+   *
+   * @generated from field: repeated string alters = 18;
+   */
+  alters: string[];
+
+  /**
+   * The other_objects is the list of objects of the database, not of a schema,
+   * that no other list holds: a PLACEMENT, LOCALITY GROUP or ROLE of Spanner, or
+   * a PARTITION FUNCTION or PARTITION SCHEME of SQL Server.
+   *
+   * @generated from field: repeated bytebase.v1.ObjectMetadata other_objects = 19;
+   */
+  otherObjects: ObjectMetadata[];
+
+  /**
+   * The grant_statements is what the database grants to its roles, each a whole
+   * statement. Spanner specific field.
+   *
+   * @generated from field: repeated string grant_statements = 20;
+   */
+  grantStatements: string[];
 };
 
 /**
@@ -955,9 +981,11 @@ export declare type EventTriggerMetadata = Message<"bytebase.v1.EventTriggerMeta
   enabled: boolean;
 
   /**
-   * The definition is the full CREATE EVENT TRIGGER statement.
+   * Not stored: the other fields state the event trigger, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: string definition = 7;
+   * @generated from field: string definition = 7 [deprecated = true];
+   * @deprecated
    */
   definition: string;
 
@@ -974,6 +1002,14 @@ export declare type EventTriggerMetadata = Message<"bytebase.v1.EventTriggerMeta
    * @generated from field: bool skip_dump = 9;
    */
   skipDump: boolean;
+
+  /**
+   * The enable_mode is ALWAYS or REPLICA: whether the event trigger also, or only, fires
+   * for replicated changes. Empty for any other event trigger. PostgreSQL specific field.
+   *
+   * @generated from field: string enable_mode = 10;
+   */
+  enableMode: string;
 };
 
 /**
@@ -1293,13 +1329,35 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
   userDefinedTypes: UserDefinedTypeMetadata[];
 
   /**
-   * The row_policies is the list of row policies on the tables of a schema. A
-   * policy can name a table the database does not have, or every table, so it
-   * belongs to the schema and not to a table. ClickHouse specific field.
+   * The other_objects is the list of objects in a schema that no other list
+   * holds, such as a FILE FORMAT or MASKING POLICY of Snowflake, a ROW POLICY of
+   * ClickHouse, or a CHANGE STREAM, MODEL or PROPERTY GRAPH of Spanner.
    *
-   * @generated from field: repeated bytebase.v1.RowPolicyMetadata row_policies = 24;
+   * @generated from field: repeated bytebase.v1.ObjectMetadata other_objects = 25;
    */
-  rowPolicies: RowPolicyMetadata[];
+  otherObjects: ObjectMetadata[];
+
+  /**
+   * The kind is TRANSIENT SCHEMA, or empty. Snowflake specific field.
+   *
+   * @generated from field: string kind = 26;
+   */
+  kind: string;
+
+  /**
+   * The clauses is what the CREATE states beyond the other fields, e.g. "WITH
+   * MANAGED ACCESS". Snowflake specific field.
+   *
+   * @generated from field: repeated string clauses = 27;
+   */
+  clauses: string[];
+
+  /**
+   * As TableMetadata.alters. Snowflake specific field.
+   *
+   * @generated from field: repeated string alters = 28;
+   */
+  alters: string[];
 };
 
 /**
@@ -1309,72 +1367,55 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
 export declare const SchemaMetadataSchema: GenMessage<SchemaMetadata>;
 
 /**
- * RowPolicyMetadata is the metadata for a ClickHouse row policy: the rows of a
- * table its users and roles read.
+ * ObjectMetadata is the metadata for an object that has no message of its own.
  *
- * @generated from message bytebase.v1.RowPolicyMetadata
+ * @generated from message bytebase.v1.ObjectMetadata
  */
-export declare type RowPolicyMetadata = Message<"bytebase.v1.RowPolicyMetadata"> & {
+export declare type ObjectMetadata = Message<"bytebase.v1.ObjectMetadata"> & {
   /**
-   * The name is the name of the policy.
+   * The type is the kind of the object as its CREATE writes it, e.g. "FILE
+   * FORMAT".
    *
-   * @generated from field: string name = 1;
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * The name is the name of the object.
+   *
+   * @generated from field: string name = 2;
    */
   name: string;
 
   /**
-   * The table is the table the policy is on, or empty for every table of the
-   * database (ON db.*).
+   * The definition is the whole CREATE statement, for an object whose engine
+   * states nothing else. The clauses are then empty.
    *
-   * @generated from field: string table = 2;
+   * @generated from field: string definition = 3;
    */
-  table: string;
+  definition: string;
 
   /**
-   * Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+   * The clauses is what follows the name in the CREATE, each clause one entry
+   * that starts with its keywords.
    *
-   * @generated from field: bool restrictive = 3;
+   * @generated from field: repeated string clauses = 4;
    */
-  restrictive: boolean;
+  clauses: string[];
 
   /**
-   * The condition a row meets to be read, or empty for a policy that states
-   * none.
+   * As TableMetadata.alters.
    *
-   * @generated from field: string using_expression = 4;
+   * @generated from field: repeated string alters = 5;
    */
-  usingExpression: string;
-
-  /**
-   * Whether the policy applies to every user and role but except_roles (TO
-   * ALL). False for a policy that applies to roles alone.
-   *
-   * @generated from field: bool apply_to_all = 5;
-   */
-  applyToAll: boolean;
-
-  /**
-   * The users and roles the policy applies to. Empty when apply_to_all is set,
-   * and for a policy that applies to nobody.
-   *
-   * @generated from field: repeated string roles = 6;
-   */
-  roles: string[];
-
-  /**
-   * The users and roles a policy that applies to all leaves out (TO ALL
-   * EXCEPT).
-   *
-   * @generated from field: repeated string except_roles = 7;
-   */
-  exceptRoles: string[];
+  alters: string[];
 };
 
 /**
- * Describes the message bytebase.v1.RowPolicyMetadata.
- * Use `create(RowPolicyMetadataSchema)` to create a new message.
+ * Describes the message bytebase.v1.ObjectMetadata.
+ * Use `create(ObjectMetadataSchema)` to create a new message.
  */
-export declare const RowPolicyMetadataSchema: GenMessage<RowPolicyMetadata>;
+export declare const ObjectMetadataSchema: GenMessage<ObjectMetadata>;
 
 /**
  * UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
@@ -1481,9 +1522,7 @@ export declare type DomainMetadata = Message<"bytebase.v1.DomainMetadata"> & {
   notNull: boolean;
 
   /**
-   * The check_constraints is the list of check constraints of a domain. An
-   * expression ends with NOT VALID for a constraint that has not validated
-   * existing values.
+   * The check_constraints is the list of check constraints of a domain.
    *
    * @generated from field: repeated bytebase.v1.CheckConstraintMetadata check_constraints = 6;
    */
@@ -1893,9 +1932,12 @@ export declare type EventMetadata = Message<"bytebase.v1.EventMetadata"> & {
   name: string;
 
   /**
-   * The schedule of the event.
+   * The whole CREATE EVENT statement of a database that an older version synced,
+   * when its parts could not be read from it. Empty otherwise: the other fields
+   * state the event.
    *
-   * @generated from field: string definition = 2;
+   * @generated from field: string definition = 2 [deprecated = true];
+   * @deprecated
    */
   definition: string;
 
@@ -1933,6 +1975,68 @@ export declare type EventMetadata = Message<"bytebase.v1.EventMetadata"> & {
    * @generated from field: string comment = 7;
    */
   comment: string;
+
+  /**
+   * The account the event runs as, as user@host.
+   *
+   * @generated from field: string definer = 8;
+   */
+  definer: string;
+
+  /**
+   * When a one-time event runs, as "YYYY-MM-DD hh:mm:ss".
+   *
+   * @generated from field: string execute_at = 9;
+   */
+  executeAt: string;
+
+  /**
+   * How often a recurring event runs: a value and its unit, e.g. "1" and "DAY",
+   * or "1:30" and "MINUTE_SECOND".
+   *
+   * @generated from field: string interval_value = 10;
+   */
+  intervalValue: string;
+
+  /**
+   * @generated from field: string interval_field = 11;
+   */
+  intervalField: string;
+
+  /**
+   * When a recurring event first may run, or empty.
+   *
+   * @generated from field: string starts = 12;
+   */
+  starts: string;
+
+  /**
+   * When a recurring event last may run, or empty.
+   *
+   * @generated from field: string ends = 13;
+   */
+  ends: string;
+
+  /**
+   * The status of the event.
+   *
+   * @generated from field: bytebase.v1.EventMetadata.Status status = 14;
+   */
+  status: EventMetadata_Status;
+
+  /**
+   * Whether the event is kept after its last run (ON COMPLETION PRESERVE).
+   *
+   * @generated from field: bool on_completion_preserve = 15;
+   */
+  onCompletionPreserve: boolean;
+
+  /**
+   * The statement the event runs. Empty where the account may not read it.
+   *
+   * @generated from field: string body = 16;
+   */
+  body: string;
 };
 
 /**
@@ -1940,6 +2044,38 @@ export declare type EventMetadata = Message<"bytebase.v1.EventMetadata"> & {
  * Use `create(EventMetadataSchema)` to create a new message.
  */
 export declare const EventMetadataSchema: GenMessage<EventMetadata>;
+
+/**
+ * @generated from enum bytebase.v1.EventMetadata.Status
+ */
+export enum EventMetadata_Status {
+  /**
+   * @generated from enum value: STATUS_UNSPECIFIED = 0;
+   */
+  STATUS_UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ENABLED = 1;
+   */
+  ENABLED = 1,
+
+  /**
+   * @generated from enum value: DISABLED = 2;
+   */
+  DISABLED = 2,
+
+  /**
+   * Runs on the source and not on this replica (DISABLE ON SLAVE).
+   *
+   * @generated from enum value: REPLICA_DISABLED = 3;
+   */
+  REPLICA_DISABLED = 3,
+}
+
+/**
+ * Describes the enum bytebase.v1.EventMetadata.Status.
+ */
+export declare const EventMetadata_StatusSchema: GenEnum<EventMetadata_Status>;
 
 /**
  * @generated from message bytebase.v1.SequenceMetadata
@@ -2090,21 +2226,13 @@ export declare type SequenceMetadata = Message<"bytebase.v1.SequenceMetadata"> &
   unlogged: boolean;
 
   /**
-   * The node_cache_size is how many values each node, rather than each
-   * session, caches (PER NODE CACHE). Empty when the sequence states none.
-   * CockroachDB specific field.
+   * The clauses is what the CREATE states beyond the other fields, e.g. "OPTIONS
+   * (sequence_kind='bit_reversed_positive')" of Spanner, or "PER NODE CACHE 16" or
+   * "VIRTUAL" of CockroachDB.
    *
-   * @generated from field: string node_cache_size = 21;
+   * @generated from field: repeated string clauses = 23;
    */
-  nodeCacheSize: string;
-
-  /**
-   * Whether the sequence is VIRTUAL: it draws its values from unique_rowid()
-   * rather than counting. CockroachDB specific field.
-   *
-   * @generated from field: bool virtual = 22;
-   */
-  virtual: boolean;
+  clauses: string[];
 };
 
 /**
@@ -2125,8 +2253,8 @@ export declare type TriggerMetadata = Message<"bytebase.v1.TriggerMetadata"> & {
   name: string;
 
   /**
-   * The event is the event of the trigger, such as INSERT, UPDATE, DELETE,
-   * TRUNCATE.
+   * The event is what fires the trigger, such as INSERT, or INSERT OR UPDATE OF
+   * a, b.
    *
    * @generated from field: string event = 2;
    */
@@ -2140,7 +2268,10 @@ export declare type TriggerMetadata = Message<"bytebase.v1.TriggerMetadata"> & {
   timing: string;
 
   /**
-   * The body is the body of the trigger.
+   * The body is what the trigger runs: its code, or "EXECUTE FUNCTION f()" in
+   * PostgreSQL and CockroachDB. For a PostgreSQL, CockroachDB, Oracle or SQL
+   * Server database that an older version synced, it is the whole CREATE TRIGGER
+   * statement, and the fields from level on are empty.
    *
    * @generated from field: string body = 4;
    */
@@ -2187,6 +2318,52 @@ export declare type TriggerMetadata = Message<"bytebase.v1.TriggerMetadata"> & {
    * @generated from field: bool disabled = 10;
    */
   disabled: boolean;
+
+  /**
+   * The level is ROW or STATEMENT, for an engine that has both.
+   *
+   * @generated from field: string level = 11;
+   */
+  level: string;
+
+  /**
+   * The condition is the condition of WHEN, without the parentheses.
+   *
+   * @generated from field: string condition = 12;
+   */
+  condition: string;
+
+  /**
+   * The referencing is the names of the old and new rows, e.g. "OLD TABLE AS o".
+   *
+   * @generated from field: string referencing = 13;
+   */
+  referencing: string;
+
+  /**
+   * The clauses is what the CREATE states beyond the other fields, e.g.
+   * "DEFERRABLE INITIALLY DEFERRED" of PostgreSQL, "FOLLOWS t" of Oracle, or "NOT
+   * FOR REPLICATION" of SQL Server.
+   *
+   * @generated from field: repeated string clauses = 14;
+   */
+  clauses: string[];
+
+  /**
+   * The enable_mode is ALWAYS or REPLICA: whether the trigger also, or only, fires
+   * for replicated changes. Empty for any other trigger. PostgreSQL specific field.
+   *
+   * @generated from field: string enable_mode = 15;
+   */
+  enableMode: string;
+
+  /**
+   * The firing_order is the events the trigger fires first or last for, e.g.
+   * "FIRST INSERT". SQL Server specific field.
+   *
+   * @generated from field: repeated string firing_order = 16;
+   */
+  firingOrder: string[];
 };
 
 /**
@@ -2236,8 +2413,8 @@ export declare type ExternalTableMetadata = Message<"bytebase.v1.ExternalTableMe
   options: string[];
 
   /**
-   * The location is the LOCATION of an external table. OceanBase specific
-   * field.
+   * The location is the LOCATION of an external table. Databricks, Hive and
+   * OceanBase specific field.
    *
    * @generated from field: string location = 6;
    */
@@ -2298,21 +2475,64 @@ export declare type ExternalTableMetadata = Message<"bytebase.v1.ExternalTableMe
   comment: string;
 
   /**
-   * The create_options is the statement that creates the external table, for
-   * an engine whose other fields do not state the table. Hive and Databricks
-   * specific field.
-   *
-   * @generated from field: string create_options = 14;
-   */
-  createOptions: string;
-
-  /**
    * The partitions is the list of partitions of an external table. Hive
    * specific field.
    *
    * @generated from field: repeated bytebase.v1.TablePartitionMetadata partitions = 15;
    */
   partitions: TablePartitionMetadata[];
+
+  /**
+   * The indexes is the list of primary and unique keys, which no engine enforces
+   * here. Databricks, Hive and Snowflake specific field.
+   *
+   * @generated from field: repeated bytebase.v1.IndexMetadata indexes = 16;
+   */
+  indexes: IndexMetadata[];
+
+  /**
+   * The foreign_keys is the list of foreign keys. Databricks, Hive and Snowflake
+   * specific field.
+   *
+   * @generated from field: repeated bytebase.v1.ForeignKeyMetadata foreign_keys = 17;
+   */
+  foreignKeys: ForeignKeyMetadata[];
+
+  /**
+   * As TableMetadata.sorting_keys. Databricks specific field.
+   *
+   * @generated from field: repeated string sorting_keys = 18;
+   */
+  sortingKeys: string[];
+
+  /**
+   * The kind is TABLE for a table that Hive stored as external and that only
+   * CREATE TABLE makes, or empty.
+   *
+   * @generated from field: string kind = 19;
+   */
+  kind: string;
+
+  /**
+   * As TableMetadata.clauses. Databricks, Hive and Snowflake specific field.
+   *
+   * @generated from field: repeated string clauses = 20;
+   */
+  clauses: string[];
+
+  /**
+   * As TableMetadata.partition_by. Databricks, Hive and Snowflake specific field.
+   *
+   * @generated from field: string partition_by = 21;
+   */
+  partitionBy: string;
+
+  /**
+   * As TableMetadata.alters. Snowflake specific field.
+   *
+   * @generated from field: repeated string alters = 22;
+   */
+  alters: string[];
 };
 
 /**
@@ -2398,7 +2618,9 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   dataFree: bigint;
 
   /**
-   * The create_options is the create option of a table.
+   * The create_options is what the MySQL family states after the columns, or the
+   * JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+   * collection, index, table or container with.
    *
    * @generated from field: string create_options = 11;
    */
@@ -2440,8 +2662,9 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   owner: string;
 
   /**
-   * The sorting_keys is a tuple of column names or arbitrary expressions. ClickHouse specific field.
-   * Reference: https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/mergetree#order_by
+   * The sorting_keys is what the rows are sorted or clustered by, each key as SQL
+   * with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
+   * BigQuery, Databricks, Doris and Snowflake.
    *
    * @generated from field: repeated string sorting_keys = 17;
    */
@@ -2655,7 +2878,7 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   /**
    * The storage_parameters are the table's storage parameters, each
    * "name=value", followed by its TOAST table's named "toast.name".
-   * PostgreSQL specific field.
+   * PostgreSQL and CockroachDB specific field.
    *
    * @generated from field: repeated string storage_parameters = 45;
    */
@@ -2679,31 +2902,62 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   inherits: DependencyTable[];
 
   /**
-   * The locality is the LOCALITY of a table of a multi-region database,
-   * without the keyword, e.g. "REGIONAL BY ROW". Empty for the default,
-   * REGIONAL BY TABLE IN PRIMARY REGION, and in a database without regions.
-   * CockroachDB specific field.
+   * The kind is the words between CREATE and the name when they are not TABLE,
+   * e.g. "TRANSIENT TABLE" of Snowflake or "DICTIONARY" of ClickHouse.
    *
-   * @generated from field: string locality = 48;
+   * @generated from field: string kind = 51;
    */
-  locality: string;
+  kind: string;
 
   /**
-   * The unique_constraints is the list of UNIQUE WITHOUT INDEX constraints,
-   * which no index of the table backs. CockroachDB specific field.
+   * The elements is what stands beside the columns, keys and checks, e.g.
+   * "PROJECTION p (SELECT a ORDER BY b)". ClickHouse specific field.
    *
-   * @generated from field: repeated bytebase.v1.UniqueConstraintMetadata unique_constraints = 49;
+   * @generated from field: repeated string elements = 52;
    */
-  uniqueConstraints: UniqueConstraintMetadata[];
+  elements: string[];
 
   /**
-   * The partition_all_by is the PARTITION ALL BY clause, which partitions the
-   * table and every index of it. Empty for a table whose PARTITION BY
-   * partitions its primary key alone. CockroachDB specific field.
+   * The clauses is what the CREATE states beyond the other fields, each clause
+   * one entry that starts with its keywords, e.g. "USING DELTA" of Databricks or
+   * "LOCALITY REGIONAL BY ROW" of CockroachDB.
    *
-   * @generated from field: string partition_all_by = 50;
+   * @generated from field: repeated string clauses = 53;
    */
-  partitionAllBy: string;
+  clauses: string[];
+
+  /**
+   * The query is what follows AS, such as the query of a ClickHouse materialized
+   * view or a Snowflake dynamic table.
+   *
+   * @generated from field: string query = 54;
+   */
+  query: string;
+
+  /**
+   * The partition_by is the clause that partitions the table, e.g. "PARTITION BY
+   * RANGE(`d`)", where the partitions alone do not state it.
+   *
+   * @generated from field: string partition_by = 55;
+   */
+  partitionBy: string;
+
+  /**
+   * The alters is what an ALTER sets on the table, each as the statement writes
+   * it after the name, e.g. "SET TAG S.T='v'" of Snowflake or "READ ONLY" of
+   * Oracle.
+   *
+   * @generated from field: repeated string alters = 56;
+   */
+  alters: string[];
+
+  /**
+   * Whether the CREATE lists no columns, as they are those of an external
+   * catalog. Snowflake specific field.
+   *
+   * @generated from field: bool columns_omitted = 57;
+   */
+  columnsOmitted: boolean;
 };
 
 /**
@@ -2711,56 +2965,6 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
  * Use `create(TableMetadataSchema)` to create a new message.
  */
 export declare const TableMetadataSchema: GenMessage<TableMetadata>;
-
-/**
- * UniqueConstraintMetadata is a unique constraint no index backs: CockroachDB's
- * UNIQUE WITHOUT INDEX.
- *
- * @generated from message bytebase.v1.UniqueConstraintMetadata
- */
-export declare type UniqueConstraintMetadata = Message<"bytebase.v1.UniqueConstraintMetadata"> & {
-  /**
-   * The name is the name of the constraint.
-   *
-   * @generated from field: string name = 1;
-   */
-  name: string;
-
-  /**
-   * The columns are the columns of the constraint.
-   *
-   * @generated from field: repeated string columns = 2;
-   */
-  columns: string[];
-
-  /**
-   * The condition of the rows the constraint covers, or empty for all.
-   *
-   * @generated from field: string predicate = 3;
-   */
-  predicate: string;
-
-  /**
-   * Whether the rows that existed when the constraint was added were not
-   * validated (NOT VALID).
-   *
-   * @generated from field: bool not_validated = 4;
-   */
-  notValidated: boolean;
-
-  /**
-   * The comment is the comment of the constraint.
-   *
-   * @generated from field: string comment = 5;
-   */
-  comment: string;
-};
-
-/**
- * Describes the message bytebase.v1.UniqueConstraintMetadata.
- * Use `create(UniqueConstraintMetadataSchema)` to create a new message.
- */
-export declare const UniqueConstraintMetadataSchema: GenMessage<UniqueConstraintMetadata>;
 
 /**
  * ColumnFamilyMetadata is a CockroachDB column family: the columns stored
@@ -2972,16 +3176,17 @@ export declare type CheckConstraintMetadata = Message<"bytebase.v1.CheckConstrai
   comment: string;
 
   /**
-   * Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
-   * NOCHECK CONSTRAINT.
+   * Whether the check constraint is not enforced: NOT ENFORCED, NOCHECK of SQL
+   * Server, or DISABLE of Hive and Oracle.
    *
    * @generated from field: bool not_enforced = 4;
    */
   notEnforced: boolean;
 
   /**
-   * Whether the check constraint is enforced but the rows that existed when it
-   * was added or enabled were not validated (SQL Server's WITH NOCHECK).
+   * Whether the rows that existed when the check constraint was added or enabled
+   * were not validated: NOT VALID, WITH NOCHECK of SQL Server, or NOVALIDATE of
+   * Oracle.
    *
    * @generated from field: bool not_validated = 5;
    */
@@ -3002,6 +3207,27 @@ export declare type CheckConstraintMetadata = Message<"bytebase.v1.CheckConstrai
    * @generated from field: bool inherited = 7;
    */
   inherited: boolean;
+
+  /**
+   * Whether the optimizer relies on the check constraint. Hive and Oracle specific field.
+   *
+   * @generated from field: bool rely = 8;
+   */
+  rely: boolean;
+
+  /**
+   * Whether the check constraint is DEFERRABLE. Oracle specific field.
+   *
+   * @generated from field: bool deferrable = 9;
+   */
+  deferrable: boolean;
+
+  /**
+   * Whether the check constraint is INITIALLY DEFERRED. Oracle specific field.
+   *
+   * @generated from field: bool initially_deferred = 10;
+   */
+  initiallyDeferred: boolean;
 };
 
 /**
@@ -3059,11 +3285,21 @@ export declare type RuleMetadata = Message<"bytebase.v1.RuleMetadata"> & {
   enabled: boolean;
 
   /**
-   * The definition is the full CREATE RULE statement.
+   * The full CREATE RULE statement of a database that an older version synced,
+   * whose action holds it too. Empty otherwise: the other fields state the rule.
    *
-   * @generated from field: string definition = 7;
+   * @generated from field: string definition = 7 [deprecated = true];
+   * @deprecated
    */
   definition: string;
+
+  /**
+   * The enable_mode is ALWAYS or REPLICA: whether the rule also, or only, fires
+   * for replicated changes. Empty for any other rule. PostgreSQL specific field.
+   *
+   * @generated from field: string enable_mode = 8;
+   */
+  enableMode: string;
 };
 
 /**
@@ -3327,14 +3563,20 @@ export declare type TablePartitionMetadata = Message<"bytebase.v1.TablePartition
   notNullConstraints: NotNullConstraintMetadata[];
 
   /**
-   * The definition is the statements that give the table this partition, for
-   * an engine whose table statement does not state its partitions, separated by
-   * a semicolon and a blank line. Empty for a partition without a statement,
-   * the one a null value lives in. Hive specific field.
+   * The clauses is what follows the partition where a statement adds it, e.g.
+   * "LOCATION '...'" of Hive or "MAX_ROWS = n" of MySQL and MariaDB.
    *
-   * @generated from field: string definition = 21;
+   * @generated from field: repeated string clauses = 22;
    */
-  definition: string;
+  clauses: string[];
+
+  /**
+   * The alters is how the partition's files differ from its table's, e.g. "SET
+   * SERDEPROPERTIES ('k'='v')" of Hive, or as TableMetadata.alters in PostgreSQL.
+   *
+   * @generated from field: repeated string alters = 23;
+   */
+  alters: string[];
 };
 
 /**
@@ -3700,6 +3942,24 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: string not_null_constraint_comment = 35;
    */
   notNullConstraintComment: string;
+
+  /**
+   * The clauses is what the CREATE states of the column beyond the other fields,
+   * each clause one entry, e.g. "CODEC(ZSTD(1))" of ClickHouse or "MASKED WITH
+   * (FUNCTION = 'default()')" of SQL Server.
+   *
+   * @generated from field: repeated string clauses = 36;
+   */
+  clauses: string[];
+
+  /**
+   * The declared_type is the type as the CREATE states it, with what type leaves
+   * out, such as the comments of nested fields. Databricks and Snowflake specific
+   * field.
+   *
+   * @generated from field: string declared_type = 37;
+   */
+  declaredType: string;
 };
 
 /**
@@ -3793,7 +4053,9 @@ export declare type ViewMetadata = Message<"bytebase.v1.ViewMetadata"> & {
   name: string;
 
   /**
-   * The definition is the definition of a view.
+   * The definition is the query of a view. Empty for a MongoDB view, whose
+   * pipeline is in mongodb. For a SQL Server database that an older version
+   * synced, it is the whole CREATE VIEW statement.
    *
    * @generated from field: string definition = 2;
    */
@@ -3840,14 +4102,16 @@ export declare type ViewMetadata = Message<"bytebase.v1.ViewMetadata"> & {
   rules: RuleMetadata[];
 
   /**
-   * The algorithm is the view's ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.
+   * The algorithm is the view's ALGORITHM: MERGE or TEMPTABLE, or empty for the
+   * default, UNDEFINED.
    *
    * @generated from field: string algorithm = 9;
    */
   algorithm: string;
 
   /**
-   * The sql_security is the view's SQL SECURITY: DEFINER or INVOKER.
+   * The sql_security is whose rights the view reads with, e.g. "INVOKER". Empty
+   * for the default of the MySQL family and PostgreSQL, DEFINER.
    *
    * @generated from field: string sql_security = 10;
    */
@@ -3867,6 +4131,52 @@ export declare type ViewMetadata = Message<"bytebase.v1.ViewMetadata"> & {
    * @generated from field: repeated bytebase.v1.IndexMetadata indexes = 12;
    */
   indexes: IndexMetadata[];
+
+  /**
+   * Whether the CREATE lists the names of the view's columns. SQL Server specific
+   * field.
+   *
+   * @generated from field: bool lists_columns = 13;
+   */
+  listsColumns: boolean;
+
+  /**
+   * The mongodb is what a MongoDB view runs.
+   *
+   * @generated from field: bytebase.v1.MongoDBViewMetadata mongodb = 14;
+   */
+  mongodb?: MongoDBViewMetadata | undefined;
+
+  /**
+   * The clauses is what the CREATE states beyond the other fields, e.g. "WITH
+   * SCHEMABINDING" of SQL Server.
+   *
+   * @generated from field: repeated string clauses = 15;
+   */
+  clauses: string[];
+
+  /**
+   * The kind is the words between CREATE and the name when they are not VIEW,
+   * e.g. "SECURE VIEW". Snowflake specific field.
+   *
+   * @generated from field: string kind = 16;
+   */
+  kind: string;
+
+  /**
+   * As TableMetadata.alters. Snowflake specific field.
+   *
+   * @generated from field: repeated string alters = 17;
+   */
+  alters: string[];
+
+  /**
+   * The sql_mode is what SET turns off before the CREATE, e.g. "QUOTED_IDENTIFIER
+   * OFF". SQL Server specific field.
+   *
+   * @generated from field: string sql_mode = 18;
+   */
+  sqlMode: string;
 };
 
 /**
@@ -3874,6 +4184,41 @@ export declare type ViewMetadata = Message<"bytebase.v1.ViewMetadata"> & {
  * Use `create(ViewMetadataSchema)` to create a new message.
  */
 export declare const ViewMetadataSchema: GenMessage<ViewMetadata>;
+
+/**
+ * MongoDBViewMetadata is what a MongoDB view runs.
+ *
+ * @generated from message bytebase.v1.MongoDBViewMetadata
+ */
+export declare type MongoDBViewMetadata = Message<"bytebase.v1.MongoDBViewMetadata"> & {
+  /**
+   * The view_on is the collection or view the view reads.
+   *
+   * @generated from field: string view_on = 1;
+   */
+  viewOn: string;
+
+  /**
+   * The pipeline is the aggregation pipeline, as an Extended JSON array.
+   *
+   * @generated from field: string pipeline = 2;
+   */
+  pipeline: string;
+
+  /**
+   * The options is the view's other options, such as its collation, as an
+   * Extended JSON document.
+   *
+   * @generated from field: string options = 3;
+   */
+  options: string;
+};
+
+/**
+ * Describes the message bytebase.v1.MongoDBViewMetadata.
+ * Use `create(MongoDBViewMetadataSchema)` to create a new message.
+ */
+export declare const MongoDBViewMetadataSchema: GenMessage<MongoDBViewMetadata>;
 
 /**
  * DependencyColumn is the metadata for dependency columns.
@@ -3923,7 +4268,8 @@ export declare type MaterializedViewMetadata = Message<"bytebase.v1.Materialized
   name: string;
 
   /**
-   * The definition is the definition of a materialized view.
+   * The definition is the query of a materialized view. For an Oracle database
+   * that an older version synced, the refresh clause stands before it.
    *
    * @generated from field: string definition = 2;
    */
@@ -3993,6 +4339,66 @@ export declare type MaterializedViewMetadata = Message<"bytebase.v1.Materialized
    * @generated from field: repeated string storage_parameters = 11;
    */
   storageParameters: string[];
+
+  /**
+   * The refresh is when the view is built and refreshed, e.g. "REFRESH ASYNC" of
+   * StarRocks or "REFRESH FAST" of Oracle.
+   *
+   * @generated from field: string refresh = 12;
+   */
+  refresh: string;
+
+  /**
+   * The foreign_keys is the list of foreign keys. Databricks specific field.
+   *
+   * @generated from field: repeated bytebase.v1.ForeignKeyMetadata foreign_keys = 13;
+   */
+  foreignKeys: ForeignKeyMetadata[];
+
+  /**
+   * As TableMetadata.sorting_keys. Databricks, Snowflake and StarRocks specific
+   * field.
+   *
+   * @generated from field: repeated string sorting_keys = 14;
+   */
+  sortingKeys: string[];
+
+  /**
+   * As TableMetadata.clauses.
+   *
+   * @generated from field: repeated string clauses = 15;
+   */
+  clauses: string[];
+
+  /**
+   * As TableMetadata.partition_by.
+   *
+   * @generated from field: string partition_by = 16;
+   */
+  partitionBy: string;
+
+  /**
+   * The kind is the words between CREATE and the name when they are not
+   * MATERIALIZED VIEW, e.g. "STREAMING TABLE" of Databricks or "SECURE
+   * MATERIALIZED VIEW" of Snowflake.
+   *
+   * @generated from field: string kind = 17;
+   */
+  kind: string;
+
+  /**
+   * As TableMetadata.elements, e.g. the expectations of Databricks.
+   *
+   * @generated from field: repeated string elements = 18;
+   */
+  elements: string[];
+
+  /**
+   * As TableMetadata.alters. Snowflake specific field.
+   *
+   * @generated from field: repeated string alters = 19;
+   */
+  alters: string[];
 };
 
 /**
@@ -4093,6 +4499,13 @@ export declare type FunctionMetadata = Message<"bytebase.v1.FunctionMetadata"> &
    * @generated from field: bool skip_dump = 10;
    */
   skipDump: boolean;
+
+  /**
+   * As TableMetadata.alters. Snowflake specific field.
+   *
+   * @generated from field: repeated string alters = 11;
+   */
+  alters: string[];
 };
 
 /**
@@ -4162,6 +4575,13 @@ export declare type ProcedureMetadata = Message<"bytebase.v1.ProcedureMetadata">
    * @generated from field: bool skip_dump = 8;
    */
   skipDump: boolean;
+
+  /**
+   * As TableMetadata.alters. Snowflake specific field.
+   *
+   * @generated from field: repeated string alters = 10;
+   */
+  alters: string[];
 };
 
 /**
@@ -4332,11 +4752,28 @@ export declare type TaskMetadata = Message<"bytebase.v1.TaskMetadata"> & {
   condition: string;
 
   /**
-   * The definition of the task.
+   * The whole CREATE TASK statement of a database that an older version synced.
+   * Empty otherwise: the other fields state the task.
    *
-   * @generated from field: string definition = 10;
+   * @generated from field: string definition = 10 [deprecated = true];
+   * @deprecated
    */
   definition: string;
+
+  /**
+   * The SQL the task runs. Empty where the role may not read it.
+   *
+   * @generated from field: string body = 11;
+   */
+  body: string;
+
+  /**
+   * The clauses is what the CREATE states beyond the other fields, e.g.
+   * "USER_TASK_TIMEOUT_MS=100000".
+   *
+   * @generated from field: repeated string clauses = 12;
+   */
+  clauses: string[];
 };
 
 /**
@@ -4424,11 +4861,28 @@ export declare type StreamMetadata = Message<"bytebase.v1.StreamMetadata"> & {
   mode: StreamMetadata_Mode;
 
   /**
-   * The definition of the stream.
+   * The whole CREATE STREAM statement of a database that an older version synced.
+   * Empty otherwise: the other fields state the stream.
    *
-   * @generated from field: string definition = 8;
+   * @generated from field: string definition = 8 [deprecated = true];
+   * @deprecated
    */
   definition: string;
+
+  /**
+   * The source_type is the kind of what the stream is on, e.g. "Table" or
+   * "External Table".
+   *
+   * @generated from field: string source_type = 9;
+   */
+  sourceType: string;
+
+  /**
+   * As TableMetadata.alters.
+   *
+   * @generated from field: repeated string alters = 10;
+   */
+  alters: string[];
 };
 
 /**
@@ -4522,9 +4976,11 @@ export declare type SpatialIndexConfig = Message<"bytebase.v1.SpatialIndexConfig
   dimensional?: DimensionalConfig | undefined;
 
   /**
-   * Database-specific parameters as key-value pairs.
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: map<string, string> engine_specific = 5;
+   * @generated from field: map<string, string> engine_specific = 5 [deprecated = true];
+   * @deprecated
    */
   engineSpecific: { [key: string]: string };
 };
@@ -4658,31 +5114,47 @@ export declare type StorageConfig = Message<"bytebase.v1.StorageConfig"> & {
   fillfactor: number;
 
   /**
-   * Buffering mode for PostgreSQL (auto, on, off)
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: string buffering = 2;
+   * @generated from field: string buffering = 2 [deprecated = true];
+   * @deprecated
    */
   buffering: string;
 
   /**
-   * Tablespace configuration for Oracle
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: string tablespace = 3;
+   * @generated from field: string tablespace = 3 [deprecated = true];
+   * @deprecated
    */
   tablespace: string;
 
   /**
-   * @generated from field: string work_tablespace = 4;
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
+   *
+   * @generated from field: string work_tablespace = 4 [deprecated = true];
+   * @deprecated
    */
   workTablespace: string;
 
   /**
-   * @generated from field: int32 sdo_level = 5;
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
+   *
+   * @generated from field: int32 sdo_level = 5 [deprecated = true];
+   * @deprecated
    */
   sdoLevel: number;
 
   /**
-   * @generated from field: int32 commit_interval = 6;
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
+   *
+   * @generated from field: int32 commit_interval = 6 [deprecated = true];
+   * @deprecated
    */
   commitInterval: number;
 
@@ -4699,11 +5171,6 @@ export declare type StorageConfig = Message<"bytebase.v1.StorageConfig"> & {
    * @generated from field: string sort_in_tempdb = 8;
    */
   sortInTempdb: string;
-
-  /**
-   * @generated from field: bool drop_existing = 9;
-   */
-  dropExisting: boolean;
 
   /**
    * @generated from field: bool online = 10;
@@ -4731,6 +5198,15 @@ export declare type StorageConfig = Message<"bytebase.v1.StorageConfig"> & {
    * @generated from field: string data_compression = 14;
    */
   dataCompression: string;
+
+  /**
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
+   *
+   * @generated from field: bool drop_existing = 9 [deprecated = true];
+   * @deprecated
+   */
+  dropExisting: boolean;
 };
 
 /**
@@ -4778,23 +5254,29 @@ export declare type DimensionalConfig = Message<"bytebase.v1.DimensionalConfig">
   constraints: DimensionConstraint[];
 
   /**
-   * PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: string operator_class = 5;
+   * @generated from field: string operator_class = 5 [deprecated = true];
+   * @deprecated
    */
   operatorClass: string;
 
   /**
-   * Oracle geometry type constraint, e.g. POINT or POLYGON.
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: string layer_gtype = 6;
+   * @generated from field: string layer_gtype = 6 [deprecated = true];
+   * @deprecated
    */
   layerGtype: string;
 
   /**
-   * Whether the index is built in parallel.
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: bool parallel_build = 7;
+   * @generated from field: bool parallel_build = 7 [deprecated = true];
+   * @deprecated
    */
   parallelBuild: boolean;
 };
@@ -4920,9 +5402,12 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
   comment: string;
 
   /**
-   * The definition of an index.
+   * What an older version stored of an index, such as its CREATE INDEX statement
+   * in PostgreSQL. Empty for a database synced since: the other fields state the
+   * index.
    *
-   * @generated from field: string definition = 10;
+   * @generated from field: string definition = 10 [deprecated = true];
+   * @deprecated
    */
   definition: string;
 
@@ -5090,6 +5575,78 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
    * @generated from field: string constraint_comment = 31;
    */
   constraintComment: string;
+
+  /**
+   * The predicate is the condition of the rows the index holds, or empty for all
+   * rows. CockroachDB, PostgreSQL, Spanner and SQL Server specific field.
+   *
+   * @generated from field: string predicate = 32;
+   */
+  predicate: string;
+
+  /**
+   * The options is the list of the index's settings, each "name=value".
+   *
+   * @generated from field: repeated string options = 33;
+   */
+  options: string[];
+
+  /**
+   * Whether the optimizer relies on the key the index backs. Databricks, Hive, Oracle and
+   * Snowflake specific field.
+   *
+   * @generated from field: bool rely = 34;
+   */
+  rely: boolean;
+
+  /**
+   * The collations is the collation of each key as SQL, empty for a column's own.
+   * The list is empty when every key has its column's. PostgreSQL specific field.
+   *
+   * @generated from field: repeated string collations = 35;
+   */
+  collations: string[];
+
+  /**
+   * The nulls_first is whether each key sorts nulls first. The list is empty when
+   * every key has the default: last ascending, first descending. PostgreSQL
+   * specific field.
+   *
+   * @generated from field: repeated bool nulls_first = 36;
+   */
+  nullsFirst: boolean[];
+
+  /**
+   * The clauses is what the CREATE states beyond the other fields, each clause
+   * one entry, e.g. "NULLS NOT DISTINCT" of PostgreSQL. "WITHOUT INDEX" of
+   * CockroachDB is a unique constraint that no index backs.
+   *
+   * @generated from field: repeated string clauses = 37;
+   */
+  clauses: string[];
+
+  /**
+   * Whether ALTER INDEX DISABLE turned the index off. SQL Server specific field.
+   *
+   * @generated from field: bool disabled = 38;
+   */
+  disabled: boolean;
+
+  /**
+   * Whether the constraint the index backs is not enforced. Oracle specific
+   * field.
+   *
+   * @generated from field: bool not_enforced = 39;
+   */
+  notEnforced: boolean;
+
+  /**
+   * Whether the rows that existed when the constraint the index backs was added
+   * were not validated. Oracle specific field.
+   *
+   * @generated from field: bool not_validated = 40;
+   */
+  notValidated: boolean;
 };
 
 /**
@@ -5289,6 +5846,21 @@ export declare type ForeignKeyMetadata = Message<"bytebase.v1.ForeignKeyMetadata
    * @generated from field: bool period = 15;
    */
   period: boolean;
+
+  /**
+   * Whether the optimizer relies on the foreign key. Databricks, Hive, Oracle and Snowflake specific field.
+   *
+   * @generated from field: bool rely = 16;
+   */
+  rely: boolean;
+
+  /**
+   * The referenced_database is the referenced table's database, when it is
+   * another one. Databricks, Hive and Snowflake specific field.
+   *
+   * @generated from field: string referenced_database = 17;
+   */
+  referencedDatabase: string;
 };
 
 /**

@@ -153,7 +153,7 @@ func TestConvertDatabaseMetadataRoundTrip(t *testing.T) {
 // TestConvertV1DatabaseMetadataRoundTrip fails when the v1 API gains a field
 // anywhere under DatabaseMetadata that the store metadata does not keep. The
 // ignored fields are the resource name, which the stored metadata supplies, and
-// the deprecated spatial fields no engine stores.
+// the deprecated fields no engine stores.
 func TestConvertV1DatabaseMetadataRoundTrip(t *testing.T) {
 	t.Parallel()
 	for enumIndex := 0; ; enumIndex++ {
@@ -162,7 +162,10 @@ func TestConvertV1DatabaseMetadataRoundTrip(t *testing.T) {
 		out := convertStoreDatabaseMetadata(convertV1DatabaseMetadata(nil, in), nil, 0)
 		require.Empty(t, cmp.Diff(in, out, protocmp.Transform(),
 			protocmp.IgnoreFields(&v1pb.DatabaseMetadata{}, "name"),
-			protocmp.IgnoreFields(&v1pb.DimensionalConfig{}, "srid", "constraints"),
+			protocmp.IgnoreFields(&v1pb.EventTriggerMetadata{}, "definition"),
+			protocmp.IgnoreFields(&v1pb.SpatialIndexConfig{}, "engine_specific"),
+			protocmp.IgnoreFields(&v1pb.StorageConfig{}, "buffering", "tablespace", "work_tablespace", "sdo_level", "commit_interval", "drop_existing"),
+			protocmp.IgnoreFields(&v1pb.DimensionalConfig{}, "srid", "constraints", "operator_class", "layer_gtype", "parallel_build"),
 		), "enum value index %d", enumIndex)
 		if !moreEnumValues {
 			break

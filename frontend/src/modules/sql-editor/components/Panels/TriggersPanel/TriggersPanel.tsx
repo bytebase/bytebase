@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useAppDatabaseMetadata } from "@/hooks/useAppDatabaseMetadata";
 import { extractKeyWithPosition, keyWithPosition } from "@/lib/keyWithPosition";
 import { useConnectionOfCurrentSQLEditorTab } from "@/modules/sql-editor/hooks/useSQLEditorState";
+import { triggerSource } from "@/utils";
 import { CodeViewer } from "../common/CodeViewer";
 import { PanelSearchBox } from "../common/PanelSearchBox";
 import { useViewStateNav } from "../common/useViewStateNav";
@@ -48,7 +49,7 @@ export function TriggersPanel() {
       <CodeViewer
         db={db}
         title={trigger.name}
-        code={trigger.body}
+        code={triggerSource(trigger)}
         onBack={() => clearDetail()}
         titlePrefix={
           <Button
