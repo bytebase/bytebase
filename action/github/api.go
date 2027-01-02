@@ -63,8 +63,25 @@ func (g *githubClient) createComment(repo, pr, msg string) error {
 	return nil
 }
 
+// commentsPageSize is the largest page GitHub serves.
+const commentsPageSize = 100
+
 func (g *githubClient) listComments(repo, pr string) ([]comment, error) {
-	url := fmt.Sprintf("%s/repos/%s/issues/%s/comments", g.apiURL, repo, pr)
+	var comments []comment
+	for page := 1; ; page++ {
+		pageComments, err := g.listCommentsPage(repo, pr, page)
+		if err != nil {
+			return nil, err
+		}
+		comments = append(comments, pageComments...)
+		if len(pageComments) < commentsPageSize {
+			return comments, nil
+		}
+	}
+}
+
+func (g *githubClient) listCommentsPage(repo, pr string, page int) ([]comment, error) {
+	url := fmt.Sprintf("%s/repos/%s/issues/%s/comments?per_page=%d&page=%d", g.apiURL, repo, pr, commentsPageSize, page)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to create request")
