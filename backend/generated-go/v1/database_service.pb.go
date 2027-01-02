@@ -4624,7 +4624,9 @@ type TableMetadata struct {
 	IndexSize int64 `protobuf:"varint,9,opt,name=index_size,json=indexSize,proto3" json:"index_size,omitempty"`
 	// The data_free is the estimated free data size of a table.
 	DataFree int64 `protobuf:"varint,10,opt,name=data_free,json=dataFree,proto3" json:"data_free,omitempty"`
-	// The create_options is the create option of a table.
+	// The create_options is what the MySQL family states after the columns, or the
+	// JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+	// collection, index, table or container with.
 	CreateOptions string `protobuf:"bytes,11,opt,name=create_options,json=createOptions,proto3" json:"create_options,omitempty"`
 	// The comment is the comment of a table.
 	Comment string `protobuf:"bytes,12,opt,name=comment,proto3" json:"comment,omitempty"`
@@ -4638,7 +4640,7 @@ type TableMetadata struct {
 	Owner string `protobuf:"bytes,16,opt,name=owner,proto3" json:"owner,omitempty"`
 	// The sorting_keys is what the rows are sorted or clustered by, each key as SQL
 	// with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
-	// Databricks, Doris and Snowflake.
+	// BigQuery, Databricks, Doris and Snowflake.
 	SortingKeys []string `protobuf:"bytes,17,rep,name=sorting_keys,json=sortingKeys,proto3" json:"sorting_keys,omitempty"`
 	// The triggers is the list of triggers associated with the table.
 	Triggers []*TriggerMetadata `protobuf:"bytes,18,rep,name=triggers,proto3" json:"triggers,omitempty"`

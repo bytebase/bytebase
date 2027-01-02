@@ -3187,7 +3187,10 @@ paths:
             format: int64
         - name: metadata.schemas.tables.createOptions
           in: query
-          description: The create_options is the create option of a table.
+          description: |-
+            The create_options is what the MySQL family states after the columns, or the
+             JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+             collection, index, table or container with.
           schema:
             type: string
             title: create_options
@@ -4253,7 +4256,7 @@ paths:
           description: |-
             The sorting_keys is what the rows are sorted or clustered by, each key as SQL
              with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
-             Databricks, Doris and Snowflake.
+             BigQuery, Databricks, Doris and Snowflake.
           schema:
             type: array
             items:
@@ -17107,7 +17110,10 @@ paths:
             format: int64
         - name: metadata.schemas.tables.createOptions
           in: query
-          description: The create_options is the create option of a table.
+          description: |-
+            The create_options is what the MySQL family states after the columns, or the
+             JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+             collection, index, table or container with.
           schema:
             type: string
             title: create_options
@@ -18173,7 +18179,7 @@ paths:
           description: |-
             The sorting_keys is what the rows are sorted or clustered by, each key as SQL
              with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
-             Databricks, Doris and Snowflake.
+             BigQuery, Databricks, Doris and Snowflake.
           schema:
             type: array
             items:
@@ -49514,7 +49520,10 @@ components:
         createOptions:
           type: string
           title: create_options
-          description: The create_options is the create option of a table.
+          description: |-
+            The create_options is what the MySQL family states after the columns, or the
+             JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+             collection, index, table or container with.
         comment:
           type: string
           title: comment
@@ -49549,7 +49558,7 @@ components:
           description: |-
             The sorting_keys is what the rows are sorted or clustered by, each key as SQL
              with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
-             Databricks, Doris and Snowflake.
+             BigQuery, Databricks, Doris and Snowflake.
         triggers:
           type: array
           items:

@@ -10420,13 +10420,13 @@ TableMetadata is the metadata for tables.
 | data_size | [int64](#int64) |  | The data_size is the estimated data size of a table. |
 | index_size | [int64](#int64) |  | The index_size is the estimated index size of a table. |
 | data_free | [int64](#int64) |  | The data_free is the estimated free data size of a table. |
-| create_options | [string](#string) |  | The create_options is the create option of a table. |
+| create_options | [string](#string) |  | The create_options is what the MySQL family states after the columns, or the JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the collection, index, table or container with. |
 | comment | [string](#string) |  | The comment is the comment of a table. |
 | foreign_keys | [ForeignKeyMetadata](#bytebase-v1-ForeignKeyMetadata) | repeated | The foreign_keys is the list of foreign keys in a table. |
 | partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions in a table. |
 | check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated | The check_constraints is the list of check constraints in a table. |
 | owner | [string](#string) |  | The owner of the table. |
-| sorting_keys | [string](#string) | repeated | The sorting_keys is what the rows are sorted or clustered by, each key as SQL with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of Databricks, Doris and Snowflake. |
+| sorting_keys | [string](#string) | repeated | The sorting_keys is what the rows are sorted or clustered by, each key as SQL with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of BigQuery, Databricks, Doris and Snowflake. |
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The triggers is the list of triggers associated with the table. |
 | skip_dump | [bool](#bool) |  | Whether to skip this table during schema dump operations. |
 | sharding_info | [string](#string) |  | https://docs.pingcap.com/tidb/stable/information-schema-tables/ |

@@ -1419,7 +1419,9 @@ message TableMetadata {
   // The data_free is the estimated free data size of a table.
   int64 data_free = 10;
 
-  // The create_options is the create option of a table.
+  // The create_options is what the MySQL family states after the columns, or the
+  // JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+  // collection, index, table or container with.
   string create_options = 11;
 
   // The comment is the comment of a table.
@@ -1439,7 +1441,7 @@ message TableMetadata {
 
   // The sorting_keys is what the rows are sorted or clustered by, each key as SQL
   // with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
-  // Databricks, Doris and Snowflake.
+  // BigQuery, Databricks, Doris and Snowflake.
   repeated string sorting_keys = 17;
 
   // The triggers is the list of triggers associated with the table.

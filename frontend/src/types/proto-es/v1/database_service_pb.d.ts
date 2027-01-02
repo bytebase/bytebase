@@ -2618,7 +2618,9 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   dataFree: bigint;
 
   /**
-   * The create_options is the create option of a table.
+   * The create_options is what the MySQL family states after the columns, or the
+   * JSON that MongoDB, Elasticsearch, DynamoDB or Cosmos DB creates the
+   * collection, index, table or container with.
    *
    * @generated from field: string create_options = 11;
    */
@@ -2662,7 +2664,7 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   /**
    * The sorting_keys is what the rows are sorted or clustered by, each key as SQL
    * with its direction: ORDER BY of ClickHouse and StarRocks, CLUSTER BY of
-   * Databricks, Doris and Snowflake.
+   * BigQuery, Databricks, Doris and Snowflake.
    *
    * @generated from field: repeated string sorting_keys = 17;
    */
