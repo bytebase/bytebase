@@ -21,3 +21,8 @@ func escapeCommandData(message string) string {
 	// read as another one.
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(message)
 }
+
+func escapeCommandProperty(value string) string {
+	// A comma would also end the property, and a colon can end the property list.
+	return strings.NewReplacer(":", "%3A", ",", "%2C").Replace(escapeCommandData(value))
+}
